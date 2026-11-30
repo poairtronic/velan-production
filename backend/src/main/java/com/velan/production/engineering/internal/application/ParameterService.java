@@ -21,6 +21,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
@@ -88,6 +89,7 @@ public class ParameterService {
         }
         String validatedUnit = validateFields(
                 null,
+                null,
                 request.kind(),
                 request.dataType(),
                 request.unit(),
@@ -123,6 +125,7 @@ public class ParameterService {
 
         String validatedUnit = validateFields(
                 id,
+                existing.unit(),
                 request.kind(),
                 request.dataType(),
                 request.unit(),
@@ -161,6 +164,7 @@ public class ParameterService {
 
     private String validateFields(
             UUID existingParameterId,
+            String existingUnit,
             ParameterKind kind,
             ParameterDataType dataType,
             String rawUnit,
@@ -168,10 +172,14 @@ public class ParameterService {
             Boolean expectedBool,
             UUID expectedOptionId) {
         String normalizedUnit = MasterDataQuerySupport.normalize(rawUnit);
+        String requestedUnit = normalizedUnit.isEmpty() ? null : normalizedUnit;
         String validatedUnit = null;
         if (dataType == ParameterDataType.NUMERIC) {
-            validatedUnit = unitValidationService.validateOptionalActiveUnitCode(normalizedUnit);
-        } else if (!normalizedUnit.isEmpty()) {
+            boolean unitUnchanged = existingParameterId != null && Objects.equals(existingUnit, requestedUnit);
+            validatedUnit = unitUnchanged
+                    ? requestedUnit
+                    : unitValidationService.validateOptionalActiveUnitCode(normalizedUnit);
+        } else if (requestedUnit != null) {
             throw MasterDataErrors.businessRule("Unit is only allowed for NUMERIC parameters");
         }
 

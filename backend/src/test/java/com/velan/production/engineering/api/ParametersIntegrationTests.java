@@ -2,6 +2,7 @@ package com.velan.production.engineering.api;
 
 import com.velan.production.engineering.internal.application.ParameterOptionService;
 import com.velan.production.engineering.internal.application.ParameterService;
+import com.velan.production.engineering.internal.application.UnitService;
 import com.velan.production.engineering.internal.application.UnitValidationService;
 import com.velan.production.engineering.internal.domain.ParameterDataType;
 import com.velan.production.engineering.internal.domain.ParameterKind;
@@ -65,6 +66,7 @@ class ParametersIntegrationTests {
                 AuditService auditService = auditCtx.getBean(AuditService.class);
 
                 JdbcUnitRepository unitRepo = new JdbcUnitRepository(jdbcProvider);
+                UnitService unitService = new UnitService(unitRepo, auditService, clockProvider);
                 UnitValidationService unitValidation = new UnitValidationService(unitRepo);
                 JdbcParameterRepository paramRepo = new JdbcParameterRepository(jdbcProvider);
                 JdbcParameterOptionRepository optRepo = new JdbcParameterOptionRepository(jdbcProvider);
@@ -151,7 +153,24 @@ class ParametersIntegrationTests {
                 assertEquals(1, filtered.totalElements());
                 assertEquals(finish.id(), filtered.items().getFirst().id());
 
-                // 6. Audit rows written
+                // 6. C9 regression: deactivating unit 'mm' allows unrelated name update on 'od',
+                //    but changing unit to another inactive unit ('bar') fails 422
+                UUID mmId = jdbc.queryForObject("SELECT id FROM units WHERE code = 'mm'", UUID.class);
+                UUID barId = jdbc.queryForObject("SELECT id FROM units WHERE code = 'bar'", UUID.class);
+                tx.execute(s -> unitService.updateStatus(mmId, false, "Deactivate mm"));
+                tx.execute(s -> unitService.updateStatus(barId, false, "Deactivate bar"));
+
+                ParameterResponse renamedWithInactiveUnit = tx.execute(s -> paramService.update(od.id(),
+                        new ParameterUpdateRequest("Outer Diameter Renamed", ParameterKind.DYNAMIC,
+                                ParameterDataType.NUMERIC, "mm", null, null, null)));
+                assertEquals("Outer Diameter Renamed", renamedWithInactiveUnit.name());
+                assertEquals("mm", renamedWithInactiveUnit.unit());
+
+                assertThrows(BusinessRuleException.class, () -> paramService.update(od.id(),
+                        new ParameterUpdateRequest("Outer Diameter Renamed", ParameterKind.DYNAMIC,
+                                ParameterDataType.NUMERIC, "bar", null, null, null)));
+
+                // 7. Audit rows written
                 Integer paramAudits = jdbc.queryForObject(
                         "SELECT COUNT(*) FROM audit_logs WHERE entity_type = 'PARAMETER' AND entity_id = ?",
                         Integer.class, finish.id().toString());
