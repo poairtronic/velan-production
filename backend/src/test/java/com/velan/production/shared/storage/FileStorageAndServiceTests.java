@@ -87,28 +87,30 @@ class FileStorageAndServiceTests {
 
     @Test
     void dbUploadDownloadAndDeleteWork() throws Exception {
-        var cfg = DatabaseTestSupport.requireDatabaseUrl();
-        JdbcTemplate jdbc = DatabaseTestSupport.openJdbcTemplate(cfg);
-        FileMetadataRepository repo = new FileMetadataRepository(new org.springframework.beans.factory.ObjectProvider<>() {
-            @Override public JdbcTemplate getObject() { return jdbc; }
-            @Override public JdbcTemplate getIfAvailable() { return jdbc; }
-            @Override public JdbcTemplate getIfUnique() { return jdbc; }
+        var cfg = DatabaseTestSupport.requireDirectOrPooledUrl();
+        DatabaseTestSupport.withMigratedSchema(cfg, "velan_files_test", (conn, schema) -> {
+            JdbcTemplate jdbc = new JdbcTemplate(DatabaseTestSupport.getSharedDataSource(cfg, schema));
+            FileMetadataRepository repo = new FileMetadataRepository(new org.springframework.beans.factory.ObjectProvider<>() {
+                @Override public JdbcTemplate getObject() { return jdbc; }
+                @Override public JdbcTemplate getIfAvailable() { return jdbc; }
+                @Override public JdbcTemplate getIfUnique() { return jdbc; }
+            });
+            InMemoryFileStorage storage = new InMemoryFileStorage();
+            FileService service = new FileService(storage, repo);
+
+            var rec = service.upload(FileCategory.DRAWING_DOCUMENT, null, "dir/../blueprint.PDF",
+                    "application/pdf", new ByteArrayInputStream(PDF_BYTES));
+            assertTrue(rec.storageKey().startsWith("common/drawing_document/"));
+            assertFalse(rec.storageKey().contains("blueprint"));
+            assertEquals("blueprint.PDF", rec.fileName());
+            assertTrue(storage.exists(rec.storageKey()));
+
+            var dl = service.download(rec.id());
+            assertArrayEquals(PDF_BYTES, dl.stream().readAllBytes());
+
+            service.delete(rec.id());
+            assertFalse(storage.exists(rec.storageKey()));
+            assertTrue(repo.findById(rec.id()).isEmpty());
         });
-        InMemoryFileStorage storage = new InMemoryFileStorage();
-        FileService service = new FileService(storage, repo);
-
-        var rec = service.upload(FileCategory.DRAWING_DOCUMENT, null, "dir/../blueprint.PDF",
-                "application/pdf", new ByteArrayInputStream(PDF_BYTES));
-        assertTrue(rec.storageKey().startsWith("common/drawing_document/"));
-        assertFalse(rec.storageKey().contains("blueprint"));
-        assertEquals("blueprint.PDF", rec.fileName());
-        assertTrue(storage.exists(rec.storageKey()));
-
-        var dl = service.download(rec.id());
-        assertArrayEquals(PDF_BYTES, dl.stream().readAllBytes());
-
-        service.delete(rec.id());
-        assertFalse(storage.exists(rec.storageKey()));
-        assertTrue(repo.findById(rec.id()).isEmpty());
     }
 }

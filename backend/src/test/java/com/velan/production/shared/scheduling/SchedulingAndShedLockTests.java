@@ -31,34 +31,36 @@ class SchedulingAndShedLockTests {
     }
 
     @Test
-    void shedLockAllowsOnlyOneExecutionAcrossCompetingCallers() {
-        var dbCfg = DatabaseTestSupport.requireDatabaseUrl();
-        JdbcTemplate jdbc = DatabaseTestSupport.openJdbcTemplate(dbCfg);
-        LockProvider provider = new JdbcTemplateLockProvider(
-                JdbcTemplateLockProvider.Configuration.builder()
-                        .withJdbcTemplate(jdbc)
-                        .withTableName("shedlock")
-                        .usingDbTime()
-                        .build()
-        );
+    void shedLockAllowsOnlyOneExecutionAcrossCompetingCallers() throws Exception {
+        var dbCfg = DatabaseTestSupport.requireDirectOrPooledUrl();
+        DatabaseTestSupport.withMigratedSchema(dbCfg, "velan_shedlock_test", (conn, schema) -> {
+            JdbcTemplate jdbc = new JdbcTemplate(DatabaseTestSupport.getSharedDataSource(dbCfg, schema));
+            LockProvider provider = new JdbcTemplateLockProvider(
+                    JdbcTemplateLockProvider.Configuration.builder()
+                            .withJdbcTemplate(jdbc)
+                            .withTableName("shedlock")
+                            .usingDbTime()
+                            .build()
+            );
 
-        String lockName = "test-lock-" + UUID.randomUUID();
-        LockConfiguration cfg = new LockConfiguration(
-                Instant.now(), lockName, Duration.ofMinutes(5), Duration.ofMinutes(1));
-        AtomicInteger runs = new AtomicInteger(0);
-        try {
-            provider.lock(cfg).ifPresent(lock -> {
-                try {
-                    runs.incrementAndGet();
-                    // Competing caller while lock is held
-                    assertFalse(provider.lock(cfg).isPresent());
-                } finally {
-                    lock.unlock();
-                }
-            });
-            assertEquals(1, runs.get());
-        } finally {
-            jdbc.update("DELETE FROM shedlock WHERE name = ?", lockName);
-        }
+            String lockName = "test-lock-" + UUID.randomUUID();
+            LockConfiguration cfg = new LockConfiguration(
+                    Instant.now(), lockName, Duration.ofMinutes(5), Duration.ofMinutes(1));
+            AtomicInteger runs = new AtomicInteger(0);
+            try {
+                provider.lock(cfg).ifPresent(lock -> {
+                    try {
+                        runs.incrementAndGet();
+                        // Competing caller while lock is held
+                        assertFalse(provider.lock(cfg).isPresent());
+                    } finally {
+                        lock.unlock();
+                    }
+                });
+                assertEquals(1, runs.get());
+            } finally {
+                jdbc.update("DELETE FROM shedlock WHERE name = ?", lockName);
+            }
+        });
     }
 }

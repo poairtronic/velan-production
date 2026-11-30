@@ -62,71 +62,73 @@ class OutboxServiceTests {
     }
 
     @Test
-    void enqueuePersistsInCallerTransactionAndRollsBackCleanly() {
-        var cfg = DatabaseTestSupport.requireDatabaseUrl();
-        javax.sql.DataSource ds = DatabaseTestSupport.openDataSource(cfg);
-        JdbcTemplate jdbc = new JdbcTemplate(ds);
-        DataSourceTransactionManager txManager = new DataSourceTransactionManager(ds);
-        TransactionTemplate tx = new TransactionTemplate(txManager);
+    void enqueuePersistsInCallerTransactionAndRollsBackCleanly() throws Exception {
+        var cfg = DatabaseTestSupport.requireDirectOrPooledUrl();
+        DatabaseTestSupport.withMigratedSchema(cfg, "velan_outbox_test", (conn, schema) -> {
+            javax.sql.DataSource ds = DatabaseTestSupport.getSharedDataSource(cfg, schema);
+            JdbcTemplate jdbc = new JdbcTemplate(ds);
+            DataSourceTransactionManager txManager = new DataSourceTransactionManager(ds);
+            TransactionTemplate tx = new TransactionTemplate(txManager);
 
-        OutboxEventStore jdbcStore = (id, aggType, aggId, eventType, payloadJson, status, now, scId) -> jdbc.update("""
-                INSERT INTO outbox_events
-                    (id, aggregate_type, aggregate_id, event_type, payload, status, attempts, next_retry_at, created_at, sc_id)
-                VALUES (?, ?, ?, ?, ?::jsonb, ?, 0, ?, ?, ?)
-                """,
-                id, aggType, aggId, eventType, payloadJson, status.name(),
-                java.sql.Timestamp.from(now), java.sql.Timestamp.from(now), scId);
+            OutboxEventStore jdbcStore = (id, aggType, aggId, eventType, payloadJson, status, now, scId) -> jdbc.update("""
+                    INSERT INTO outbox_events
+                        (id, aggregate_type, aggregate_id, event_type, payload, status, attempts, next_retry_at, created_at, sc_id)
+                    VALUES (?, ?, ?, ?, ?::jsonb, ?, 0, ?, ?, ?)
+                    """,
+                    id, aggType, aggId, eventType, payloadJson, status.name(),
+                    java.sql.Timestamp.from(now), java.sql.Timestamp.from(now), scId);
 
-        OutboxService service = new OutboxService(
-                jdbcStore,
-                new ObjectMapper(),
-                providerOf(new AuditProperties(null)),
-                providerOf(Clock.systemUTC()));
+            OutboxService service = new OutboxService(
+                    jdbcStore,
+                    new ObjectMapper(),
+                    providerOf(new AuditProperties(null)),
+                    providerOf(Clock.systemUTC()));
 
-        String committedAggId = "outbox-ok-" + UUID.randomUUID();
-        String rolledBackAggId = "outbox-rb-" + UUID.randomUUID();
-        UUID scId = UUID.randomUUID();
+            String committedAggId = "outbox-ok-" + UUID.randomUUID();
+            String rolledBackAggId = "outbox-rb-" + UUID.randomUUID();
+            UUID scId = UUID.randomUUID();
 
-        try {
-            UUID eventId = tx.execute(status -> service.enqueue(
-                    OutboxEventType.ECR_EXCEPTION_RAISED,
-                    "QC_EXCEPTION",
-                    committedAggId,
-                    scId,
-                    Map.of("productionRef", committedAggId, "secret", "do-not-store", "reason", "failed")));
-
-            Map<String, Object> row = jdbc.queryForMap(
-                    "SELECT id, aggregate_type, aggregate_id, event_type, payload::text AS payload, status, attempts, sc_id FROM outbox_events WHERE id = ?",
-                    eventId);
-            assertEquals("QC_EXCEPTION", row.get("aggregate_type"));
-            assertEquals(committedAggId, row.get("aggregate_id"));
-            assertEquals("ECR_EXCEPTION_RAISED", row.get("event_type"));
-            assertEquals("PENDING", row.get("status"));
-            assertEquals(0, ((Number) row.get("attempts")).intValue());
-            assertEquals(scId, row.get("sc_id"));
-            String payloadText = (String) row.get("payload");
-            assertTrue(payloadText.contains("failed"));
-            assertFalse(payloadText.contains("do-not-store"));
-
-            // Rollback removes event
-            tx.executeWithoutResult(status -> {
-                service.enqueue(
+            try {
+                UUID eventId = tx.execute(status -> service.enqueue(
                         OutboxEventType.ECR_EXCEPTION_RAISED,
                         "QC_EXCEPTION",
-                        rolledBackAggId,
+                        committedAggId,
                         scId,
-                        Map.of("reason", "rolled back"));
-                status.setRollbackOnly();
-            });
+                        Map.of("productionRef", committedAggId, "secret", "do-not-store", "reason", "failed")));
 
-            Integer count = jdbc.queryForObject(
-                    "SELECT COUNT(*) FROM outbox_events WHERE aggregate_id = ?",
-                    Integer.class,
-                    rolledBackAggId);
-            assertEquals(0, count);
-        } finally {
-            jdbc.update("DELETE FROM outbox_events WHERE aggregate_id IN (?, ?)", committedAggId, rolledBackAggId);
-        }
+                Map<String, Object> row = jdbc.queryForMap(
+                        "SELECT id, aggregate_type, aggregate_id, event_type, payload::text AS payload, status, attempts, sc_id FROM outbox_events WHERE id = ?",
+                        eventId);
+                assertEquals("QC_EXCEPTION", row.get("aggregate_type"));
+                assertEquals(committedAggId, row.get("aggregate_id"));
+                assertEquals("ECR_EXCEPTION_RAISED", row.get("event_type"));
+                assertEquals("PENDING", row.get("status"));
+                assertEquals(0, ((Number) row.get("attempts")).intValue());
+                assertEquals(scId, row.get("sc_id"));
+                String payloadText = (String) row.get("payload");
+                assertTrue(payloadText.contains("failed"));
+                assertFalse(payloadText.contains("do-not-store"));
+
+                // Rollback removes event
+                tx.executeWithoutResult(status -> {
+                    service.enqueue(
+                            OutboxEventType.ECR_EXCEPTION_RAISED,
+                            "QC_EXCEPTION",
+                            rolledBackAggId,
+                            scId,
+                            Map.of("reason", "rolled back"));
+                    status.setRollbackOnly();
+                });
+
+                Integer count = jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM outbox_events WHERE aggregate_id = ?",
+                        Integer.class,
+                        rolledBackAggId);
+                assertEquals(0, count);
+            } finally {
+                jdbc.update("DELETE FROM outbox_events WHERE aggregate_id IN (?, ?)", committedAggId, rolledBackAggId);
+            }
+        });
     }
 
     private static <T> ObjectProvider<T> providerOf(T instance) {
