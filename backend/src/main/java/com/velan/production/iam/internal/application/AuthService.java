@@ -288,7 +288,7 @@ public class AuthService {
     @Transactional
     public AuthTokenResponse changePassword(UUID userId, String currentPassword, String newPassword) {
         AuthUserRecord user = authRepository.findById(userId)
-                .filter(AuthUserRecord::active)
+                .filter(u -> u.active())
                 .orElseThrow(() -> new UnauthorizedException(ErrorCode.ERR_UNAUTHORIZED, "Authentication required"));
 
         if (isOver72Bytes(currentPassword) || !passwordEncoder.matches(currentPassword, user.passwordHash())) {
@@ -348,7 +348,7 @@ public class AuthService {
     @Transactional(readOnly = true)
     public MeResponse me(UUID userId) {
         AuthUserRecord user = authRepository.findById(userId)
-                .filter(AuthUserRecord::active)
+                .filter(u -> u.active())
                 .orElseThrow(() -> new UnauthorizedException(ErrorCode.ERR_UNAUTHORIZED, "Authentication required"));
 
         List<String> roles = authRepository.findRoleNames(userId);

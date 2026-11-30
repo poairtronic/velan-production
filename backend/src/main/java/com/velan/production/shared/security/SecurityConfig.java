@@ -85,10 +85,10 @@ public class SecurityConfig {
             AuditService auditService) throws Exception {
 
         boolean isLocal = environment.acceptsProfiles(Profiles.of("local"));
-        LoginRateLimitFilter loginRateLimitFilter =
-                new LoginRateLimitFilter(securityProperties, objectMapper, utcClockProvider);
-        PasswordChangeGateFilter passwordChangeGateFilter =
-                new PasswordChangeGateFilter(objectMapper, utcClockProvider);
+        LoginRateLimitFilter loginRateLimitFilter = new LoginRateLimitFilter(securityProperties, objectMapper,
+                utcClockProvider);
+        PasswordChangeGateFilter passwordChangeGateFilter = new PasswordChangeGateFilter(objectMapper,
+                utcClockProvider);
 
         http
                 .csrf(csrf -> csrf.disable())
@@ -146,8 +146,8 @@ public class SecurityConfig {
 
     @Bean
     public AuthenticationEntryPoint authenticationEntryPoint(ObjectMapper objectMapper) {
-        return (request, response, authException) ->
-                writeError(response, objectMapper, HttpStatus.UNAUTHORIZED, ErrorCode.ERR_UNAUTHORIZED, "Authentication required");
+        return (request, response, authException) -> writeError(response, objectMapper, HttpStatus.UNAUTHORIZED,
+                ErrorCode.ERR_UNAUTHORIZED, "Authentication required");
     }
 
     @Bean

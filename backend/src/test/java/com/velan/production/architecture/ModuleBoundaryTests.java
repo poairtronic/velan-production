@@ -80,7 +80,7 @@ class ModuleBoundaryTests {
                             throw new RuntimeException(e);
                         }
                     })
-                    .map(Path::toString)
+                    .map(p -> p.toString())
                     .toList();
         }
         assertTrue(violations.isEmpty(),

@@ -82,7 +82,7 @@ class EnumToDatabaseTests {
                 Set<String> dbValues = readAllowedValues(conn, schema, m.table(), m.column());
                 assertFalse(dbValues.isEmpty(), "No CHECK IN values found for " + m.table() + "." + m.column());
                 Set<String> enumValues = Arrays.stream(m.enumClass().getEnumConstants())
-                        .map(Enum::name)
+                        .map(e -> e.name())
                         .collect(Collectors.toSet());
                 assertEquals(dbValues, enumValues,
                         "Mismatch for " + m.table() + "." + m.column() + " vs " + m.enumClass().getSimpleName());

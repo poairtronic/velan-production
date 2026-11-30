@@ -102,7 +102,7 @@ public class BootstrapAdminRunner implements ApplicationRunner {
         List<ErrorResponse.FieldErrorItem> violations = passwordPolicy.validate(
                 properties.password(), login, employeeId, null);
         if (!violations.isEmpty()) {
-            List<String> codes = violations.stream().map(ErrorResponse.FieldErrorItem::code).toList();
+            List<String> codes = violations.stream().map(v -> v.code()).toList();
             log.warn("Bootstrap admin skipped; password policy violations: {}", codes);
             return;
         }

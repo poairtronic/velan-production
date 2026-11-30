@@ -75,6 +75,6 @@ class PasswordPolicyTests {
     }
 
     private static List<String> codes(List<ErrorResponse.FieldErrorItem> items) {
-        return items.stream().map(ErrorResponse.FieldErrorItem::code).toList();
+        return items.stream().map(v -> v.code()).toList();
     }
 }
