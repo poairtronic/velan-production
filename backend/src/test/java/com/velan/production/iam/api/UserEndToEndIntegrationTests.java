@@ -10,6 +10,7 @@ import com.velan.production.iam.internal.infrastructure.BootstrapAdminRunner;
 import com.velan.production.iam.internal.infrastructure.JdbcAuthRepository;
 import com.velan.production.iam.internal.infrastructure.JdbcDepartmentRepository;
 import com.velan.production.iam.internal.infrastructure.JdbcSectionRepository;
+import com.velan.production.iam.internal.infrastructure.JdbcUserAccessRepository;
 import com.velan.production.iam.internal.infrastructure.JdbcUserRepository;
 import com.velan.production.shared.audit.AuditProperties;
 import com.velan.production.shared.audit.AuditService;
@@ -125,6 +126,7 @@ class UserEndToEndIntegrationTests {
                         SectionService.class,
                         SectionController.class,
                         JdbcUserRepository.class,
+                        JdbcUserAccessRepository.class,
                         UserManagementService.class,
                         UserController.class);
                 ClassPathBeanDefinitionScanner scanner = new ClassPathBeanDefinitionScanner(ctx);

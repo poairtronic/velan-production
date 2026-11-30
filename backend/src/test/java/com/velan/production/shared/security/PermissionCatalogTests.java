@@ -1,0 +1,76 @@
+package com.velan.production.shared.security;
+
+import com.velan.production.shared.persistence.DatabaseTestSupport;
+import com.velan.production.shared.security.domain.AppModule;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class PermissionCatalogTests {
+
+    private static final Pattern PRE_AUTHORIZE_PERM = Pattern.compile("@permissions\\.has\\('([A-Z0-9_]+)'\\)");
+
+    @Test
+    void everyPermissionInCatalogHasUniqueCodeAndModule() {
+        assertEquals(32, PermissionCatalog.ALL.size());
+        assertEquals(14, AppModule.values().length);
+
+        Set<String> seen = new HashSet<>();
+        for (PermissionCatalog.PermissionDefinition def : PermissionCatalog.ALL) {
+            assertNotNull(def.module(), "Null module for " + def.code());
+            assertTrue(seen.add(def.code()), "Duplicate permission in catalog: " + def.code());
+        }
+    }
+
+    @Test
+    void everyPreAuthorizePermissionInSourceExistsInCatalog() throws IOException {
+        Path root = Path.of("src/main/java/com/velan/production");
+        Set<String> referenced = new HashSet<>();
+        try (Stream<Path> walk = Files.walk(root)) {
+            walk.filter(Files::isRegularFile)
+                    .filter(p -> p.toString().endsWith(".java"))
+                    .forEach(p -> {
+                        try {
+                            String content = Files.readString(p);
+                            Matcher m = PRE_AUTHORIZE_PERM.matcher(content);
+                            while (m.find()) {
+                                referenced.add(m.group(1));
+                            }
+                        } catch (IOException e) {
+                            throw new RuntimeException(e);
+                        }
+                    });
+        }
+        assertTrue(!referenced.isEmpty());
+        for (String perm : referenced) {
+            assertTrue(PermissionCatalog.findPermission(perm).isPresent(),
+                    "Unmapped @PreAuthorize permission: " + perm);
+        }
+    }
+
+    @Test
+    void everySeededPermissionInV014MatchesCatalogExactly() throws Exception {
+        var cfg = DatabaseTestSupport.requireDirectOrPooledUrl();
+        DatabaseTestSupport.withMigratedSchema(cfg, "velan_perm_catalog", (conn, schema) -> {
+            JdbcTemplate jdbc = new JdbcTemplate(DatabaseTestSupport.getSharedDataSource(cfg, schema));
+            List<String> dbPerms = jdbc.queryForList(
+                    "SELECT DISTINCT permission FROM role_permissions ORDER BY permission",
+                    String.class);
+            Set<String> dbSet = Set.copyOf(dbPerms);
+            assertEquals(PermissionCatalog.allCodes(), dbSet,
+                    "role_permissions in DB and PermissionCatalog must match 1:1");
+        });
+    }
+}

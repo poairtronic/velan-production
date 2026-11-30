@@ -13,7 +13,9 @@ import com.velan.production.iam.internal.domain.DepartmentRecord;
 import com.velan.production.iam.internal.domain.DepartmentRepository;
 import com.velan.production.iam.internal.domain.SectionRecord;
 import com.velan.production.iam.internal.domain.SectionRepository;
+import com.velan.production.iam.internal.domain.UserAccessRepository;
 import com.velan.production.iam.internal.domain.UserDetailRecord;
+import com.velan.production.iam.internal.domain.UserOverrideRecord;
 import com.velan.production.iam.internal.domain.UserRepository;
 import com.velan.production.iam.internal.domain.UserSummaryRecord;
 import com.velan.production.shared.audit.AuditAction;
@@ -61,6 +63,7 @@ public class UserManagementService {
     private final DepartmentRepository departmentRepository;
     private final SectionRepository sectionRepository;
     private final AuthRepository authRepository;
+    private final UserAccessRepository userAccessRepository;
     private final PasswordPolicy passwordPolicy;
     private final PasswordEncoder passwordEncoder;
     private final AuditService auditService;
@@ -72,6 +75,7 @@ public class UserManagementService {
             DepartmentRepository departmentRepository,
             SectionRepository sectionRepository,
             AuthRepository authRepository,
+            UserAccessRepository userAccessRepository,
             PasswordPolicy passwordPolicy,
             PasswordEncoder passwordEncoder,
             AuditService auditService,
@@ -80,6 +84,7 @@ public class UserManagementService {
         this.departmentRepository = departmentRepository;
         this.sectionRepository = sectionRepository;
         this.authRepository = authRepository;
+        this.userAccessRepository = userAccessRepository;
         this.passwordPolicy = passwordPolicy;
         this.passwordEncoder = passwordEncoder;
         this.auditService = auditService;
@@ -345,6 +350,28 @@ public class UserManagementService {
                     Map.of("sectionIds", oldSectionIds),
                     Map.of("sectionIds", List.of()),
                     "Cleared sections on role change to " + targetRole));
+        }
+
+        List<UserOverrideRecord> existingOverrides = userAccessRepository.findOverridesByUserId(id);
+        if (!existingOverrides.isEmpty()) {
+            userAccessRepository.deleteAllOverrides(id);
+            List<Map<String, Object>> clearedRows = existingOverrides.stream()
+                    .map(o -> {
+                        Map<String, Object> item = new LinkedHashMap<>();
+                        item.put("permission", o.permission());
+                        item.put("effect", o.effect().name());
+                        item.put("reason", o.reason());
+                        return item;
+                    })
+                    .toList();
+            auditService.record(AuditEvent.of(
+                    AuditAction.PERMISSION_OVERRIDE,
+                    ENTITY_TYPE,
+                    id.toString(),
+                    null,
+                    Map.of("clearedOverrides", clearedRows),
+                    Map.of("clearedOverrides", List.of()),
+                    "Cleared overrides on role change to " + targetRole));
         }
 
         UserDetailRecord updated = userRepository.findDetailById(id)

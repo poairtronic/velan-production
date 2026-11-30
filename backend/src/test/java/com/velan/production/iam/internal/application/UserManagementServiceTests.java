@@ -8,9 +8,12 @@ import com.velan.production.iam.api.UserDetailResponse;
 import com.velan.production.iam.internal.domain.AuthRepository;
 import com.velan.production.iam.internal.domain.DepartmentRecord;
 import com.velan.production.iam.internal.domain.DepartmentRepository;
+import com.velan.production.iam.internal.domain.PermissionEffect;
 import com.velan.production.iam.internal.domain.SectionRecord;
 import com.velan.production.iam.internal.domain.SectionRepository;
+import com.velan.production.iam.internal.domain.UserAccessRepository;
 import com.velan.production.iam.internal.domain.UserDetailRecord;
+import com.velan.production.iam.internal.domain.UserOverrideRecord;
 import com.velan.production.iam.internal.domain.UserRepository;
 import com.velan.production.shared.audit.AuditAction;
 import com.velan.production.shared.audit.AuditEvent;
@@ -60,6 +63,8 @@ class UserManagementServiceTests {
     @Mock
     private AuthRepository authRepository;
     @Mock
+    private UserAccessRepository userAccessRepository;
+    @Mock
     private PasswordEncoder passwordEncoder;
     @Mock
     private AuditService auditService;
@@ -74,7 +79,7 @@ class UserManagementServiceTests {
         when(clockProvider.getIfAvailable(any())).thenReturn(Clock.fixed(NOW, ZoneOffset.UTC));
         service = new UserManagementService(
                 userRepository, departmentRepository, sectionRepository, authRepository,
-                passwordPolicy, passwordEncoder, auditService, clockProvider);
+                userAccessRepository, passwordPolicy, passwordEncoder, auditService, clockProvider);
     }
 
     @Test
@@ -225,13 +230,17 @@ class UserManagementServiceTests {
                 .thenReturn(Optional.of(sampleDetail(userId, "op1", "E-1", deptId, "OPERATOR", true, List.of(secId))))
                 .thenReturn(Optional.of(sampleDetail(userId, "op1", "E-1", deptId, "PM", true, List.of())));
         when(userRepository.findRoleIdByName("PM")).thenReturn(Optional.of(pmRoleId));
+        when(userAccessRepository.findOverridesByUserId(userId)).thenReturn(List.of(
+                new UserOverrideRecord(UUID.randomUUID(), userId, "REPORTS_VIEW",
+                        PermissionEffect.DENY, "restricted", actorId, NOW)));
 
         UserDetailResponse res = service.updateRole(userId, "PM", "promoted", actorId);
         assertEquals("PM", res.role());
         assertTrue(res.sections().isEmpty());
         verify(authRepository).revokeAllUserTokens(userId, NOW);
         verify(userRepository).replaceUserSections(userId, List.of(), NOW);
-        verify(auditService, times(2)).record(any());
+        verify(userAccessRepository).deleteAllOverrides(userId);
+        verify(auditService, times(3)).record(any());
 
         UUID adminId = UUID.randomUUID();
         when(userRepository.findDetailById(adminId))
