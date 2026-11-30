@@ -34,7 +34,7 @@
 | 9 | Authentication | Individual login, password policy, JWT/refresh rotation, lockout, `V018`. | C Security and master data | DONE | 8 | `docs/phase-9/`, `V018` (`e39bdc3`..`805adb0`) | `15_Application_Master_Plan.md:91` |
 | 10 | Users and employees management | Manage departments, sections, users, roles, and per-user module access. | C Security and master data | DONE | 9 | `docs/phase-10/` (`77dfe87`..`5372233`, gate `b395230`) | `15_Application_Master_Plan.md:92` |
 | 11 | RBAC | Six fixed roles (`ADMIN`, `PM`, `DESIGNER`, `OPERATOR`, `QC`, `MANAGEMENT`) and per-user overrides. | C Security and master data | MERGED | 10 | Merged into Phase 10 (`V014`, `10.4a`/`10.4b` `3aa4140`, `10.5` `b395230`) | `15_Application_Master_Plan.md:93` |
-| 12 | Master data | Departments, operations, machines, units, reasons (`departments`/`sections` done in 10.2). | C Security and master data | NOT STARTED | 10 | Partial (`departments`/`sections` in 10.2 `cd22550`); remainder pending Po decision | `15_Application_Master_Plan.md:94` |
+| 12 | Master data | Departments, operations, machines, units (`departments`/`sections` done in 10.2). | C Security and master data | NOT STARTED | 10 | Partial (`departments`/`sections` in 10.2 `cd22550`); remainder in progress (Phase 12) | `15_Application_Master_Plan.md:94` |
 | 13 | RM read connector | Polling, service account, JWT, and RM endpoint mapping verification. | D Integration adapter | NOT STARTED | 8, 12 | Ports/stubs in 8.9 (`11d5cfe`) | `15_Application_Master_Plan.md:97` |
 | 14 | ECR sender | HTTP intake client, secret header, and payload formatting. | D Integration adapter | NOT STARTED | 8 | Ports/outbox in 8.9 (`11d5cfe`) | `15_Application_Master_Plan.md:98` |
 | 15 | Process templates and operation sequences | Reusable process templates and ordered operation sequences. | E Production core | NOT STARTED | 12 | — | `15_Application_Master_Plan.md:101` |
@@ -80,7 +80,7 @@
 ## 3. Reconciliation & Drifts (Phases 1–10 vs Roadmap)
 
 1. **Phase 11 (`RBAC`) merged into Phase 10:** Role seeding (`V014`), 6 fixed roles, `PermissionCatalog`, `RoleController`, and `UserAccessController` (per-user module access) were delivered in Phase 10 (`10.4b` `3aa4140`, `10.5` `b395230`). Phase 11 is marked `MERGED`.
-2. **Part of Phase 12 (`Master data`) delivered in Phase 10.2:** `departments` and `sections` CRUD/cache/audit were built in Phase 10.2 (`cd22550`). The remaining items (`operations`, `machines`, `units`, `reasons`, plus `parameters`, `checklists`, `products`, `vendors`) are not yet built.
+2. **Part of Phase 12 (`Master data`) delivered in Phase 10.2:** `departments` and `sections` CRUD/cache/audit were built in Phase 10.2 (`cd22550`). The remaining items (`operations`, `machines`, `units`, plus `parameters`, `checklists`, `vendors`) are being built in Phase 12 (`reasons` removed per Po decision).
 3. **Carry-over doc vs Roadmap numbering:** `docs/phase-10/10.5-carry-over.md` and `docs/phase-11/11.0-phase-definition.md` target `TEMPLATE_MANAGE` and `MASTER_DATA_MANAGE` (Roadmap Phase 12 + Phase 15) for the next build slot, which requires Po's confirmation (see `11.0-phase-definition.md` Q1).
 4. **Java version drift in Phase 4:** `15_Application_Master_Plan.md:84` says `Java 21`, whereas actual implementation (`SKILLS.md:62`, `backend/pom.xml`) uses **Java 25 LTS**.
 5. **Early foundation delivered in Phase 8:** `Phase 8.9` (`11d5cfe`) already created integration ports/outbox stubs (supporting Phases 13–14), `Phase 8.8` (`c0371fb`) created file storage ports/adapters (supporting Phase 20), and `Phase 8.10` (`a85dda8`) created GitHub Actions CI/CD and `render.yaml` (supporting Phase 49).
@@ -100,3 +100,4 @@
 | Date | Change | Reason | Decided By |
 |---|---|---|---|
 | 2026-11-30 | Created `docs/MASTER_PHASE_LIST.md` with all 51 phases from `15_Application_Master_Plan.md`; marked Phases 1–10 `DONE`, Phase 11 `MERGED` into Phase 10, Phases 12–51 `NOT STARTED`. | Establish single living source of truth for roadmap tracking after Phase 10 completion. | Po |
+| 2026-11-30 | Removed `reasons` from Phase 12 scope in `MASTER_PHASE_LIST.md` and `15_Application_Master_Plan.md` (IDs unchanged). | Align roadmap with Phase 12.1 alignment review (no `reasons` master table; reasons are inline fields). | Po |

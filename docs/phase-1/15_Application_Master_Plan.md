@@ -91,7 +91,7 @@ Quantities are strictly derived from piece records, never edited by hand. (BR-06
 - **Phase 9:** Authentication (individual login, password policies, JWT/session).
 - **Phase 10:** Users and employees management.
 - **Phase 11:** RBAC (six primary roles: Admin, PM, Designer, Operator, QC, Management).
-- **Phase 12:** Master data (departments, operations, machines, units, reasons).
+- **Phase 12:** Master data (departments, operations, machines, units).
 
 ### D Integration adapter
 - **Phase 13:** RM read connector (polling, service account, JWT, endpoint mapping verification).

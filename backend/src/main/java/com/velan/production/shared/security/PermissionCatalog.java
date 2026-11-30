@@ -9,7 +9,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * Canonical code-first catalog of all 32 V014 permissions grouped into 14 modules.
+ * Canonical code-first catalog of all 34 seeded permissions grouped into 14 modules.
  * Each permission belongs to exactly one module.
  */
 public final class PermissionCatalog {
@@ -26,6 +26,8 @@ public final class PermissionCatalog {
 
             new PermissionDefinition("TEMPLATE_VIEW", AppModule.ENGINEERING_MASTER, "View reusable process templates"),
             new PermissionDefinition("FLOW_SELECT", AppModule.ENGINEERING_MASTER, "Select process flow per product"),
+            new PermissionDefinition("MASTER_DATA_VIEW", AppModule.ENGINEERING_MASTER, "Read master data (units, parameters, checklists, operations, machines, vendors)"),
+            new PermissionDefinition("MASTER_DATA_MANAGE", AppModule.ENGINEERING_MASTER, "Create, update, and deactivate master data"),
 
             new PermissionDefinition("DRAWING_UPLOAD", AppModule.DRAWINGS_TOLERANCE, "Upload drawings and tolerance sheets"),
             new PermissionDefinition("DRAWING_REVIEW", AppModule.DRAWINGS_TOLERANCE, "Review uploaded drawings"),
