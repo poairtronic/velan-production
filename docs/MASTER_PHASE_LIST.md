@@ -2,7 +2,7 @@
 
 **Purpose:** Single source of truth for the Velan Production development roadmap. Phases may be added, merged, or removed over time under the governance rules below.  
 **Last Updated:** 2026-11-30  
-**Totals:** **51** roadmap phases (**50** active: **10** `DONE`, **0** `IN PROGRESS`, **40** `NOT STARTED`; **1** `MERGED`; **0** `REMOVED`; **0** `ADDED`).
+**Totals:** **51** roadmap phases (**50** active: **11** `DONE`, **0** `IN PROGRESS`, **39** `NOT STARTED`; **1** `MERGED`; **0** `REMOVED`; **0** `ADDED`).
 
 ---
 
@@ -34,7 +34,7 @@
 | 9 | Authentication | Individual login, password policy, JWT/refresh rotation, lockout, `V018`. | C Security and master data | DONE | 8 | `docs/phase-9/`, `V018` (`e39bdc3`..`805adb0`) | `15_Application_Master_Plan.md:91` |
 | 10 | Users and employees management | Manage departments, sections, users, roles, and per-user module access. | C Security and master data | DONE | 9 | `docs/phase-10/` (`77dfe87`..`5372233`, gate `b395230`) | `15_Application_Master_Plan.md:92` |
 | 11 | RBAC | Six fixed roles (`ADMIN`, `PM`, `DESIGNER`, `OPERATOR`, `QC`, `MANAGEMENT`) and per-user overrides. | C Security and master data | MERGED | 10 | Merged into Phase 10 (`V014`, `10.4a`/`10.4b` `3aa4140`, `10.5` `b395230`) | `15_Application_Master_Plan.md:93` |
-| 12 | Master data | Departments, operations, machines, units (`departments`/`sections` done in 10.2). | C Security and master data | NOT STARTED | 10 | Partial (`departments`/`sections` in 10.2 `cd22550`); remainder in progress (Phase 12) | `15_Application_Master_Plan.md:94` |
+| 12 | Master data | Departments, operations, machines, units (`departments`/`sections` done in 10.2). | C Security and master data | DONE | 10 | `docs/phase-12/`, `V019`–`V020`, `engineering`/`execution`/`vendor` APIs (`departments`/`sections` in 10.2 `cd22550`) | `15_Application_Master_Plan.md:94` |
 | 13 | RM read connector | Polling, service account, JWT, and RM endpoint mapping verification. | D Integration adapter | NOT STARTED | 8, 12 | Ports/stubs in 8.9 (`11d5cfe`) | `15_Application_Master_Plan.md:97` |
 | 14 | ECR sender | HTTP intake client, secret header, and payload formatting. | D Integration adapter | NOT STARTED | 8 | Ports/outbox in 8.9 (`11d5cfe`) | `15_Application_Master_Plan.md:98` |
 | 15 | Process templates and operation sequences | Reusable process templates and ordered operation sequences. | E Production core | NOT STARTED | 12 | — | `15_Application_Master_Plan.md:101` |
@@ -101,3 +101,5 @@
 |---|---|---|---|
 | 2026-11-30 | Created `docs/MASTER_PHASE_LIST.md` with all 51 phases from `15_Application_Master_Plan.md`; marked Phases 1–10 `DONE`, Phase 11 `MERGED` into Phase 10, Phases 12–51 `NOT STARTED`. | Establish single living source of truth for roadmap tracking after Phase 10 completion. | Po |
 | 2026-11-30 | Removed `reasons` from Phase 12 scope in `MASTER_PHASE_LIST.md` and `15_Application_Master_Plan.md` (IDs unchanged). | Align roadmap with Phase 12.1 alignment review (no `reasons` master table; reasons are inline fields). | Po |
+| 2026-11-30 | Marked Phase 12 (`Master data`) `DONE` (`12.1`–`12.7`, `V019`–`V020`). | All master-data APIs, security matrix, E2E, audit, perf, and full backend suite verified. | Po |
+| 2026-11-30 | Marked Phase 12 (`Master data`) `DONE` (`11` `DONE`, `39` `NOT STARTED`). | Completed Phases 12.1–12.7 (`V019`–`V020`, units, parameters, checklists, machines, vendors, operations, gate). | Po |

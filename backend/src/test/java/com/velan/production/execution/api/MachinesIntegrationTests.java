@@ -105,6 +105,9 @@ class MachinesIntegrationTests {
                 assertFalse(deactivated.active());
                 assertEquals(1L, deactivated.usageCount());
 
+                // 4c. Bug fix regression: cannot reactivate machine while its section is inactive (422)
+                assertThrows(BusinessRuleException.class, () -> service.updateStatus(created.id(), true, "Try reactivate"));
+
                 // 5. Paging & filters
                 PageQuery.PageResult<MachineResponse> page = service.list(0, 20, "code,asc", false, secActive, "lathe");
                 assertEquals(1, page.totalElements());

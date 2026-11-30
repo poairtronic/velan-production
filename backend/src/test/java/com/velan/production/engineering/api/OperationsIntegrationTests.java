@@ -190,6 +190,11 @@ class OperationsIntegrationTests {
                 assertFalse(deactivated.active());
                 assertEquals(1L, deactivated.usageCount());
 
+                // 6b. Bug fix regression: cannot reactivate operation while its section is inactive (422)
+                jdbc.update("UPDATE sections SET active = FALSE WHERE id = ?", secTurn);
+                assertThrows(BusinessRuleException.class, () -> opService.updateStatus(opTurn.id(), true, "Try reactivate"));
+                jdbc.update("UPDATE sections SET active = TRUE WHERE id = ?", secTurn);
+
                 // 7. Paging & filters + audit rows
                 PageQuery.PageResult<OperationResponse> page = opService.list(
                         0, 20, "code,asc", false, secTurn, OperationKind.IN_HOUSE, "turning");

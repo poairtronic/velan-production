@@ -109,6 +109,15 @@ public class MachineService {
         if (existing.active() == active) {
             return toResponse(existing);
         }
+        if (active) {
+            Boolean sectionActive = repository.findSectionActive(existing.sectionId())
+                    .orElseThrow(() -> MasterDataErrors.businessRule(
+                            "Cannot reactivate machine while its section is missing: " + existing.sectionId()));
+            if (!Boolean.TRUE.equals(sectionActive)) {
+                throw MasterDataErrors.businessRule(
+                        "Cannot reactivate machine while its section is inactive; reactivate the section first");
+            }
+        }
         Instant now = Instant.now(utcClock);
         MachineRecord updated = repository.updateActive(id, active, now);
         MasterDataAuditSupport.recordStatusChange(
