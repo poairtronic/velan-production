@@ -104,6 +104,25 @@ public final class MasterDataQuerySupport {
         return Boolean.TRUE.equals(exists);
     }
 
+    public static boolean existsByCodeIgnoreCase(JdbcTemplate jdbcTemplate, String tableName, String code, UUID excludeId) {
+        if (jdbcTemplate == null) {
+            return false;
+        }
+        if (excludeId == null) {
+            Boolean exists = jdbcTemplate.queryForObject(
+                    "SELECT EXISTS (SELECT 1 FROM " + tableName + " WHERE LOWER(code) = LOWER(?))",
+                    Boolean.class,
+                    code);
+            return Boolean.TRUE.equals(exists);
+        }
+        Boolean exists = jdbcTemplate.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM " + tableName + " WHERE LOWER(code) = LOWER(?) AND id <> ?)",
+                Boolean.class,
+                code,
+                excludeId);
+        return Boolean.TRUE.equals(exists);
+    }
+
     public static String normalize(String value) {
         return value == null ? "" : value.trim();
     }

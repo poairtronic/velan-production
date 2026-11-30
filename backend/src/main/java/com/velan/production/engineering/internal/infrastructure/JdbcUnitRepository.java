@@ -87,7 +87,7 @@ public class JdbcUnitRepository implements UnitRepository {
 
     @Override
     public boolean existsByCode(String code) {
-        return MasterDataQuerySupport.existsByCode(jdbcTemplate, TABLE, code, null);
+        return MasterDataQuerySupport.existsByCodeIgnoreCase(jdbcTemplate, TABLE, code, null);
     }
 
     @Override

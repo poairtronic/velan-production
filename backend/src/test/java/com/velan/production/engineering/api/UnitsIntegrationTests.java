@@ -62,12 +62,14 @@ class UnitsIntegrationTests {
                 UnitService unitService = new UnitService(repo, auditService, clockProvider);
                 UnitValidationService validationService = new UnitValidationService(repo);
 
-                // 1. Create & duplicate 409
+                // 1. Create & case-insensitive duplicate 409 (psi vs PSI, mm vs MM)
                 UnitResponse created = tx.execute(s -> unitService.create("psi", "Pounds per square inch"));
                 assertNotNull(created);
                 assertEquals("psi", created.code());
                 assertEquals(0L, created.usageCount());
                 assertThrows(ConflictException.class, () -> unitService.create("psi", "Dup"));
+                assertThrows(ConflictException.class, () -> unitService.create("PSI", "DupCase"));
+                assertThrows(ConflictException.class, () -> unitService.create("MM", "MillimeterCase"));
 
                 // 2. Update name (code stays immutable)
                 UnitResponse updated = tx.execute(s -> unitService.updateName(created.id(), "PSI"));
