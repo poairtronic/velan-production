@@ -59,10 +59,12 @@ class MachineServiceTests {
     }
 
     @Test
-    void updateAllowsUnchangedInactiveSectionForNameEditAndRejectsChangingToInactiveSection() {
+    void updateAllowsUnchangedInactiveSectionForNameEditAndGuardsSectionChange() {
         UUID machineId = UUID.randomUUID();
         UUID oldSec = UUID.randomUUID();
         UUID newSec = UUID.randomUUID();
+
+        // Linked to operation (usageCount = 1) -> changing sectionId throws 409 Conflict
         when(repository.findById(machineId)).thenReturn(Optional.of(
                 new MachineRecord(machineId, "M1", "Old", oldSec, "Sec 1", true, 1L, NOW, NOW)));
         when(repository.update(machineId, "Renamed", oldSec, NOW)).thenReturn(
@@ -71,7 +73,11 @@ class MachineServiceTests {
         MachineResponse res = service.update(machineId, new MachineUpdateRequest(" Renamed ", oldSec));
         assertEquals("Renamed", res.name());
         verify(auditService).record(any());
+        assertThrows(ConflictException.class, () -> service.update(machineId, new MachineUpdateRequest("Renamed", newSec)));
 
+        // Unlinked (usageCount = 0) -> changing to inactive section throws 422 BusinessRuleException
+        when(repository.findById(machineId)).thenReturn(Optional.of(
+                new MachineRecord(machineId, "M1", "Old", oldSec, "Sec 1", true, 0L, NOW, NOW)));
         when(repository.findSectionActive(newSec)).thenReturn(Optional.of(false));
         assertThrows(BusinessRuleException.class, () -> service.update(machineId, new MachineUpdateRequest("Renamed", newSec)));
     }

@@ -12,6 +12,8 @@ public interface ChecklistParameterRepository {
 
     boolean existsByChecklistIdAndParameterId(UUID checklistId, UUID parameterId);
 
+    boolean isParameterAlreadyEffectiveOnAnyOperationUsingChecklist(UUID checklistId, UUID parameterId);
+
     int maxPosition(UUID checklistId);
 
     ChecklistParameterRecord insert(UUID id, UUID checklistId, UUID parameterId, int position);

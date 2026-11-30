@@ -95,6 +95,12 @@ class MachinesIntegrationTests {
                 jdbc.update("INSERT INTO operation_machines (id, operation_id, machine_id) VALUES (?, ?, ?)",
                         UUID.randomUUID(), opId, created.id());
 
+                // 4b. New 12.6 guard: changing sectionId while linked to operation is rejected (409)
+                UUID secOther = UUID.randomUUID();
+                jdbc.update("INSERT INTO sections (id, code, name, active) VALUES (?, 'MILLING', 'Milling Bay', TRUE)", secOther);
+                assertThrows(ConflictException.class, () -> service.update(
+                        created.id(), new MachineUpdateRequest("CNC Lathe 1 Updated", secOther)));
+
                 MachineResponse deactivated = tx.execute(s -> service.updateStatus(created.id(), false, "Maintenance"));
                 assertFalse(deactivated.active());
                 assertEquals(1L, deactivated.usageCount());

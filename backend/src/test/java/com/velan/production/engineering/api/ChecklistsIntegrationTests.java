@@ -137,6 +137,11 @@ class ChecklistsIntegrationTests {
                 jdbc.update("INSERT INTO operation_checklists (id, operation_id, checklist_id, position) VALUES (?, ?, ?, 1)",
                         UUID.randomUUID(), opId, cl.id());
 
+                // 6b. New 12.6 guard: adding a parameter already effective on an operation using this checklist is rejected (409)
+                jdbc.update("INSERT INTO operation_parameters (id, operation_id, parameter_id, position) VALUES (?, ?, ?, 1)",
+                        UUID.randomUUID(), opId, p1.id());
+                assertThrows(ConflictException.class, () -> linkService.addParameter(cl.id(), p1.id()));
+
                 ChecklistResponse deactivated = tx.execute(s -> checklistService.updateStatus(cl.id(), false, "Retire checklist"));
                 assertFalse(deactivated.active());
                 assertEquals(1L, deactivated.usageCount());

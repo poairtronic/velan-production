@@ -65,6 +65,11 @@ public class ChecklistParameterService {
                     ErrorCode.ERR_CONFLICT,
                     "Parameter is already linked to this checklist");
         }
+        if (linkRepository.isParameterAlreadyEffectiveOnAnyOperationUsingChecklist(checklistId, parameterId)) {
+            throw new ConflictException(
+                    ErrorCode.ERR_CONFLICT,
+                    "Parameter is already effective on an operation using this checklist");
+        }
         int nextPos = linkRepository.maxPosition(checklistId) + 1;
         UUID linkId = UUID.randomUUID();
         ChecklistParameterRecord created;

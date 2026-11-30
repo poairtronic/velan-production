@@ -76,6 +76,26 @@ public class JdbcChecklistParameterRepository implements ChecklistParameterRepos
     }
 
     @Override
+    public boolean isParameterAlreadyEffectiveOnAnyOperationUsingChecklist(UUID checklistId, UUID parameterId) {
+        if (jdbcTemplate == null || checklistId == null || parameterId == null) {
+            return false;
+        }
+        Boolean exists = jdbcTemplate.queryForObject(
+                "SELECT EXISTS ("
+                        + "SELECT 1 FROM operation_checklists oc "
+                        + "WHERE oc.checklist_id = ? "
+                        + "AND ("
+                        + "  EXISTS (SELECT 1 FROM operation_parameters op WHERE op.operation_id = oc.operation_id AND op.parameter_id = ?) "
+                        + "  OR EXISTS (SELECT 1 FROM operation_checklists oc2 "
+                        + "             JOIN checklist_parameters cp2 ON cp2.checklist_id = oc2.checklist_id "
+                        + "             WHERE oc2.operation_id = oc.operation_id AND oc2.checklist_id <> ? AND cp2.parameter_id = ?)"
+                        + "))",
+                Boolean.class,
+                checklistId, parameterId, checklistId, parameterId);
+        return Boolean.TRUE.equals(exists);
+    }
+
+    @Override
     public int maxPosition(UUID checklistId) {
         if (jdbcTemplate == null || checklistId == null) {
             return 0;

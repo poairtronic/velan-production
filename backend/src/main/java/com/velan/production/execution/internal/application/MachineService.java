@@ -7,6 +7,8 @@ import com.velan.production.execution.internal.domain.MachineRecord;
 import com.velan.production.execution.internal.domain.MachineRepository;
 import com.velan.production.shared.audit.AuditService;
 import com.velan.production.shared.audit.MasterDataAuditSupport;
+import com.velan.production.shared.error.ConflictException;
+import com.velan.production.shared.error.ErrorCode;
 import com.velan.production.shared.error.MasterDataErrors;
 import com.velan.production.shared.persistence.MasterDataQuerySupport;
 import com.velan.production.shared.persistence.PageQuery;
@@ -86,6 +88,11 @@ public class MachineService {
         MachineRecord existing = repository.findById(id)
                 .orElseThrow(() -> MasterDataErrors.notFound("Machine", id));
         if (!Objects.equals(existing.sectionId(), request.sectionId())) {
+            if (existing.usageCount() > 0) {
+                throw new ConflictException(
+                        ErrorCode.ERR_CONFLICT,
+                        "Cannot change machine section while linked to operations; unlink it from operations first");
+            }
             requireActiveSection(request.sectionId());
         }
         String name = MasterDataQuerySupport.normalize(request.name());
