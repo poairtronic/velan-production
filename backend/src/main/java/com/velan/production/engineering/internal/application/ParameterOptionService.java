@@ -115,7 +115,7 @@ public class ParameterOptionService {
                     "optionIds must contain every option of the parameter exactly once");
         }
 
-        List<UUID> beforeOrder = existing.stream().map(ParameterOptionRecord::id).toList();
+        List<UUID> beforeOrder = existing.stream().map(opt -> opt.id()).toList();
         optionRepository.reorder(parameterId, orderedOptionIds);
         MasterDataAuditSupport.recordUpdate(
                 auditService,
