@@ -1118,3 +1118,13 @@ All 47 original source documents across Phase 1 and Phase 2 are preserved in the
 ### 18.3 Updates and Decisions Records (`docs/updates/`)
 * [`DOCS_UPDATE_PACK.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/updates/DOCS_UPDATE_PACK.md): Update pack applying decisions D-01 through D-19 to Phase 1.
 * [`UPDATE_REPORT.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/updates/UPDATE_REPORT.md): Row-by-row verification and consistency audit report.
+
+---
+
+## Section 19 – Phase 10 Summary (User, Department, Section and Role Management — Backend)
+
+Phase 10 implemented the backend IAM management APIs in `com.velan.production.iam` and `com.velan.production.shared.security` on top of frozen migrations `V001`–`V018`:
+* **Decisions:** Fixed 6 roles (`ADMIN`, `PM`, `DESIGNER`, `OPERATOR`, `QC`, `MANAGEMENT`), 1 role per user, `active`-only user status (no `SUSPENDED`, no hard delete), `SYSTEM` department protection, deactivation blocking rules, fail-closed `SectionScopeResolver` for `OPERATOR` and `QC` (0 rows = sees no sections), and per-user module access (`ROLE_DEFAULT`, `ALLOW`, `DENY`, `MIXED`) via `user_permission_overrides`.
+* **Catalog & Endpoints:** 14 modules / 32 `V014` permissions in `PermissionCatalog`; 27 endpoints across `DepartmentController`, `SectionController`, `UserController`, `RoleController`, and `UserAccessController` guarded by `USER_LIFECYCLE_MANAGE` or `ROLE_PERMISSION_MANAGE`.
+* **Hardening:** Startup validation ensuring `app.security.refresh-cleanup.retention >= app.security.jwt.refresh-absolute-max`, `@Cacheable` + `CacheInvalidator.evictAfterCommit` for `DEPARTMENTS`/`SECTIONS`, constant query counts (no N+1), and full `AuditService` coverage with zero secret leakage.
+* **Gate:** See [`docs/phase-10/10.5-phase-10-gate-report.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-10/10.5-phase-10-gate-report.md) and [`docs/phase-10/10.5-carry-over.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-10/10.5-carry-over.md).

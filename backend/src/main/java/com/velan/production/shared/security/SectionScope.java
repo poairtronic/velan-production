@@ -5,7 +5,8 @@ import java.util.UUID;
 
 /**
  * Section visibility scope for a user:
- * allSections = true when user_sections has no rows; otherwise restricted to sectionIds.
+ * - allSections = true for ADMIN, PM, DESIGNER, MANAGEMENT.
+ * - allSections = false for OPERATOR and QC (restricted to sectionIds; empty = sees no sections).
  */
 public record SectionScope(boolean allSections, Set<UUID> sectionIds) {
 
@@ -13,9 +14,13 @@ public record SectionScope(boolean allSections, Set<UUID> sectionIds) {
         return new SectionScope(true, Set.of());
     }
 
-    public static SectionScope of(Set<UUID> sectionIds) {
+    public static SectionScope none() {
+        return new SectionScope(false, Set.of());
+    }
+
+    public static SectionScope restricted(Set<UUID> sectionIds) {
         if (sectionIds == null || sectionIds.isEmpty()) {
-            return all();
+            return none();
         }
         return new SectionScope(false, Set.copyOf(sectionIds));
     }

@@ -60,20 +60,32 @@ class PermissionAndSectionScopeTests {
     }
 
     @Test
-    void sectionScopeResolvesAllWhenEmptyAndFilteredWhenPresent() {
+    void sectionScopeIsFailClosedForOperatorAndQcAndAllForOtherRoles() {
         UUID userId = UUID.randomUUID();
         UUID sec1 = UUID.randomUUID();
         InMemoryPermissionRepo repo = new InMemoryPermissionRepo();
         SectionScopeResolver resolver = new SectionScopeResolver(repo);
 
-        SectionScope all = resolver.resolve(userId);
-        assertTrue(all.allSections());
-        assertTrue(all.sectionIds().isEmpty());
+        for (String role : List.of("ADMIN", "PM", "DESIGNER", "MANAGEMENT")) {
+            SectionScope all = resolver.resolve(userId, List.of(role));
+            assertTrue(all.allSections(), "Expected allSections=true for " + role);
+            assertTrue(all.sectionIds().isEmpty());
+        }
+
+        for (String role : List.of("OPERATOR", "QC")) {
+            SectionScope empty = resolver.resolve(userId, List.of(role));
+            assertFalse(empty.allSections(), "Expected fail-closed allSections=false for " + role + " with 0 sections");
+            assertTrue(empty.sectionIds().isEmpty());
+        }
 
         repo.sections.put(userId, Set.of(sec1));
-        SectionScope filtered = resolver.resolve(userId);
-        assertFalse(filtered.allSections());
-        assertEquals(Set.of(sec1), filtered.sectionIds());
+        SectionScope filteredOp = resolver.resolve(userId, List.of("OPERATOR"));
+        assertFalse(filteredOp.allSections());
+        assertEquals(Set.of(sec1), filteredOp.sectionIds());
+
+        SectionScope filteredQc = resolver.resolve(userId, List.of("QC"));
+        assertFalse(filteredQc.allSections());
+        assertEquals(Set.of(sec1), filteredQc.sectionIds());
     }
 
     @Test

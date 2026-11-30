@@ -1,6 +1,7 @@
 package com.velan.production.shared.security;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -116,5 +117,14 @@ public record SecurityProperties(
                 retention = Duration.ofDays(7);
             }
         }
+    }
+
+    @AssertTrue(message = "app.security.refresh-cleanup.retention must not be shorter than app.security.jwt.refresh-absolute-max")
+    public boolean isRefreshCleanupRetentionAtLeastAbsoluteMax() {
+        if (refreshCleanup == null || refreshCleanup.retention() == null
+                || jwt == null || jwt.refreshAbsoluteMax() == null) {
+            return true;
+        }
+        return refreshCleanup.retention().compareTo(jwt.refreshAbsoluteMax()) >= 0;
     }
 }

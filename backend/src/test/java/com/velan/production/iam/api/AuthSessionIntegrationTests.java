@@ -528,14 +528,14 @@ class AuthSessionIntegrationTests {
 
                                 AuthTokens tokens = login(h.mvc, "me.user", "MePass123");
 
-                                // All-sections case + works under must_change_password = true gate
+                                // Fail-closed empty section scope for OPERATOR/QC with 0 sections + works under gate
                                 MvcResult meAll = h.mvc.perform(get("/api/v1/auth/me")
                                                 .header("Authorization", "Bearer " + tokens.accessToken()))
                                                 .andExpect(status().isOk())
                                                 .andExpect(jsonPath("$.user.id").value(userId.toString()))
                                                 .andExpect(jsonPath("$.user.employeeCode").value("EMP-ME"))
                                                 .andExpect(jsonPath("$.user.mustChangePassword").value(true))
-                                                .andExpect(jsonPath("$.sectionScope.allSections").value(true))
+                                                .andExpect(jsonPath("$.sectionScope.allSections").value(false))
                                                 .andExpect(jsonPath("$.sectionScope.sectionIds.length()").value(0))
                                                 .andReturn();
 

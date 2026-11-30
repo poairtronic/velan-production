@@ -357,7 +357,7 @@ public class AuthService {
                 : List.copyOf(permissionService.effectivePermissions(userId));
         SectionScope sectionScope = sectionScopeResolver == null
                 ? SectionScope.all()
-                : sectionScopeResolver.resolve(userId);
+                : sectionScopeResolver.resolve(userId, roles);
 
         return new MeResponse(
                 new AuthTokenResponse.UserSummary(
