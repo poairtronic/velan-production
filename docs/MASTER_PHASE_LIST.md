@@ -1,0 +1,102 @@
+# Velan Production — Master Phase List (Single Source of Truth)
+
+**Purpose:** Single source of truth for the Velan Production development roadmap. Phases may be added, merged, or removed over time under the governance rules below.  
+**Last Updated:** 2026-11-30  
+**Totals:** **51** roadmap phases (**50** active: **10** `DONE`, **0** `IN PROGRESS`, **40** `NOT STARTED`; **1** `MERGED`; **0** `REMOVED`; **0** `ADDED`).
+
+---
+
+## 1. Rules for Changing This List
+
+1. **Immutable IDs:** Phase IDs are never renumbered or reused.
+2. **Removing a phase:** Set status to `REMOVED` with the reason and date; never delete the row.
+3. **Adding a phase:** Use the next free integer ID (`52`, `53`, ...), or a letter suffix to insert after an existing phase (for example, `21A`).
+4. **Merging a phase:** Set status to `MERGED` with a pointer to the phase that absorbed it.
+5. **Change log mandatory:** Every change to this file requires a row in Section 5 (date, change, reason, decided by Po).
+6. **Authority:** Only **Po** decides phase additions, removals, merges, and scope changes.
+
+---
+
+## 2. Master Phase Table
+
+*Primary source: `docs/phase-1/15_Application_Master_Plan.md` (Section 6, lines 77–146).*
+
+| ID | Name (Exact Roadmap Wording) | Goal (One Line) | Stage | Status | Depends On | Built As (Folders / Commits) | Source File & Line |
+|---|---|---|---|---|---|---|---|
+| 1 | Requirement analysis | Complete requirements, business rules, SRS, and decision log. | A Planning | DONE | — | `docs/phase-1/`, `docs/updates/` | `15_Application_Master_Plan.md:79` |
+| 2 | System design | Complete architecture, domain data model, and state machines (2.1–2.6). | A Planning | DONE | 1 | `docs/phase-2/` | `15_Application_Master_Plan.md:80` |
+| 3 | Standards and tech spec | Complete coding, API, DB, security, and testing standards (3.1–3.7). | A Planning | DONE | 2 | `docs/phase-3/` | `15_Application_Master_Plan.md:81` |
+| 4 | Create project | Bootstrap backend (Spring Boot) and frontend (React, Vite) projects. | B Foundation | DONE | 3 | `docs/phase-4/`, `backend/`, `frontend/` (Java 25 used; see §3) | `15_Application_Master_Plan.md:84` |
+| 5 | Folder structure and modular monolith packages | Establish 9-module backend monolith and frontend feature folders. | B Foundation | DONE | 4 | `docs/phase-5/` | `15_Application_Master_Plan.md:85` |
+| 6 | Configuration | Configure Neon Postgres, Cloudflare R2, and Render profiles/envs. | B Foundation | DONE | 5 | `docs/phase-6/` | `15_Application_Master_Plan.md:86` |
+| 7 | Database design and Flyway migrations | Create Flyway migrations `V001`–`V017` and seed roles/permissions (`V014`). | B Foundation | DONE | 6 | `docs/phase-7/`, `V001`–`V017` (`b09193b`) | `15_Application_Master_Plan.md:87` |
+| 8 | Backend foundation | Error envelope, auditing, caching, security core, storage, outbox stubs, CI/CD. | B Foundation | DONE | 7 | `docs/phase-8/` (`a3a47cf`..`6799f02`) | `15_Application_Master_Plan.md:88` |
+| 9 | Authentication | Individual login, password policy, JWT/refresh rotation, lockout, `V018`. | C Security and master data | DONE | 8 | `docs/phase-9/`, `V018` (`e39bdc3`..`805adb0`) | `15_Application_Master_Plan.md:91` |
+| 10 | Users and employees management | Manage departments, sections, users, roles, and per-user module access. | C Security and master data | DONE | 9 | `docs/phase-10/` (`77dfe87`..`5372233`, gate `b395230`) | `15_Application_Master_Plan.md:92` |
+| 11 | RBAC | Six fixed roles (`ADMIN`, `PM`, `DESIGNER`, `OPERATOR`, `QC`, `MANAGEMENT`) and per-user overrides. | C Security and master data | MERGED | 10 | Merged into Phase 10 (`V014`, `10.4a`/`10.4b` `3aa4140`, `10.5` `b395230`) | `15_Application_Master_Plan.md:93` |
+| 12 | Master data | Departments, operations, machines, units, reasons (`departments`/`sections` done in 10.2). | C Security and master data | NOT STARTED | 10 | Partial (`departments`/`sections` in 10.2 `cd22550`); remainder pending Po decision | `15_Application_Master_Plan.md:94` |
+| 13 | RM read connector | Polling, service account, JWT, and RM endpoint mapping verification. | D Integration adapter | NOT STARTED | 8, 12 | Ports/stubs in 8.9 (`11d5cfe`) | `15_Application_Master_Plan.md:97` |
+| 14 | ECR sender | HTTP intake client, secret header, and payload formatting. | D Integration adapter | NOT STARTED | 8 | Ports/outbox in 8.9 (`11d5cfe`) | `15_Application_Master_Plan.md:98` |
+| 15 | Process templates and operation sequences | Reusable process templates and ordered operation sequences. | E Production core | NOT STARTED | 12 | — | `15_Application_Master_Plan.md:101` |
+| 16 | SC intake manual entry | Manual SC, PO, customer, and product line entry. | E Production core | NOT STARTED | 15 | — | `15_Application_Master_Plan.md:102` |
+| 17 | SC intake Excel import | Excel SC import with validation, preview, and audit trail. | E Production core | NOT STARTED | 16 | — | `15_Application_Master_Plan.md:103` |
+| 18 | SC intake from RM | RM sync worker, deduplication, and diff-based revisions. | E Production core | NOT STARTED | 13, 16 | — | `15_Application_Master_Plan.md:104` |
+| 19 | Piece generation | Generate individual pieces with unique serials linked to products. | E Production core | NOT STARTED | 16 | — | `15_Application_Master_Plan.md:105` |
+| 20 | Files and drawings | Cloudflare R2 attachment management for drawings and documents. | E Production core | NOT STARTED | 8, 16 | Storage port/adapters in 8.8 (`c0371fb`) | `15_Application_Master_Plan.md:106` |
+| 21 | Dynamic tolerance | Excel/PDF tolerance extraction, Designer verification, and PM approval. | E Production core | NOT STARTED | 15, 20 | — | `15_Application_Master_Plan.md:107` |
+| 22 | Material-issued gate | Read RM issue status, manual override, and piece blocking. | E Production core | NOT STARTED | 13, 19 | — | `15_Application_Master_Plan.md:108` |
+| 23 | PM daily priority list | PM daily priority list per operator. | E Production core | NOT STARTED | 19 | — | `15_Application_Master_Plan.md:109` |
+| 24 | Work assignment and worklists | Assign/reassign work and build operator/QC worklists. | E Production core | NOT STARTED | 23 | — | `15_Application_Master_Plan.md:110` |
+| 25 | Operator execution | Bulk entry grid, paste from Excel, and ready/opened/submitted timestamps. | F Execution | NOT STARTED | 21, 22, 24 | — | `15_Application_Master_Plan.md:113` |
+| 26 | Tolerance validation engine | Evaluate measurements against active approved tolerance revisions. | F Execution | NOT STARTED | 21, 25 | — | `15_Application_Master_Plan.md:114` |
+| 27 | QC module | Independent blind QC inspection on every process. | F Execution | NOT STARTED | 25, 26 | — | `15_Application_Master_Plan.md:115` |
+| 28 | QC decision | Non-blocking alerts and piece waiting for PM disposition. | F Execution | NOT STARTED | 27 | — | `15_Application_Master_Plan.md:116` |
+| 29 | Extra process and return to earlier operation | Rework iterations via extra process or rewind to earlier operation. | F Execution | NOT STARTED | 28 | — | `15_Application_Master_Plan.md:117` |
+| 30 | Rejection and restart | Scrap piece and create linked replacement piece (`replaced_piece_id`). | F Execution | NOT STARTED | 28 | — | `15_Application_Master_Plan.md:118` |
+| 31 | ECR exception sending | Database outbox once-only delivery to ECR and report number storage. | F Execution | NOT STARTED | 14, 29, 30 | — | `15_Application_Master_Plan.md:119` |
+| 32 | Replacement release gate | RM ECR material issue matching and PM manual release. | F Execution | NOT STARTED | 13, 30, 31 | — | `15_Application_Master_Plan.md:120` |
+| 33 | PM operation controls | Add, skip, resequence, and reopen operations with mandatory reason. | F Execution | NOT STARTED | 25 | — | `15_Application_Master_Plan.md:121` |
+| 34 | Vendor tracking manual entry | Manual vendor tracking fallback where needed. | F Execution | NOT STARTED | 25 | — | `15_Application_Master_Plan.md:122` |
+| 35 | Vendor tracking from RM | Read RM DC details, return status, and tag returned pieces. | F Execution | NOT STARTED | 13, 27, 34 | — | `15_Application_Master_Plan.md:123` |
+| 36 | Completion engine | Piece Packed, product complete, and SC Delivered automatically. | F Execution | NOT STARTED | 27 | — | `15_Application_Master_Plan.md:124` |
+| 37 | Notifications | In-app notifications, priorities, and Admin-managed notification policy. | G Management and UI | NOT STARTED | 10 | — | `15_Application_Master_Plan.md:127` |
+| 38 | Email notifications | SMTP email dispatch with database queue. | G Management and UI | NOT STARTED | 37 | — | `15_Application_Master_Plan.md:128` |
+| 39 | Dashboard | Live metrics for machines, vendors, out-of-tolerance, and progress. | G Management and UI | NOT STARTED | 36 | — | `15_Application_Master_Plan.md:129` |
+| 40 | Reports and daily 9 AM report | Role-controlled exports and scheduled 9 AM Excel report with charts. | G Management and UI | NOT STARTED | 39 | — | `15_Application_Master_Plan.md:130` |
+| 41 | Scheduling, targets, bottleneck detection and forecast engine | Calendar, capacity, targets, bottlenecks, and 7/15/30-day forecasts. | G Management and UI | NOT STARTED | 23, 39 | — | `15_Application_Master_Plan.md:131` |
+| 42 | Reconciliation screen | Cross-system reconciliation of Production vs RM and ECR. | G Management and UI | NOT STARTED | 18, 31, 35 | — | `15_Application_Master_Plan.md:132` |
+| 43 | Frontend pages per role | React + Tailwind + shadcn/ui screens for all 6 roles. | G Management and UI | NOT STARTED | 42 | — | `15_Application_Master_Plan.md:133` |
+| 44 | Frontend and API connection | Connect frontend to backend OpenAPI client and SSE/TanStack Query. | G Management and UI | NOT STARTED | 43 | — | `15_Application_Master_Plan.md:134` |
+| 45 | Security and audit hardening | End-to-end security and audit hardening across all modules. | H Quality and release | NOT STARTED | 44 | — | `15_Application_Master_Plan.md:137` |
+| 46 | Performance tuning and load testing | Query plans, caching, batching, and load verification. | H Quality and release | NOT STARTED | 44 | — | `15_Application_Master_Plan.md:138` |
+| 47 | Testing | Full unit, integration, and Playwright E2E regression suite. | H Quality and release | NOT STARTED | 45, 46 | — | `15_Application_Master_Plan.md:139` |
+| 48 | Documentation and user guides | Operational runbooks and role user guides. | H Quality and release | NOT STARTED | 47 | — | `15_Application_Master_Plan.md:140` |
+| 49 | CI/CD, Render deployment, backup automation | Production CI/CD, Render blueprints, and backup automation. | H Quality and release | NOT STARTED | 47 | CI/CD & `render.yaml` started in 8.10 (`a85dda8`) | `15_Application_Master_Plan.md:141` |
+| 50 | Monitoring and maintenance | Production monitoring, health alerts, and maintenance procedures. | H Quality and release | NOT STARTED | 49 | — | `15_Application_Master_Plan.md:142` |
+| 51 | MERC and Velan Dashboard read access | Read-only analytics integration (write only if required in future; D-12). | I Later | NOT STARTED | 50 | — | `15_Application_Master_Plan.md:145` |
+
+---
+
+## 3. Reconciliation & Drifts (Phases 1–10 vs Roadmap)
+
+1. **Phase 11 (`RBAC`) merged into Phase 10:** Role seeding (`V014`), 6 fixed roles, `PermissionCatalog`, `RoleController`, and `UserAccessController` (per-user module access) were delivered in Phase 10 (`10.4b` `3aa4140`, `10.5` `b395230`). Phase 11 is marked `MERGED`.
+2. **Part of Phase 12 (`Master data`) delivered in Phase 10.2:** `departments` and `sections` CRUD/cache/audit were built in Phase 10.2 (`cd22550`). The remaining items (`operations`, `machines`, `units`, `reasons`, plus `parameters`, `checklists`, `products`, `vendors`) are not yet built.
+3. **Carry-over doc vs Roadmap numbering:** `docs/phase-10/10.5-carry-over.md` and `docs/phase-11/11.0-phase-definition.md` target `TEMPLATE_MANAGE` and `MASTER_DATA_MANAGE` (Roadmap Phase 12 + Phase 15) for the next build slot, which requires Po's confirmation (see `11.0-phase-definition.md` Q1).
+4. **Java version drift in Phase 4:** `15_Application_Master_Plan.md:84` says `Java 21`, whereas actual implementation (`SKILLS.md:62`, `backend/pom.xml`) uses **Java 25 LTS**.
+5. **Early foundation delivered in Phase 8:** `Phase 8.9` (`11d5cfe`) already created integration ports/outbox stubs (supporting Phases 13–14), `Phase 8.8` (`c0371fb`) created file storage ports/adapters (supporting Phase 20), and `Phase 8.10` (`a85dda8`) created GitHub Actions CI/CD and `render.yaml` (supporting Phase 49).
+6. **Frontend deferral:** Phases 9 and 10 are backend-only; frontend screens for Auth/IAM are deferred to Phases 43–44 (or an earlier frontend phase if Po decides).
+
+---
+
+## 4. Count Check
+
+- **Roadmap phase count:** `docs/phase-1/15_Application_Master_Plan.md` (lines 77–146) contains **51** sequentially numbered phases (`1` through `51`), with **no gaps** or duplicate numbers, matching Po's working number of 51.
+- **No conflicts** in phase numbering across `docs/PROJECT_CONTEXT_FOR_CLAUDE.md` and `15_Application_Master_Plan.md`.
+
+---
+
+## 5. Change Log
+
+| Date | Change | Reason | Decided By |
+|---|---|---|---|
+| 2026-11-30 | Created `docs/MASTER_PHASE_LIST.md` with all 51 phases from `15_Application_Master_Plan.md`; marked Phases 1–10 `DONE`, Phase 11 `MERGED` into Phase 10, Phases 12–51 `NOT STARTED`. | Establish single living source of truth for roadmap tracking after Phase 10 completion. | Po |
