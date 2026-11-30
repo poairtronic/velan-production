@@ -58,6 +58,9 @@ public final class DatabaseTestSupport {
             Assumptions.assumeTrue(false, primaryEnv + " is not configured; skipping database test");
         }
 
+        // rawUrl is guaranteed non-null here: isValidDbUrl returns false for null,
+        // and the assumeTrue/fail above would have aborted the test already.
+        assert rawUrl != null;
         String jdbcUrl = rawUrl.startsWith("jdbc:") ? rawUrl : "jdbc:" + rawUrl;
         if (!jdbcUrl.contains("sslmode=") && jdbcUrl.contains("neon.tech")) {
             jdbcUrl = jdbcUrl.contains("?") ? jdbcUrl + "&sslmode=require" : jdbcUrl + "?sslmode=require";

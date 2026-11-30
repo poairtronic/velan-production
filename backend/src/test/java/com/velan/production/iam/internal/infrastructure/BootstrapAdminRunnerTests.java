@@ -13,6 +13,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.ObjectProvider;
@@ -38,6 +39,15 @@ class BootstrapAdminRunnerTests {
 
     private final PasswordPolicy passwordPolicy = new PasswordPolicy();
     private final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder(4);
+    private AnnotationConfigApplicationContext auditCtx;
+
+    @AfterEach
+    void tearDown() {
+        if (auditCtx != null) {
+            auditCtx.close();
+            auditCtx = null;
+        }
+    }
 
     @Test
     void createsAdminOnceWithAuditAndRespectsMustChangePasswordFlag(CapturedOutput output) throws Exception {
@@ -202,6 +212,7 @@ class BootstrapAdminRunnerTests {
             JdbcTemplate jdbc,
             PlatformTransactionManager txManager) {
         AnnotationConfigApplicationContext ctx = new AnnotationConfigApplicationContext();
+        auditCtx = ctx;
         ctx.registerBean(JdbcTemplate.class, () -> jdbc);
         ctx.registerBean(AuditProperties.class, () -> new AuditProperties(
                 List.of("password", "passwordHash", "password_hash", "token", "secret")));

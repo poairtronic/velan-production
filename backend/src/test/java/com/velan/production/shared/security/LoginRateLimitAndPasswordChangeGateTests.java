@@ -1,8 +1,6 @@
 package com.velan.production.shared.security;
 
-import com.velan.production.VelanProductionApplication;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
@@ -23,10 +21,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.context.WebApplicationContext;
-import tools.jackson.databind.ObjectMapper;
 
 import static org.hamcrest.Matchers.notNullValue;
 import static org.mockito.Mockito.when;
@@ -52,9 +48,6 @@ class LoginRateLimitAndPasswordChangeGateTests {
 
     @Autowired
     private JwtService jwtService;
-
-    @Autowired
-    private ObjectMapper objectMapper;
 
     @Autowired
     private AtomicReference<Instant> clockInstant;
