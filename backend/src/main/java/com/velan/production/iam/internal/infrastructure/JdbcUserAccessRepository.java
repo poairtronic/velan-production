@@ -56,6 +56,9 @@ public class JdbcUserAccessRepository implements UserAccessRepository {
             return;
         }
         Timestamp ts = Timestamp.from(now);
+        List<Object[]> batchArgs = permissions.stream()
+                .map(perm -> new Object[]{UUID.randomUUID(), userId, perm, effect.name(), reason, grantedBy, ts})
+                .toList();
         jdbcTemplate.batchUpdate("""
                 INSERT INTO user_permission_overrides (id, user_id, permission, effect, reason, granted_by, granted_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -65,17 +68,7 @@ public class JdbcUserAccessRepository implements UserAccessRepository {
                     granted_by = EXCLUDED.granted_by,
                     granted_at = EXCLUDED.granted_at
                 """,
-                permissions,
-                permissions.size(),
-                (ps, perm) -> {
-                    ps.setObject(1, UUID.randomUUID());
-                    ps.setObject(2, userId);
-                    ps.setString(3, perm);
-                    ps.setString(4, effect.name());
-                    ps.setString(5, reason);
-                    ps.setObject(6, grantedBy);
-                    ps.setTimestamp(7, ts);
-                });
+                batchArgs);
     }
 
     @Override

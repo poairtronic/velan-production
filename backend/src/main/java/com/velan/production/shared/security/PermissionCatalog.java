@@ -77,7 +77,7 @@ public final class PermissionCatalog {
         }
         BY_CODE = Map.copyOf(codeMap);
         BY_MODULE = ALL.stream().collect(Collectors.groupingBy(
-                PermissionDefinition::module,
+                d -> d.module(),
                 LinkedHashMap::new,
                 Collectors.toUnmodifiableList()));
     }

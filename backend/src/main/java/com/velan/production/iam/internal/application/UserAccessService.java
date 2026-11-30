@@ -26,12 +26,10 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.access.AccessDeniedException;
@@ -73,7 +71,7 @@ public class UserAccessService {
         UserDetailRecord user = requireUser(userId);
         List<String> rolePermissions = loadRolePermissions(user.role());
         Map<String, UserOverrideRecord> overrides = userAccessRepository.findOverridesByUserId(userId).stream()
-                .collect(Collectors.toMap(UserOverrideRecord::permission, Function.identity(), (a, b) -> a, LinkedHashMap::new));
+                .collect(Collectors.toMap(o -> o.permission(), o -> o, (a, b) -> a, LinkedHashMap::new));
         return buildAccessResponse(userId, user.role(), Set.copyOf(rolePermissions), overrides);
     }
 
@@ -103,14 +101,14 @@ public class UserAccessService {
         String reason = rawReason.trim();
 
         List<PermissionCatalog.PermissionDefinition> defs = PermissionCatalog.permissionsForModule(module);
-        List<String> modulePerms = defs.stream().map(PermissionCatalog.PermissionDefinition::code).toList();
+        List<String> modulePerms = defs.stream().map(d -> d.code()).toList();
 
         if (targetState == ModuleTargetState.DENY && module == AppModule.ADMIN_GOVERNANCE) {
             enforceAdminDenyProtections(userId, user, actor, "module ADMIN_GOVERNANCE");
         }
 
         Map<String, UserOverrideRecord> existingOverrides = userAccessRepository.findOverridesByUserId(userId).stream()
-                .collect(Collectors.toMap(UserOverrideRecord::permission, Function.identity()));
+                .collect(Collectors.toMap(o -> o.permission(), o -> o));
         ModuleAccessState oldState = computeModuleState(defs, existingOverrides);
 
         Instant now = Instant.now(utcClock);
@@ -164,7 +162,7 @@ public class UserAccessService {
         }
 
         Map<String, UserOverrideRecord> existingOverrides = userAccessRepository.findOverridesByUserId(userId).stream()
-                .collect(Collectors.toMap(UserOverrideRecord::permission, Function.identity()));
+                .collect(Collectors.toMap(o -> o.permission(), o -> o));
         UserOverrideRecord prev = existingOverrides.get(def.code());
 
         Instant now = Instant.now(utcClock);
@@ -204,7 +202,7 @@ public class UserAccessService {
         String reason = rawReason.trim();
 
         Map<String, UserOverrideRecord> existingOverrides = userAccessRepository.findOverridesByUserId(userId).stream()
-                .collect(Collectors.toMap(UserOverrideRecord::permission, Function.identity()));
+                .collect(Collectors.toMap(o -> o.permission(), o -> o));
         UserOverrideRecord prev = existingOverrides.get(def.code());
         if (prev == null) {
             throw new NotFoundException("Override not found for permission: " + def.code());
@@ -242,7 +240,7 @@ public class UserAccessService {
             return List.of();
         }
         return roleRepository.findRoleByName(roleName)
-                .map(RoleRecord::id)
+                .map(r -> r.id())
                 .map(roleRepository::findPermissionsByRoleId)
                 .orElse(List.of());
     }

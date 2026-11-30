@@ -116,7 +116,7 @@ public class JdbcUserRepository implements UserRepository {
                         rs.getTimestamp("updated_at").toInstant()),
                 pageParams.toArray());
 
-        Map<UUID, List<UUID>> sectionsByUser = loadSectionIdsByUser(rows.stream().map(UserSummaryRow::id).toList());
+        Map<UUID, List<UUID>> sectionsByUser = loadSectionIdsByUser(rows.stream().map(r -> r.id()).toList());
         List<UserSummaryRecord> items = rows.stream()
                 .map(row -> new UserSummaryRecord(
                         row.id(),
@@ -366,16 +366,12 @@ public class JdbcUserRepository implements UserRepository {
             return;
         }
         Timestamp ts = Timestamp.from(now);
+        List<Object[]> batchArgs = sectionIds.stream()
+                .map(sectionId -> new Object[]{UUID.randomUUID(), userId, sectionId, ts})
+                .toList();
         jdbcTemplate.batchUpdate(
                 "INSERT INTO user_sections (id, user_id, section_id, assigned_at) VALUES (?, ?, ?, ?)",
-                sectionIds,
-                sectionIds.size(),
-                (ps, sectionId) -> {
-                    ps.setObject(1, UUID.randomUUID());
-                    ps.setObject(2, userId);
-                    ps.setObject(3, sectionId);
-                    ps.setTimestamp(4, ts);
-                });
+                batchArgs);
     }
 
     private Map<UUID, List<UUID>> loadSectionIdsByUser(List<UUID> userIds) {

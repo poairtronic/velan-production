@@ -392,7 +392,7 @@ public class UserManagementService {
         userRepository.replaceUserSections(id, sectionIds, now);
 
         List<String> oldIds = existing.sections().stream().map(s -> s.id().toString()).toList();
-        List<String> newIds = sectionIds.stream().map(UUID::toString).toList();
+        List<String> newIds = sectionIds.stream().map(uid -> uid.toString()).toList();
         auditService.record(AuditEvent.of(
                 AuditAction.REASSIGNMENT,
                 ENTITY_TYPE,
