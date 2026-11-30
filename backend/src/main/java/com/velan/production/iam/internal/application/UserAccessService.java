@@ -6,7 +6,6 @@ import com.velan.production.iam.api.domain.PermissionSource;
 import com.velan.production.iam.api.UserAccessResponse;
 import com.velan.production.iam.api.UserPermissionsResponse;
 import com.velan.production.iam.internal.domain.PermissionEffect;
-import com.velan.production.iam.internal.domain.RoleRecord;
 import com.velan.production.iam.internal.domain.RoleRepository;
 import com.velan.production.iam.internal.domain.UserAccessRepository;
 import com.velan.production.iam.internal.domain.UserDetailRecord;
@@ -79,7 +78,8 @@ public class UserAccessService {
     public UserPermissionsResponse getEffectivePermissions(UUID userId) {
         UserDetailRecord user = requireUser(userId);
         List<String> rolePermissions = loadRolePermissions(user.role());
-        List<UserPermissionsResponse.OverrideItem> overrides = userAccessRepository.findOverridesByUserId(userId).stream()
+        List<UserPermissionsResponse.OverrideItem> overrides = userAccessRepository.findOverridesByUserId(userId)
+                .stream()
                 .map(o -> new UserPermissionsResponse.OverrideItem(
                         o.permission(), o.effect().name(), o.reason(), o.grantedBy(), o.grantedAt()))
                 .toList();
