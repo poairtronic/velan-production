@@ -5,6 +5,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
@@ -70,7 +71,8 @@ class LoginRateLimitAndPasswordChangeGateTests {
     @Test
     void rateLimitBlocksExcessAttemptsPerIpAndResetsOnNextMinute() throws Exception {
         MockMvc mvc = mockMvc();
-        clockInstant.set(Instant.parse("2026-11-28T10:00:10Z"));
+        Instant minuteBase = Instant.now().truncatedTo(ChronoUnit.MINUTES);
+        clockInstant.set(minuteBase.plusSeconds(10));
 
         for (int i = 0; i < 3; i++) {
             mvc.perform(post("/api/v1/auth/login")
@@ -96,18 +98,24 @@ class LoginRateLimitAndPasswordChangeGateTests {
                         .content("{\"login\":\"u1\",\"password\":\"p1\"}"))
                 .andExpect(status().isUnauthorized());
 
-        // Other paths are not rate-limited
+        // Other paths (GET and POST) are not rate-limited
         mvc.perform(get("/actuator/health/liveness")
                         .with(req -> { req.setRemoteAddr("10.10.1.1"); return req; }))
                 .andExpect(status().isOk());
+        mvc.perform(post("/api/v1/auth/logout")
+                        .with(req -> { req.setRemoteAddr("10.10.1.1"); return req; })
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refreshToken\":\"dummy-token\"}"))
+                .andExpect(status().isNoContent());
 
         // Next minute resets the window
-        clockInstant.set(Instant.parse("2026-11-28T10:01:01Z"));
+        clockInstant.set(minuteBase.plusSeconds(61));
         mvc.perform(post("/api/v1/auth/login")
                         .with(req -> { req.setRemoteAddr("10.10.1.1"); return req; })
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"login\":\"u1\",\"password\":\"p1\"}"))
                 .andExpect(status().isUnauthorized());
+        clockInstant.set(Instant.now());
     }
 
     @Test
@@ -124,19 +132,26 @@ class LoginRateLimitAndPasswordChangeGateTests {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("ERR_PASSWORD_CHANGE_REQUIRED"));
 
-        // Four allowed paths pass the gate
+        // Four allowed paths pass the gate (not blocked with 403 ERR_PASSWORD_CHANGE_REQUIRED)
         mvc.perform(post("/api/v1/auth/change-password")
-                        .header("Authorization", "Bearer " + flaggedToken))
-                .andExpect(status().isOk());
+                        .header("Authorization", "Bearer " + flaggedToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("ERR_VALIDATION"));
         mvc.perform(post("/api/v1/auth/logout")
-                        .header("Authorization", "Bearer " + flaggedToken))
-                .andExpect(status().isOk());
+                        .header("Authorization", "Bearer " + flaggedToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refreshToken\":\"invalid\"}"))
+                .andExpect(status().isNoContent());
         mvc.perform(post("/api/v1/auth/refresh")
-                        .header("Authorization", "Bearer " + flaggedToken))
-                .andExpect(status().isOk());
+                        .header("Authorization", "Bearer " + flaggedToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refreshToken\":\"invalid\"}"))
+                .andExpect(status().isUnauthorized());
         mvc.perform(get("/api/v1/auth/me")
                         .header("Authorization", "Bearer " + flaggedToken))
-                .andExpect(status().isOk());
+                .andExpect(status().isUnauthorized());
 
         // Unflagged user is unaffected
         UUID normalUserId = UUID.randomUUID();
@@ -157,7 +172,7 @@ class LoginRateLimitAndPasswordChangeGateTests {
     static class ControllableClockConfig {
         @Bean
         AtomicReference<Instant> clockInstant() {
-            return new AtomicReference<>(Instant.parse("2026-11-28T10:00:00Z"));
+            return new AtomicReference<>(Instant.now());
         }
 
         @Bean
@@ -175,17 +190,5 @@ class LoginRateLimitAndPasswordChangeGateTests {
     static class GateTestController {
         @GetMapping("/test-gate/protected")
         public String protectedEndpoint() { return "ok"; }
-
-        @PostMapping("/api/v1/auth/change-password")
-        public String changePasswordStub() { return "ok"; }
-
-        @PostMapping("/api/v1/auth/logout")
-        public String logoutStub() { return "ok"; }
-
-        @PostMapping("/api/v1/auth/refresh")
-        public String refreshStub() { return "ok"; }
-
-        @GetMapping("/api/v1/auth/me")
-        public String meStub() { return "ok"; }
     }
 }

@@ -51,6 +51,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -90,12 +91,18 @@ class AuthLoginIntegrationTests {
                 String body = res.getResponse().getContentAsString();
                 assertFalse(body.contains("passwordHash"));
                 assertFalse(body.contains("password_hash"));
+                assertFalse(body.contains("$2"));
 
                 JsonNode json = MAPPER.readTree(body);
+                assertFalse(json.has("passwordHash"));
+                assertFalse(json.has("password_hash"));
+                assertFalse(json.get("user").has("passwordHash"));
+                assertFalse(json.get("user").has("password_hash"));
                 String accessToken = json.get("accessToken").asString();
                 String refreshToken = json.get("refreshToken").asString();
 
                 Jwt decodedAccess = h.jwtService.validateAccessToken(accessToken);
+                assertFalse(decodedAccess.hasClaim("permissions"));
                 assertNull(decodedAccess.getClaim("permissions"));
 
                 byte[] keyBytes = Base64.getDecoder().decode(TEST_SECRET);
@@ -105,6 +112,8 @@ class AuthLoginIntegrationTests {
                         .build()
                         .decode(refreshToken);
                 assertEquals("refresh", decodedRefresh.getClaimAsString("typ"));
+                assertThrows(org.springframework.security.oauth2.jwt.JwtException.class,
+                        () -> h.jwtService.validateAccessToken(refreshToken));
 
                 String storedHash = h.jdbc.queryForObject(
                         "SELECT token_hash FROM refresh_tokens WHERE user_id = ?", String.class, userId);
@@ -165,14 +174,29 @@ class AuthLoginIntegrationTests {
 
                 // Audit reasons & secret safety
                 String badFormatAudit = h.jdbc.queryForObject(
-                        "SELECT details::text FROM audit_logs WHERE entity_id = '[invalid-format]' LIMIT 1",
+                        "SELECT details->>'reason' FROM audit_logs WHERE action = 'LOGIN_FAILURE' AND entity_id = '[invalid-format]' LIMIT 1",
                         String.class);
-                assertFalse(badFormatAudit.contains("MySecretPass1!"));
-                assertTrue(badFormatAudit.contains("UNKNOWN_USER"));
+                assertEquals("UNKNOWN_USER", badFormatAudit);
+
+                String unknownUserAudit = h.jdbc.queryForObject(
+                        "SELECT details->>'reason' FROM audit_logs WHERE action = 'LOGIN_FAILURE' AND entity_id = 'unknown.user' LIMIT 1",
+                        String.class);
+                assertEquals("UNKNOWN_USER", unknownUserAudit);
 
                 assertEquals("BAD_PASSWORD", latestReason(h.jdbc, activeId));
                 assertEquals("INACTIVE", latestReason(h.jdbc, inactiveId));
                 assertEquals("LOCKED", latestReason(h.jdbc, lockedId));
+
+                List<String> auditRows = h.jdbc.queryForList(
+                        "SELECT COALESCE(entity_id, '') || '|' || COALESCE(details::text, '') FROM audit_logs",
+                        String.class);
+                for (String row : auditRows) {
+                    assertFalse(row.contains("MySecretPass1!"));
+                    assertFalse(row.contains("SomePass1"));
+                    assertFalse(row.contains("WrongPass1"));
+                    assertFalse(row.contains("RightPass1"));
+                    assertFalse(row.contains(over72));
+                }
             }
         });
     }
@@ -199,18 +223,22 @@ class AuthLoginIntegrationTests {
                 assertEquals(3, countAtLock);
                 assertEquals(h.now.get().plus(Duration.ofMinutes(5)), lockedUntilAtLock);
 
-                // 4th attempt with CORRECT password during lock still fails & does not alter counter/locked_until
+                // 4th attempt with CORRECT password and 5th attempt with WRONG password during lock still fail & do not alter counter/locked_until
                 h.now.set(h.now.get().plusSeconds(60));
                 h.mvc.perform(post("/api/v1/auth/login")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("{\"login\":\"boss.admin\",\"password\":\"AdminPass1\"}"))
+                        .andExpect(status().isUnauthorized());
+                h.mvc.perform(post("/api/v1/auth/login")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"login\":\"boss.admin\",\"password\":\"WrongPass1\"}"))
                         .andExpect(status().isUnauthorized());
                 assertEquals(3, h.jdbc.queryForObject(
                         "SELECT failed_login_count FROM users WHERE id = ?", Integer.class, adminId));
                 assertEquals(lockedUntilAtLock, h.jdbc.queryForObject(
                         "SELECT locked_until FROM users WHERE id = ?", java.sql.Timestamp.class, adminId).toInstant());
 
-                // LOCKOUT audited once
+                // LOCKOUT audited exactly once for this lock
                 assertEquals(1, h.jdbc.queryForObject(
                         "SELECT COUNT(*) FROM audit_logs WHERE action = 'LOCKOUT' AND entity_id = ?",
                         Integer.class, adminId.toString()));
@@ -226,7 +254,21 @@ class AuthLoginIntegrationTests {
                 assertNull(h.jdbc.queryForObject(
                         "SELECT locked_until FROM users WHERE id = ?", java.sql.Timestamp.class, adminId));
 
-                // Correct password succeeds and resets counter to 0
+                // Second lock cycle emits exactly one additional LOCKOUT audit row
+                for (int i = 0; i < 2; i++) {
+                    h.mvc.perform(post("/api/v1/auth/login")
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content("{\"login\":\"boss.admin\",\"password\":\"WrongPass1\"}"))
+                            .andExpect(status().isUnauthorized());
+                }
+                Instant secondLockedUntil = h.jdbc.queryForObject(
+                        "SELECT locked_until FROM users WHERE id = ?", java.sql.Timestamp.class, adminId).toInstant();
+                assertEquals(2, h.jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM audit_logs WHERE action = 'LOCKOUT' AND entity_id = ?",
+                        Integer.class, adminId.toString()));
+
+                // Correct password after second lock expires succeeds and resets counter to 0
+                h.now.set(secondLockedUntil.plusSeconds(1));
                 h.mvc.perform(post("/api/v1/auth/login")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("{\"login\":\"boss.admin\",\"password\":\"AdminPass1\"}"))

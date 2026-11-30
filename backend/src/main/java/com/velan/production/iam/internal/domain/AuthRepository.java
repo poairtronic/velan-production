@@ -9,6 +9,8 @@ public interface AuthRepository {
 
     Optional<AuthUserRecord> findByNormalizedLogin(String normalizedLogin);
 
+    Optional<AuthUserRecord> findById(UUID userId);
+
     void resetLockout(UUID userId, Instant now);
 
     FailedAttemptResult recordFailedAttempt(UUID userId, int maxAttempts, Instant lockUntil, Instant now);
@@ -23,6 +25,16 @@ public interface AuthRepository {
             Instant issuedAt,
             Instant expiresAt);
 
+    Optional<RefreshTokenRecord> findRefreshTokenForUpdate(String tokenHash);
+
+    void markRefreshTokenReplaced(UUID tokenId, Instant revokedAt, UUID replacedBy);
+
+    int revokeFamily(UUID familyId, Instant revokedAt);
+
+    int revokeAllUserTokens(UUID userId, Instant revokedAt);
+
+    void updatePasswordAndResetSecurityState(UUID userId, String newPasswordHash, Instant now);
+
     record AuthUserRecord(
             UUID id,
             String name,
@@ -36,5 +48,16 @@ public interface AuthRepository {
     }
 
     record FailedAttemptResult(int failedLoginCount, Instant lockedUntil) {
+    }
+
+    record RefreshTokenRecord(
+            UUID id,
+            UUID userId,
+            String tokenHash,
+            UUID familyId,
+            Instant issuedAt,
+            Instant expiresAt,
+            Instant revokedAt,
+            UUID replacedBy) {
     }
 }

@@ -50,6 +50,13 @@ class PermissionAndSectionScopeTests {
         assertTrue(service.hasPermission(userId, "SC_CANCEL"), "ALLOW override must grant without role grant");
         assertTrue(service.hasPermission(userId, "PIECE_VIEW"), "Role grant must allow");
         assertFalse(service.hasPermission(userId, "UNGRANTED_PERM"), "No grant must deny");
+
+        repo.candidates = Set.of("SC_VIEW", "SC_CANCEL", "PIECE_VIEW", "UNGRANTED_PERM");
+        Set<String> effective = service.effectivePermissions(userId);
+        assertEquals(Set.of("PIECE_VIEW", "SC_CANCEL"), effective);
+        for (String code : repo.candidates) {
+            assertEquals(service.hasPermission(userId, code), effective.contains(code));
+        }
     }
 
     @Test
@@ -175,10 +182,12 @@ class PermissionAndSectionScopeTests {
         final Map<UUID, Set<String>> rolePerms = new HashMap<>();
         final Map<UUID, Map<String, String>> overrides = new HashMap<>();
         final Map<UUID, Set<UUID>> sections = new HashMap<>();
+        Set<String> candidates = Set.of();
 
         @Override public boolean isUserActive(UUID userId) { return true; }
         @Override public Set<String> findRolePermissions(UUID userId) { return rolePerms.getOrDefault(userId, Set.of()); }
         @Override public Map<String, String> findUserOverrides(UUID userId) { return overrides.getOrDefault(userId, Map.of()); }
+        @Override public Set<String> findAllCandidatePermissionCodes() { return candidates; }
         @Override public Set<UUID> findUserSections(UUID userId) { return sections.getOrDefault(userId, Set.of()); }
     }
 }

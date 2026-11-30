@@ -1,14 +1,23 @@
 package com.velan.production.iam.internal.application;
 
 import com.velan.production.iam.api.AuthTokenResponse;
+import com.velan.production.iam.api.MeResponse;
 import com.velan.production.iam.internal.domain.AuthRepository;
 import com.velan.production.iam.internal.domain.AuthRepository.AuthUserRecord;
 import com.velan.production.iam.internal.domain.AuthRepository.FailedAttemptResult;
+import com.velan.production.iam.internal.domain.AuthRepository.RefreshTokenRecord;
 import com.velan.production.shared.audit.AuditAction;
 import com.velan.production.shared.audit.AuditEvent;
 import com.velan.production.shared.audit.AuditService;
+import com.velan.production.shared.error.ErrorCode;
+import com.velan.production.shared.error.ErrorResponse;
+import com.velan.production.shared.error.UnauthorizedException;
+import com.velan.production.shared.error.ValidationException;
 import com.velan.production.shared.security.JwtService;
 import com.velan.production.shared.security.PasswordPolicy;
+import com.velan.production.shared.security.PermissionService;
+import com.velan.production.shared.security.SectionScope;
+import com.velan.production.shared.security.SectionScopeResolver;
 import com.velan.production.shared.security.SecurityProperties;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -20,16 +29,19 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.jwt.JwtException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Handles login authentication, timing-safe BCrypt comparison, atomic lockout tracking,
- * refresh token persistence, and security audit logging (P1, P5, P6, P8, P11, P12).
+ * Handles login authentication, refresh rotation with strict reuse detection,
+ * logout revocation, self-service password change, and /me profile resolution
+ * (P1, P2, P4, P5, P6, P7, P8, P9, P11, P12).
  */
 @Service
 public class AuthService {
@@ -39,24 +51,33 @@ public class AuthService {
 
     private final AuthRepository authRepository;
     private final PasswordEncoder passwordEncoder;
+    private final PasswordPolicy passwordPolicy;
     private final JwtService jwtService;
     private final SecurityProperties securityProperties;
     private final AuditService auditService;
+    private final PermissionService permissionService;
+    private final SectionScopeResolver sectionScopeResolver;
     private final Clock utcClock;
     private final String dummyHash;
 
     public AuthService(
             AuthRepository authRepository,
             PasswordEncoder passwordEncoder,
+            PasswordPolicy passwordPolicy,
             JwtService jwtService,
             SecurityProperties securityProperties,
             AuditService auditService,
+            ObjectProvider<PermissionService> permissionServiceProvider,
+            ObjectProvider<SectionScopeResolver> sectionScopeResolverProvider,
             ObjectProvider<Clock> utcClockProvider) {
         this.authRepository = authRepository;
         this.passwordEncoder = passwordEncoder;
+        this.passwordPolicy = passwordPolicy;
         this.jwtService = jwtService;
         this.securityProperties = securityProperties;
         this.auditService = auditService;
+        this.permissionService = permissionServiceProvider.getIfAvailable();
+        this.sectionScopeResolver = sectionScopeResolverProvider.getIfAvailable();
         this.utcClock = utcClockProvider.getIfAvailable(Clock::systemUTC);
         this.dummyHash = passwordEncoder.encode("velan-dummy-timing-guard-" + UUID.randomUUID());
     }
@@ -71,8 +92,7 @@ public class AuthService {
                 ? authRepository.findByNormalizedLogin(normalizedLogin).orElse(null)
                 : null;
 
-        boolean over72Bytes = rawPassword == null
-                || rawPassword.getBytes(StandardCharsets.UTF_8).length > PasswordPolicy.MAX_BYTES;
+        boolean over72Bytes = isOver72Bytes(rawPassword);
         String candidate = over72Bytes ? OVER_72_DUMMY_CANDIDATE : rawPassword;
         String targetHash = (user == null || over72Bytes) ? dummyHash : user.passwordHash();
         boolean passwordMatches = passwordEncoder.matches(candidate, targetHash) && !over72Bytes;
@@ -124,19 +144,7 @@ public class AuthService {
         }
 
         List<String> roles = authRepository.findRoleNames(user.id());
-        String accessToken = jwtService.issueAccessToken(user.id(), user.employeeId(), roles);
-        String refreshToken = jwtService.issueRefreshToken(user.id(), user.employeeId(), roles);
-        Instant refreshExpiresAt = now.plus(securityProperties.jwt().refreshTtl());
-        authRepository.insertRefreshToken(
-                UUID.randomUUID(),
-                user.id(),
-                sha256Hex(refreshToken),
-                UUID.randomUUID(),
-                now,
-                refreshExpiresAt);
-
-        long expiresInSeconds = securityProperties.jwt().accessTtl().toSeconds();
-        Instant accessExpiresAt = now.plusSeconds(expiresInSeconds);
+        AuthTokenResponse response = issueSession(user, roles, UUID.randomUUID(), UUID.randomUUID(), now);
 
         Map<String, Object> successDetails = new LinkedHashMap<>();
         successDetails.put("login", user.login());
@@ -151,7 +159,230 @@ public class AuthService {
                 successDetails,
                 "LOGIN_SUCCESS"));
 
-        AuthTokenResponse response = new AuthTokenResponse(
+        return new LoginResult.Success(response);
+    }
+
+    @Transactional
+    public RefreshResult refresh(String rawRefreshToken) {
+        if (rawRefreshToken == null || rawRefreshToken.isBlank()) {
+            return new RefreshResult.Failure();
+        }
+        try {
+            jwtService.validateRefreshToken(rawRefreshToken);
+        } catch (JwtException ex) {
+            return new RefreshResult.Failure();
+        }
+
+        Optional<RefreshTokenRecord> opt = authRepository.findRefreshTokenForUpdate(sha256Hex(rawRefreshToken));
+        if (opt.isEmpty()) {
+            return new RefreshResult.Failure();
+        }
+
+        RefreshTokenRecord row = opt.get();
+        Instant now = Instant.now(utcClock);
+
+        // Strict reuse detection (P7): any already-revoked or already-replaced token kills the whole family.
+        if (row.revokedAt() != null || row.replacedBy() != null) {
+            authRepository.revokeFamily(row.familyId(), now);
+            List<String> roles = authRepository.findRoleNames(row.userId());
+            String primaryRole = roles.isEmpty() ? null : roles.getFirst();
+            auditService.recordIndependent(
+                    AuditEvent.of(
+                            AuditAction.TOKEN_REUSE_DETECTED,
+                            "REFRESH_TOKEN_FAMILY",
+                            row.familyId().toString(),
+                            null,
+                            null,
+                            Map.of("familyId", row.familyId().toString()),
+                            "TOKEN_REUSE_DETECTED"),
+                    row.userId(),
+                    primaryRole);
+            return new RefreshResult.Failure();
+        }
+
+        if (!row.expiresAt().isAfter(now)) {
+            return new RefreshResult.Failure();
+        }
+
+        Optional<AuthUserRecord> userOpt = authRepository.findById(row.userId());
+        if (userOpt.isEmpty() || !userOpt.get().active()) {
+            authRepository.revokeFamily(row.familyId(), now);
+            return new RefreshResult.Failure();
+        }
+
+        AuthUserRecord user = userOpt.get();
+        List<String> roles = authRepository.findRoleNames(user.id());
+        UUID newTokenId = UUID.randomUUID();
+        AuthTokenResponse response = issueSession(user, roles, row.familyId(), newTokenId, now);
+        authRepository.markRefreshTokenReplaced(row.id(), now, newTokenId);
+
+        String primaryRole = roles.isEmpty() ? null : roles.getFirst();
+        auditService.record(
+                AuditEvent.of(
+                        AuditAction.TOKEN_REFRESH,
+                        "USER",
+                        user.id().toString(),
+                        null,
+                        null,
+                        Map.of("familyId", row.familyId().toString()),
+                        "TOKEN_REFRESH"),
+                user.id(),
+                primaryRole);
+
+        return new RefreshResult.Success(response);
+    }
+
+    @Transactional
+    public void logout(String rawRefreshToken, boolean allSessions) {
+        if (rawRefreshToken == null || rawRefreshToken.isBlank()) {
+            return;
+        }
+        try {
+            jwtService.validateRefreshToken(rawRefreshToken);
+        } catch (JwtException ex) {
+            return;
+        }
+
+        Optional<RefreshTokenRecord> opt = authRepository.findRefreshTokenForUpdate(sha256Hex(rawRefreshToken));
+        if (opt.isEmpty()) {
+            return;
+        }
+
+        RefreshTokenRecord row = opt.get();
+        Instant now = Instant.now(utcClock);
+        if (row.revokedAt() != null || row.replacedBy() != null || !row.expiresAt().isAfter(now)) {
+            return;
+        }
+
+        int revokedCount = allSessions
+                ? authRepository.revokeAllUserTokens(row.userId(), now)
+                : authRepository.revokeFamily(row.familyId(), now);
+
+        if (revokedCount > 0) {
+            List<String> roles = authRepository.findRoleNames(row.userId());
+            String primaryRole = roles.isEmpty() ? null : roles.getFirst();
+            Map<String, Object> details = new LinkedHashMap<>();
+            details.put("allSessions", allSessions);
+            details.put("revokedCount", revokedCount);
+            auditService.record(
+                    AuditEvent.of(
+                            AuditAction.LOGOUT,
+                            "USER",
+                            row.userId().toString(),
+                            null,
+                            null,
+                            details,
+                            "LOGOUT"),
+                    row.userId(),
+                    primaryRole);
+        }
+    }
+
+    @Transactional
+    public AuthTokenResponse changePassword(UUID userId, String currentPassword, String newPassword) {
+        AuthUserRecord user = authRepository.findById(userId)
+                .filter(AuthUserRecord::active)
+                .orElseThrow(() -> new UnauthorizedException(ErrorCode.ERR_UNAUTHORIZED, "Authentication required"));
+
+        if (isOver72Bytes(currentPassword) || !passwordEncoder.matches(currentPassword, user.passwordHash())) {
+            throw new ValidationException(
+                    ErrorCode.ERR_VALIDATION,
+                    "Current password is incorrect",
+                    List.of(new ErrorResponse.FieldErrorItem(
+                            "currentPassword", "INVALID_CURRENT_PASSWORD", "Current password is incorrect")));
+        }
+
+        List<ErrorResponse.FieldErrorItem> policyViolations = passwordPolicy.validate(
+                newPassword, user.login(), user.employeeId(), currentPassword);
+        if (!policyViolations.isEmpty()) {
+            List<ErrorResponse.FieldErrorItem> fieldErrors = policyViolations.stream()
+                    .map(v -> new ErrorResponse.FieldErrorItem("newPassword", v.code(), v.message()))
+                    .toList();
+            throw new ValidationException(
+                    ErrorCode.ERR_VALIDATION,
+                    "Password does not meet policy requirements",
+                    fieldErrors);
+        }
+
+        Instant now = Instant.now(utcClock);
+        String newHash = passwordEncoder.encode(newPassword);
+        authRepository.updatePasswordAndResetSecurityState(userId, newHash, now);
+        int revokedCount = authRepository.revokeAllUserTokens(userId, now);
+
+        List<String> roles = authRepository.findRoleNames(userId);
+        AuthUserRecord updatedUser = new AuthUserRecord(
+                user.id(),
+                user.name(),
+                user.login(),
+                newHash,
+                user.employeeId(),
+                user.active(),
+                0,
+                null,
+                false);
+        AuthTokenResponse response = issueSession(updatedUser, roles, UUID.randomUUID(), UUID.randomUUID(), now);
+
+        String primaryRole = roles.isEmpty() ? null : roles.getFirst();
+        auditService.record(
+                AuditEvent.of(
+                        AuditAction.PASSWORD_CHANGE,
+                        "USER",
+                        userId.toString(),
+                        null,
+                        null,
+                        Map.of("revokedCount", revokedCount),
+                        "PASSWORD_CHANGE"),
+                userId,
+                primaryRole);
+
+        return response;
+    }
+
+    @Transactional(readOnly = true)
+    public MeResponse me(UUID userId) {
+        AuthUserRecord user = authRepository.findById(userId)
+                .filter(AuthUserRecord::active)
+                .orElseThrow(() -> new UnauthorizedException(ErrorCode.ERR_UNAUTHORIZED, "Authentication required"));
+
+        List<String> roles = authRepository.findRoleNames(userId);
+        List<String> permissions = permissionService == null
+                ? List.of()
+                : List.copyOf(permissionService.effectivePermissions(userId));
+        SectionScope sectionScope = sectionScopeResolver == null
+                ? SectionScope.all()
+                : sectionScopeResolver.resolve(userId);
+
+        return new MeResponse(
+                new AuthTokenResponse.UserSummary(
+                        user.id(),
+                        user.employeeId(),
+                        user.name(),
+                        roles,
+                        user.mustChangePassword()),
+                permissions,
+                sectionScope);
+    }
+
+    private AuthTokenResponse issueSession(
+            AuthUserRecord user,
+            List<String> roles,
+            UUID familyId,
+            UUID refreshTokenId,
+            Instant now) {
+        String accessToken = jwtService.issueAccessToken(user.id(), user.employeeId(), roles);
+        String refreshToken = jwtService.issueRefreshToken(user.id(), user.employeeId(), roles);
+        Instant refreshExpiresAt = now.plus(securityProperties.jwt().refreshTtl());
+        authRepository.insertRefreshToken(
+                refreshTokenId,
+                user.id(),
+                sha256Hex(refreshToken),
+                familyId,
+                now,
+                refreshExpiresAt);
+
+        long expiresInSeconds = securityProperties.jwt().accessTtl().toSeconds();
+        Instant accessExpiresAt = now.plusSeconds(expiresInSeconds);
+        return new AuthTokenResponse(
                 accessToken,
                 refreshToken,
                 "Bearer",
@@ -163,7 +394,11 @@ public class AuthService {
                         user.name(),
                         roles,
                         user.mustChangePassword()));
-        return new LoginResult.Success(response);
+    }
+
+    private static boolean isOver72Bytes(String rawPassword) {
+        return rawPassword == null
+                || rawPassword.getBytes(StandardCharsets.UTF_8).length > PasswordPolicy.MAX_BYTES;
     }
 
     private void auditFailure(String reason, String entityId, String auditLogin) {
@@ -195,6 +430,14 @@ public class AuthService {
         }
 
         record Failure() implements LoginResult {
+        }
+    }
+
+    public sealed interface RefreshResult permits RefreshResult.Success, RefreshResult.Failure {
+        record Success(AuthTokenResponse response) implements RefreshResult {
+        }
+
+        record Failure() implements RefreshResult {
         }
     }
 }

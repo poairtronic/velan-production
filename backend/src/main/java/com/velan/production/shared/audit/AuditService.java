@@ -48,21 +48,33 @@ public class AuditService {
 
     @Transactional(propagation = Propagation.REQUIRED)
     public void record(AuditEvent event) {
-        doInsert(event);
+        doInsert(event, null, null);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRED)
+    public void record(AuditEvent event, UUID actorId, String actorRole) {
+        doInsert(event, actorId, actorRole);
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordIndependent(AuditEvent event) {
+        recordIndependent(event, null, null);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void recordIndependent(AuditEvent event, UUID actorId, String actorRole) {
         try {
-            doInsert(event);
+            doInsert(event, actorId, actorRole);
         } catch (Exception ex) {
             log.error("Independent audit insert failed for action={} entityType={} entityId={}",
                     event.action(), event.entityType(), event.entityId(), ex);
         }
     }
 
-    private void doInsert(AuditEvent event) {
-        ActorInfo actor = resolveActor();
+    private void doInsert(AuditEvent event, UUID explicitActorId, String explicitActorRole) {
+        ActorInfo actor = explicitActorId != null
+                ? new ActorInfo(explicitActorId, explicitActorRole)
+                : resolveActor();
         Map<String, Object> details = new LinkedHashMap<>();
         if (event.oldValue() != null) {
             details.put("oldValue", AuditRedactor.redact(event.oldValue(), properties.redactKeys()));

@@ -131,7 +131,16 @@ class SecurityFilterChainTests {
                 .content("{}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("ERR_VALIDATION"));
-        mockMvc.perform(post("/api/v1/auth/refresh")).andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/auth/refresh")
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .content("{\"refreshToken\":\"invalid\"}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("ERR_UNAUTHORIZED"));
+        mockMvc.perform(post("/api/v1/auth/logout")
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("ERR_VALIDATION"));
         mockMvc.perform(get("/v3/api-docs")).andExpect(status().isUnauthorized());
     }
 
@@ -147,11 +156,6 @@ class SecurityFilterChainTests {
         @GetMapping("/test-sec/must-change")
         public boolean mustChangeEndpoint(org.springframework.security.core.Authentication auth) {
             return ((AuthenticatedUser) auth.getPrincipal()).mustChangePassword();
-        }
-
-        @PostMapping("/api/v1/auth/refresh")
-        public String refreshStub() {
-            return "refresh";
         }
     }
 }

@@ -25,6 +25,8 @@ app:
     require-jwt-secret: false
     jwt:
       secret: ${JWT_SECRET:REVWX09OTFlfSlVTVF9GT1JfTE9DQUxfVEVTVElOR18zMl9CWVRFUw==}
+    password:
+      bcrypt-strength: 4
   bootstrap:
     admin:
       must-change-password: ${BOOTSTRAP_ADMIN_MUST_CHANGE_PASSWORD:false}

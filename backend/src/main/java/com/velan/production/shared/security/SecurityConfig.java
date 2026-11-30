@@ -11,7 +11,9 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.ObjectProvider;
@@ -51,7 +53,8 @@ public class SecurityConfig {
     public static final String[] PUBLIC_PATHS = {
             "/actuator/health/**",
             "/api/v1/auth/login",
-            "/api/v1/auth/refresh"
+            "/api/v1/auth/refresh",
+            "/api/v1/auth/logout"
     };
 
     public static final String[] LOCAL_OPENAPI_PATHS = {
@@ -119,6 +122,14 @@ public class SecurityConfig {
             UUID userId = UUID.fromString(jwt.getSubject());
             if (!permissionRepository.isUserActive(userId)) {
                 throw new InsufficientAuthenticationException("User account is inactive or missing");
+            }
+            Optional<Instant> passwordChangedAt = permissionRepository.passwordChangedAt(userId);
+            if (passwordChangedAt.isPresent()) {
+                Instant issuedAt = jwt.getIssuedAt();
+                Instant changedSeconds = passwordChangedAt.get().truncatedTo(ChronoUnit.SECONDS);
+                if (issuedAt == null || issuedAt.truncatedTo(ChronoUnit.SECONDS).isBefore(changedSeconds)) {
+                    throw new InsufficientAuthenticationException("Token issued before password change");
+                }
             }
             String employeeCode = jwt.getClaimAsString(JwtService.CLAIM_EMPLOYEE_CODE);
             List<String> roles = jwt.getClaimAsStringList(JwtService.CLAIM_ROLES);

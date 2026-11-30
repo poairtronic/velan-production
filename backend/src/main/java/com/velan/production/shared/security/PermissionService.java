@@ -1,8 +1,10 @@
 package com.velan.production.shared.security;
 
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
@@ -36,6 +38,27 @@ public class PermissionService {
             return false;
         }
         Map<String, String> overrides = repository.findUserOverrides(userId);
+        Set<String> rolePerms = repository.findRolePermissions(userId);
+        return evaluatePermission(permissionCode, overrides, rolePerms);
+    }
+
+    public Set<String> effectivePermissions(UUID userId) {
+        if (userId == null) {
+            return Set.of();
+        }
+        Map<String, String> overrides = repository.findUserOverrides(userId);
+        Set<String> rolePerms = repository.findRolePermissions(userId);
+        Set<String> candidates = repository.findAllCandidatePermissionCodes();
+        return candidates.stream()
+                .filter(code -> evaluatePermission(code, overrides, rolePerms))
+                .sorted()
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+    }
+
+    private static boolean evaluatePermission(
+            String permissionCode,
+            Map<String, String> overrides,
+            Set<String> rolePerms) {
         String effect = overrides.get(permissionCode);
         if ("DENY".equals(effect)) {
             return false;
@@ -43,7 +66,6 @@ public class PermissionService {
         if ("ALLOW".equals(effect)) {
             return true;
         }
-        Set<String> rolePerms = repository.findRolePermissions(userId);
         return rolePerms.contains(permissionCode);
     }
 }

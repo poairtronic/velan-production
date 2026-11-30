@@ -1,9 +1,12 @@
 package com.velan.production.shared.security;
 
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
@@ -53,6 +56,18 @@ public class JdbcPermissionRepository implements PermissionRepository {
     }
 
     @Override
+    public Optional<Instant> passwordChangedAt(UUID userId) {
+        if (jdbcTemplate == null || userId == null) {
+            return Optional.empty();
+        }
+        Timestamp ts = jdbcTemplate.query(
+                "SELECT password_changed_at FROM users WHERE id = ?",
+                rs -> rs.next() ? rs.getTimestamp(1) : null,
+                userId);
+        return ts == null ? Optional.empty() : Optional.of(ts.toInstant());
+    }
+
+    @Override
     public Set<String> findRolePermissions(UUID userId) {
         if (jdbcTemplate == null || userId == null) {
             return Set.of();
@@ -81,6 +96,20 @@ public class JdbcPermissionRepository implements PermissionRepository {
                 },
                 userId);
         return result;
+    }
+
+    @Override
+    public Set<String> findAllCandidatePermissionCodes() {
+        if (jdbcTemplate == null) {
+            return Set.of();
+        }
+        List<String> codes = jdbcTemplate.queryForList("""
+                SELECT DISTINCT permission FROM role_permissions
+                UNION
+                SELECT DISTINCT permission FROM user_permission_overrides
+                """,
+                String.class);
+        return Set.copyOf(codes);
     }
 
     @Override
