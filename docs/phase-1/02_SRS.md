@@ -21,11 +21,11 @@ Confirmed primary roles: **Admin, PM, Designer, Operator, QC, Management**. (D-0
 ### FR-001 Authentication and access
 - Authenticate users and maintain secure sessions with individual login per employee. (D-03)
 - Credential type and minimum length configurable (OPEN — BUSINESS DECISION REQUIRED: O-09).
-- Enforce RBAC in backend APIs and UI across six confirmed roles (Admin, PM, Designer, Operator, QC, Management).
-- Support multiple roles per user, custom roles, module/action permissions and individual Admin overrides.
-- If no explicit grant exists, deny. If role grants conflict, deny wins unless an individual override applies.
+- Enforce RBAC in backend APIs and UI across six fixed roles (Admin, PM, Designer, Operator, QC, Management).
+- Support one role per user, module/action permissions and individual Admin overrides.
+- If no explicit grant exists, deny.
 - Log permission changes, privileged actions, login/security events and administrative corrections.
-- Support activate/deactivate/suspend and scheduled suspension/reactivation.
+- Support activate/deactivate (`active` boolean only; no hard delete).
 
 ### FR-002 PO/SC intake
 - (a) RM sync: Production polls RM's existing read APIs with a read-only service account and provides a "refresh now" action.

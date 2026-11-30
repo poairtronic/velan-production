@@ -4,13 +4,13 @@ Updated 2026-11-24 — decisions D-01 to D-19 (see 00_DECISION_LOG.md)
 
 ## 1. Confirmed primary roles
 Confirmed primary roles: **Admin, PM, Designer, Operator, QC, Management**. (D-03)
-The application supports dynamic RBAC and Admin-created custom roles where needed. Individual login per employee. The matrix below defines business responsibility; final action grants are configured in the application.
+The application uses these six fixed roles (not user-creatable) with individual login per employee and per-user permission overrides. The matrix below defines business responsibility; final action grants are configured in the application.
 
 | Module/action | Admin | PM | Designer | Operator | QC | Management |
 |---|---|---|---|---|---|---|
 | View application-wide data | Yes | Production scope | Design/SC scope | Assigned/permitted scope | QC scope | Dashboard/report scope |
 | User lifecycle (individual login) | Full | No by default | No | No | No | No |
-| Create custom roles/permissions | Yes | No by default | No | No | No | No |
+| Manage per-user permission overrides | Yes | No by default | No | No | No | No |
 | Manage notification settings for users | Yes | No | No | No | No | No |
 | Cancel/delete records | Yes only | No by default | No | No | No | No |
 | Enter SC manually / Excel import | Yes | Yes | Yes | No | No | No |
@@ -38,17 +38,17 @@ The application supports dynamic RBAC and Admin-created custom roles where neede
 *(Note: Rows for Override approval, Packing confirmation, and Dispatch confirmation are removed per D-07 and D-10.)*
 
 ## 2. RBAC evaluation rules
-1. Admin creates roles and grants module/action permissions.
-2. A user may have multiple roles.
-3. Individual Admin permission override takes priority over role permissions.
-4. If no individual override exists, evaluate role permissions; an explicit deny in any applicable role wins over a grant.
+1. Six fixed roles (`ADMIN`, `PM`, `DESIGNER`, `OPERATOR`, `QC`, `MANAGEMENT`) with default `role_permissions` grants (read-only).
+2. Each user holds one primary role.
+3. Individual Admin permission override (`DENY` then `ALLOW`) takes priority over role permissions.
+4. If no individual override exists, evaluate the user's role permissions.
 5. If there is no explicit grant, deny.
 6. Backend API authorization is mandatory; hiding UI controls is not security.
 7. Permission changes and privileged actions are audited.
 8. Sensitive approvals require reason and actor/time capture.
 
-## 3. Employee suspension
-When Admin suspends an employee with active work: block access as configured; notify PM; PM chooses return of incomplete quantity to shared worklist or reassignment; completed measurements/history remain unchanged; audit the reassignment.
+## 3. Employee deactivation
+When Admin deactivates an employee with active work: block access immediately and revoke all refresh tokens; notify PM; PM chooses return of incomplete quantity to shared worklist or reassignment; completed measurements/history remain unchanged; audit the deactivation and reassignment.
 
 ## 4. Approval authority
 - PM or Admin may provide final business acceptance.

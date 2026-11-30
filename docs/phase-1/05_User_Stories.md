@@ -10,9 +10,9 @@ The stories below use the six confirmed primary roles: **Admin, PM, Designer, Op
 - **DSG-US-003:** As Designer, I want to upload drawings and the tolerance sheet, verify extracted values and submit them to the PM.
 
 ## Admin
-- **ADM-US-001:** As Admin, I want to create, activate, deactivate and suspend users, including individual login credentials, so that access reflects employment status.
-- **ADM-US-002:** As Admin, I want to create custom roles and assign module/action permissions so that the application can match the organization structure.
-- **ADM-US-003:** As Admin, I want to assign multiple roles and individual permission overrides so that exceptional access can be managed explicitly.
+- **ADM-US-001:** As Admin, I want to create, activate and deactivate users, including individual login credentials, so that access reflects employment status.
+- **ADM-US-002:** As Admin, I want to assign one of the six fixed roles and manage per-user module/permission overrides so that the application matches employee responsibilities.
+- **ADM-US-003:** As Admin, I want to assign individual permission overrides so that exceptional access can be managed explicitly.
 - **ADM-US-004:** As Admin, I want to manage notification settings for employees, including critical notification policy, so that users cannot disable notification types themselves.
 - **ADM-US-005:** As Admin, I want to cancel/delete records through a controlled, reasoned and audited action so that only authorized administration can perform it.
 - **ADM-US-006:** As Admin, I want to see integration failures and security/admin logs so that I can maintain application integrity.

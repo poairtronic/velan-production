@@ -7,8 +7,8 @@ Feature IDs are stable references for planning, user stories and testing (IDs FE
 | ID | Module | Feature | Main outcome |
 |---|---|---|---|
 | FEAT-001 | Identity | Individual login per employee, sessions, login history | Authenticated users |
-| FEAT-002 | RBAC | **Six** roles (Admin, PM, Designer, Operator, QC, Management), custom roles, multi-role, action permissions, user overrides | Controlled access |
-| FEAT-003 | Admin | Employee activation, suspension, scheduling and reassignment alerts | Managed workforce |
+| FEAT-002 | RBAC | **Six** fixed roles (Admin, PM, Designer, Operator, QC, Management), one role per user, action permissions, user overrides | Controlled access |
+| FEAT-003 | Admin | Employee activation/deactivation, scheduling and reassignment alerts | Managed workforce |
 | FEAT-004 | PO/SC | SC intake from RM sync; also manual entry and Excel import (see FEAT-042, FEAT-043) | Production record created from RM or direct entry |
 | FEAT-005 | Integration | RM sync log, refresh now, retry, failed-sync alerts; ECR outbox status | Reliable sync |
 | FEAT-006 | Hierarchy | PO → SC → product → piece | Correct business structure |
