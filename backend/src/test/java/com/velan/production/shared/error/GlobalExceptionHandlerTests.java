@@ -89,7 +89,6 @@ class GlobalExceptionHandlerTests {
     @Test
     void businessRuleExceptionReturns422() throws Exception {
         mockMvc.perform(get("/test-errors/business-rule"))
-                .andExpect(status().isUnprocessableEntity())
                 .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.code").value("ERR_BUSINESS_RULE"));
     }

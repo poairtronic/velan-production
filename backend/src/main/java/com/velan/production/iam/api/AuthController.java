@@ -28,7 +28,7 @@ public class AuthController {
     public AuthTokenResponse login(@Valid @RequestBody LoginRequest request) {
         return switch (authService.login(request.login(), request.password())) {
             case AuthService.LoginResult.Success s -> s.response();
-            case AuthService.LoginResult.Failure ignored ->
+            case AuthService.LoginResult.Failure _ ->
                     throw new UnauthorizedException(ErrorCode.ERR_UNAUTHORIZED, "Invalid credentials");
         };
     }
@@ -37,7 +37,7 @@ public class AuthController {
     public AuthTokenResponse refresh(@Valid @RequestBody RefreshRequest request) {
         return switch (authService.refresh(request.refreshToken())) {
             case AuthService.RefreshResult.Success s -> s.response();
-            case AuthService.RefreshResult.Failure ignored ->
+            case AuthService.RefreshResult.Failure _ ->
                     throw new UnauthorizedException(ErrorCode.ERR_UNAUTHORIZED, "Invalid refresh token");
         };
     }
