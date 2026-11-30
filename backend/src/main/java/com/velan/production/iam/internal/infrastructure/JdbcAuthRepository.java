@@ -210,6 +210,33 @@ public class JdbcAuthRepository implements AuthRepository {
     }
 
     @Override
+    public Optional<Instant> findFamilyStart(UUID familyId) {
+        if (jdbcTemplate == null || familyId == null) {
+            return Optional.empty();
+        }
+        Timestamp minIssuedAt = jdbcTemplate.queryForObject("""
+                SELECT MIN(issued_at)
+                FROM refresh_tokens
+                WHERE family_id = ?
+                """,
+                Timestamp.class,
+                familyId);
+        return minIssuedAt != null ? Optional.of(minIssuedAt.toInstant()) : Optional.empty();
+    }
+
+    @Override
+    public int deleteExpiredRefreshTokens(Instant cutoff) {
+        if (jdbcTemplate == null || cutoff == null) {
+            return 0;
+        }
+        return jdbcTemplate.update("""
+                DELETE FROM refresh_tokens
+                WHERE expires_at < ?
+                """,
+                Timestamp.from(cutoff));
+    }
+
+    @Override
     public void updatePasswordAndResetSecurityState(UUID userId, String newPasswordHash, Instant now) {
         if (jdbcTemplate == null) {
             return;

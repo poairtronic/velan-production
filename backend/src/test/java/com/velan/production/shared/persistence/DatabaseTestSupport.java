@@ -1,10 +1,20 @@
 package com.velan.production.shared.persistence;
 
+import com.zaxxer.hikari.HikariConfig;
+import com.zaxxer.hikari.HikariDataSource;
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.stream.Collectors;
 import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.output.MigrateResult;
@@ -16,9 +26,34 @@ import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * Shared database test harness for Phase 8+ tests.
- * Skips when DATABASE_URL is unset unless REQUIRE_DB_TESTS=true, in which case it fails.
+ * Skips when DATABASE_URL is unset unless REQUIRE_DB_TESTS=true, in which case
+ * it fails.
  */
 public final class DatabaseTestSupport {
+
+    private static final Set<String> SEED_TABLES = Set.of(
+            "flyway_schema_history",
+            "roles",
+            "role_permissions",
+            "departments");
+    private static final String SYSTEM_DEPARTMENT_ID = "11111111-1111-4111-8111-111111111001";
+    private static final ConcurrentHashMap<DbKey, SharedSchema> SHARED_SCHEMAS = new ConcurrentHashMap<>();
+
+    private record DbKey(String jdbcUrl, String username) {
+    }
+
+    private static final class SharedSchema {
+        final String schemaName;
+        final ReentrantLock lock = new ReentrantLock();
+        final HikariDataSource dataSource;
+        final String resetSql;
+
+        SharedSchema(String schemaName, HikariDataSource dataSource, String resetSql) {
+            this.schemaName = schemaName;
+            this.dataSource = dataSource;
+            this.resetSql = resetSql;
+        }
+    }
 
     private DatabaseTestSupport() {
     }
@@ -140,10 +175,124 @@ public final class DatabaseTestSupport {
                 .migrate();
     }
 
+    /**
+     * Executes {@code action} against a JVM-shared migrated schema, resetting all
+     * non-seed tables
+     * before each invocation under an exclusive lock. Seed data ({@code roles},
+     * {@code role_permissions},
+     * the {@code SYSTEM} department row, and {@code flyway_schema_history}) is
+     * preserved.
+     */
     public static void withMigratedSchema(DbConfig cfg, String prefix, SchemaAction action) throws Exception {
-        withIsolatedSchema(cfg, prefix, (conn, schema) -> {
-            migrateSchema(cfg, schema);
-            action.execute(conn, schema);
-        });
+        SharedSchema shared = getOrCreateSharedSchema(cfg);
+        shared.lock.lock();
+        try (Connection conn = shared.dataSource.getConnection()) {
+            try {
+                try (Statement st = conn.createStatement()) {
+                    st.execute("SET search_path TO " + shared.schemaName);
+                    st.execute(shared.resetSql);
+                }
+                action.execute(conn, shared.schemaName);
+            } finally {
+                if (!conn.isClosed() && !conn.getAutoCommit()) {
+                    conn.setAutoCommit(true);
+                }
+            }
+        } finally {
+            shared.lock.unlock();
+        }
+    }
+
+    /**
+     * Returns the pooled {@link DataSource} bound to {@code schema} when using the
+     * shared migrated
+     * schema, or a new {@link DataSource} otherwise. Callers must not close the
+     * returned DataSource.
+     */
+    public static DataSource getSharedDataSource(DbConfig cfg, String schema) {
+        SharedSchema shared = SHARED_SCHEMAS
+                .get(new DbKey(cfg.jdbcUrl(), cfg.username() != null ? cfg.username() : ""));
+        if (shared != null && shared.schemaName.equals(schema)) {
+            return shared.dataSource;
+        }
+        DriverManagerDataSource ds = (DriverManagerDataSource) openDataSource(cfg);
+        ds.setSchema(schema);
+        return ds;
+    }
+
+    private static SharedSchema getOrCreateSharedSchema(DbConfig cfg) {
+        DbKey key = new DbKey(cfg.jdbcUrl(), cfg.username() != null ? cfg.username() : "");
+        return SHARED_SCHEMAS.computeIfAbsent(key, k -> createSharedSchema(cfg));
+    }
+
+    private static SharedSchema createSharedSchema(DbConfig cfg) {
+        String schema = "velan_test_shared_" + UUID.randomUUID().toString().replace("-", "").substring(0, 10);
+        try (Connection conn = openConnection(cfg); Statement st = conn.createStatement()) {
+            st.execute("CREATE SCHEMA " + schema);
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to create shared test schema " + schema, e);
+        }
+
+        migrateSchema(cfg, schema);
+
+        String resetSql;
+        try (Connection conn = openConnection(cfg)) {
+            resetSql = buildResetSql(conn, schema);
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to inspect tables in shared test schema " + schema, e);
+        }
+
+        HikariConfig hc = new HikariConfig();
+        hc.setJdbcUrl(cfg.jdbcUrl());
+        if (cfg.username() != null && !cfg.username().isBlank()) {
+            hc.setUsername(cfg.username());
+            hc.setPassword(cfg.password());
+        }
+        hc.setSchema(schema);
+        hc.setConnectionInitSql("SET search_path TO " + schema);
+        hc.setMaximumPoolSize(12);
+        hc.setMinimumIdle(2);
+        hc.setConnectionTimeout(30_000);
+        hc.setPoolName("velan-test-" + schema);
+        HikariDataSource ds = new HikariDataSource(hc);
+
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            try {
+                ds.close();
+            } catch (Exception ignored) {
+            }
+            try (Connection conn = openConnection(cfg); Statement st = conn.createStatement()) {
+                st.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
+            } catch (Exception ignored) {
+            }
+        }, "velan-test-schema-cleanup-" + schema));
+
+        return new SharedSchema(schema, ds, resetSql);
+    }
+
+    private static String buildResetSql(Connection conn, String schema) throws SQLException {
+        List<String> tables = new ArrayList<>();
+        try (PreparedStatement ps = conn.prepareStatement(
+                "SELECT table_name FROM information_schema.tables "
+                        + "WHERE table_schema = ? AND table_type = 'BASE TABLE' ORDER BY table_name")) {
+            ps.setString(1, schema);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    String table = rs.getString(1);
+                    if (!SEED_TABLES.contains(table)) {
+                        tables.add(schema + "." + table);
+                    }
+                }
+            }
+        }
+        StringBuilder sql = new StringBuilder();
+        if (!tables.isEmpty()) {
+            sql.append("TRUNCATE TABLE ")
+                    .append(tables.stream().collect(Collectors.joining(", ")))
+                    .append(" RESTART IDENTITY CASCADE;\n");
+        }
+        sql.append("DELETE FROM ").append(schema).append(".departments WHERE id <> '")
+                .append(SYSTEM_DEPARTMENT_ID).append("';");
+        return sql.toString();
     }
 }

@@ -144,7 +144,7 @@ public class AuthService {
         }
 
         List<String> roles = authRepository.findRoleNames(user.id());
-        AuthTokenResponse response = issueSession(user, roles, UUID.randomUUID(), UUID.randomUUID(), now);
+        AuthTokenResponse response = issueSession(user, roles, UUID.randomUUID(), UUID.randomUUID(), now, null);
 
         Map<String, Object> successDetails = new LinkedHashMap<>();
         successDetails.put("login", user.login());
@@ -200,6 +200,13 @@ public class AuthService {
             return new RefreshResult.Failure();
         }
 
+        Instant familyStart = authRepository.findFamilyStart(row.familyId()).orElse(row.issuedAt());
+        Instant absoluteCap = familyStart.plus(securityProperties.jwt().refreshAbsoluteMax());
+        if (!absoluteCap.isAfter(now)) {
+            authRepository.revokeFamily(row.familyId(), now);
+            return new RefreshResult.Failure();
+        }
+
         if (!row.expiresAt().isAfter(now)) {
             return new RefreshResult.Failure();
         }
@@ -213,7 +220,7 @@ public class AuthService {
         AuthUserRecord user = userOpt.get();
         List<String> roles = authRepository.findRoleNames(user.id());
         UUID newTokenId = UUID.randomUUID();
-        AuthTokenResponse response = issueSession(user, roles, row.familyId(), newTokenId, now);
+        AuthTokenResponse response = issueSession(user, roles, row.familyId(), newTokenId, now, absoluteCap);
         authRepository.markRefreshTokenReplaced(row.id(), now, newTokenId);
 
         String primaryRole = roles.isEmpty() ? null : roles.getFirst();
@@ -320,7 +327,7 @@ public class AuthService {
                 0,
                 null,
                 false);
-        AuthTokenResponse response = issueSession(updatedUser, roles, UUID.randomUUID(), UUID.randomUUID(), now);
+        AuthTokenResponse response = issueSession(updatedUser, roles, UUID.randomUUID(), UUID.randomUUID(), now, null);
 
         String primaryRole = roles.isEmpty() ? null : roles.getFirst();
         auditService.record(
@@ -368,10 +375,15 @@ public class AuthService {
             List<String> roles,
             UUID familyId,
             UUID refreshTokenId,
-            Instant now) {
+            Instant now,
+            Instant absoluteCap) {
         String accessToken = jwtService.issueAccessToken(user.id(), user.employeeId(), roles);
         String refreshToken = jwtService.issueRefreshToken(user.id(), user.employeeId(), roles);
-        Instant refreshExpiresAt = now.plus(securityProperties.jwt().refreshTtl());
+        Instant slidingExpiry = now.plus(securityProperties.jwt().refreshTtl());
+        Instant effectiveCap = absoluteCap != null
+                ? absoluteCap
+                : now.plus(securityProperties.jwt().refreshAbsoluteMax());
+        Instant refreshExpiresAt = slidingExpiry.isBefore(effectiveCap) ? slidingExpiry : effectiveCap;
         authRepository.insertRefreshToken(
                 refreshTokenId,
                 user.id(),

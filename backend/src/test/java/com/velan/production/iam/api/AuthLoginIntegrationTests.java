@@ -3,6 +3,7 @@ package com.velan.production.iam.api;
 import com.velan.production.iam.internal.application.AuthService;
 import com.velan.production.iam.internal.infrastructure.JdbcAuthRepository;
 import com.velan.production.shared.audit.AuditProperties;
+import com.velan.production.shared.audit.AuditService;
 import com.velan.production.shared.error.GlobalExceptionHandler;
 import com.velan.production.shared.persistence.DatabaseTestSupport;
 import com.velan.production.shared.security.JwtService;
@@ -10,6 +11,8 @@ import com.velan.production.shared.security.PasswordPolicy;
 import com.velan.production.shared.security.SecurityProperties;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.sql.Connection;
+import java.sql.Statement;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -26,6 +29,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -48,6 +52,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -354,8 +360,7 @@ class AuthLoginIntegrationTests {
             String schema,
             int maxAttempts,
             Duration lockoutDuration) {
-        DriverManagerDataSource ds = new DriverManagerDataSource(cfg.jdbcUrl(), cfg.username(), cfg.password());
-        ds.setSchema(schema);
+        javax.sql.DataSource ds = DatabaseTestSupport.getSharedDataSource(cfg, schema);
         JdbcTemplate jdbc = new JdbcTemplate(ds);
         DataSourceTransactionManager txManager = new DataSourceTransactionManager(ds);
         AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-11-28T10:00:00Z"));

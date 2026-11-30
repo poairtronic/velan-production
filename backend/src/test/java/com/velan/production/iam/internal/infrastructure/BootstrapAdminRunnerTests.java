@@ -162,9 +162,7 @@ class BootstrapAdminRunnerTests {
         var cfg = DatabaseTestSupport.requireDirectOrPooledUrl();
         DatabaseTestSupport.withMigratedSchema(cfg, "velan_boot_race", (conn, schema) -> {
             setSearchPath(conn, schema);
-            var ds = new org.springframework.jdbc.datasource.DriverManagerDataSource(
-                    cfg.jdbcUrl(), cfg.username(), cfg.password());
-            ds.setSchema(schema);
+            javax.sql.DataSource ds = DatabaseTestSupport.getSharedDataSource(cfg, schema);
             JdbcTemplate jdbc = new JdbcTemplate(ds);
             DataSourceTransactionManager txManager = new DataSourceTransactionManager(ds);
 

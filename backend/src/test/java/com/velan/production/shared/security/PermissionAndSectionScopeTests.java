@@ -155,21 +155,25 @@ class PermissionAndSectionScopeTests {
                 assertFalse(permissionService.hasPermission(userId, "RECORD_CANCEL_DELETE"));
                 assertTrue(permissionService.hasPermission(userId, "OPERATOR_MEASUREMENTS_WRITE"));
 
-                // Warm roleB cache, then test rollback does NOT evict rolePermissions(roleB)
-                assertFalse(permissionService.hasPermission(userId, "SC_EDIT"));
-                tx.executeWithoutResult(status -> {
-                    jdbc.update("INSERT INTO role_permissions (id, role_id, permission) VALUES (?, ?, 'SC_EDIT')", UUID.randomUUID(), roleB);
-                    invalidator.evictAfterCommit(CacheNames.ROLE_PERMISSIONS, roleB);
-                    status.setRollbackOnly();
-                });
-                assertFalse(permissionService.hasPermission(userId, "SC_EDIT"), "Rollback must not evict or persist");
+                try {
+                    // Warm roleB cache, then test rollback does NOT evict rolePermissions(roleB)
+                    assertFalse(permissionService.hasPermission(userId, "SC_EDIT"));
+                    tx.executeWithoutResult(status -> {
+                        jdbc.update("INSERT INTO role_permissions (id, role_id, permission) VALUES (?, ?, 'SC_EDIT')", UUID.randomUUID(), roleB);
+                        invalidator.evictAfterCommit(CacheNames.ROLE_PERMISSIONS, roleB);
+                        status.setRollbackOnly();
+                    });
+                    assertFalse(permissionService.hasPermission(userId, "SC_EDIT"), "Rollback must not evict or persist");
 
-                // Commit DOES evict rolePermissions(roleB) and makes new grant visible
-                tx.executeWithoutResult(status -> {
-                    jdbc.update("INSERT INTO role_permissions (id, role_id, permission) VALUES (?, ?, 'SC_EDIT')", UUID.randomUUID(), roleB);
-                    invalidator.evictAfterCommit(CacheNames.ROLE_PERMISSIONS, roleB);
-                });
-                assertTrue(permissionService.hasPermission(userId, "SC_EDIT"), "Commit must evict rolePermissions cache");
+                    // Commit DOES evict rolePermissions(roleB) and makes new grant visible
+                    tx.executeWithoutResult(status -> {
+                        jdbc.update("INSERT INTO role_permissions (id, role_id, permission) VALUES (?, ?, 'SC_EDIT')", UUID.randomUUID(), roleB);
+                        invalidator.evictAfterCommit(CacheNames.ROLE_PERMISSIONS, roleB);
+                    });
+                    assertTrue(permissionService.hasPermission(userId, "SC_EDIT"), "Commit must evict rolePermissions cache");
+                } finally {
+                    jdbc.update("DELETE FROM role_permissions WHERE role_id = ? AND permission = 'SC_EDIT'", roleB);
+                }
             }
         });
     }

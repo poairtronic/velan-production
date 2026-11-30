@@ -540,6 +540,78 @@ class AuthSessionIntegrationTests {
         });
     }
 
+    @Test
+    void absoluteSessionCapBoundsRefreshExpiryRevokesPastCapWithoutReuseAuditAndResetsOnNewSession() throws Exception {
+        var cfg = DatabaseTestSupport.requireDirectOrPooledUrl();
+        DatabaseTestSupport.withMigratedSchema(cfg, "velan_abs_cap", (conn, schema) -> {
+            Duration refreshTtl = Duration.ofHours(12);
+            Duration absoluteMax = Duration.ofHours(20);
+            try (Harness h = createHarness(cfg, schema, refreshTtl, absoluteMax)) {
+                Instant t0 = h.now.get();
+                UUID userId = seedUser(h.jdbc, "cap.user", "CapPass123", "EMP-CAP", "Cap User", "OPERATOR", true, false);
+
+                // 1. Login starts a new family with expires_at = t0 + 12h
+                AuthTokens initial = login(h.mvc, "cap.user", "CapPass123");
+                Instant initialExp = h.jdbc.queryForObject(
+                        "SELECT expires_at FROM refresh_tokens WHERE token_hash = ?",
+                        java.sql.Timestamp.class, sha256(initial.refreshToken())).toInstant();
+                assertEquals(t0.plus(refreshTtl), initialExp);
+
+                // 2. Refresh at t0 + 10h: sliding would be t0 + 22h, capped at familyStart + 20h = t0 + 20h
+                h.now.set(t0.plus(Duration.ofHours(10)));
+                AuthTokens rotated = refresh(h.mvc, initial.refreshToken());
+                Instant rotatedExp = h.jdbc.queryForObject(
+                        "SELECT expires_at FROM refresh_tokens WHERE token_hash = ?",
+                        java.sql.Timestamp.class, sha256(rotated.refreshToken())).toInstant();
+                assertEquals(t0.plus(absoluteMax), rotatedExp);
+
+                // 3. Refresh at t0 + 21h (past absolute cap): generic 401, family revoked, no reuse audit
+                h.now.set(t0.plus(Duration.ofHours(21)));
+                MvcResult capFail = h.mvc.perform(post("/api/v1/auth/refresh")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"refreshToken\":\"" + rotated.refreshToken() + "\"}"))
+                        .andExpect(status().isUnauthorized())
+                        .andExpect(jsonPath("$.code").value("ERR_UNAUTHORIZED"))
+                        .andExpect(jsonPath("$.message").value("Invalid refresh token"))
+                        .andReturn();
+                assertNotNull(capFail);
+
+                Integer unrevoked = h.jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM refresh_tokens WHERE user_id = ? AND revoked_at IS NULL",
+                        Integer.class, userId);
+                assertEquals(0, unrevoked);
+
+                Integer reuseAudits = h.jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM audit_logs WHERE action = 'TOKEN_REUSE_DETECTED'",
+                        Integer.class);
+                assertEquals(0, reuseAudits);
+
+                // 4. New login starts a fresh family unaffected by the previous family's cap
+                AuthTokens freshLogin = login(h.mvc, "cap.user", "CapPass123");
+                Instant freshExp = h.jdbc.queryForObject(
+                        "SELECT expires_at FROM refresh_tokens WHERE token_hash = ?",
+                        java.sql.Timestamp.class, sha256(freshLogin.refreshToken())).toInstant();
+                assertEquals(t0.plus(Duration.ofHours(21)).plus(refreshTtl), freshExp);
+
+                // 5. change-password also starts a fresh family
+                MvcResult chgRes = h.mvc.perform(post("/api/v1/auth/change-password")
+                                .header("Authorization", "Bearer " + freshLogin.accessToken())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"currentPassword\":\"CapPass123\",\"newPassword\":\"CapPass456\"}"))
+                        .andExpect(status().isOk())
+                        .andReturn();
+                String chgRefresh = MAPPER.readTree(chgRes.getResponse().getContentAsString()).get("refreshToken").asString();
+                UUID freshFamily = h.jdbc.queryForObject(
+                        "SELECT family_id FROM refresh_tokens WHERE token_hash = ?",
+                        UUID.class, sha256(freshLogin.refreshToken()));
+                UUID chgFamily = h.jdbc.queryForObject(
+                        "SELECT family_id FROM refresh_tokens WHERE token_hash = ?",
+                        UUID.class, sha256(chgRefresh));
+                assertNotEquals(freshFamily, chgFamily);
+            }
+        });
+    }
+
     private static AuthTokens login(MockMvc mvc, String login, String password) throws Exception {
         MvcResult res = mvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -600,8 +672,15 @@ class AuthSessionIntegrationTests {
     }
 
     private static Harness createHarness(DatabaseTestSupport.DbConfig cfg, String schema) {
-        DriverManagerDataSource ds = new DriverManagerDataSource(cfg.jdbcUrl(), cfg.username(), cfg.password());
-        ds.setSchema(schema);
+        return createHarness(cfg, schema, Duration.ofHours(12), Duration.ofHours(168));
+    }
+
+    private static Harness createHarness(
+            DatabaseTestSupport.DbConfig cfg,
+            String schema,
+            Duration refreshTtl,
+            Duration refreshAbsoluteMax) {
+        javax.sql.DataSource ds = DatabaseTestSupport.getSharedDataSource(cfg, schema);
         JdbcTemplate jdbc = new JdbcTemplate(ds);
         DataSourceTransactionManager txManager = new DataSourceTransactionManager(ds);
         AtomicReference<Instant> now = new AtomicReference<>(Instant.now().truncatedTo(ChronoUnit.SECONDS));
@@ -611,7 +690,7 @@ class AuthSessionIntegrationTests {
             @Override public Instant instant() { return now.get(); }
         };
         SecurityProperties secProps = new SecurityProperties(
-                new SecurityProperties.JwtConfig(TEST_SECRET, Duration.ofHours(1), Duration.ofHours(12)),
+                new SecurityProperties.JwtConfig(TEST_SECRET, Duration.ofHours(1), refreshTtl, refreshAbsoluteMax),
                 new SecurityProperties.PasswordConfig(4),
                 new SecurityProperties.LockoutConfig(5, Duration.ofMinutes(15)),
                 new SecurityProperties.LoginRateLimitConfig(100));

@@ -52,6 +52,7 @@ app:
     jwt:
       access-ttl: ${JWT_ACCESS_TTL:PT1H}
       refresh-ttl: ${JWT_REFRESH_TTL:PT12H}
+      refresh-absolute-max: ${AUTH_REFRESH_ABSOLUTE_MAX:PT168H}
     password:
       bcrypt-strength: ${BCRYPT_STRENGTH:12}
     lockout:
@@ -59,6 +60,9 @@ app:
       duration: ${AUTH_LOCKOUT_DURATION:PT15M}
     login-rate-limit:
       per-minute: ${AUTH_LOGIN_RATE_LIMIT_PER_MINUTE:30}
+    refresh-cleanup:
+      cron: ${AUTH_REFRESH_CLEANUP_CRON:0 0 3 * * *}
+      retention: ${AUTH_REFRESH_CLEANUP_RETENTION:P7D}
   bootstrap:
     admin:
       login: ${BOOTSTRAP_ADMIN_LOGIN:}

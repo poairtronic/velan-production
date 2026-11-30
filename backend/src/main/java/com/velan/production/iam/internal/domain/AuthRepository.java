@@ -33,6 +33,10 @@ public interface AuthRepository {
 
     int revokeAllUserTokens(UUID userId, Instant revokedAt);
 
+    Optional<Instant> findFamilyStart(UUID familyId);
+
+    int deleteExpiredRefreshTokens(Instant cutoff);
+
     void updatePasswordAndResetSecurityState(UUID userId, String newPasswordHash, Instant now);
 
     record AuthUserRecord(
