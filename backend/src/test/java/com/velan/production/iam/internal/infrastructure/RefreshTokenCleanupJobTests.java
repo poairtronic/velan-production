@@ -1,7 +1,6 @@
 package com.velan.production.iam.internal.infrastructure;
 
 import com.velan.production.shared.audit.AuditProperties;
-import com.velan.production.shared.audit.AuditService;
 import com.velan.production.shared.persistence.DatabaseTestSupport;
 import com.velan.production.shared.scheduling.SchedulingConfig;
 import com.velan.production.shared.security.SecurityProperties;
@@ -18,7 +17,6 @@ import net.javacrumbs.shedlock.core.LockConfiguration;
 import net.javacrumbs.shedlock.core.LockProvider;
 import net.javacrumbs.shedlock.provider.jdbctemplate.JdbcTemplateLockProvider;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
