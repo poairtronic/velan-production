@@ -40,7 +40,7 @@ public class JdbcDepartmentRepository implements DepartmentRepository {
     }
 
     @Override
-    @Cacheable(cacheNames = CacheNames.DEPARTMENTS, key = "#id", unless = "#result == null || #result.isEmpty()")
+    @Cacheable(cacheNames = CacheNames.DEPARTMENTS, key = "#id", unless = "#result == null")
     public Optional<DepartmentRecord> findById(UUID id) {
         if (jdbcTemplate == null || id == null) {
             return Optional.empty();

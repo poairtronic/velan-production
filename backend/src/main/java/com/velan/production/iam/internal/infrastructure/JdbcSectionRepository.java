@@ -40,7 +40,7 @@ public class JdbcSectionRepository implements SectionRepository {
     }
 
     @Override
-    @Cacheable(cacheNames = CacheNames.SECTIONS, key = "#id", unless = "#result == null || #result.isEmpty()")
+    @Cacheable(cacheNames = CacheNames.SECTIONS, key = "#id", unless = "#result == null")
     public Optional<SectionRecord> findById(UUID id) {
         if (jdbcTemplate == null || id == null) {
             return Optional.empty();
