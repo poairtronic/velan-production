@@ -114,7 +114,7 @@ public class RmSyncService {
             }
             return new RmSyncExecutionResult(RmSyncOutcome.COMPLETED, Map.copyOf(statuses), "RM sync completed");
         } finally {
-            distributedLock.ifPresent(SimpleLock::unlock);
+            distributedLock.ifPresent(lock -> lock.unlock());
             localLock.unlock();
         }
     }
@@ -125,7 +125,7 @@ public class RmSyncService {
             UUID triggeredByUserId) {
         Instant startedAt = clock.instant();
         Instant cursorBefore = cursorRepository.findByEntityType(entityType)
-                .map(RmSyncCursor::lastCursor)
+                .map(c -> c.lastCursor())
                 .orElse(null);
 
         RmSyncRun run = RmSyncRun.start(

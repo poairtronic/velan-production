@@ -229,7 +229,7 @@ class RmHttpClient {
         if (response == null || !response.hasNonNull("accessToken")) {
             throw new IllegalStateException("RM login response missing accessToken");
         }
-        String token = response.get("accessToken").asText();
+        String token = response.get("accessToken").asString();
         if (token == null || token.isBlank()) {
             throw new IllegalStateException("RM login response contained blank accessToken");
         }

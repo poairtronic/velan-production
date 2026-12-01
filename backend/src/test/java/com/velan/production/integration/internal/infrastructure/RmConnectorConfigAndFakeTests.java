@@ -68,7 +68,7 @@ class RmConnectorConfigAndFakeTests {
                     var dcRes = vendorSource.fetchSince(Instant.EPOCH);
                     assertTrue(dcRes.isAvailable());
                     Set<VendorDcStatus> statuses = dcRes.data().stream()
-                            .map(VendorReturnNotice::status)
+                            .map(notice -> notice.status())
                             .collect(Collectors.toSet());
                     assertEquals(Set.of(
                             VendorDcStatus.NOT_RECEIVED,

@@ -210,7 +210,7 @@ public class RmAdminQueryService implements RmSyncAdminFacade {
                 Map.of(
                         "triggeredBy", actorUserId != null ? actorUserId.toString() : "SYSTEM",
                         "triggeredAt", clock.instant().toString(),
-                        "entityTypes", targets.stream().map(Enum::name).toList(),
+                        "entityTypes", targets.stream().map(e -> e.name()).toList(),
                         "outcome", result.outcome().name(),
                         "entityStatuses", statusMap),
                 "Manual RM sync refresh"));

@@ -22,7 +22,7 @@
 *Primary source: `docs/phase-1/15_Application_Master_Plan.md` (Section 6, lines 77–146).*
 
 | ID | Name (Exact Roadmap Wording) | Goal (One Line) | Stage | Status | Depends On | Built As (Folders / Commits) | Source File & Line |
-|---|---|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | Requirement analysis | Complete requirements, business rules, SRS, and decision log. | A Planning | DONE | — | `docs/phase-1/`, `docs/updates/` | `15_Application_Master_Plan.md:79` |
 | 2 | System design | Complete architecture, domain data model, and state machines (2.1–2.6). | A Planning | DONE | 1 | `docs/phase-2/` | `15_Application_Master_Plan.md:80` |
 | 3 | Standards and tech spec | Complete coding, API, DB, security, and testing standards (3.1–3.7). | A Planning | DONE | 2 | `docs/phase-3/` | `15_Application_Master_Plan.md:81` |
@@ -98,7 +98,7 @@
 ## 5. Change Log
 
 | Date | Change | Reason | Decided By |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | 2026-11-30 | Created `docs/MASTER_PHASE_LIST.md` with all 51 phases from `15_Application_Master_Plan.md`; marked Phases 1–10 `DONE`, Phase 11 `MERGED` into Phase 10, Phases 12–51 `NOT STARTED`. | Establish single living source of truth for roadmap tracking after Phase 10 completion. | Po |
 | 2026-11-30 | Removed `reasons` from Phase 12 scope in `MASTER_PHASE_LIST.md` and `15_Application_Master_Plan.md` (IDs unchanged). | Align roadmap with Phase 12.1 alignment review (no `reasons` master table; reasons are inline fields). | Po |
 | 2026-11-30 | Marked Phase 12 (`Master data`) `DONE` (`12.1`–`12.7`, `V019`–`V020`). | All master-data APIs, security matrix, E2E, audit, perf, and full backend suite verified. | Po |

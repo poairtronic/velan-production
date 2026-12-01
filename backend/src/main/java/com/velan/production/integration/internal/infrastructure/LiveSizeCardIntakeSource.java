@@ -24,6 +24,6 @@ class LiveSizeCardIntakeSource implements SizeCardIntakeSource {
         if (!res.isAvailable()) {
             return IntegrationResult.failed(res.message());
         }
-        return IntegrationResult.available(res.data().stream().map(RmMappedItem::dto).toList());
+        return IntegrationResult.available(res.data().stream().map(item -> item.dto()).toList());
     }
 }

@@ -299,7 +299,7 @@ final class RmPayloadMapper {
         if (val == null || val.isNull()) {
             return null;
         }
-        String text = val.asText(null);
+        String text = val.asString(null);
         return (text == null || text.isBlank()) ? null : text.trim();
     }
 
@@ -315,7 +315,7 @@ final class RmPayloadMapper {
             if (val.isNumber()) {
                 return val.decimalValue();
             }
-            String text = val.asText("").trim();
+            String text = val.asString("").trim();
             return text.isEmpty() ? BigDecimal.ZERO : new BigDecimal(text);
         } catch (NumberFormatException ex) {
             return BigDecimal.ZERO;
