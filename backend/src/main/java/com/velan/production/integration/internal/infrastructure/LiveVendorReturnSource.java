@@ -3,6 +3,7 @@ package com.velan.production.integration.internal.infrastructure;
 import com.velan.production.integration.api.IntegrationResult;
 import com.velan.production.integration.api.VendorReturnNotice;
 import com.velan.production.integration.api.VendorReturnSource;
+import com.velan.production.integration.internal.domain.RmMappedItem;
 import java.time.Instant;
 import java.util.List;
 

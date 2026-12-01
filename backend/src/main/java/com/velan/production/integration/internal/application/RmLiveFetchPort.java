@@ -1,0 +1,28 @@
+package com.velan.production.integration.internal.application;
+
+import com.velan.production.integration.api.EcrReplacementIssueNotice;
+import com.velan.production.integration.api.IntegrationResult;
+import com.velan.production.integration.api.MaterialIssueNotice;
+import com.velan.production.integration.api.SizeCardIntakeNotice;
+import com.velan.production.integration.api.VendorReturnNotice;
+import com.velan.production.integration.api.domain.RmConnectorMode;
+import com.velan.production.integration.internal.domain.RmMappedItem;
+import java.util.List;
+
+/**
+ * Application port for fetching raw+normalized RM records when {@link RmConnectorMode#LIVE} is active.
+ */
+public interface RmLiveFetchPort {
+
+    RmConnectorMode effectiveMode();
+
+    boolean isEnabled();
+
+    IntegrationResult<List<RmMappedItem<SizeCardIntakeNotice>>> fetchSizeCards();
+
+    IntegrationResult<List<RmMappedItem<MaterialIssueNotice>>> fetchMaterialIssues();
+
+    IntegrationResult<List<RmMappedItem<VendorReturnNotice>>> fetchVendorReturns();
+
+    IntegrationResult<List<RmMappedItem<EcrReplacementIssueNotice>>> fetchEcrIssues();
+}

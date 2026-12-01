@@ -1,0 +1,212 @@
+package com.velan.production.integration.internal.application;
+
+import com.velan.production.integration.api.IntegrationResult;
+import com.velan.production.integration.api.domain.RmConnectorMode;
+import com.velan.production.integration.internal.domain.RmEntityType;
+import com.velan.production.integration.internal.domain.RmMappedItem;
+import com.velan.production.integration.internal.domain.RmSyncCursor;
+import com.velan.production.integration.internal.domain.RmSyncCursorRepository;
+import com.velan.production.integration.internal.domain.RmSyncHistoryRepository;
+import com.velan.production.integration.internal.domain.RmSyncOutcome;
+import com.velan.production.integration.internal.domain.RmSyncRun;
+import com.velan.production.integration.internal.domain.RmSyncStatus;
+import com.velan.production.integration.internal.domain.RmSyncTriggerType;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.locks.ReentrantLock;
+import net.javacrumbs.shedlock.core.LockConfiguration;
+import net.javacrumbs.shedlock.core.LockProvider;
+import net.javacrumbs.shedlock.core.SimpleLock;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.stereotype.Service;
+
+/**
+ * Orchestrates RM polling across all four entity types with ShedLock + local lock protection,
+ * executing HTTP fetches strictly outside database transactions.
+ */
+@Service
+public class RmSyncService {
+
+    private static final Logger log = LoggerFactory.getLogger(RmSyncService.class);
+    static final String LOCK_NAME = "rmSyncPoll";
+    private static final Duration LOCK_AT_MOST_FOR = Duration.ofMinutes(10);
+
+    public record RmSyncExecutionResult(
+            RmSyncOutcome outcome,
+            Map<RmEntityType, RmSyncStatus> entityStatuses,
+            String message) {
+    }
+
+    private final RmLiveFetchPort liveFetchPort;
+    private final RmInboxService inboxService;
+    private final RmSyncCursorRepository cursorRepository;
+    private final RmSyncHistoryRepository historyRepository;
+    private final LockProvider lockProvider;
+    private final Clock clock;
+    private final ReentrantLock localLock = new ReentrantLock();
+
+    public RmSyncService(
+            RmLiveFetchPort liveFetchPort,
+            RmInboxService inboxService,
+            RmSyncCursorRepository cursorRepository,
+            RmSyncHistoryRepository historyRepository,
+            ObjectProvider<LockProvider> lockProvider,
+            ObjectProvider<Clock> clockProvider) {
+        this.liveFetchPort = Objects.requireNonNull(liveFetchPort, "liveFetchPort must not be null");
+        this.inboxService = Objects.requireNonNull(inboxService, "inboxService must not be null");
+        this.cursorRepository = Objects.requireNonNull(cursorRepository, "cursorRepository must not be null");
+        this.historyRepository = Objects.requireNonNull(historyRepository, "historyRepository must not be null");
+        this.lockProvider = lockProvider.getIfAvailable(() -> cfg -> Optional.of(() -> {}));
+        this.clock = clockProvider.getIfAvailable(Clock::systemUTC);
+    }
+
+    public RmSyncExecutionResult runSync(RmSyncTriggerType triggerType, UUID triggeredByUserId) {
+        Objects.requireNonNull(triggerType, "triggerType must not be null");
+        if (liveFetchPort.effectiveMode() != RmConnectorMode.LIVE) {
+            return new RmSyncExecutionResult(
+                    RmSyncOutcome.SKIPPED_NOT_LIVE,
+                    Map.of(),
+                    "RM sync skipped because mode is " + liveFetchPort.effectiveMode());
+        }
+
+        if (!localLock.tryLock()) {
+            return new RmSyncExecutionResult(
+                    RmSyncOutcome.ALREADY_RUNNING,
+                    Map.of(),
+                    "RM sync is already running");
+        }
+
+        Optional<SimpleLock> distributedLock = Optional.empty();
+        try {
+            distributedLock = lockProvider.lock(
+                    new LockConfiguration(clock.instant(), LOCK_NAME, LOCK_AT_MOST_FOR, Duration.ZERO));
+            if (distributedLock.isEmpty()) {
+                return new RmSyncExecutionResult(
+                        RmSyncOutcome.ALREADY_RUNNING,
+                        Map.of(),
+                        "RM sync is already running on another instance");
+            }
+
+            Map<RmEntityType, RmSyncStatus> statuses = new EnumMap<>(RmEntityType.class);
+            for (RmEntityType entityType : RmEntityType.values()) {
+                statuses.put(entityType, syncEntity(entityType, triggerType, triggeredByUserId));
+            }
+            return new RmSyncExecutionResult(RmSyncOutcome.COMPLETED, Map.copyOf(statuses), "RM sync completed");
+        } finally {
+            distributedLock.ifPresent(SimpleLock::unlock);
+            localLock.unlock();
+        }
+    }
+
+    private RmSyncStatus syncEntity(
+            RmEntityType entityType,
+            RmSyncTriggerType triggerType,
+            UUID triggeredByUserId) {
+        Instant startedAt = clock.instant();
+        Instant cursorBefore = cursorRepository.findByEntityType(entityType)
+                .map(RmSyncCursor::lastCursor)
+                .orElse(null);
+
+        RmSyncRun run = RmSyncRun.start(
+                UUID.randomUUID(),
+                "RM_POLL_" + entityType.name(),
+                startedAt,
+                cursorBefore,
+                triggerType,
+                triggeredByUserId,
+                null);
+        historyRepository.insertStarted(run);
+
+        int readCount = 0;
+        int writtenCount = 0;
+        try {
+            switch (entityType) {
+                case SC -> {
+                    IntegrationResult<List<RmMappedItem<com.velan.production.integration.api.SizeCardIntakeNotice>>> res =
+                            liveFetchPort.fetchSizeCards();
+                    if (!res.isAvailable()) {
+                        return failRun(run, startedAt, 0, 0, res.message());
+                    }
+                    readCount = res.data().size();
+                    for (var item : res.data()) {
+                        if (inboxService.upsertSizeCard(item)) {
+                            writtenCount++;
+                        }
+                    }
+                }
+                case MATERIAL_ISSUE -> {
+                    IntegrationResult<List<RmMappedItem<com.velan.production.integration.api.MaterialIssueNotice>>> res =
+                            liveFetchPort.fetchMaterialIssues();
+                    if (!res.isAvailable()) {
+                        return failRun(run, startedAt, 0, 0, res.message());
+                    }
+                    readCount = res.data().size();
+                    for (var item : res.data()) {
+                        if (inboxService.upsertMaterialIssue(item)) {
+                            writtenCount++;
+                        }
+                    }
+                }
+                case VENDOR_DC -> {
+                    IntegrationResult<List<RmMappedItem<com.velan.production.integration.api.VendorReturnNotice>>> res =
+                            liveFetchPort.fetchVendorReturns();
+                    if (!res.isAvailable()) {
+                        return failRun(run, startedAt, 0, 0, res.message());
+                    }
+                    readCount = res.data().size();
+                    for (var item : res.data()) {
+                        if (inboxService.upsertVendorDc(item)) {
+                            writtenCount++;
+                        }
+                    }
+                }
+                case ECR_ISSUE -> {
+                    IntegrationResult<List<RmMappedItem<com.velan.production.integration.api.EcrReplacementIssueNotice>>> res =
+                            liveFetchPort.fetchEcrIssues();
+                    if (!res.isAvailable()) {
+                        return failRun(run, startedAt, 0, 0, res.message());
+                    }
+                    readCount = res.data().size();
+                    for (var item : res.data()) {
+                        if (inboxService.upsertEcrIssue(item)) {
+                            writtenCount++;
+                        }
+                    }
+                }
+            }
+
+            Instant finishedAt = clock.instant();
+            long durationMs = Math.max(0L, Duration.between(startedAt, finishedAt).toMillis());
+            cursorRepository.upsertSuccess(entityType, startedAt, finishedAt);
+            historyRepository.updateFinished(
+                    run.completeSuccess(finishedAt, readCount, writtenCount, startedAt, durationMs));
+            return RmSyncStatus.SUCCESS;
+        } catch (Exception ex) {
+            log.error("RM sync failed for {}: {}", entityType, ex.getMessage());
+            return failRun(run, startedAt, readCount, writtenCount, ex.getMessage());
+        }
+    }
+
+    private RmSyncStatus failRun(
+            RmSyncRun run,
+            Instant startedAt,
+            int readCount,
+            int writtenCount,
+            String errorMessage) {
+        Instant finishedAt = clock.instant();
+        long durationMs = Math.max(0L, Duration.between(startedAt, finishedAt).toMillis());
+        String safeMsg = (errorMessage == null || errorMessage.isBlank()) ? "RM sync failed" : errorMessage;
+        historyRepository.updateFinished(
+                run.completeFailed(finishedAt, readCount, writtenCount, safeMsg, durationMs));
+        return RmSyncStatus.FAILED;
+    }
+}

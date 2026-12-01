@@ -1,7 +1,7 @@
-package com.velan.production.integration.internal.infrastructure;
+package com.velan.production.integration.internal.domain;
 
-import tools.jackson.databind.JsonNode;
 import java.util.Objects;
+import tools.jackson.databind.JsonNode;
 
 /**
  * Pairs a normalized Production DTO with its raw RM JSON node so Part 13.5 can persist {@code raw_payload}.

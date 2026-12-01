@@ -7,6 +7,7 @@ import com.velan.production.integration.api.IntegrationResult;
 import com.velan.production.integration.api.MaterialIssueNotice;
 import com.velan.production.integration.api.SizeCardIntakeNotice;
 import com.velan.production.integration.api.VendorReturnNotice;
+import com.velan.production.integration.internal.domain.RmMappedItem;
 import com.velan.production.shared.error.CorrelationIdFilter;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;

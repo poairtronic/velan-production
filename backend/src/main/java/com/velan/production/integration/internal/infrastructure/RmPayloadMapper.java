@@ -6,6 +6,7 @@ import com.velan.production.integration.api.MaterialIssueNotice;
 import com.velan.production.integration.api.SizeCardIntakeNotice;
 import com.velan.production.integration.api.VendorReturnNotice;
 import com.velan.production.integration.api.domain.EcrReplacementIssueStatus;
+import com.velan.production.integration.internal.domain.RmMappedItem;
 import com.velan.production.vendor.api.domain.VendorDcStatus;
 import java.math.BigDecimal;
 import java.time.Instant;

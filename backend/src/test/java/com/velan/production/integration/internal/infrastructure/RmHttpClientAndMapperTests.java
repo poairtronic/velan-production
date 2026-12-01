@@ -11,6 +11,7 @@ import com.velan.production.integration.api.VendorReturnNotice;
 import com.velan.production.integration.api.VendorReturnSource;
 import com.velan.production.integration.api.domain.EcrReplacementIssueStatus;
 import com.velan.production.integration.api.domain.RmConnectorMode;
+import com.velan.production.integration.internal.domain.RmMappedItem;
 import com.velan.production.shared.error.CorrelationIdFilter;
 import com.velan.production.vendor.api.domain.VendorDcStatus;
 import java.math.BigDecimal;

@@ -5,6 +5,7 @@ import com.velan.production.integration.api.IntegrationResult;
 import com.velan.production.integration.api.MaterialIssueGate;
 import com.velan.production.integration.api.MaterialIssueNotice;
 import com.velan.production.integration.api.domain.EcrReplacementIssueStatus;
+import com.velan.production.integration.internal.domain.RmMappedItem;
 import java.time.Instant;
 import java.util.List;
 
