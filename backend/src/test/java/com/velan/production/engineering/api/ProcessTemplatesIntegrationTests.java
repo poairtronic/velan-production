@@ -49,8 +49,8 @@ class ProcessTemplatesIntegrationTests {
                 st.execute("INSERT INTO sections (id, code, name) VALUES ('" + secId + "', 'S1', 'Sec 1')");
                 st.execute("INSERT INTO users (id, name, login, password_hash, employee_id, department_id) "
                         + "VALUES ('" + userId + "', 'PM User', 'pm1', 'hash', 'EMP-PM', '" + deptId + "')");
-                st.execute("INSERT INTO parameters (id, code, name, kind, data_type, unit, active) "
-                        + "VALUES ('" + paramId + "', 'P1', 'Length', 'STATIC', 'NUMERIC', 'mm', TRUE)");
+                st.execute("INSERT INTO parameters (id, code, name, kind, data_type, unit, expected_numeric, active) "
+                        + "VALUES ('" + paramId + "', 'P1', 'Length', 'STATIC', 'NUMERIC', 'mm', 10.0, TRUE)");
                 st.execute("INSERT INTO operations (id, code, name, section_id, kind, active) "
                         + "VALUES ('" + op1 + "', 'OP1', 'Cutting', '" + secId + "', 'IN_HOUSE', TRUE)");
                 st.execute("INSERT INTO operations (id, code, name, section_id, kind, active) "

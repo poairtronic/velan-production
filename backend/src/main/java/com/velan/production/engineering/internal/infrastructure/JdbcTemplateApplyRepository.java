@@ -213,13 +213,16 @@ public class JdbcTemplateApplyRepository implements TemplateApplyRepository {
                     idsArr);
         }
 
-        // Compact kept rows to step_order 1..keptStepIds.size()
+        // Compact kept rows to step_order 1..keptStepIds.size() in one batch
         int nextOrder = 1;
-        for (UUID keptId : keptStepIds) {
-            jdbcTemplate.update(
+        if (!keptStepIds.isEmpty()) {
+            List<Object[]> compactBatch = new ArrayList<>(keptStepIds.size());
+            for (UUID keptId : keptStepIds) {
+                compactBatch.add(new Object[]{nextOrder++, keptId});
+            }
+            jdbcTemplate.batchUpdate(
                     "UPDATE sc_product_template_steps SET step_order = ? WHERE id = ?",
-                    nextOrder++,
-                    keptId);
+                    compactBatch);
         }
 
         // Insert new unlocked tail steps (positions maxStartedOrdinal + 1 .. newTemplateSteps.size())

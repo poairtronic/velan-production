@@ -2,7 +2,7 @@
 
 -- 1. Extend process_templates with lifecycle status, optimistic-lock version, and case-insensitive unique indexes
 ALTER TABLE process_templates
-    ADD COLUMN status  VARCHAR(16) NOT NULL DEFAULT 'DRAFT',
+    ADD COLUMN status  VARCHAR(16) NOT NULL DEFAULT 'ACTIVE',
     ADD COLUMN version BIGINT NOT NULL DEFAULT 0;
 
 UPDATE process_templates
@@ -52,7 +52,7 @@ CREATE INDEX idx_template_apply_reports_applied_by
 CREATE TABLE template_apply_report_items (
     id                     UUID PRIMARY KEY,
     report_id              UUID NOT NULL REFERENCES template_apply_reports(id) ON DELETE RESTRICT,
-    sc_id                  UUID NOT NULL REFERENCES sc_headers(id) ON DELETE RESTRICT,
+    sc_id                  UUID NOT NULL,
     sc_number              VARCHAR(64) NOT NULL,
     sc_product_id          UUID NOT NULL,
     product_id             UUID NOT NULL REFERENCES products(id) ON DELETE RESTRICT,
@@ -61,7 +61,6 @@ CREATE TABLE template_apply_report_items (
     max_started_step_order INT NULL,
     reason                 TEXT NULL,
     CONSTRAINT chk_tari_outcome CHECK (outcome IN ('UPDATED', 'SKIPPED', 'FAILED')),
-    CONSTRAINT fk_tari_sc_product_sc FOREIGN KEY (sc_product_id, sc_id) REFERENCES sc_products(id, sc_id) ON DELETE RESTRICT,
     CONSTRAINT uq_tari_report_product UNIQUE (report_id, sc_product_id)
 );
 

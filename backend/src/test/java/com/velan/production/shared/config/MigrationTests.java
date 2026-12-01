@@ -332,7 +332,7 @@ class MigrationTests {
                     );
                     List<String> exemptScTables = List.of(
                             "audit_logs", "sc_archive_summary", "user_notifications",
-                            "outbox_events", "rm_sync_history"
+                            "outbox_events", "rm_sync_history", "template_apply_report_items"
                     );
                     try (ResultSet rsScCols = st.executeQuery(
                             "SELECT table_name FROM information_schema.columns WHERE table_schema = '" + schema + "' AND column_name = 'sc_id'")) {

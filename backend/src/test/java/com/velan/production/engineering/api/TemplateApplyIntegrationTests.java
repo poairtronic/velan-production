@@ -56,8 +56,8 @@ class TemplateApplyIntegrationTests {
                 st.execute("INSERT INTO sections (id, code, name) VALUES ('" + secId + "', 'S1', 'Sec 1')");
                 st.execute("INSERT INTO users (id, name, login, password_hash, employee_id, department_id) "
                         + "VALUES ('" + userId + "', 'PM', 'pm1', 'hash', 'EMP-PM', '" + deptId + "')");
-                st.execute("INSERT INTO parameters (id, code, name, kind, data_type, unit, active) "
-                        + "VALUES ('" + paramId + "', 'P1', 'Dim', 'STATIC', 'NUMERIC', 'mm', TRUE)");
+                st.execute("INSERT INTO parameters (id, code, name, kind, data_type, unit, expected_numeric, active) "
+                        + "VALUES ('" + paramId + "', 'P1', 'Dim', 'STATIC', 'NUMERIC', 'mm', 10.0, TRUE)");
                 for (var entry : List.of(
                         new Object[]{op1, "OP1"}, new Object[]{op2, "OP2"}, new Object[]{op3, "OP3"},
                         new Object[]{op4, "OP4"}, new Object[]{op5, "OP5"}, new Object[]{opNew, "OPNEW"})) {

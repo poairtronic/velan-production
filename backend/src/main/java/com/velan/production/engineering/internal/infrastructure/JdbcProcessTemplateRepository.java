@@ -295,15 +295,15 @@ public class JdbcProcessTemplateRepository implements ProcessTemplateRepository 
 
     @Override
     public void insertStepAtPosition(ProcessTemplateStep step) {
-        // Shift existing steps >= position using negative temporary positions to avoid UNIQUE (template_id, position) collisions
+        // Shift existing steps >= position using a high positive offset to avoid UNIQUE (template_id, position) and CHECK (position >= 1) collisions
         jdbcTemplate.update(
-                "UPDATE process_template_steps SET position = -(position + 1) "
+                "UPDATE process_template_steps SET position = position + 1000001 "
                         + "WHERE template_id = ? AND position >= ?",
                 step.templateId(),
                 step.position());
         jdbcTemplate.update(
-                "UPDATE process_template_steps SET position = -position "
-                        + "WHERE template_id = ? AND position < 0",
+                "UPDATE process_template_steps SET position = position - 1000000 "
+                        + "WHERE template_id = ? AND position >= 1000000",
                 step.templateId());
         jdbcTemplate.update(
                 "INSERT INTO process_template_steps (id, template_id, position, node_type, operation_id) "
@@ -335,13 +335,13 @@ public class JdbcProcessTemplateRepository implements ProcessTemplateRepository 
             return false;
         }
         jdbcTemplate.update(
-                "UPDATE process_template_steps SET position = -(position - 1) "
+                "UPDATE process_template_steps SET position = position + 999999 "
                         + "WHERE template_id = ? AND position > ?",
                 templateId,
                 deletedPos);
         jdbcTemplate.update(
-                "UPDATE process_template_steps SET position = -position "
-                        + "WHERE template_id = ? AND position < 0",
+                "UPDATE process_template_steps SET position = position - 1000000 "
+                        + "WHERE template_id = ? AND position >= 1000000",
                 templateId);
         return true;
     }
@@ -352,7 +352,7 @@ public class JdbcProcessTemplateRepository implements ProcessTemplateRepository 
             return;
         }
         jdbcTemplate.update(
-                "UPDATE process_template_steps SET position = -position WHERE template_id = ?",
+                "UPDATE process_template_steps SET position = position + 1000000 WHERE template_id = ?",
                 templateId);
         List<Object[]> batchArgs = new ArrayList<>(orderedStepIds.size());
         for (int i = 0; i < orderedStepIds.size(); i++) {
