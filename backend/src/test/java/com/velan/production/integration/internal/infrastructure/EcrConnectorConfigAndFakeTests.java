@@ -119,6 +119,28 @@ class EcrConnectorConfigAndFakeTests {
                 assertNotNull(ctx);
             }
         });
+
+        // Dispatch rate > 50 calls/min refused (batch-size=10, poll-interval=PT10S => 60/min)
+        assertThrows(Exception.class, () -> {
+            try (ConfigurableApplicationContext ctx = new SpringApplicationBuilder(VelanProductionApplication.class)
+                    .profiles("test")
+                    .properties("server.port=0")
+                    .run("--app.integration.ecr.batch-size=10", "--app.integration.ecr.poll-interval=PT10S",
+                            "--app.integration.ecr.stale-in-flight-after=PT5M")) {
+                assertNotNull(ctx);
+            }
+        });
+
+        // stale-in-flight-after <= batchSize * readTimeout + 10s refused (5 * 20s + 10s = 110s, PT90S fails)
+        assertThrows(Exception.class, () -> {
+            try (ConfigurableApplicationContext ctx = new SpringApplicationBuilder(VelanProductionApplication.class)
+                    .profiles("test")
+                    .properties("server.port=0")
+                    .run("--app.integration.ecr.batch-size=5", "--app.integration.ecr.read-timeout=PT20S",
+                            "--app.integration.ecr.stale-in-flight-after=PT90S")) {
+                assertNotNull(ctx);
+            }
+        });
     }
 
     @Test

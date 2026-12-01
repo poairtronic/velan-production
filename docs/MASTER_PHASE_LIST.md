@@ -2,7 +2,7 @@
 
 **Purpose:** Single source of truth for the Velan Production development roadmap. Phases may be added, merged, or removed over time under the governance rules below.  
 **Last Updated:** 2026-12-01  
-**Totals:** **51** roadmap phases (**50** active: **12** `DONE`, **0** `IN PROGRESS`, **38** `NOT STARTED`; **1** `MERGED`; **0** `REMOVED`; **0** `ADDED`).
+**Totals:** **51** roadmap phases (**50** active: **13** `DONE`, **0** `IN PROGRESS`, **37** `NOT STARTED`; **1** `MERGED`; **0** `REMOVED`; **0** `ADDED`).
 
 ---
 
@@ -36,7 +36,7 @@
 | 11 | RBAC | Six fixed roles (`ADMIN`, `PM`, `DESIGNER`, `OPERATOR`, `QC`, `MANAGEMENT`) and per-user overrides. | C Security and master data | MERGED | 10 | Merged into Phase 10 (`V014`, `10.4a`/`10.4b` `3aa4140`, `10.5` `b395230`) | `15_Application_Master_Plan.md:93` |
 | 12 | Master data | Departments, operations, machines, units (`departments`/`sections` done in 10.2). | C Security and master data | DONE | 10 | `docs/phase-12/`, `V019`–`V020`, `engineering`/`execution`/`vendor` APIs (`departments`/`sections` in 10.2 `cd22550`) | `15_Application_Master_Plan.md:94` |
 | 13 | RM read connector | Polling, service account, JWT, and RM endpoint mapping verification. | D Integration adapter | DONE | 8, 12 | `docs/phase-13/`, `V021`, `integration` RM read client, inbox, scheduler, admin APIs (`13.1`–`13.7`) | `15_Application_Master_Plan.md:97` |
-| 14 | ECR sender | HTTP intake client, secret header, and payload formatting. | D Integration adapter | NOT STARTED | 8 | Ports/outbox in 8.9 (`11d5cfe`) | `15_Application_Master_Plan.md:98` |
+| 14 | ECR sender | HTTP intake client, secret header, and payload formatting. | D Integration adapter | DONE | 8 | `docs/phase-14/`, `V022`, `integration` ECR client, outbox dispatcher, ShedLock, admin APIs (`14.1`–`14.7`) | `15_Application_Master_Plan.md:98` |
 | 15 | Process templates and operation sequences | Reusable process templates and ordered operation sequences. | E Production core | NOT STARTED | 12 | — | `15_Application_Master_Plan.md:101` |
 | 16 | SC intake manual entry | Manual SC, PO, customer, and product line entry. | E Production core | NOT STARTED | 15 | — | `15_Application_Master_Plan.md:102` |
 | 17 | SC intake Excel import | Excel SC import with validation, preview, and audit trail. | E Production core | NOT STARTED | 16 | — | `15_Application_Master_Plan.md:103` |
@@ -104,3 +104,4 @@
 | 2026-11-30 | Marked Phase 12 (`Master data`) `DONE` (`12.1`–`12.7`, `V019`–`V020`). | All master-data APIs, security matrix, E2E, audit, perf, and full backend suite verified. | Po |
 | 2026-11-30 | Marked Phase 12 (`Master data`) `DONE` (`11` `DONE`, `39` `NOT STARTED`). | Completed Phases 12.1–12.7 (`V019`–`V020`, units, parameters, checklists, machines, vendors, operations, gate). | Po |
 | 2026-12-01 | Marked Phase 13 (`RM read connector`) `DONE` (`12` `DONE`, `38` `NOT STARTED`). | Completed Phases 13.1–13.7 (`V021`, normalized DTOs, FAKE/DISABLED/LIVE modes, `RmHttpClient`, polling/inbox/retention, admin APIs, gate). | Po |
+| 2026-12-01 | Marked Phase 14 (`ECR sender`) `DONE` (`13` `DONE`, `37` `NOT STARTED`). | Completed Phases 14.1–14.7 (`V022`, `EcrRequestMapper`, FAKE/DISABLED/LIVE modes, `EcrHttpClient`, ShedLock outbox dispatcher/retry/DLQ/stale recovery, admin APIs, drills, gate). | Po |

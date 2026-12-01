@@ -155,8 +155,10 @@ public record IntegrationProperties(
                 Duration.ofSeconds(30),
                 Duration.ofMinutes(2),
                 Duration.ofMinutes(5));
-        public static final int DEFAULT_BATCH_SIZE = 20;
+        public static final int DEFAULT_BATCH_SIZE = 5;
         public static final Duration DEFAULT_STALE_IN_FLIGHT_AFTER = Duration.ofMinutes(2);
+        public static final double MAX_DISPATCH_RATE_PER_MINUTE = 50.0;
+        public static final Duration STALE_SAFETY_MARGIN = Duration.ofSeconds(10);
 
         public EcrProperties {
             if (mode == null) {
@@ -225,6 +227,25 @@ public record IntegrationProperties(
                 return true;
             }
             return baseUrl.startsWith("http://") || baseUrl.startsWith("https://");
+        }
+
+        @AssertTrue(message = "ECR dispatch rate (batchSize * 60 / pollIntervalSeconds) must not exceed 50 calls/min")
+        public boolean isDispatchRateWithinEcrThrottle() {
+            if (pollInterval == null || pollInterval.isZero() || pollInterval.isNegative()) {
+                return true; // Caught by isDurationsPositive
+            }
+            double pollSeconds = pollInterval.toMillis() / 1000.0;
+            double callsPerMinute = (batchSize * 60.0) / pollSeconds;
+            return callsPerMinute <= MAX_DISPATCH_RATE_PER_MINUTE;
+        }
+
+        @AssertTrue(message = "ECR staleInFlightAfter must be greater than batchSize * readTimeout + 10s safety margin")
+        public boolean isStaleThresholdSafe() {
+            if (readTimeout == null || staleInFlightAfter == null || batchSize < 1) {
+                return true; // Caught by field/duration constraints
+            }
+            Duration minimumStale = readTimeout.multipliedBy(batchSize).plus(STALE_SAFETY_MARGIN);
+            return staleInFlightAfter.compareTo(minimumStale) > 0;
         }
     }
 

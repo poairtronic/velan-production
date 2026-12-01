@@ -26,6 +26,7 @@ class V022MigrationTests {
                     .validateOnMigrate(true)
                     .cleanDisabled(true)
                     .baselineOnMigrate(false)
+                    .target("22")
                     .load();
 
             var result = flyway.migrate();
