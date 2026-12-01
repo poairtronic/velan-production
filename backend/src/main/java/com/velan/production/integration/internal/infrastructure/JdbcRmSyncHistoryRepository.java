@@ -5,9 +5,12 @@ import com.velan.production.integration.internal.domain.RmSyncHistoryRepository;
 import com.velan.production.integration.internal.domain.RmSyncRun;
 import com.velan.production.integration.internal.domain.RmSyncStatus;
 import com.velan.production.integration.internal.domain.RmSyncTriggerType;
+import com.velan.production.shared.persistence.PageQuery;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -104,6 +107,58 @@ class JdbcRmSyncHistoryRepository implements RmSyncHistoryRepository {
             counts.put(entityType, failures);
         }
         return Map.copyOf(counts);
+    }
+
+    @Override
+    public PageQuery.PageResult<RmSyncRun> findPage(
+            RmEntityType entityType,
+            RmSyncStatus status,
+            RmSyncTriggerType triggerType,
+            Instant from,
+            Instant to,
+            PageQuery pageQuery) {
+        StringBuilder where = new StringBuilder(" WHERE 1=1");
+        List<Object> params = new ArrayList<>();
+        if (entityType != null) {
+            where.append(" AND sync_type = ?");
+            params.add("RM_POLL_" + entityType.name());
+        }
+        if (status != null) {
+            where.append(" AND status = ?");
+            params.add(status.name());
+        }
+        if (triggerType != null) {
+            where.append(" AND trigger_type = ?");
+            params.add(triggerType.name());
+        }
+        if (from != null) {
+            where.append(" AND started_at >= ?");
+            params.add(Timestamp.from(from));
+        }
+        if (to != null) {
+            where.append(" AND started_at <= ?");
+            params.add(Timestamp.from(to));
+        }
+
+        Long totalObj = requireJdbc().queryForObject(
+                "SELECT COUNT(*) FROM rm_sync_history" + where,
+                Long.class,
+                params.toArray());
+        long total = totalObj == null ? 0L : totalObj;
+
+        List<Object> dataParams = new ArrayList<>(params);
+        dataParams.add(pageQuery.size());
+        dataParams.add((long) pageQuery.page() * pageQuery.size());
+
+        List<RmSyncRun> items = requireJdbc().query("""
+                SELECT id, sync_type, started_at, finished_at, status, records_read, records_written,
+                       error_message, sc_id, cursor_before, cursor_after, trigger_type, triggered_by, duration_ms
+                FROM rm_sync_history""" + where + " ORDER BY started_at DESC, id DESC LIMIT ? OFFSET ?",
+                (rs, rowNum) -> mapRow(rs),
+                dataParams.toArray());
+
+        int totalPages = pageQuery.size() == 0 ? 0 : (int) Math.ceil((double) total / pageQuery.size());
+        return new PageQuery.PageResult<>(items, pageQuery.page(), pageQuery.size(), total, totalPages);
     }
 
     private static RmSyncRun mapRow(ResultSet rs) throws SQLException {

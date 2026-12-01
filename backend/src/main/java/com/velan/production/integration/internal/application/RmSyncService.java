@@ -15,10 +15,12 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.locks.ReentrantLock;
 import net.javacrumbs.shedlock.core.LockConfiguration;
@@ -70,7 +72,17 @@ public class RmSyncService {
     }
 
     public RmSyncExecutionResult runSync(RmSyncTriggerType triggerType, UUID triggeredByUserId) {
+        return runSync(triggerType, triggeredByUserId, EnumSet.allOf(RmEntityType.class));
+    }
+
+    public RmSyncExecutionResult runSync(
+            RmSyncTriggerType triggerType,
+            UUID triggeredByUserId,
+            Set<RmEntityType> entityFilter) {
         Objects.requireNonNull(triggerType, "triggerType must not be null");
+        Set<RmEntityType> targets = (entityFilter == null || entityFilter.isEmpty())
+                ? EnumSet.allOf(RmEntityType.class)
+                : EnumSet.copyOf(entityFilter);
         if (liveFetchPort.effectiveMode() != RmConnectorMode.LIVE) {
             return new RmSyncExecutionResult(
                     RmSyncOutcome.SKIPPED_NOT_LIVE,
@@ -97,7 +109,7 @@ public class RmSyncService {
             }
 
             Map<RmEntityType, RmSyncStatus> statuses = new EnumMap<>(RmEntityType.class);
-            for (RmEntityType entityType : RmEntityType.values()) {
+            for (RmEntityType entityType : targets) {
                 statuses.put(entityType, syncEntity(entityType, triggerType, triggeredByUserId));
             }
             return new RmSyncExecutionResult(RmSyncOutcome.COMPLETED, Map.copyOf(statuses), "RM sync completed");
