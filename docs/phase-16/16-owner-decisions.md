@@ -51,6 +51,20 @@
 - **`po_number` and `sc_number` Uniqueness & Immutability:**
   > Case-insensitive unique (`LOWER(TRIM(...))`), immutable after creation (enforced in service/DTOs in `16.3`).
 
+### Phase 16.3 API & Edit-Rule Decisions (`2026-12-01`)
+
+- **PO Update Endpoint:**
+  > Drop `PUT /api/v1/purchase-orders/{id}`. Nothing is editable (`poNumber` is immutable; status changes only through cancel in `16.5`).
+
+- **Products in Size Card Create (`POST /api/v1/size-cards`):**
+  > Accept `products` (`0..8`, atomic) in `POST /api/v1/size-cards` with the 8-product cap, quantity `1..150`, name matching, and `confirmCreateNew` rules. One `confirmCreateNew` flag covers all unmatched names in the request, and the error response lists them. Also keep `/api/v1/size-cards/{scId}/products` for add/edit/remove afterwards.
+
+- **Size Card Header Immutability (`poId`, `poNumber`, `scNumber`):**
+  > `poId` is immutable after creation (required on create). Drop `PUT /api/v1/size-cards/{id}`. Editing a Size Card means editing its products through `/api/v1/size-cards/{scId}/products`. A wrong PO link is fixed by Admin cancel and re-entry.
+
+- **Edit Rules (`DRAFT_INTAKE` vs. `ACTIVE` vs. `pieces`):**
+  > Product add/edit/delete and quantity edits are allowed in `DRAFT_INTAKE`, and in `ACTIVE` only while zero `pieces` rows exist for that Size Card. Blocked once any `pieces` row exists, and when `CANCELLED` or `ARCHIVED`. Deleting a product that already has a selected template removes its frozen `sc_product_template_steps` and `sc_product_node_statuses` in the same transaction. Use `version` for stale-edit detection on product `PUT`/`DELETE`, Size Card row lock (`FOR UPDATE`) when adding a product (8-cap), and PO row lock (`FOR UPDATE`) when adding a Size Card (100-cap).
+
 ---
 
 ## Pending

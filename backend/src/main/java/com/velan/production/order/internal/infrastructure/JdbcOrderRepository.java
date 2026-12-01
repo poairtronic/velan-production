@@ -1,0 +1,621 @@
+package com.velan.production.order.internal.infrastructure;
+
+import com.velan.production.order.api.PurchaseOrderDetailResponse;
+import com.velan.production.order.api.PurchaseOrderSummaryResponse;
+import com.velan.production.order.api.SelectedTemplateSummary;
+import com.velan.production.order.api.SizeCardDetailResponse;
+import com.velan.production.order.api.SizeCardProductResponse;
+import com.velan.production.order.api.SizeCardSummaryResponse;
+import com.velan.production.order.internal.application.OrderRepository;
+import com.velan.production.order.internal.domain.IntakeSource;
+import com.velan.production.order.internal.domain.PurchaseOrder;
+import com.velan.production.order.internal.domain.PurchaseOrderStatus;
+import com.velan.production.order.internal.domain.ScStatus;
+import com.velan.production.order.internal.domain.SizeCardHeader;
+import com.velan.production.order.internal.domain.SizeCardProduct;
+import com.velan.production.shared.persistence.MasterDataQuerySupport;
+import com.velan.production.shared.persistence.PageQuery;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public class JdbcOrderRepository implements OrderRepository {
+
+    private static final Map<String, String> PO_SORT_COLUMNS = Map.of(
+            "poNumber", "po.po_number",
+            "status", "po.status",
+            "createdAt", "po.created_at",
+            "updatedAt", "po.updated_at");
+
+    private static final Map<String, String> SC_SORT_COLUMNS = Map.of(
+            "scNumber", "sh.sc_number",
+            "poNumber", "po.po_number",
+            "status", "sh.status",
+            "source", "sh.source",
+            "createdAt", "sh.created_at",
+            "updatedAt", "sh.updated_at");
+
+    private final JdbcTemplate jdbcTemplate;
+
+    public JdbcOrderRepository(ObjectProvider<JdbcTemplate> jdbcTemplateProvider) {
+        this.jdbcTemplate = jdbcTemplateProvider.getIfAvailable();
+    }
+
+    @Override
+    public boolean existsPurchaseOrderByNumberNormalized(String poNumber) {
+        Boolean exists = jdbcTemplate.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM purchase_orders WHERE LOWER(TRIM(po_number)) = LOWER(TRIM(?)))",
+                Boolean.class,
+                poNumber);
+        return Boolean.TRUE.equals(exists);
+    }
+
+    @Override
+    public Optional<PurchaseOrder> findPurchaseOrderById(UUID poId) {
+        List<PurchaseOrder> rows = jdbcTemplate.query(
+                "SELECT id, po_number, source, rm_po_ref, status, cancel_reason, cancelled_by, cancelled_at, "
+                        + "version, created_by, created_at, updated_at "
+                        + "FROM purchase_orders WHERE id = ?",
+                (rs, rowNum) -> mapPurchaseOrder(rs),
+                poId);
+        return rows.stream().findFirst();
+    }
+
+    @Override
+    public Optional<PurchaseOrder> lockPurchaseOrderForUpdate(UUID poId) {
+        List<PurchaseOrder> rows = jdbcTemplate.query(
+                "SELECT id, po_number, source, rm_po_ref, status, cancel_reason, cancelled_by, cancelled_at, "
+                        + "version, created_by, created_at, updated_at "
+                        + "FROM purchase_orders WHERE id = ? FOR UPDATE",
+                (rs, rowNum) -> mapPurchaseOrder(rs),
+                poId);
+        return rows.stream().findFirst();
+    }
+
+    @Override
+    public long countNonCancelledSizeCardsByPoId(UUID poId) {
+        Long count = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM sc_headers WHERE po_id = ? AND status <> 'CANCELLED'",
+                Long.class,
+                poId);
+        return count == null ? 0L : count;
+    }
+
+    @Override
+    public void insertPurchaseOrder(PurchaseOrder po) {
+        jdbcTemplate.update(
+                "INSERT INTO purchase_orders "
+                        + "(id, po_number, source, rm_po_ref, status, cancel_reason, cancelled_by, cancelled_at, "
+                        + "version, created_by, created_at, updated_at) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                po.id(),
+                po.poNumber(),
+                po.source().name(),
+                po.rmPoRef(),
+                po.status().name(),
+                po.cancelReason(),
+                po.cancelledBy(),
+                po.cancelledAt() == null ? null : Timestamp.from(po.cancelledAt()),
+                po.version(),
+                po.createdBy(),
+                Timestamp.from(po.createdAt()),
+                Timestamp.from(po.updatedAt()));
+    }
+
+    @Override
+    public PageQuery.PageResult<PurchaseOrderSummaryResponse> listPurchaseOrders(
+            PageQuery pageQuery, PurchaseOrderStatus status, String q) {
+        StringBuilder where = new StringBuilder(" WHERE 1=1");
+        List<Object> params = new ArrayList<>();
+        if (status != null) {
+            where.append(" AND po.status = ?");
+            params.add(status.name());
+        }
+        if (q != null && !q.isBlank()) {
+            where.append(" AND LOWER(po.po_number) LIKE ? ESCAPE '\\'");
+            params.add("%" + escapeLike(q.trim().toLowerCase()) + "%");
+        }
+
+        Long totalObj = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM purchase_orders po" + where,
+                Long.class,
+                params.toArray());
+        long total = totalObj == null ? 0L : totalObj;
+
+        String orderBy = resolveOrderBy(pageQuery.sort(), PO_SORT_COLUMNS, "po.created_at DESC, po.id ASC", "po.id");
+        List<Object> pageParams = new ArrayList<>(params);
+        pageParams.add(pageQuery.size());
+        pageParams.add((long) pageQuery.page() * pageQuery.size());
+
+        List<PurchaseOrderSummaryResponse> items = jdbcTemplate.query(
+                "SELECT po.id, po.po_number, po.source, po.status, po.version, po.created_by, po.created_at, po.updated_at, "
+                        + "       COALESCE(sc_cnt.cnt, 0) AS size_card_count "
+                        + "FROM purchase_orders po "
+                        + "LEFT JOIN ("
+                        + "    SELECT po_id, COUNT(*) AS cnt FROM sc_headers WHERE status <> 'CANCELLED' GROUP BY po_id"
+                        + ") sc_cnt ON sc_cnt.po_id = po.id "
+                        + where
+                        + " ORDER BY " + orderBy + " LIMIT ? OFFSET ?",
+                (rs, rowNum) -> new PurchaseOrderSummaryResponse(
+                        MasterDataQuerySupport.readUuid(rs, "id"),
+                        rs.getString("po_number"),
+                        IntakeSource.valueOf(rs.getString("source")),
+                        PurchaseOrderStatus.valueOf(rs.getString("status")),
+                        rs.getLong("size_card_count"),
+                        rs.getLong("version"),
+                        MasterDataQuerySupport.readUuid(rs, "created_by"),
+                        rs.getTimestamp("created_at").toInstant(),
+                        rs.getTimestamp("updated_at").toInstant()),
+                pageParams.toArray());
+
+        int totalPages = total == 0 ? 0 : (int) Math.ceil((double) total / pageQuery.size());
+        return new PageQuery.PageResult<>(items, pageQuery.page(), pageQuery.size(), total, totalPages);
+    }
+
+    @Override
+    public Optional<PurchaseOrderDetailResponse> findPurchaseOrderDetail(UUID poId) {
+        Optional<PurchaseOrder> poOpt = findPurchaseOrderById(poId);
+        if (poOpt.isEmpty()) {
+            return Optional.empty();
+        }
+        PurchaseOrder po = poOpt.get();
+        List<SizeCardSummaryResponse> sizeCards = jdbcTemplate.query(
+                "SELECT sh.id, sh.sc_number, sh.po_id, ? AS po_number, sh.source, sh.status, "
+                        + "       sh.version, sh.created_by, sh.created_at, sh.updated_at, "
+                        + "       COALESCE(sp_cnt.cnt, 0) AS product_count "
+                        + "FROM sc_headers sh "
+                        + "LEFT JOIN ("
+                        + "    SELECT sc_id, COUNT(*) AS cnt FROM sc_products GROUP BY sc_id"
+                        + ") sp_cnt ON sp_cnt.sc_id = sh.id "
+                        + "WHERE sh.po_id = ? "
+                        + "ORDER BY sh.created_at DESC, sh.id ASC",
+                (rs, rowNum) -> new SizeCardSummaryResponse(
+                        MasterDataQuerySupport.readUuid(rs, "id"),
+                        rs.getString("sc_number"),
+                        MasterDataQuerySupport.readUuid(rs, "po_id"),
+                        rs.getString("po_number"),
+                        IntakeSource.valueOf(rs.getString("source")),
+                        ScStatus.valueOf(rs.getString("status")),
+                        rs.getLong("product_count"),
+                        rs.getLong("version"),
+                        MasterDataQuerySupport.readUuid(rs, "created_by"),
+                        rs.getTimestamp("created_at").toInstant(),
+                        rs.getTimestamp("updated_at").toInstant()),
+                po.poNumber(),
+                poId);
+
+        long nonCancelledCount = sizeCards.stream()
+                .filter(sc -> sc.status() != ScStatus.CANCELLED)
+                .count();
+
+        return Optional.of(new PurchaseOrderDetailResponse(
+                po.id(),
+                po.poNumber(),
+                po.source(),
+                po.rmPoRef(),
+                po.status(),
+                po.cancelReason(),
+                po.cancelledBy(),
+                po.cancelledAt(),
+                nonCancelledCount,
+                po.version(),
+                po.createdBy(),
+                po.createdAt(),
+                po.updatedAt(),
+                sizeCards));
+    }
+
+    @Override
+    public boolean existsSizeCardByNumberNormalized(String scNumber) {
+        Boolean exists = jdbcTemplate.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM sc_headers WHERE LOWER(TRIM(sc_number)) = LOWER(TRIM(?)))",
+                Boolean.class,
+                scNumber);
+        return Boolean.TRUE.equals(exists);
+    }
+
+    @Override
+    public Optional<SizeCardHeader> findSizeCardById(UUID scId) {
+        List<SizeCardHeader> rows = jdbcTemplate.query(
+                "SELECT id, sc_number, po_id, source, status, rm_sc_ref, cancel_reason, cancelled_by, cancelled_at, "
+                        + "version, created_by, created_at, updated_at "
+                        + "FROM sc_headers WHERE id = ?",
+                (rs, rowNum) -> mapSizeCardHeader(rs),
+                scId);
+        return rows.stream().findFirst();
+    }
+
+    @Override
+    public Optional<SizeCardHeader> lockSizeCardForUpdate(UUID scId) {
+        List<SizeCardHeader> rows = jdbcTemplate.query(
+                "SELECT id, sc_number, po_id, source, status, rm_sc_ref, cancel_reason, cancelled_by, cancelled_at, "
+                        + "version, created_by, created_at, updated_at "
+                        + "FROM sc_headers WHERE id = ? FOR UPDATE",
+                (rs, rowNum) -> mapSizeCardHeader(rs),
+                scId);
+        return rows.stream().findFirst();
+    }
+
+    @Override
+    public long countProductsByScId(UUID scId) {
+        Long count = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM sc_products WHERE sc_id = ?",
+                Long.class,
+                scId);
+        return count == null ? 0L : count;
+    }
+
+    @Override
+    public boolean hasPiecesForSizeCard(UUID scId) {
+        Boolean exists = jdbcTemplate.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM pieces WHERE sc_id = ?)",
+                Boolean.class,
+                scId);
+        return Boolean.TRUE.equals(exists);
+    }
+
+    @Override
+    public void insertSizeCard(SizeCardHeader sc) {
+        jdbcTemplate.update(
+                "INSERT INTO sc_headers "
+                        + "(id, sc_number, po_id, source, status, rm_sc_ref, cancel_reason, cancelled_by, cancelled_at, "
+                        + "version, created_by, created_at, updated_at) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                sc.id(),
+                sc.scNumber(),
+                sc.poId(),
+                sc.source().name(),
+                sc.status().name(),
+                sc.rmScRef(),
+                sc.cancelReason(),
+                sc.cancelledBy(),
+                sc.cancelledAt() == null ? null : Timestamp.from(sc.cancelledAt()),
+                sc.version(),
+                sc.createdBy(),
+                Timestamp.from(sc.createdAt()),
+                Timestamp.from(sc.updatedAt()));
+    }
+
+    @Override
+    public PageQuery.PageResult<SizeCardSummaryResponse> listSizeCards(
+            PageQuery pageQuery, ScStatus status, UUID poId, IntakeSource source, String q) {
+        StringBuilder where = new StringBuilder(" WHERE 1=1");
+        List<Object> params = new ArrayList<>();
+        if (status != null) {
+            where.append(" AND sh.status = ?");
+            params.add(status.name());
+        }
+        if (poId != null) {
+            where.append(" AND sh.po_id = ?");
+            params.add(poId);
+        }
+        if (source != null) {
+            where.append(" AND sh.source = ?");
+            params.add(source.name());
+        }
+        if (q != null && !q.isBlank()) {
+            String pattern = "%" + escapeLike(q.trim().toLowerCase()) + "%";
+            where.append(" AND (LOWER(sh.sc_number) LIKE ? ESCAPE '\\' OR LOWER(COALESCE(po.po_number, '')) LIKE ? ESCAPE '\\')");
+            params.add(pattern);
+            params.add(pattern);
+        }
+
+        Long totalObj = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM sc_headers sh LEFT JOIN purchase_orders po ON po.id = sh.po_id" + where,
+                Long.class,
+                params.toArray());
+        long total = totalObj == null ? 0L : totalObj;
+
+        String orderBy = resolveOrderBy(pageQuery.sort(), SC_SORT_COLUMNS, "sh.created_at DESC, sh.id ASC", "sh.id");
+        List<Object> pageParams = new ArrayList<>(params);
+        pageParams.add(pageQuery.size());
+        pageParams.add((long) pageQuery.page() * pageQuery.size());
+
+        List<SizeCardSummaryResponse> items = jdbcTemplate.query(
+                "SELECT sh.id, sh.sc_number, sh.po_id, po.po_number, sh.source, sh.status, "
+                        + "       sh.version, sh.created_by, sh.created_at, sh.updated_at, "
+                        + "       COALESCE(sp_cnt.cnt, 0) AS product_count "
+                        + "FROM sc_headers sh "
+                        + "LEFT JOIN purchase_orders po ON po.id = sh.po_id "
+                        + "LEFT JOIN ("
+                        + "    SELECT sc_id, COUNT(*) AS cnt FROM sc_products GROUP BY sc_id"
+                        + ") sp_cnt ON sp_cnt.sc_id = sh.id "
+                        + where
+                        + " ORDER BY " + orderBy + " LIMIT ? OFFSET ?",
+                (rs, rowNum) -> new SizeCardSummaryResponse(
+                        MasterDataQuerySupport.readUuid(rs, "id"),
+                        rs.getString("sc_number"),
+                        MasterDataQuerySupport.readUuid(rs, "po_id"),
+                        rs.getString("po_number"),
+                        IntakeSource.valueOf(rs.getString("source")),
+                        ScStatus.valueOf(rs.getString("status")),
+                        rs.getLong("product_count"),
+                        rs.getLong("version"),
+                        MasterDataQuerySupport.readUuid(rs, "created_by"),
+                        rs.getTimestamp("created_at").toInstant(),
+                        rs.getTimestamp("updated_at").toInstant()),
+                pageParams.toArray());
+
+        int totalPages = total == 0 ? 0 : (int) Math.ceil((double) total / pageQuery.size());
+        return new PageQuery.PageResult<>(items, pageQuery.page(), pageQuery.size(), total, totalPages);
+    }
+
+    @Override
+    public Optional<SizeCardDetailResponse> findSizeCardDetail(UUID scId) {
+        List<SizeCardHeaderWithPo> headers = jdbcTemplate.query(
+                "SELECT sh.id, sh.sc_number, sh.po_id, po.po_number, sh.source, sh.status, sh.rm_sc_ref, "
+                        + "       sh.cancel_reason, sh.cancelled_by, sh.cancelled_at, sh.version, "
+                        + "       sh.created_by, sh.created_at, sh.updated_at "
+                        + "FROM sc_headers sh "
+                        + "LEFT JOIN purchase_orders po ON po.id = sh.po_id "
+                        + "WHERE sh.id = ?",
+                (rs, rowNum) -> new SizeCardHeaderWithPo(
+                        mapSizeCardHeader(rs),
+                        rs.getString("po_number")),
+                scId);
+        if (headers.isEmpty()) {
+            return Optional.empty();
+        }
+        SizeCardHeaderWithPo row = headers.getFirst();
+        SizeCardHeader sc = row.header();
+        List<SizeCardProductResponse> products = findSizeCardProductsByScId(scId);
+
+        return Optional.of(new SizeCardDetailResponse(
+                sc.id(),
+                sc.scNumber(),
+                sc.poId(),
+                row.poNumber(),
+                sc.source(),
+                sc.status(),
+                sc.rmScRef(),
+                sc.cancelReason(),
+                sc.cancelledBy(),
+                sc.cancelledAt(),
+                sc.version(),
+                sc.createdBy(),
+                sc.createdAt(),
+                sc.updatedAt(),
+                products));
+    }
+
+    @Override
+    public Optional<ProductRow> findProductByNormalizedName(String normalizedName) {
+        List<ProductRow> rows = jdbcTemplate.query(
+                "SELECT id, name, active FROM products WHERE LOWER(REGEXP_REPLACE(name, '\\s+', '', 'g')) = ?",
+                (rs, rowNum) -> new ProductRow(
+                        MasterDataQuerySupport.readUuid(rs, "id"),
+                        rs.getString("name"),
+                        rs.getBoolean("active")),
+                normalizedName);
+        return rows.stream().findFirst();
+    }
+
+    @Override
+    public void insertProduct(UUID id, String name, Instant now) {
+        Timestamp ts = Timestamp.from(now);
+        jdbcTemplate.update(
+                "INSERT INTO products (id, name, active, created_at, updated_at) VALUES (?, ?, TRUE, ?, ?)",
+                id,
+                name,
+                ts,
+                ts);
+    }
+
+    @Override
+    public Optional<SizeCardProduct> findSizeCardProduct(UUID scId, UUID scProductId) {
+        List<SizeCardProduct> rows = jdbcTemplate.query(
+                "SELECT id, sc_id, product_id, quantity, version, created_at, updated_at "
+                        + "FROM sc_products WHERE id = ? AND sc_id = ?",
+                (rs, rowNum) -> new SizeCardProduct(
+                        MasterDataQuerySupport.readUuid(rs, "id"),
+                        MasterDataQuerySupport.readUuid(rs, "sc_id"),
+                        MasterDataQuerySupport.readUuid(rs, "product_id"),
+                        rs.getInt("quantity"),
+                        rs.getLong("version"),
+                        rs.getTimestamp("created_at").toInstant(),
+                        rs.getTimestamp("updated_at").toInstant()),
+                scProductId,
+                scId);
+        return rows.stream().findFirst();
+    }
+
+    @Override
+    public Optional<SizeCardProductResponse> findSizeCardProductResponse(UUID scId, UUID scProductId) {
+        List<SizeCardProductResponse> rows = jdbcTemplate.query(
+                productResponseSelect() + "WHERE sp.sc_id = ? AND sp.id = ?",
+                (rs, rowNum) -> mapSizeCardProductResponse(rs),
+                scId,
+                scProductId);
+        return rows.stream().findFirst();
+    }
+
+    @Override
+    public boolean existsProductOnSizeCard(UUID scId, UUID productId, UUID excludeScProductId) {
+        if (excludeScProductId == null) {
+            Boolean exists = jdbcTemplate.queryForObject(
+                    "SELECT EXISTS (SELECT 1 FROM sc_products WHERE sc_id = ? AND product_id = ?)",
+                    Boolean.class,
+                    scId,
+                    productId);
+            return Boolean.TRUE.equals(exists);
+        }
+        Boolean exists = jdbcTemplate.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM sc_products WHERE sc_id = ? AND product_id = ? AND id <> ?)",
+                Boolean.class,
+                scId,
+                productId,
+                excludeScProductId);
+        return Boolean.TRUE.equals(exists);
+    }
+
+    @Override
+    public void insertSizeCardProduct(SizeCardProduct item) {
+        jdbcTemplate.update(
+                "INSERT INTO sc_products (id, sc_id, product_id, quantity, version, created_at, updated_at) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                item.id(),
+                item.scId(),
+                item.productId(),
+                item.quantity(),
+                item.version(),
+                Timestamp.from(item.createdAt()),
+                Timestamp.from(item.updatedAt()));
+    }
+
+    @Override
+    public int updateSizeCardProduct(
+            UUID scId, UUID scProductId, UUID productId, int quantity, long expectedVersion, Instant now) {
+        return jdbcTemplate.update(
+                "UPDATE sc_products "
+                        + "SET product_id = ?, quantity = ?, version = version + 1, updated_at = ? "
+                        + "WHERE id = ? AND sc_id = ? AND version = ?",
+                productId,
+                quantity,
+                Timestamp.from(now),
+                scProductId,
+                scId,
+                expectedVersion);
+    }
+
+    @Override
+    public int deleteSizeCardProductWithTemplateSnapshot(UUID scId, UUID scProductId, long expectedVersion) {
+        // Check version first before removing child snapshot rows
+        Integer matched = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM sc_products WHERE id = ? AND sc_id = ? AND version = ?",
+                Integer.class,
+                scProductId,
+                scId,
+                expectedVersion);
+        if (matched == null || matched == 0) {
+            return 0;
+        }
+        jdbcTemplate.update(
+                "DELETE FROM sc_product_node_statuses WHERE sc_id = ? AND sc_product_id = ?",
+                scId,
+                scProductId);
+        jdbcTemplate.update(
+                "DELETE FROM sc_product_template_steps WHERE sc_id = ? AND sc_product_id = ?",
+                scId,
+                scProductId);
+        return jdbcTemplate.update(
+                "DELETE FROM sc_products WHERE id = ? AND sc_id = ? AND version = ?",
+                scProductId,
+                scId,
+                expectedVersion);
+    }
+
+    private List<SizeCardProductResponse> findSizeCardProductsByScId(UUID scId) {
+        return jdbcTemplate.query(
+                productResponseSelect() + "WHERE sp.sc_id = ? ORDER BY sp.created_at ASC, sp.id ASC",
+                (rs, rowNum) -> mapSizeCardProductResponse(rs),
+                scId);
+    }
+
+    private static String productResponseSelect() {
+        return "SELECT sp.id, sp.sc_id, sp.product_id, pr.name AS product_name, sp.quantity, sp.version, "
+                + "       sp.created_at, sp.updated_at, "
+                + "       tpl.template_id, tpl.template_code, tpl.template_name, COALESCE(tpl.step_count, 0) AS step_count "
+                + "FROM sc_products sp "
+                + "JOIN products pr ON pr.id = sp.product_id "
+                + "LEFT JOIN LATERAL ("
+                + "    SELECT s.source_template_id AS template_id, pt.code AS template_code, pt.name AS template_name, "
+                + "           COUNT(*) FILTER (WHERE s.node_type = 'OPERATION' AND s.is_extra_process = FALSE) AS step_count "
+                + "    FROM sc_product_template_steps s "
+                + "    LEFT JOIN process_templates pt ON pt.id = s.source_template_id "
+                + "    WHERE s.sc_product_id = sp.id AND s.source_template_id IS NOT NULL "
+                + "    GROUP BY s.source_template_id, pt.code, pt.name "
+                + "    LIMIT 1"
+                + ") tpl ON TRUE ";
+    }
+
+    private static SizeCardProductResponse mapSizeCardProductResponse(ResultSet rs) throws SQLException {
+        UUID templateId = MasterDataQuerySupport.readUuid(rs, "template_id");
+        SelectedTemplateSummary selectedTemplate = templateId == null
+                ? null
+                : new SelectedTemplateSummary(
+                        templateId,
+                        rs.getString("template_code"),
+                        rs.getString("template_name"),
+                        rs.getLong("step_count"));
+        return new SizeCardProductResponse(
+                MasterDataQuerySupport.readUuid(rs, "id"),
+                MasterDataQuerySupport.readUuid(rs, "sc_id"),
+                MasterDataQuerySupport.readUuid(rs, "product_id"),
+                rs.getString("product_name"),
+                rs.getInt("quantity"),
+                rs.getLong("version"),
+                selectedTemplate,
+                rs.getTimestamp("created_at").toInstant(),
+                rs.getTimestamp("updated_at").toInstant());
+    }
+
+    private static PurchaseOrder mapPurchaseOrder(ResultSet rs) throws SQLException {
+        Timestamp cancelledAt = rs.getTimestamp("cancelled_at");
+        return new PurchaseOrder(
+                MasterDataQuerySupport.readUuid(rs, "id"),
+                rs.getString("po_number"),
+                IntakeSource.valueOf(rs.getString("source")),
+                rs.getString("rm_po_ref"),
+                PurchaseOrderStatus.valueOf(rs.getString("status")),
+                rs.getString("cancel_reason"),
+                MasterDataQuerySupport.readUuid(rs, "cancelled_by"),
+                cancelledAt == null ? null : cancelledAt.toInstant(),
+                rs.getLong("version"),
+                MasterDataQuerySupport.readUuid(rs, "created_by"),
+                rs.getTimestamp("created_at").toInstant(),
+                rs.getTimestamp("updated_at").toInstant());
+    }
+
+    private static SizeCardHeader mapSizeCardHeader(ResultSet rs) throws SQLException {
+        Timestamp cancelledAt = rs.getTimestamp("cancelled_at");
+        return new SizeCardHeader(
+                MasterDataQuerySupport.readUuid(rs, "id"),
+                rs.getString("sc_number"),
+                MasterDataQuerySupport.readUuid(rs, "po_id"),
+                IntakeSource.valueOf(rs.getString("source")),
+                ScStatus.valueOf(rs.getString("status")),
+                rs.getString("rm_sc_ref"),
+                rs.getString("cancel_reason"),
+                MasterDataQuerySupport.readUuid(rs, "cancelled_by"),
+                cancelledAt == null ? null : cancelledAt.toInstant(),
+                rs.getLong("version"),
+                MasterDataQuerySupport.readUuid(rs, "created_by"),
+                rs.getTimestamp("created_at").toInstant(),
+                rs.getTimestamp("updated_at").toInstant());
+    }
+
+    private static String resolveOrderBy(
+            String sort, Map<String, String> sortColumns, String defaultOrderBy, String tieBreakerId) {
+        if (sort == null || sort.isBlank()) {
+            return defaultOrderBy;
+        }
+        String[] parts = sort.split(",");
+        String field = parts[0].trim();
+        String column = sortColumns.get(field);
+        if (column == null) {
+            return defaultOrderBy;
+        }
+        String direction = parts.length > 1 && "desc".equalsIgnoreCase(parts[1].trim()) ? "DESC" : "ASC";
+        return column + " " + direction + ", " + tieBreakerId + " ASC";
+    }
+
+    private static String escapeLike(String value) {
+        return value
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
+    }
+
+    private record SizeCardHeaderWithPo(SizeCardHeader header, String poNumber) {
+    }
+}
