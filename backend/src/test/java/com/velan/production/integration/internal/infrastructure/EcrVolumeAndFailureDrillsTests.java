@@ -8,7 +8,6 @@ import com.velan.production.integration.api.domain.EcrConnectorMode;
 import com.velan.production.integration.internal.application.EcrOutboxAdminService;
 import com.velan.production.integration.internal.application.EcrOutboxDispatcher;
 import com.velan.production.integration.internal.application.OutboxService;
-import com.velan.production.integration.internal.domain.OutboxEvent;
 import com.velan.production.integration.internal.domain.OutboxEventStatus;
 import com.velan.production.integration.internal.domain.OutboxEventType;
 import com.velan.production.shared.audit.AuditEvent;
