@@ -24,6 +24,7 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.client.ExpectedCount;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
@@ -70,7 +71,7 @@ class EcrHttpClientTests {
                     .andExpect(header("x-idempotency-key", key.toString()))
                     .andExpect(header(CorrelationIdFilter.HEADER_NAME, "corr-12345"))
                     .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-                    .andExpect(content().json(expectedJson, true))
+                    .andExpect(content().json(expectedJson, JsonCompareMode.STRICT))
                     .andRespond(withStatus(HttpStatus.CREATED)
                             .contentType(MediaType.APPLICATION_JSON)
                             .body("{\"reportId\":\"rep-uuid-1\",\"reportNumber\":\"AGIPL-2026-ERR-00142\"}"));
@@ -194,7 +195,7 @@ class EcrHttpClientTests {
         try (ServerSocket serverSocket = new ServerSocket(0)) {
             int port = serverSocket.getLocalPort();
             Thread serverThread = new Thread(() -> {
-                try (Socket clientSocket = serverSocket.accept()) {
+                try (Socket _ = serverSocket.accept()) {
                     accepted.countDown();
                     release.await(2, TimeUnit.SECONDS);
                 } catch (IOException | InterruptedException ignored) {
