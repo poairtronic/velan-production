@@ -6,13 +6,19 @@ import java.util.Objects;
 /**
  * Vendor DC return status notice pulled from RM.
  * Production does not track vendor expected-return or actual-return dates.
+ * DC items are matched by {@code productName} (part name), never by RM part number.
+ * {@code status} is derived from {@code receivedQuantity} vs {@code dispatchedQuantity}.
  */
 public record VendorReturnNotice(
+        String rmDcId,
         String dcNumber,
         String sizeCardNo,
+        String rmItemId,
         String productName,
+        String vendorCode,
         String vendorName,
         String processName,
+        String batchNumber,
         int dispatchedQuantity,
         int receivedQuantity,
         VendorDcStatus status) {
@@ -40,5 +46,34 @@ public record VendorReturnNotice(
             throw new IllegalArgumentException("receivedQuantity must not be negative");
         }
         Objects.requireNonNull(status, "status must not be null");
+        VendorDcStatus expectedStatus = deriveReturnStatus(dispatchedQuantity, receivedQuantity);
+        if (status != expectedStatus) {
+            throw new IllegalArgumentException(
+                    "status must match derived return status (" + expectedStatus + ") for dispatched="
+                            + dispatchedQuantity + ", received=" + receivedQuantity);
+        }
+    }
+
+    public VendorReturnNotice(
+            String dcNumber,
+            String sizeCardNo,
+            String productName,
+            String vendorName,
+            String processName,
+            int dispatchedQuantity,
+            int receivedQuantity,
+            VendorDcStatus status) {
+        this(null, dcNumber, sizeCardNo, null, productName, null, vendorName, processName, null,
+                dispatchedQuantity, receivedQuantity, status);
+    }
+
+    public static VendorDcStatus deriveReturnStatus(int dispatchedQuantity, int receivedQuantity) {
+        if (receivedQuantity <= 0) {
+            return VendorDcStatus.NOT_RECEIVED;
+        }
+        if (receivedQuantity < dispatchedQuantity) {
+            return VendorDcStatus.PARTIAL;
+        }
+        return VendorDcStatus.RECEIVED;
     }
 }

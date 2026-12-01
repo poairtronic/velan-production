@@ -79,6 +79,16 @@ app:
   integration:
     rm:
       enabled: ${RM_SYNC_ENABLED:false}
+      mode: ${RM_SYNC_MODE:DISABLED}
+      base-url: ${RM_API_BASE_URL:}
+      service-account-username: ${RM_SERVICE_USERNAME:}
+      service-account-password: ${RM_SERVICE_PASSWORD:}
+      poll-interval: ${RM_POLL_INTERVAL:PT5M}
+      connect-timeout: ${RM_CONNECT_TIMEOUT:PT5S}
+      read-timeout: ${RM_READ_TIMEOUT:PT15S}
+      retry-attempts: ${RM_RETRY_ATTEMPTS:3}
+      retry-backoff: ${RM_RETRY_BACKOFF:PT2S}
+      raw-payload-retention-days: ${RM_RAW_PAYLOAD_RETENTION_DAYS:90}
     ecr:
       enabled: ${ECR_SEND_ENABLED:false}
 

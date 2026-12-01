@@ -1,15 +1,22 @@
 package com.velan.production.integration.api;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 
 /**
- * Size Card intake notice pulled from RM.
- * Order schema (purchase_orders, sc_headers) has no customer_name column.
+ * Normalized Size Card intake notice pulled from RM.
+ * Customer fields are carried in the DTO/inbox only (order tables have no customer columns yet).
  */
 public record SizeCardIntakeNotice(
+        String rmScId,
         String poNumber,
         String sizeCardNo,
+        String customerCode,
+        String customerName,
+        String drawingNumber,
+        Integer revisionNumber,
+        Instant submittedAt,
         List<SizeCardIntakeItem> items) {
 
     public SizeCardIntakeNotice {
@@ -19,10 +26,26 @@ public record SizeCardIntakeNotice(
         if (sizeCardNo == null || sizeCardNo.isBlank()) {
             throw new IllegalArgumentException("sizeCardNo must not be blank");
         }
+        if (revisionNumber != null && revisionNumber < 0) {
+            throw new IllegalArgumentException("revisionNumber must not be negative");
+        }
         items = items == null ? List.of() : List.copyOf(items);
     }
 
-    public record SizeCardIntakeItem(String productName, int quantity) {
+    public SizeCardIntakeNotice(String poNumber, String sizeCardNo, List<SizeCardIntakeItem> items) {
+        this(null, poNumber, sizeCardNo, null, null, null, null, null, items);
+    }
+
+    public record SizeCardIntakeItem(
+            String rmItemId,
+            String partNumber,
+            String partName,
+            String productName,
+            String material,
+            String grade,
+            String size,
+            int quantity) {
+
         public SizeCardIntakeItem {
             Objects.requireNonNull(productName, "productName must not be null");
             if (productName.isBlank()) {
@@ -31,6 +54,10 @@ public record SizeCardIntakeNotice(
             if (quantity <= 0) {
                 throw new IllegalArgumentException("quantity must be positive");
             }
+        }
+
+        public SizeCardIntakeItem(String productName, int quantity) {
+            this(null, null, productName, productName, null, null, null, quantity);
         }
     }
 }

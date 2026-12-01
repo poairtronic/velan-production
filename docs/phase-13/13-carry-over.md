@@ -1,7 +1,8 @@
 # Phase 13 — Carry-Over Register
 
 ## Phase 13 (Later Parts)
-- **13.5 / Housekeeping:** Null `rm_inbox_events.raw_payload` after 90 days per Po's 13.1 decision.
+- **13.4 (RM Read Client):** Require `RM_API_BASE_URL`, `RM_SERVICE_USERNAME`, and `RM_SERVICE_PASSWORD` when `mode=LIVE`, and wire `RestRmClient` in `IntegrationConfig`.
+- **13.5 / Housekeeping:** Null `rm_inbox_events.raw_payload` after 90 days (`app.integration.rm.raw-payload-retention-days`) per Po's 13.1 decision.
 - **13.7 (Gate):** Update `MigrationTests.java` expected migration count (`20` → `21+`) and run full backend verification suite.
 
 ## Phase 14 (ECR Sender)

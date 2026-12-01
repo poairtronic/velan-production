@@ -113,7 +113,7 @@ class IntegrationStubsAndFlagsTests {
         new ApplicationContextRunner()
                 .withUserConfiguration(IntegrationConfig.class)
                 .withBean(IntegrationProperties.class,
-                        () -> new IntegrationProperties(new IntegrationProperties.Toggle(true),
+                        () -> IntegrationProperties.of(new IntegrationProperties.Toggle(true),
                                 new IntegrationProperties.Toggle(false)))
                 .run(context -> {
                     Throwable ex = context.getStartupFailure();
@@ -129,7 +129,7 @@ class IntegrationStubsAndFlagsTests {
         new ApplicationContextRunner()
                 .withUserConfiguration(IntegrationConfig.class)
                 .withBean(IntegrationProperties.class,
-                        () -> new IntegrationProperties(new IntegrationProperties.Toggle(false),
+                        () -> IntegrationProperties.of(new IntegrationProperties.Toggle(false),
                                 new IntegrationProperties.Toggle(true)))
                 .run(context -> {
                     Throwable ex = context.getStartupFailure();
