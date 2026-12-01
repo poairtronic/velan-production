@@ -1,0 +1,502 @@
+package com.velan.production.engineering.internal.application;
+
+import com.velan.production.engineering.api.ProcessTemplateCreateRequest;
+import com.velan.production.engineering.api.ProcessTemplateDetailResponse;
+import com.velan.production.engineering.api.ProcessTemplateResponse;
+import com.velan.production.engineering.api.ProcessTemplateStepAddRequest;
+import com.velan.production.engineering.api.ProcessTemplateStepReplaceOperationRequest;
+import com.velan.production.engineering.api.ProcessTemplateStepResponse;
+import com.velan.production.engineering.api.ProcessTemplateStepsReorderRequest;
+import com.velan.production.engineering.api.ProcessTemplateStepsReplaceRequest;
+import com.velan.production.engineering.api.ProcessTemplateUpdateRequest;
+import com.velan.production.engineering.api.ProcessTemplateVersionRequest;
+import com.velan.production.engineering.internal.domain.OperationValidationInfo;
+import com.velan.production.engineering.internal.domain.ProcessTemplate;
+import com.velan.production.engineering.internal.domain.ProcessTemplateRepository;
+import com.velan.production.engineering.internal.domain.ProcessTemplateStatus;
+import com.velan.production.engineering.internal.domain.ProcessTemplateStep;
+import com.velan.production.engineering.internal.domain.ProcessTemplateStepViewRecord;
+import com.velan.production.engineering.internal.domain.ProcessTemplateSummaryRecord;
+import com.velan.production.shared.audit.AuditService;
+import com.velan.production.shared.audit.MasterDataAuditSupport;
+import com.velan.production.shared.error.MasterDataErrors;
+import com.velan.production.shared.persistence.MasterDataQuerySupport;
+import com.velan.production.shared.persistence.PageQuery;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class ProcessTemplateService {
+
+    private static final String ENTITY_TYPE = "PROCESS_TEMPLATE";
+    private static final Set<String> ALLOWED_SORT_FIELDS =
+            Set.of("code", "name", "status", "createdAt", "updatedAt");
+
+    private final ProcessTemplateRepository repository;
+    private final AuditService auditService;
+    private final Clock utcClock;
+
+    public ProcessTemplateService(
+            ProcessTemplateRepository repository,
+            AuditService auditService,
+            ObjectProvider<Clock> utcClockProvider) {
+        this.repository = repository;
+        this.auditService = auditService;
+        this.utcClock = utcClockProvider.getIfAvailable(Clock::systemUTC);
+    }
+
+    @Transactional(readOnly = true)
+    public PageQuery.PageResult<ProcessTemplateResponse> list(
+            Integer page,
+            Integer size,
+            String sort,
+            ProcessTemplateStatus status,
+            Boolean active,
+            Boolean needsAttention,
+            String q) {
+        PageQuery pageQuery = MasterDataQuerySupport.buildPageQuery(page, size, sort, ALLOWED_SORT_FIELDS);
+        PageQuery.PageResult<ProcessTemplateSummaryRecord> result =
+                repository.findPage(pageQuery, status, active, needsAttention, q);
+        return new PageQuery.PageResult<>(
+                result.items().stream().map(ProcessTemplateService::toResponse).toList(),
+                result.page(),
+                result.size(),
+                result.totalElements(),
+                result.totalPages());
+    }
+
+    @Transactional(readOnly = true)
+    public ProcessTemplateDetailResponse getById(UUID id) {
+        ProcessTemplateSummaryRecord summary = requireSummary(id);
+        List<ProcessTemplateStepViewRecord> steps = repository.findStepsByTemplateId(id);
+        return toDetailResponse(summary, steps);
+    }
+
+    @Transactional
+    public ProcessTemplateDetailResponse create(ProcessTemplateCreateRequest request) {
+        String code = request.code().trim();
+        String name = request.name().trim();
+        if (repository.existsByCodeIgnoreCase(code, null)) {
+            throw MasterDataErrors.duplicateCode("ProcessTemplate", code);
+        }
+        if (repository.existsByNameIgnoreCase(name, null)) {
+            throw MasterDataErrors.duplicateName("ProcessTemplate", name);
+        }
+
+        List<UUID> operationIds = request.operationIds() == null ? List.of() : request.operationIds();
+        validateOperationsForSteps(operationIds);
+
+        Instant now = utcClock.instant();
+        UUID id = UUID.randomUUID();
+        ProcessTemplate draft = ProcessTemplate.createDraft(id, code, name, request.description(), now);
+        List<ProcessTemplateStep> steps = buildSteps(id, operationIds);
+
+        try {
+            repository.insertTemplate(draft);
+        } catch (DuplicateKeyException ex) {
+            throw resolveDuplicateConflict(ex, code, name);
+        }
+        if (!steps.isEmpty()) {
+            repository.replaceAllSteps(id, steps);
+        }
+
+        List<ProcessTemplateStepViewRecord> savedSteps = repository.findStepsByTemplateId(id);
+        MasterDataAuditSupport.recordCreate(
+                auditService, ENTITY_TYPE, id, auditState(draft, savedSteps));
+
+        return toDetailResponse(requireSummary(id), savedSteps);
+    }
+
+    @Transactional
+    public ProcessTemplateDetailResponse update(UUID id, ProcessTemplateUpdateRequest request) {
+        ProcessTemplateSummaryRecord currentSummary = requireSummary(id);
+        ProcessTemplate current = currentSummary.toDomain();
+        assertMatchingVersion(id, current.version(), request.version());
+
+        String newName = request.name().trim();
+        if (repository.existsByNameIgnoreCase(newName, id)) {
+            throw MasterDataErrors.duplicateName("ProcessTemplate", newName);
+        }
+
+        List<ProcessTemplateStepViewRecord> oldSteps = repository.findStepsByTemplateId(id);
+        List<UUID> requestedOpIds = request.operationIds();
+        if (requestedOpIds != null) {
+            if (current.status() == ProcessTemplateStatus.ACTIVE && requestedOpIds.isEmpty()) {
+                throw MasterDataErrors.businessRule("An ACTIVE process template must have at least one step");
+            }
+            validateOperationsForSteps(requestedOpIds);
+        }
+
+        Instant now = utcClock.instant();
+        ProcessTemplate updated = current.updateMetadata(newName, request.description(), now);
+        try {
+            if (!repository.updateTemplateWithVersion(updated, current.version())) {
+                throw MasterDataErrors.staleVersion("ProcessTemplate", id);
+            }
+        } catch (DuplicateKeyException ex) {
+            throw MasterDataErrors.duplicateName("ProcessTemplate", newName);
+        }
+
+        if (requestedOpIds != null) {
+            repository.replaceAllSteps(id, buildSteps(id, requestedOpIds));
+        }
+
+        List<ProcessTemplateStepViewRecord> newSteps = repository.findStepsByTemplateId(id);
+        MasterDataAuditSupport.recordUpdate(
+                auditService,
+                ENTITY_TYPE,
+                id,
+                auditState(current, oldSteps),
+                auditState(updated, newSteps));
+
+        return toDetailResponse(requireSummary(id), newSteps);
+    }
+
+    @Transactional
+    public ProcessTemplateDetailResponse activate(UUID id, ProcessTemplateVersionRequest request) {
+        ProcessTemplateSummaryRecord currentSummary = requireSummary(id);
+        ProcessTemplate current = currentSummary.toDomain();
+        assertMatchingVersion(id, current.version(), request.version());
+
+        List<ProcessTemplateStepViewRecord> steps = repository.findStepsByTemplateId(id);
+        Set<UUID> opIds = steps.stream().map(ProcessTemplateStepViewRecord::operationId).collect(HashSet::new, Set::add, Set::addAll);
+        Map<UUID, OperationValidationInfo> opInfos = repository.findOperationValidationInfos(opIds);
+        boolean allValid = steps.stream().allMatch(s -> {
+            OperationValidationInfo info = opInfos.get(s.operationId());
+            return info != null && info.active() && info.effectiveParameterCount() > 0;
+        });
+
+        Instant now = utcClock.instant();
+        ProcessTemplate activated = current.activate(steps.size(), allValid, now);
+        if (!repository.updateTemplateWithVersion(activated, current.version())) {
+            throw MasterDataErrors.staleVersion("ProcessTemplate", id);
+        }
+
+        MasterDataAuditSupport.recordStatusChange(
+                auditService,
+                ENTITY_TYPE,
+                id,
+                auditState(current, steps),
+                auditState(activated, steps),
+                null);
+
+        return toDetailResponse(requireSummary(id), steps);
+    }
+
+    @Transactional
+    public ProcessTemplateDetailResponse deactivate(UUID id, ProcessTemplateVersionRequest request) {
+        ProcessTemplateSummaryRecord currentSummary = requireSummary(id);
+        ProcessTemplate current = currentSummary.toDomain();
+        assertMatchingVersion(id, current.version(), request.version());
+
+        List<ProcessTemplateStepViewRecord> steps = repository.findStepsByTemplateId(id);
+        Instant now = utcClock.instant();
+        ProcessTemplate deactivated = current.deactivate(now);
+        if (!repository.updateTemplateWithVersion(deactivated, current.version())) {
+            throw MasterDataErrors.staleVersion("ProcessTemplate", id);
+        }
+
+        MasterDataAuditSupport.recordStatusChange(
+                auditService,
+                ENTITY_TYPE,
+                id,
+                auditState(current, steps),
+                auditState(deactivated, steps),
+                null);
+
+        return toDetailResponse(requireSummary(id), steps);
+    }
+
+    @Transactional
+    public ProcessTemplateDetailResponse addStep(UUID id, ProcessTemplateStepAddRequest request) {
+        ProcessTemplate current = requireSummary(id).toDomain();
+        assertMatchingVersion(id, current.version(), request.version());
+
+        validateOperationsForSteps(List.of(request.operationId()));
+        List<ProcessTemplateStepViewRecord> oldSteps = repository.findStepsByTemplateId(id);
+        int maxPos = oldSteps.size() + 1;
+        int position = request.position() == null ? maxPos : request.position();
+        if (position < 1 || position > maxPos) {
+            throw MasterDataErrors.businessRule(
+                    "Step position must be between 1 and " + maxPos);
+        }
+
+        Instant now = utcClock.instant();
+        if (!repository.bumpVersion(id, current.version(), now)) {
+            throw MasterDataErrors.staleVersion("ProcessTemplate", id);
+        }
+        ProcessTemplateStep newStep = ProcessTemplateStep.ofOperation(
+                UUID.randomUUID(), id, position, request.operationId());
+        repository.insertStepAtPosition(newStep);
+
+        ProcessTemplate updated = current.bumpVersion(now);
+        List<ProcessTemplateStepViewRecord> newSteps = repository.findStepsByTemplateId(id);
+        MasterDataAuditSupport.recordUpdate(
+                auditService,
+                ENTITY_TYPE,
+                id,
+                auditState(current, oldSteps),
+                auditState(updated, newSteps));
+
+        return toDetailResponse(requireSummary(id), newSteps);
+    }
+
+    @Transactional
+    public ProcessTemplateDetailResponse replaceSteps(UUID id, ProcessTemplateStepsReplaceRequest request) {
+        ProcessTemplate current = requireSummary(id).toDomain();
+        assertMatchingVersion(id, current.version(), request.version());
+
+        List<UUID> operationIds = request.operationIds();
+        if (current.status() == ProcessTemplateStatus.ACTIVE && operationIds.isEmpty()) {
+            throw MasterDataErrors.businessRule("An ACTIVE process template must have at least one step");
+        }
+        validateOperationsForSteps(operationIds);
+
+        List<ProcessTemplateStepViewRecord> oldSteps = repository.findStepsByTemplateId(id);
+        Instant now = utcClock.instant();
+        if (!repository.bumpVersion(id, current.version(), now)) {
+            throw MasterDataErrors.staleVersion("ProcessTemplate", id);
+        }
+        repository.replaceAllSteps(id, buildSteps(id, operationIds));
+
+        ProcessTemplate updated = current.bumpVersion(now);
+        List<ProcessTemplateStepViewRecord> newSteps = repository.findStepsByTemplateId(id);
+        MasterDataAuditSupport.recordUpdate(
+                auditService,
+                ENTITY_TYPE,
+                id,
+                auditState(current, oldSteps),
+                auditState(updated, newSteps));
+
+        return toDetailResponse(requireSummary(id), newSteps);
+    }
+
+    @Transactional
+    public ProcessTemplateDetailResponse reorderSteps(UUID id, ProcessTemplateStepsReorderRequest request) {
+        ProcessTemplate current = requireSummary(id).toDomain();
+        assertMatchingVersion(id, current.version(), request.version());
+
+        List<ProcessTemplateStepViewRecord> oldSteps = repository.findStepsByTemplateId(id);
+        List<UUID> requestedIds = request.stepIds();
+        if (requestedIds.size() != oldSteps.size()) {
+            throw MasterDataErrors.businessRule(
+                    "Reorder must include the exact full set of " + oldSteps.size() + " step IDs");
+        }
+        Set<UUID> existingIds = oldSteps.stream()
+                .map(ProcessTemplateStepViewRecord::id)
+                .collect(HashSet::new, Set::add, Set::addAll);
+        Set<UUID> requestedSet = new HashSet<>(requestedIds);
+        if (requestedSet.size() != requestedIds.size() || !existingIds.equals(requestedSet)) {
+            throw MasterDataErrors.businessRule(
+                    "Reorder stepIds must be an exact permutation of the template's current step IDs");
+        }
+
+        Instant now = utcClock.instant();
+        if (!repository.bumpVersion(id, current.version(), now)) {
+            throw MasterDataErrors.staleVersion("ProcessTemplate", id);
+        }
+        repository.reorderSteps(id, requestedIds);
+
+        ProcessTemplate updated = current.bumpVersion(now);
+        List<ProcessTemplateStepViewRecord> newSteps = repository.findStepsByTemplateId(id);
+        MasterDataAuditSupport.recordUpdate(
+                auditService,
+                ENTITY_TYPE,
+                id,
+                auditState(current, oldSteps),
+                auditState(updated, newSteps));
+
+        return toDetailResponse(requireSummary(id), newSteps);
+    }
+
+    @Transactional
+    public ProcessTemplateDetailResponse replaceStepOperation(
+            UUID id, UUID stepId, ProcessTemplateStepReplaceOperationRequest request) {
+        ProcessTemplate current = requireSummary(id).toDomain();
+        assertMatchingVersion(id, current.version(), request.version());
+
+        List<ProcessTemplateStepViewRecord> oldSteps = repository.findStepsByTemplateId(id);
+        boolean stepExists = oldSteps.stream().anyMatch(s -> s.id().equals(stepId));
+        if (!stepExists) {
+            throw MasterDataErrors.notFound("ProcessTemplateStep", stepId);
+        }
+
+        validateOperationsForSteps(List.of(request.operationId()));
+        Instant now = utcClock.instant();
+        if (!repository.bumpVersion(id, current.version(), now)) {
+            throw MasterDataErrors.staleVersion("ProcessTemplate", id);
+        }
+        repository.updateStepOperation(id, stepId, request.operationId());
+
+        ProcessTemplate updated = current.bumpVersion(now);
+        List<ProcessTemplateStepViewRecord> newSteps = repository.findStepsByTemplateId(id);
+        MasterDataAuditSupport.recordUpdate(
+                auditService,
+                ENTITY_TYPE,
+                id,
+                auditState(current, oldSteps),
+                auditState(updated, newSteps));
+
+        return toDetailResponse(requireSummary(id), newSteps);
+    }
+
+    @Transactional
+    public ProcessTemplateDetailResponse removeStep(UUID id, UUID stepId, long version) {
+        ProcessTemplate current = requireSummary(id).toDomain();
+        assertMatchingVersion(id, current.version(), version);
+
+        List<ProcessTemplateStepViewRecord> oldSteps = repository.findStepsByTemplateId(id);
+        boolean stepExists = oldSteps.stream().anyMatch(s -> s.id().equals(stepId));
+        if (!stepExists) {
+            throw MasterDataErrors.notFound("ProcessTemplateStep", stepId);
+        }
+        if (current.status() == ProcessTemplateStatus.ACTIVE && oldSteps.size() <= 1) {
+            throw MasterDataErrors.businessRule("Cannot remove the last step of an ACTIVE process template");
+        }
+
+        Instant now = utcClock.instant();
+        if (!repository.bumpVersion(id, current.version(), now)) {
+            throw MasterDataErrors.staleVersion("ProcessTemplate", id);
+        }
+        if (!repository.deleteStepAndCompact(id, stepId)) {
+            throw MasterDataErrors.notFound("ProcessTemplateStep", stepId);
+        }
+
+        ProcessTemplate updated = current.bumpVersion(now);
+        List<ProcessTemplateStepViewRecord> newSteps = repository.findStepsByTemplateId(id);
+        MasterDataAuditSupport.recordUpdate(
+                auditService,
+                ENTITY_TYPE,
+                id,
+                auditState(current, oldSteps),
+                auditState(updated, newSteps));
+
+        return toDetailResponse(requireSummary(id), newSteps);
+    }
+
+    private ProcessTemplateSummaryRecord requireSummary(UUID id) {
+        return repository.findById(id).orElseThrow(() -> MasterDataErrors.notFound("ProcessTemplate", id));
+    }
+
+    private static void assertMatchingVersion(UUID id, long actualVersion, Long expectedVersion) {
+        if (expectedVersion == null || !Objects.equals(actualVersion, expectedVersion)) {
+            throw MasterDataErrors.staleVersion("ProcessTemplate", id);
+        }
+    }
+
+    private void validateOperationsForSteps(List<UUID> operationIds) {
+        if (operationIds.isEmpty()) {
+            return;
+        }
+        for (UUID opId : operationIds) {
+            if (opId == null) {
+                throw MasterDataErrors.businessRule("Step operationId must not be null");
+            }
+        }
+        Set<UUID> uniqueIds = new HashSet<>(operationIds);
+        Map<UUID, OperationValidationInfo> infos = repository.findOperationValidationInfos(uniqueIds);
+        for (UUID opId : uniqueIds) {
+            OperationValidationInfo info = infos.get(opId);
+            if (info == null) {
+                throw MasterDataErrors.businessRule("Operation not found: " + opId);
+            }
+            if (!info.active()) {
+                throw MasterDataErrors.businessRule("Operation is inactive and cannot be added: " + info.code());
+            }
+            if (info.effectiveParameterCount() <= 0) {
+                throw MasterDataErrors.businessRule(
+                        "Operation has no effective parameters (empty checklist) and cannot be added: " + info.code());
+            }
+        }
+    }
+
+    private static List<ProcessTemplateStep> buildSteps(UUID templateId, List<UUID> operationIds) {
+        List<ProcessTemplateStep> steps = new ArrayList<>(operationIds.size());
+        for (int i = 0; i < operationIds.size(); i++) {
+            steps.add(ProcessTemplateStep.ofOperation(UUID.randomUUID(), templateId, i + 1, operationIds.get(i)));
+        }
+        return steps;
+    }
+
+    private static RuntimeException resolveDuplicateConflict(DuplicateKeyException ex, String code, String name) {
+        String msg = ex.getMessage() == null ? "" : ex.getMessage().toLowerCase();
+        if (msg.contains("name")) {
+            return MasterDataErrors.duplicateName("ProcessTemplate", name);
+        }
+        return MasterDataErrors.duplicateCode("ProcessTemplate", code);
+    }
+
+    private static Map<String, Object> auditState(
+            ProcessTemplate template, List<ProcessTemplateStepViewRecord> steps) {
+        Map<String, Object> state = new LinkedHashMap<>();
+        state.put("code", template.code());
+        state.put("name", template.name());
+        state.put("description", template.description());
+        state.put("status", template.status().name());
+        state.put("active", template.active());
+        state.put("version", template.version());
+        state.put("steps", steps.stream()
+                .map(s -> s.position() + ":" + s.operationCode())
+                .toList());
+        return state;
+    }
+
+    private static ProcessTemplateResponse toResponse(ProcessTemplateSummaryRecord r) {
+        return new ProcessTemplateResponse(
+                r.id(),
+                r.code(),
+                r.name(),
+                r.description(),
+                r.status(),
+                r.active(),
+                r.version(),
+                r.stepCount(),
+                r.usageCount(),
+                r.needsAttention(),
+                r.createdAt(),
+                r.updatedAt());
+    }
+
+    private static ProcessTemplateDetailResponse toDetailResponse(
+            ProcessTemplateSummaryRecord r, List<ProcessTemplateStepViewRecord> steps) {
+        return new ProcessTemplateDetailResponse(
+                r.id(),
+                r.code(),
+                r.name(),
+                r.description(),
+                r.status(),
+                r.active(),
+                r.version(),
+                r.stepCount(),
+                r.usageCount(),
+                r.needsAttention(),
+                steps.stream().map(ProcessTemplateService::toStepResponse).toList(),
+                r.createdAt(),
+                r.updatedAt());
+    }
+
+    private static ProcessTemplateStepResponse toStepResponse(ProcessTemplateStepViewRecord s) {
+        return new ProcessTemplateStepResponse(
+                s.id(),
+                s.position(),
+                s.operationId(),
+                s.operationCode(),
+                s.operationName(),
+                s.operationKind(),
+                s.sectionId(),
+                s.sectionName(),
+                s.operationActive());
+    }
+}
