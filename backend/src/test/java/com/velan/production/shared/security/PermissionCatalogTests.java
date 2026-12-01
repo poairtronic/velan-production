@@ -24,7 +24,7 @@ class PermissionCatalogTests {
 
     @Test
     void everyPermissionInCatalogHasUniqueCodeAndModule() {
-        assertEquals(37, PermissionCatalog.ALL.size());
+        assertEquals(39, PermissionCatalog.ALL.size());
         assertEquals(14, AppModule.values().length);
 
         Set<String> seen = new HashSet<>();

@@ -9,7 +9,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * Canonical code-first catalog of all 37 seeded permissions grouped into 14 modules.
+ * Canonical code-first catalog of all 39 seeded permissions grouped into 14 modules.
  * Each permission belongs to exactly one module.
  */
 public final class PermissionCatalog {
@@ -21,6 +21,8 @@ public final class PermissionCatalog {
             new PermissionDefinition("VIEW_APP_DATA", AppModule.APP_CORE, "View application workspace data"),
 
             new PermissionDefinition("SC_MANUAL_EXCEL_INTAKE", AppModule.SIZE_CARDS, "Create SCs manually or via Excel import"),
+            new PermissionDefinition("SC_EDIT", AppModule.SIZE_CARDS, "Edit POs, Size Cards, and Size Card products before production starts"),
+            new PermissionDefinition("SC_START", AppModule.SIZE_CARDS, "Start production on a Size Card (DRAFT_INTAKE to ACTIVE)"),
             new PermissionDefinition("SC_RM_IMPORT", AppModule.SIZE_CARDS, "Import in-progress SCs from RM"),
             new PermissionDefinition("SC_STATUS_VIEW", AppModule.SIZE_CARDS, "View SC intake and status"),
 

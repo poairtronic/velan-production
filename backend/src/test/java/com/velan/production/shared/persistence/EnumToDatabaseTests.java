@@ -19,6 +19,7 @@ import com.velan.production.integration.internal.domain.RmSyncStatus;
 import com.velan.production.integration.internal.domain.RmSyncTriggerType;
 import com.velan.production.order.internal.domain.ImportSource;
 import com.velan.production.order.internal.domain.IntakeSource;
+import com.velan.production.order.internal.domain.PurchaseOrderStatus;
 import com.velan.production.order.internal.domain.ScArchiveStatus;
 import com.velan.production.order.internal.domain.ScStatus;
 import com.velan.production.qcexception.internal.domain.EcrSyncStatus;
@@ -58,6 +59,7 @@ class EnumToDatabaseTests {
             new EnumCheckMapping("template_apply_report_items", "outcome", TemplateApplyOutcome.class),
             new EnumCheckMapping("process_template_steps", "node_type", TemplateNodeType.class),
             new EnumCheckMapping("purchase_orders", "source", IntakeSource.class),
+            new EnumCheckMapping("purchase_orders", "status", PurchaseOrderStatus.class),
             new EnumCheckMapping("sc_headers", "source", IntakeSource.class),
             new EnumCheckMapping("sc_headers", "status", ScStatus.class),
             new EnumCheckMapping("import_records", "source", ImportSource.class),

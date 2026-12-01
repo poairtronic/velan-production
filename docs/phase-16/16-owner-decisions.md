@@ -2,7 +2,7 @@
 
 **Phase:** 16 (Size Card Intake Manual & Template Selection)  
 **Date:** 2026-12-01  
-**Status:** `Q1`–`Q6` **ACCEPTED BY PO**; Items **1d, 1e, 1f** (and open questions from `16.1-alignment-report.md`) **PENDING PO CONFIRMATION**.  
+**Status:** All alignment questions (`Q1`–`Q6`, `1d`–`1f`, and additional questions) **ACCEPTED BY PO** on `2026-12-01`. Ready for Parts `16.2`–`16.6`.  
 **Rule:** This file is the authoritative source for parts `16.2`–`16.6`.
 
 ---
@@ -27,22 +27,32 @@
 - **Q6 — Manual vs. RM Size Card Number Clash:**
   > A manual Size Card number that RM later sends too is flagged for the PM to resolve, never merged silently (decided in phase 18).
 
+- **1d — Parameter Copying at Template Selection (`16.4`):**
+  > Steps only into `sc_product_template_steps` (plus automatic `DESIGN` and `RM` tracking nodes); no parameters (`sc_product_step_parameters`) copied in Phase 16 (deferred to Phases 19/21).
+
+- **1e — "Start Production" Status Transition & Downstream Gates (`16.5`):**
+  > Start production = explicit PM action (`SC_START`), transitioning `sc_headers.status` from `DRAFT_INTAKE` to `ACTIVE`. Requires at least 1 product on the Size Card and every product passing `TemplateSelectionService.checkStartability(templateId)`.
+
+- **1f — Product/Quantity Edit Blocking & `sc_products` Row Lock (`16.4` / `16.5`):**
+  > Block product add/remove and quantity edits once any `pieces` row exists; template selection/re-copy takes the same `FOR UPDATE OF sp` lock on `sc_products` as the Phase 15 apply engine.
+
+- **PO Cancel (`purchase_orders`):**
+  > Admin only (`RECORD_CANCEL_DELETE`), reason longer than 10 characters, blocked while any non-cancelled Size Card exists, no cascade.
+
+- **Role Grants (`FLOW_SELECT`, `SC_EDIT`, `SC_START`):**
+  > `FLOW_SELECT` keeps `V014` grants (`DESIGNER` + `PM`). `SC_EDIT` = `ADMIN` + `PM`. `SC_START` = `PM` only.
+
+- **100-SC-per-PO Cap:**
+  > The 100 Size Card cap counts non-cancelled Size Cards only.
+
+- **Inactive Product Match:**
+  > Free-text product matching an inactive (`active = false`) product: reject with `409 Conflict`.
+
+- **`po_number` and `sc_number` Uniqueness & Immutability:**
+  > Case-insensitive unique (`LOWER(TRIM(...))`), immutable after creation (enforced in service/DTOs in `16.3`).
+
 ---
 
-## Pending Po Confirmation
+## Pending
 
-- **1d — Parameter Copying at Template Selection (`16.4`):** **PENDING PO CONFIRMATION**
-  - *Proposal:* Copy steps only into `sc_product_template_steps` referencing `operation_id` (plus automatic `DESIGN` and `RM` tracking nodes); do **not** copy `sc_product_step_parameters` in Phase 16 (defer parameter snapshotting to Phase 19/21).
-
-- **1e — "Start Production" Status Transition & Downstream Gates (`16.5`):** **PENDING PO CONFIRMATION**
-  - *Proposal:* Map PM's explicit `"start production"` action to `sc_headers.status`: `DRAFT_INTAKE` → `ACTIVE`, allowed only when the SC has `>= 1` product and `TemplateSelectionService.checkStartability(templateId)` passes for every product. Piece generation hooks into this in Phase 19 and material gating in Phase 22.
-
-- **1f — Product/Quantity Edit Blocking & `sc_products` Row Lock (`16.4` / `16.5`):** **PENDING PO CONFIRMATION**
-  - *Proposal:* Block adding/removing `sc_products` and editing `sc_products.quantity` once any `pieces` row exists for that product/SC. Require template selection and re-copy to acquire the same `FOR UPDATE OF sp` row lock on `sc_products` used by Phase 15's `TemplateApplyService`.
-
-- **Additional Open Questions (from `16.1-alignment-report.md` §j):** **PENDING PO CONFIRMATION**
-  - `purchase_orders` cancellation schema (`status` + `cancel_*` in `V024`) and behavior when active SCs exist.
-  - Role grants for `FLOW_SELECT` (`DESIGNER` + `PM` vs `DESIGNER` only) and `SC_START` (`PM` only vs `PM` + `ADMIN`).
-  - Whether the 100-SC-per-PO cap counts `CANCELLED` SCs.
-  - Behavior when a product name matches an inactive (`active = false`) product.
-  - Whether `po_number` and `sc_number` should have case-insensitive unique indexes in `V024`.
+*None — all Phase 16 alignment questions have been decided by Po on `2026-12-01`.*
