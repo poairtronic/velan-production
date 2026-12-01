@@ -1,0 +1,291 @@
+package com.velan.production.integration.internal.infrastructure;
+
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import com.velan.production.integration.api.EcrReplacementIssueNotice;
+import com.velan.production.integration.api.IntegrationResult;
+import com.velan.production.integration.api.MaterialIssueNotice;
+import com.velan.production.integration.api.SizeCardIntakeNotice;
+import com.velan.production.integration.api.VendorReturnNotice;
+import com.velan.production.shared.error.CorrelationIdFilter;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.function.LongConsumer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+
+/**
+ * Read-only HTTP client for RM ({@code rm-workflow-system}).
+ * Uses {@code POST /api/auth/login} exclusively for service-account JWT acquisition and {@code GET} for all data calls.
+ * Never logs credentials or tokens; maps all transport/HTTP errors to {@link IntegrationResult#failed(String)}.
+ */
+class RmHttpClient {
+
+    private static final Logger log = LoggerFactory.getLogger(RmHttpClient.class);
+    private static final Duration TOKEN_SAFETY_MARGIN = Duration.ofSeconds(30);
+    private static final Duration DEFAULT_TOKEN_TTL = Duration.ofMinutes(14);
+
+    private final RestClient restClient;
+    private final IntegrationProperties.RmProperties properties;
+    private final ObjectMapper objectMapper;
+    private final Clock clock;
+    private final LongConsumer backoffSleeper;
+    private final Object tokenLock = new Object();
+
+    private volatile CachedToken cachedToken;
+
+    RmHttpClient(
+            RestClient.Builder restClientBuilder,
+            IntegrationProperties.RmProperties properties,
+            ObjectMapper objectMapper) {
+        this(configureTimeouts(restClientBuilder, properties), properties, objectMapper,
+                Clock.systemUTC(), RmHttpClient::sleepQuietly);
+    }
+
+    RmHttpClient(
+            RestClient.Builder restClientBuilder,
+            IntegrationProperties.RmProperties properties,
+            ObjectMapper objectMapper,
+            Clock clock,
+            LongConsumer backoffSleeper) {
+        Objects.requireNonNull(restClientBuilder, "restClientBuilder must not be null");
+        this.properties = Objects.requireNonNull(properties, "properties must not be null");
+        this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper must not be null");
+        this.clock = Objects.requireNonNull(clock, "clock must not be null");
+        this.backoffSleeper = Objects.requireNonNull(backoffSleeper, "backoffSleeper must not be null");
+
+        this.restClient = restClientBuilder
+                .baseUrl(normalizeBaseUrl(properties.baseUrl()))
+                .build();
+    }
+
+    private static RestClient.Builder configureTimeouts(
+            RestClient.Builder builder,
+            IntegrationProperties.RmProperties properties) {
+        Objects.requireNonNull(builder, "restClientBuilder must not be null");
+        Objects.requireNonNull(properties, "properties must not be null");
+        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
+        requestFactory.setConnectTimeout(properties.connectTimeout());
+        requestFactory.setReadTimeout(properties.readTimeout());
+        return builder.requestFactory(requestFactory);
+    }
+
+    IntegrationResult<List<RmMappedItem<SizeCardIntakeNotice>>> fetchSizeCards() {
+        IntegrationResult<JsonNode> raw = getJsonWithRetry("/api/sc");
+        if (!raw.isAvailable()) {
+            return IntegrationResult.failed(raw.message());
+        }
+        return IntegrationResult.available(RmPayloadMapper.mapSizeCards(raw.data()));
+    }
+
+    IntegrationResult<List<RmMappedItem<MaterialIssueNotice>>> fetchMaterialIssues() {
+        IntegrationResult<JsonNode> raw = getJsonWithRetry("/api/material-issues");
+        if (!raw.isAvailable()) {
+            return IntegrationResult.failed(raw.message());
+        }
+        return IntegrationResult.available(RmPayloadMapper.mapMaterialIssues(raw.data()));
+    }
+
+    IntegrationResult<List<RmMappedItem<VendorReturnNotice>>> fetchVendorReturns() {
+        IntegrationResult<JsonNode> raw = getJsonWithRetry("/api/delivery-challans?type=PRODUCTION_PROCESS_OUTWARD");
+        if (!raw.isAvailable()) {
+            return IntegrationResult.failed(raw.message());
+        }
+        List<RmMappedItem<VendorReturnNotice>> mapped = RmPayloadMapper.mapVendorReturns(
+                raw.data(),
+                dcId -> {
+                    IntegrationResult<JsonNode> detail = getJsonWithRetry("/api/delivery-challans/" + dcId);
+                    return detail.optionalData();
+                });
+        return IntegrationResult.available(mapped);
+    }
+
+    IntegrationResult<List<RmMappedItem<EcrReplacementIssueNotice>>> fetchEcrIssues() {
+        IntegrationResult<JsonNode> raw = getJsonWithRetry("/api/ecr-issues");
+        if (!raw.isAvailable()) {
+            return IntegrationResult.failed(raw.message());
+        }
+        return IntegrationResult.available(RmPayloadMapper.mapEcrIssues(raw.data()));
+    }
+
+    private IntegrationResult<JsonNode> getJsonWithRetry(String path) {
+        int maxAttempts = Math.max(1, properties.retryAttempts() + 1);
+        boolean refreshedOn401 = false;
+        String lastError = "RM request failed";
+
+        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+            try {
+                String token = getValidToken(false);
+                JsonNode body = executeGet(path, token);
+                return IntegrationResult.available(body);
+            } catch (HttpClientErrorException ex) {
+                HttpStatusCode status = ex.getStatusCode();
+                if (status.value() == 401 && !refreshedOn401) {
+                    refreshedOn401 = true;
+                    log.warn("RM returned 401 on GET {}; performing single re-login and retry", path);
+                    invalidateToken();
+                    try {
+                        String freshToken = getValidToken(true);
+                        JsonNode body = executeGet(path, freshToken);
+                        return IntegrationResult.available(body);
+                    } catch (Exception retryEx) {
+                        lastError = safeErrorMessage("RM authentication/retry failed", retryEx);
+                        log.warn("RM GET {} failed after 401 re-login: {}", path, lastError);
+                        return IntegrationResult.failed(lastError);
+                    }
+                }
+                lastError = "RM returned HTTP " + status.value() + " for GET " + path;
+                log.warn("RM GET {} failed with non-retryable client error: {}", path, lastError);
+                return IntegrationResult.failed(lastError);
+            } catch (RestClientException ex) {
+                lastError = safeErrorMessage("RM GET " + path + " failed", ex);
+                if (attempt < maxAttempts) {
+                    long delayMs = computeBackoffMs(attempt);
+                    log.warn("RM GET {} attempt {}/{} failed ({}); retrying in {} ms",
+                            path, attempt, maxAttempts, lastError, delayMs);
+                    backoffSleeper.accept(delayMs);
+                } else {
+                    log.error("RM GET {} exhausted {} attempts: {}", path, maxAttempts, lastError);
+                }
+            } catch (Exception ex) {
+                lastError = safeErrorMessage("RM GET " + path + " failed", ex);
+                log.error("RM GET {} failed unexpectedly: {}", path, lastError);
+                return IntegrationResult.failed(lastError);
+            }
+        }
+        return IntegrationResult.failed(lastError);
+    }
+
+    private JsonNode executeGet(String path, String accessToken) {
+        RestClient.RequestHeadersSpec<?> spec = restClient.get()
+                .uri(path)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+                .accept(MediaType.APPLICATION_JSON);
+
+        String correlationId = MDC.get(CorrelationIdFilter.MDC_KEY);
+        if (correlationId != null && !correlationId.isBlank()) {
+            spec = spec.header("X-Correlation-Id", correlationId);
+        }
+
+        return spec.retrieve().body(JsonNode.class);
+    }
+
+    private String getValidToken(boolean forceRefresh) {
+        CachedToken current = cachedToken;
+        Instant now = clock.instant();
+        if (!forceRefresh && current != null && current.expiresAt().isAfter(now.plus(TOKEN_SAFETY_MARGIN))) {
+            return current.accessToken();
+        }
+        synchronized (tokenLock) {
+            current = cachedToken;
+            now = clock.instant();
+            if (!forceRefresh && current != null && current.expiresAt().isAfter(now.plus(TOKEN_SAFETY_MARGIN))) {
+                return current.accessToken();
+            }
+            CachedToken fresh = performLogin();
+            cachedToken = fresh;
+            return fresh.accessToken();
+        }
+    }
+
+    private void invalidateToken() {
+        cachedToken = null;
+    }
+
+    private CachedToken performLogin() {
+        RestClient.RequestBodySpec spec = restClient.post()
+                .uri("/api/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .accept(MediaType.APPLICATION_JSON);
+
+        String correlationId = MDC.get(CorrelationIdFilter.MDC_KEY);
+        if (correlationId != null && !correlationId.isBlank()) {
+            spec = spec.header("X-Correlation-Id", correlationId);
+        }
+
+        JsonNode response = spec
+                .body(Map.of(
+                        "email", properties.serviceAccountUsername(),
+                        "password", properties.serviceAccountPassword()))
+                .retrieve()
+                .body(JsonNode.class);
+
+        if (response == null || !response.hasNonNull("accessToken")) {
+            throw new IllegalStateException("RM login response missing accessToken");
+        }
+        String token = response.get("accessToken").asText();
+        if (token == null || token.isBlank()) {
+            throw new IllegalStateException("RM login response contained blank accessToken");
+        }
+        Instant expiresAt = extractJwtExpiry(token).orElse(clock.instant().plus(DEFAULT_TOKEN_TTL));
+        return new CachedToken(token, expiresAt);
+    }
+
+    private Optional<Instant> extractJwtExpiry(String jwt) {
+        try {
+            String[] parts = jwt.split("\\.");
+            if (parts.length < 2) {
+                return Optional.empty();
+            }
+            byte[] decoded = Base64.getUrlDecoder().decode(parts[1]);
+            JsonNode payload = objectMapper.readTree(new String(decoded, StandardCharsets.UTF_8));
+            if (payload.hasNonNull("exp")) {
+                return Optional.of(Instant.ofEpochSecond(payload.get("exp").asLong()));
+            }
+            return Optional.empty();
+        } catch (Exception ex) {
+            return Optional.empty();
+        }
+    }
+
+    private long computeBackoffMs(int attempt) {
+        long baseMs = properties.retryBackoff().toMillis();
+        long multiplier = 1L << Math.min(attempt - 1, 10);
+        return Math.multiplyExact(baseMs, multiplier);
+    }
+
+    private static String normalizeBaseUrl(String baseUrl) {
+        if (baseUrl == null) {
+            return "";
+        }
+        String trimmed = baseUrl.trim();
+        return trimmed.endsWith("/") ? trimmed.substring(0, trimmed.length() - 1) : trimmed;
+    }
+
+    private static String safeErrorMessage(String prefix, Exception ex) {
+        String msg = ex.getMessage();
+        if (msg == null || msg.isBlank()) {
+            return prefix + " (" + ex.getClass().getSimpleName() + ")";
+        }
+        return prefix + ": " + msg;
+    }
+
+    private static void sleepQuietly(long millis) {
+        if (millis <= 0) {
+            return;
+        }
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private record CachedToken(String accessToken, Instant expiresAt) {
+    }
+}

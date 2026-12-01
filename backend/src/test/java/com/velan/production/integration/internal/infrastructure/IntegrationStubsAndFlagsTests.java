@@ -109,7 +109,7 @@ class IntegrationStubsAndFlagsTests {
     }
 
     @Test
-    void rmEnabledWithoutRealConnectorFailsStartupWithExactMessage() {
+    void rmEnabledWithoutCredentialsOrUrlFailsStartupWithExactMessage() {
         new ApplicationContextRunner()
                 .withUserConfiguration(IntegrationConfig.class)
                 .withBean(IntegrationProperties.class,
@@ -119,7 +119,7 @@ class IntegrationStubsAndFlagsTests {
                     Throwable ex = context.getStartupFailure();
                     assertNotNull(ex);
                     assertTrue(rootCauseMessage(ex)
-                                    .contains("RM integration enabled but connector is not implemented yet (phases 13–14)"),
+                                    .contains("RM LIVE mode requires RM_API_BASE_URL, RM_SERVICE_USERNAME, and RM_SERVICE_PASSWORD"),
                             "Unexpected failure message: " + rootCauseMessage(ex));
                 });
     }
