@@ -40,6 +40,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -180,7 +181,7 @@ public class ProcessTemplateService implements TemplateSelectionService, Product
         assertMatchingVersion(id, current.version(), request.version());
 
         List<ProcessTemplateStepViewRecord> steps = repository.findStepsByTemplateId(id);
-        Set<UUID> opIds = steps.stream().map(ProcessTemplateStepViewRecord::operationId).collect(HashSet::new, Set::add, Set::addAll);
+        Set<UUID> opIds = steps.stream().map(s -> s.operationId()).collect(Collectors.toSet());
         Map<UUID, OperationValidationInfo> opInfos = repository.findOperationValidationInfos(opIds);
         boolean allValid = steps.stream().allMatch(s -> {
             OperationValidationInfo info = opInfos.get(s.operationId());
@@ -235,8 +236,8 @@ public class ProcessTemplateService implements TemplateSelectionService, Product
         assertMatchingVersion(id, current.version(), request.version());
 
         List<ProcessTemplateStepViewRecord> steps = repository.findStepsByTemplateId(id);
-        Set<UUID> opIds = steps.stream().map(ProcessTemplateStepViewRecord::operationId)
-                .collect(HashSet::new, Set::add, Set::addAll);
+        Set<UUID> opIds = steps.stream().map(s -> s.operationId())
+                .collect(Collectors.toSet());
         Map<UUID, OperationValidationInfo> opInfos = repository.findOperationValidationInfos(opIds);
         boolean allValid = steps.stream().allMatch(s -> {
             OperationValidationInfo info = opInfos.get(s.operationId());
@@ -318,7 +319,7 @@ public class ProcessTemplateService implements TemplateSelectionService, Product
         }
         List<String> inactiveOps = steps.stream()
                 .filter(s -> !s.operationActive())
-                .map(ProcessTemplateStepViewRecord::operationCode)
+                .map(s -> s.operationCode())
                 .distinct()
                 .toList();
         if (!inactiveOps.isEmpty()) {
@@ -360,8 +361,8 @@ public class ProcessTemplateService implements TemplateSelectionService, Product
         if (templates.isEmpty()) {
             return List.of();
         }
-        Set<UUID> ids = templates.stream().map(ProcessTemplateSummaryRecord::id)
-                .collect(HashSet::new, Set::add, Set::addAll);
+        Set<UUID> ids = templates.stream().map(t -> t.id())
+                .collect(Collectors.toSet());
         Map<UUID, List<ProcessTemplateStepViewRecord>> stepsByTpl = repository.findStepsByTemplateIds(ids);
 
         List<SelectableTemplateSummary> result = new ArrayList<>(templates.size());
@@ -489,8 +490,8 @@ public class ProcessTemplateService implements TemplateSelectionService, Product
                     "Reorder must include the exact full set of " + oldSteps.size() + " step IDs");
         }
         Set<UUID> existingIds = oldSteps.stream()
-                .map(ProcessTemplateStepViewRecord::id)
-                .collect(HashSet::new, Set::add, Set::addAll);
+                .map(s -> s.id())
+                .collect(Collectors.toSet());
         Set<UUID> requestedSet = new HashSet<>(requestedIds);
         if (requestedSet.size() != requestedIds.size() || !existingIds.equals(requestedSet)) {
             throw MasterDataErrors.businessRule(

@@ -108,7 +108,7 @@ class ProcessTemplatesIntegrationTests {
                 ProcessTemplateDetailResponse s3Added = service.addStep(
                         created.id(), new ProcessTemplateStepAddRequest(s2Added.version(), op1, 2));
                 assertEquals(List.of("OP1", "OP1", "OP2"),
-                        s3Added.steps().stream().map(ProcessTemplateStepResponse::operationCode).toList());
+                        s3Added.steps().stream().map(s -> s.operationCode()).toList());
 
                 // 3. Activate
                 ProcessTemplateDetailResponse active = service.activate(
@@ -129,7 +129,7 @@ class ProcessTemplatesIntegrationTests {
                 assertThrows(ConflictException.class, () -> service.addStep(
                         active.id(), new ProcessTemplateStepAddRequest(active.version(), op2, null)));
                 assertThrows(ConflictException.class, () -> service.reorderSteps(
-                        active.id(), new ProcessTemplateStepsReorderRequest(active.version(), active.steps().stream().map(ProcessTemplateStepResponse::id).toList())));
+                        active.id(), new ProcessTemplateStepsReorderRequest(active.version(), active.steps().stream().map(s -> s.id()).toList())));
                 assertThrows(ConflictException.class, () -> service.replaceStepOperation(
                         active.id(), active.steps().getFirst().id(), new ProcessTemplateStepReplaceOperationRequest(active.version(), op2)));
                 assertThrows(ConflictException.class, () -> service.removeStep(

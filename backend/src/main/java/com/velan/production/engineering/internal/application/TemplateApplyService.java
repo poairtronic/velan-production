@@ -289,7 +289,7 @@ public class TemplateApplyService {
             }
 
             InProgressProductSnapshot snap = lockedOpt.get();
-            List<UUID> newOpIds = newSteps.stream().map(ProcessTemplateStep::operationId).toList();
+            List<UUID> newOpIds = newSteps.stream().map(s -> s.operationId()).toList();
             Evaluation eval = evaluateProduct(snap, newOpIds);
             if (eval.verdict() == TemplateApplyVerdict.SKIPPED) {
                 TemplateApplyReportItemRecord skipRec = new TemplateApplyReportItemRecord(
