@@ -18,6 +18,16 @@ public final class MasterDataErrors {
         return new ConflictException(ErrorCode.ERR_CONFLICT, entityName + " code already exists: " + code);
     }
 
+    public static ConflictException duplicateName(String entityName, String name) {
+        return new ConflictException(ErrorCode.ERR_CONFLICT, entityName + " name already exists: " + name);
+    }
+
+    public static ConflictException staleVersion(String entityName, UUID id) {
+        return new ConflictException(
+                ErrorCode.ERR_CONFLICT,
+                entityName + " was modified concurrently; reload and retry: " + id);
+    }
+
     public static BusinessRuleException businessRule(String message) {
         return new BusinessRuleException(message);
     }

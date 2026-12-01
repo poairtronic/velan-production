@@ -3,6 +3,8 @@ package com.velan.production.shared.persistence;
 import com.velan.production.engineering.internal.domain.OperationKind;
 import com.velan.production.engineering.internal.domain.ParameterDataType;
 import com.velan.production.engineering.internal.domain.ParameterKind;
+import com.velan.production.engineering.internal.domain.ProcessTemplateStatus;
+import com.velan.production.engineering.internal.domain.TemplateApplyOutcome;
 import com.velan.production.engineering.internal.domain.TemplateNodeType;
 import com.velan.production.execution.internal.domain.DrawingKind;
 import com.velan.production.execution.internal.domain.OperatorValueResult;
@@ -52,6 +54,8 @@ class EnumToDatabaseTests {
             new EnumCheckMapping("parameters", "kind", ParameterKind.class),
             new EnumCheckMapping("parameters", "data_type", ParameterDataType.class),
             new EnumCheckMapping("operations", "kind", OperationKind.class),
+            new EnumCheckMapping("process_templates", "status", ProcessTemplateStatus.class),
+            new EnumCheckMapping("template_apply_report_items", "outcome", TemplateApplyOutcome.class),
             new EnumCheckMapping("process_template_steps", "node_type", TemplateNodeType.class),
             new EnumCheckMapping("purchase_orders", "source", IntakeSource.class),
             new EnumCheckMapping("sc_headers", "source", IntakeSource.class),
