@@ -48,6 +48,8 @@ public class SizeCardProductService {
 
     @Transactional
     public SizeCardProductResponse addProduct(UUID scId, AddSizeCardProductRequest request) {
+        // Unified lock order: sc_products (ascending id) -> sc_headers
+        repository.findScProductsOrdered(scId, true);
         SizeCardHeader sc = lockAndRequireEditable(scId);
 
         long currentCount = repository.countProductsByScId(scId);
@@ -104,6 +106,9 @@ public class SizeCardProductService {
 
     @Transactional
     public SizeCardProductResponse updateProduct(UUID scId, UUID scProductId, UpdateSizeCardProductRequest request) {
+        // Unified lock order: sc_products -> sc_headers
+        repository.lockScProductForUpdate(scId, scProductId)
+                .orElseThrow(() -> MasterDataErrors.notFound("SizeCardProduct", scProductId));
         lockAndRequireEditable(scId);
 
         SizeCardProduct existing = repository.findSizeCardProduct(scId, scProductId)
@@ -158,6 +163,9 @@ public class SizeCardProductService {
 
     @Transactional
     public void deleteProduct(UUID scId, UUID scProductId, long version) {
+        // Unified lock order: sc_products -> sc_headers
+        repository.lockScProductForUpdate(scId, scProductId)
+                .orElseThrow(() -> MasterDataErrors.notFound("SizeCardProduct", scProductId));
         lockAndRequireEditable(scId);
 
         SizeCardProduct existing = repository.findSizeCardProduct(scId, scProductId)

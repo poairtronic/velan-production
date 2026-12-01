@@ -232,6 +232,8 @@ public class SizeCardService {
 
     @Transactional
     public SizeCardDetailResponse cancel(UUID scId, CancelRecordRequest request) {
+        // Unified lock order: sc_products (ascending id) -> sc_headers
+        repository.findScProductsOrdered(scId, true);
         SizeCardHeader sc = repository.lockSizeCardForUpdate(scId)
                 .orElseThrow(() -> MasterDataErrors.notFound("SizeCard", scId));
 

@@ -7,6 +7,7 @@ import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.http.HttpStatus;
@@ -110,8 +111,19 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.FORBIDDEN, ErrorCode.ERR_FORBIDDEN, "Access denied", List.of());
     }
 
+    @ExceptionHandler(ConcurrencyFailureException.class)
+    public ResponseEntity<ErrorResponse> handleConcurrencyFailure(ConcurrencyFailureException ex) {
+        return build(HttpStatus.CONFLICT, ErrorCode.ERR_CONFLICT,
+                "Concurrent modification or lock conflict; please retry", List.of());
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleUnexpected(Exception ex) {
+        SQLException sqlEx = findSqlException(ex);
+        if (sqlEx != null && ("40P01".equals(sqlEx.getSQLState()) || "40001".equals(sqlEx.getSQLState()))) {
+            return build(HttpStatus.CONFLICT, ErrorCode.ERR_CONFLICT,
+                    "Concurrent modification or lock conflict; please retry", List.of());
+        }
         log.error("Unhandled exception correlationId={}", MDC.get(CorrelationIdFilter.MDC_KEY), ex);
         return build(HttpStatus.INTERNAL_SERVER_ERROR, ErrorCode.ERR_INTERNAL, "An unexpected error occurred", List.of());
     }
