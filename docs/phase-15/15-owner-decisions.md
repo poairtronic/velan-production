@@ -1,14 +1,14 @@
 # Phase 15 — Owner Decisions (Po)
 
 **Phase:** 15 (Process Templates)  
-**Status:** Alignment (`15.1`) — awaiting Po's answers on Pending items before `15.2`–`15.6` begin.  
-**Rule:** This file is the authoritative source for parts `15.2`–`15.6`. After Po answers the open questions in `docs/phase-15/15.1-owner-questions.md`, each answer will be moved from **Pending** to **Decided** with the date and Po's exact wording.
+**Status:** All alignment questions (`Q1`–`Q12`) **DECIDED** on `2026-12-01`. Ready for Parts `15.2`–`15.6`.  
+**Rule:** This file is the authoritative source for parts `15.2`–`15.6`.
 
 ---
 
 ## Decided
 
-### Owner Decisions (Po, 2026-12-01)
+### Core Process Template Rules (Po, 2026-12-01)
 
 - A process template is a standalone, reusable definition created inside the Production application (nothing is hard-coded), for example "APG Jet Press" with 10 operations run one after another. One template is used by many products across many Size Cards (APG on SC 100 and PAG on SC 200 can share it).
 - The Designer selects a template for EACH product on EACH Size Card; there is no remembered product-name-to-template mapping, because the same product (for example APG) needs different processes by size range. A product without a template is accepted at intake but production start is blocked.
@@ -18,47 +18,58 @@
 - Operations deactivated while used by an active template: allowed; the template is flagged and new Size Card starts on it are blocked until fixed; running Size Cards are unaffected.
 - Admin and PM create and edit templates; only Admin deactivates a template; all roles can view. The Designer only selects the template per product.
 - Earlier decisions still apply: operations are reusable and carry static parameters; Fusion Operations (Process Templates) is the reference but KPI type, description, order, task duration, lead time, waste, labels, waste codes and work-instruction fields are not required; operation kind is locked once used by a template step; machines belong to the operation's section; vendor-returned pieces may complete any pending operation; every new permission is registered in PermissionCatalog under a module in the same phase.
+- Reaffirmed baseline rules: the same operation may repeat within a template; all steps are mandatory and sequential; template names are unique case-insensitively; a draft template may have zero steps; Admin and PM create and edit templates while only Admin deactivates (and reactivates) templates.
+
+### Alignment Question Decisions (`Q1`–`Q12`, Po, 2026-12-01)
+
+- **Q1 — Phase Boundary & Part Split (2026-12-01):**
+  > Designer template selection (`FLOW_SELECT`) and the initial per-product copy stay in phase 16. The apply-to-existing-products preview and engine are built in phase 15. Part split: `15.2` foundation (migration, permissions, domain), `15.3` templates and steps API (including saving the full ordered step list in one call), `15.4` preview and apply engine, `15.5` lifecycle (activate, deactivate, reactivate), inactive-operation flagging, clone, usage views and interfaces for later phases, `15.6` hardening and gate.
+
+- **Q2 — `DESIGN` and `RM` Tracking & Step-Order Mapping (2026-12-01):**
+  > `DESIGN` and `RM` are NOT template steps. The template holds only `OPERATION` steps. When a product's step copy is created (phase 16), the system adds the `DESIGN` and `RM` tracking nodes to the product's copy automatically (using `sc_product_template_steps` and `sc_product_node_statuses`). The Admin never adds them in a template. `DESIGN` and `RM` nodes are ignored when deciding which steps are protected as "started" and when computing positions for apply-to-existing.
+  - **Template Position → Product `step_order` Mapping:**
+    - In `process_template_steps`, `position` is `1..M` (strictly `OPERATION` steps).
+    - In `sc_product_template_steps` (created in Phase 16), automatic `DESIGN` and `RM` rows (`node_type IN ('DESIGN', 'RM')`, `operation_id IS NULL`, `source_template_step_id IS NULL`) occupy their own `step_order` slots alongside the copied `OPERATION` rows (`is_extra_process = FALSE`) and any later `is_extra_process = TRUE` rows.
+    - When computing the protection boundary and applying template edits (`15.4`), `DESIGN`, `RM`, and `is_extra_process = TRUE` rows are excluded from template-step matching; template `position` `1..M` maps 1-to-1 to the ordered sequence of non-extra `OPERATION` rows (`node_type = 'OPERATION' AND is_extra_process = FALSE`) on that `sc_product_id`, while preserving contiguous `step_order` (`1..K`) across all rows in `sc_product_template_steps`.
+
+- **Q3 — `QC` Steps & `D-06` (2026-12-01):**
+  > Every template step references an operation (`node_type = 'OPERATION'`); QC inspection happens on every operation automatically; standalone `QC`-kind operations may be placed as normal steps; no standalone `QC` node without an operation.
+
+- **Q4 — Definition of "Products Still in Progress" (2026-12-01):**
+  > "Products still in progress" = products on Size Cards with status `DRAFT_INTAKE` or `ACTIVE` whose pieces are not all completed or scrapped; `CANCELLED` and `ARCHIVED` Size Cards are excluded.
+
+- **Q5 — Definition of "Started" Steps & Protection Boundary (2026-12-01):**
+  > A step is started and protected if any piece operation for that step is not `PENDING` (so a step that is `READY` next is protected), or any operator or measurement values exist for it. The protection boundary for a product is the furthest-started step across all its pieces (vendor-returned pieces may complete out of order, so use the maximum).
+
+- **Q6 — Mid-Operation `DRAFT` `operator_values` (2026-12-01):**
+  > A step that is `OPENED` or has `DRAFT` operator values is in progress and never removed, reordered or altered; edits strictly after the boundary still apply.
+
+- **Q7 — Changing a Product's Template After Production Has Started (2026-12-01):**
+  > A product's template cannot be changed once any operation on it has started; before that the Designer or PM may change it (phase 16 re-copies the steps).
+
+- **Q8 — Deactivating & Reactivating a Template (2026-12-01):**
+  > Deactivating a template (Admin only) blocks new selections and new Size Card starts on it; running Size Cards and products are unaffected; reactivation is Admin only.
+
+- **Q9 — Concurrency on Template Edits (2026-12-01):**
+  > Optimistic locking on templates through a `version` column; a stale version returns `409`.
+
+- **Q10 — Clone Rules (2026-12-01):**
+  > Clone creates a `DRAFT` with a new unique name (`code` generated if omitted), copies the steps in order, copies no products, and is allowed even if the source has inactive operations (it cannot be activated until fixed).
+
+- **Q11 — Apply Result Report Format & Visibility (2026-12-01):**
+  > Option B: the apply result is returned in the response AND saved in a dedicated report table so the PM can open it again later (per product: updated or skipped with reason, who applied, when); visible to `ADMIN` and `PM`; a summary row also goes to the audit log.
+
+- **Q12 — Edit-Safety Design, Migration `V023`, Computed Needs-Attention & Permissions (2026-12-01):**
+  > - **Edit-safety design:** per-product frozen copy in `sc_product_template_steps` (no template versions).
+  > - **Migration `V023`:** `process_templates` gets `status` (`DRAFT`, `ACTIVE`, `INACTIVE`, backfilled from the existing `active` flag for any existing rows, with `active` kept in sync as `status = 'ACTIVE'`), a `version` column, case-insensitive unique indexes on `name` and `code`; `sc_product_template_steps` gets `source_template_step_id` (nullable); a template-apply report table; permission seeds.
+  > - **Needs-attention state:** template has an inactive operation is **computed**, not stored.
+  > - **Permissions under `AppModule.ENGINEERING_MASTER`:**
+  >   - `TEMPLATE_VIEW`: all 6 roles (`ADMIN`, `PM`, `DESIGNER`, `OPERATOR`, `QC`, `MANAGEMENT`)
+  >   - `TEMPLATE_MANAGE`: `ADMIN`, `PM`
+  >   - `TEMPLATE_DEACTIVATE`: `ADMIN`
 
 ---
 
 ## Pending
 
-The following decisions from `docs/phase-15/15.1-owner-questions.md` (and design choices in `docs/phase-15/15.1-alignment-report.md`) are awaiting Po's confirmation:
-
-1. **Q1 — Phase 15 vs. Phase 16 Boundary & Final Part Split:**
-   - Confirm whether Designer template selection (`FLOW_SELECT`) stays in Phase 16, and whether the **apply-to-existing-products** preview & engine is built in **Phase 15.5** *(Recommended)* or deferred to Phase 16/19.
-   - Confirm the proposed part split (`15.2` Flyway `V023`/repos, `15.3` CRUD/steps/validation, `15.4` lifecycle/clone/flagging, `15.5` apply-to-existing engine, `15.6` security/E2E/gate).
-2. **Q2 — `DESIGN` and `RM` Tracking Choice:**
-   - Option A *(Recommended)*: System tracks `DESIGN` and `RM` status automatically per `sc_product` outside the template.
-   - Option B: `DESIGN` and `RM` are master-data operations added as normal steps.
-3. **Q3 — `QC` Steps & `D-06`:**
-   - Option A *(Recommended)*: Every step references an `operation_id` (`node_type = 'OPERATION'`), with `D-06` blind QC automatic on every step and standalone `OperationKind.QC` operations optional.
-   - Option B: Allow standalone `node_type = 'QC'` steps without `operation_id`.
-4. **Q4 — Definition of "Products Still in Progress" (for "Yes, Update Existing Products"):**
-   - Option A *(Recommended)*: `sc_headers.status IN ('DRAFT_INTAKE', 'ACTIVE')` where the product is not yet 100% completed (not all pieces `COMPLETED`/`SCRAPPED`).
-   - Option B: `sc_headers.status = 'ACTIVE'` only.
-5. **Q5 — Definition of "Started" Steps (Protected from Edit):**
-   - Option A *(Recommended)*: Any step where `piece_operations.status <> 'PENDING'`, `operator_values` / `measurement_values` exist, or `sc_product_node_statuses` is not initial pending.
-   - Option B: Only `OPENED` or later counts as started (`READY` steps may still be modified).
-6. **Q6 — Mid-Operation `DRAFT` `operator_values`:**
-   - Option A *(Recommended)*: Treat `OPENED` or `DRAFT` `operator_values` as in-progress (protected; edits strictly after that step still apply).
-   - Option B: Skip the entire product if any `DRAFT` `operator_values` row exists.
-7. **Q7 — Changing a Product's Template After Production Has Started:**
-   - Option A *(Recommended)*: Blocked once any operation on the `sc_product` has started; allowed before production starts.
-   - Option B: Allowed with PM override + mandatory reason if no step has started.
-8. **Q8 — Effect of Deactivating a Template (`INACTIVE`):**
-   - Option A *(Recommended)*: Blocks new Size Card selections and starts; running Size Cards are unaffected.
-   - Option B: Blocks running Size Cards on remaining steps.
-9. **Q9 — Concurrency on Template Edit:**
-   - Option A *(Recommended)*: Optimistic locking via `process_templates.version` returning `409 Conflict` on stale edits.
-   - Option B: Last-write-wins.
-10. **Q10 — Clone Rules:**
-    - Option A *(Recommended)*: Clones into `DRAFT` with a new unique `name` and `code`, allowing clones of templates that have inactive operations.
-    - Option B: Reject cloning if the source has inactive operations.
-11. **Q11 — Result Report Format & Visibility:**
-    - Option A *(Recommended)*: Synchronous JSON result report from `POST /api/v1/process-templates/{id}/apply` (`templateId`, `templateName`, `updatedCount`, `skippedCount`, `updatedProducts[]`, `skippedProducts[{ scNumber, productName, maxStartedStepOrder, reason }]`) + summary in `audit_logs`, visible to `ADMIN` and `PM`.
-    - Option B: Also persist a dedicated `template_apply_reports` table.
-12. **Q12 — `process_templates` Status, Migration Plan (`V023`) & Edit-Safety Design:**
-    - Confirm **Option B (Per-Product Frozen Snapshot in `sc_product_template_steps`)** as the edit-safety design.
-    - Confirm **`V023` migration plan**: add `status` (`DRAFT | ACTIVE | INACTIVE`), `version`, `uq_process_templates_name_lower`, `uq_process_templates_code_lower` on `process_templates`; add `source_template_step_id` on `sc_product_template_steps`; seed `role_permissions`.
-    - Confirm **Permission codes & role grants** under `AppModule.ENGINEERING_MASTER`: `TEMPLATE_VIEW` (all 6 roles), `TEMPLATE_MANAGE` (`ADMIN`, `PM`), `TEMPLATE_DEACTIVATE` (`ADMIN`).
+*None — all Phase 15 alignment questions (`Q1`–`Q12`) have been decided by Po on `2026-12-01`.*
