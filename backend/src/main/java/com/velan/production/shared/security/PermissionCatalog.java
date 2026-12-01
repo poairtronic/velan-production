@@ -9,7 +9,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * Canonical code-first catalog of all 34 seeded permissions grouped into 14 modules.
+ * Canonical code-first catalog of all 35 seeded permissions grouped into 14 modules.
  * Each permission belongs to exactly one module.
  */
 public final class PermissionCatalog {
@@ -55,6 +55,7 @@ public final class PermissionCatalog {
             new PermissionDefinition("RM_MATERIAL_STATUS_VIEW", AppModule.MATERIAL, "View RM material readiness status"),
 
             new PermissionDefinition("INTEGRATION_STATUS_VIEW", AppModule.INTEGRATION, "View RM and ECR integration status"),
+            new PermissionDefinition("INTEGRATION_SYNC_MANAGE", AppModule.INTEGRATION, "Trigger manual RM sync and manage integration state"),
 
             new PermissionDefinition("REPORTS_VIEW", AppModule.REPORTS_DASHBOARD, "View dashboards and reports"),
 

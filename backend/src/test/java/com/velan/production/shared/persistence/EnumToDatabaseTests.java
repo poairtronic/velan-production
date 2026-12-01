@@ -11,7 +11,10 @@ import com.velan.production.execution.internal.domain.PieceOperationStatus;
 import com.velan.production.execution.internal.domain.PieceStatus;
 import com.velan.production.iam.internal.domain.PermissionEffect;
 import com.velan.production.integration.internal.domain.OutboxEventStatus;
+import com.velan.production.integration.internal.domain.RmEntityType;
+import com.velan.production.integration.internal.domain.RmInboxEventStatus;
 import com.velan.production.integration.internal.domain.RmSyncStatus;
+import com.velan.production.integration.internal.domain.RmSyncTriggerType;
 import com.velan.production.order.internal.domain.ImportSource;
 import com.velan.production.order.internal.domain.IntakeSource;
 import com.velan.production.order.internal.domain.ScArchiveStatus;
@@ -71,7 +74,11 @@ class EnumToDatabaseTests {
             new EnumCheckMapping("pm_dispositions", "disposition", PmDispositionType.class),
             new EnumCheckMapping("vendor_dc_trackers", "status", VendorDcStatus.class),
             new EnumCheckMapping("outbox_events", "status", OutboxEventStatus.class),
-            new EnumCheckMapping("rm_sync_history", "status", RmSyncStatus.class)
+            new EnumCheckMapping("rm_sync_history", "status", RmSyncStatus.class),
+            new EnumCheckMapping("rm_sync_history", "trigger_type", RmSyncTriggerType.class),
+            new EnumCheckMapping("rm_inbox_events", "entity_type", RmEntityType.class),
+            new EnumCheckMapping("rm_inbox_events", "status", RmInboxEventStatus.class),
+            new EnumCheckMapping("rm_sync_cursors", "entity_type", RmEntityType.class)
     );
 
     @Test
