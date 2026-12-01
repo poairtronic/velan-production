@@ -32,7 +32,7 @@ class MigrationTests {
             "piece_events", "operator_values", "qc_inspections", "measurement_values",
             "qc_exceptions", "pm_dispositions", "piece_replacement_lineage",
             "vendors", "vendor_dc_trackers", "user_notifications",
-            "outbox_events", "rm_sync_history"
+            "outbox_events", "rm_sync_history", "rm_inbox_events", "rm_sync_cursors"
     );
 
     @Test
@@ -49,7 +49,7 @@ class MigrationTests {
                     .load();
 
             MigrateResult first = flyway.migrate();
-            assertEquals(20, first.migrationsExecuted, "Expected V001 through V020 migrations executed");
+            assertEquals(21, first.migrationsExecuted, "Expected V001 through V021 migrations executed");
 
             for (String table : EXPECTED_TABLES) {
                 try (PreparedStatement ps = conn.prepareStatement(
