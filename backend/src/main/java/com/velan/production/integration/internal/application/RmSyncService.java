@@ -4,7 +4,6 @@ import com.velan.production.integration.api.IntegrationResult;
 import com.velan.production.integration.api.domain.RmConnectorMode;
 import com.velan.production.integration.internal.domain.RmEntityType;
 import com.velan.production.integration.internal.domain.RmMappedItem;
-import com.velan.production.integration.internal.domain.RmSyncCursor;
 import com.velan.production.integration.internal.domain.RmSyncCursorRepository;
 import com.velan.production.integration.internal.domain.RmSyncHistoryRepository;
 import com.velan.production.integration.internal.domain.RmSyncOutcome;
