@@ -52,4 +52,26 @@ public class SizeCardController {
     public SizeCardDetailResponse get(@PathVariable UUID id) {
         return service.getDetail(id);
     }
+
+    @GetMapping("/{scId}/start-readiness")
+    @PreAuthorize("@permissions.has('SC_STATUS_VIEW')")
+    public SizeCardStartReadinessResponse startReadiness(@PathVariable UUID scId) {
+        return service.getStartReadiness(scId);
+    }
+
+    @PostMapping("/{scId}/start")
+    @PreAuthorize("@permissions.has('SC_START')")
+    public SizeCardDetailResponse start(
+            @PathVariable UUID scId,
+            @Valid @RequestBody SizeCardStartRequest request) {
+        return service.startProduction(scId, request);
+    }
+
+    @PostMapping("/{scId}/cancel")
+    @PreAuthorize("@permissions.has('RECORD_CANCEL_DELETE')")
+    public SizeCardDetailResponse cancel(
+            @PathVariable UUID scId,
+            @Valid @RequestBody CancelRecordRequest request) {
+        return service.cancel(scId, request);
+    }
 }

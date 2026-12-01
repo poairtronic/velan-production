@@ -1,8 +1,10 @@
 package com.velan.production.order.internal.application;
 
+import com.velan.production.order.api.CancelRecordRequest;
 import com.velan.production.order.api.CreatePurchaseOrderRequest;
 import com.velan.production.order.api.PurchaseOrderDetailResponse;
 import com.velan.production.order.api.PurchaseOrderSummaryResponse;
+import com.velan.production.order.internal.domain.IntakeConstraints;
 import com.velan.production.order.internal.domain.PurchaseOrder;
 import com.velan.production.order.internal.domain.PurchaseOrderStatus;
 import com.velan.production.shared.audit.AuditAction;
@@ -12,6 +14,7 @@ import com.velan.production.shared.audit.AuditService;
 import com.velan.production.shared.error.ConflictException;
 import com.velan.production.shared.error.ErrorCode;
 import com.velan.production.shared.error.MasterDataErrors;
+import com.velan.production.shared.error.ValidationException;
 import com.velan.production.shared.persistence.MasterDataQuerySupport;
 import com.velan.production.shared.persistence.PageQuery;
 import com.velan.production.shared.security.AuthenticatedUser;
@@ -90,6 +93,50 @@ public class PurchaseOrderService {
 
     @Transactional(readOnly = true)
     public PurchaseOrderDetailResponse getDetail(UUID poId) {
+        return repository.findPurchaseOrderDetail(poId)
+                .orElseThrow(() -> MasterDataErrors.notFound("PurchaseOrder", poId));
+    }
+
+    @Transactional
+    public PurchaseOrderDetailResponse cancel(UUID poId, CancelRecordRequest request) {
+        PurchaseOrder po = repository.lockPurchaseOrderForUpdate(poId)
+                .orElseThrow(() -> MasterDataErrors.notFound("PurchaseOrder", poId));
+        if (po.status() == PurchaseOrderStatus.CANCELLED) {
+            throw MasterDataErrors.businessRule("Purchase order is already cancelled");
+        }
+        if (po.version() != request.version()) {
+            throw MasterDataErrors.staleVersion("PurchaseOrder", poId);
+        }
+        String trimmedReason = request.reason() == null ? "" : request.reason().trim();
+        if (trimmedReason.length() < IntakeConstraints.CANCEL_REASON_MIN_LENGTH) {
+            throw new ValidationException("Cancellation reason must be longer than 10 characters");
+        }
+
+        long activeSizeCards = repository.countNonCancelledSizeCardsByPoId(poId);
+        if (activeSizeCards > 0) {
+            throw MasterDataErrors.businessRule(
+                    "Cannot cancel Purchase Order while " + activeSizeCards + " non-cancelled Size Card(s) exist");
+        }
+
+        UUID actorId = currentUserId();
+        Instant now = Instant.now(clock);
+        int updated = repository.cancelPurchaseOrder(poId, trimmedReason, actorId, now, request.version());
+        if (updated == 0) {
+            throw MasterDataErrors.staleVersion("PurchaseOrder", poId);
+        }
+
+        AuditDiff.DiffResult diff = AuditDiff.of(
+                Map.of("status", po.status().name()),
+                Map.of("status", PurchaseOrderStatus.CANCELLED.name()));
+        auditService.record(AuditEvent.of(
+                AuditAction.CANCELLATION,
+                "purchase_order",
+                poId.toString(),
+                null,
+                diff.oldValue(),
+                diff.newValue(),
+                trimmedReason));
+
         return repository.findPurchaseOrderDetail(poId)
                 .orElseThrow(() -> MasterDataErrors.notFound("PurchaseOrder", poId));
     }

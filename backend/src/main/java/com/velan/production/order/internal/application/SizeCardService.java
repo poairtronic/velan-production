@@ -1,8 +1,12 @@
 package com.velan.production.order.internal.application;
 
+import com.velan.production.order.api.CancelRecordRequest;
 import com.velan.production.order.api.CreateSizeCardRequest;
 import com.velan.production.order.api.SizeCardDetailResponse;
 import com.velan.production.order.api.SizeCardProductLineRequest;
+import com.velan.production.order.api.SizeCardStartReadinessResponse;
+import com.velan.production.order.api.SizeCardStartRequest;
+import com.velan.production.order.api.SizeCardStarted;
 import com.velan.production.order.api.SizeCardSummaryResponse;
 import com.velan.production.order.internal.domain.IntakeConstraints;
 import com.velan.production.order.internal.domain.IntakeSource;
@@ -18,21 +22,28 @@ import com.velan.production.shared.audit.AuditService;
 import com.velan.production.shared.error.ConflictException;
 import com.velan.production.shared.error.ErrorCode;
 import com.velan.production.shared.error.MasterDataErrors;
+import com.velan.production.shared.error.ValidationException;
 import com.velan.production.shared.persistence.MasterDataQuerySupport;
 import com.velan.production.shared.persistence.PageQuery;
 import com.velan.production.shared.security.AuthenticatedUser;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Service
 public class SizeCardService {
@@ -43,16 +54,19 @@ public class SizeCardService {
     private final OrderRepository repository;
     private final OrderProductResolver productResolver;
     private final AuditService auditService;
+    private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
 
     public SizeCardService(
             OrderRepository repository,
             OrderProductResolver productResolver,
             AuditService auditService,
+            ApplicationEventPublisher eventPublisher,
             ObjectProvider<Clock> clockProvider) {
         this.repository = repository;
         this.productResolver = productResolver;
         this.auditService = auditService;
+        this.eventPublisher = eventPublisher;
         this.clock = clockProvider.getIfAvailable(Clock::systemUTC);
     }
 
@@ -154,6 +168,201 @@ public class SizeCardService {
     public SizeCardDetailResponse getDetail(UUID scId) {
         return repository.findSizeCardDetail(scId)
                 .orElseThrow(() -> MasterDataErrors.notFound("SizeCard", scId));
+    }
+
+    @Transactional(readOnly = true)
+    public SizeCardStartReadinessResponse getStartReadiness(UUID scId) {
+        SizeCardHeader sc = repository.findSizeCardById(scId)
+                .orElseThrow(() -> MasterDataErrors.notFound("SizeCard", scId));
+        return evaluateStartReadiness(sc, false);
+    }
+
+    @Transactional
+    public SizeCardDetailResponse startProduction(UUID scId, SizeCardStartRequest request) {
+        // Lock sc_products in ascending id order BEFORE sc_headers so lock order matches
+        // ProductTemplateSelectionService and TemplateApplyService (sc_products -> sc_headers FK), preventing deadlocks.
+        repository.findScProductsOrdered(scId, true);
+        SizeCardHeader sc = repository.lockSizeCardForUpdate(scId)
+                .orElseThrow(() -> MasterDataErrors.notFound("SizeCard", scId));
+
+        if (sc.status() != ScStatus.DRAFT_INTAKE) {
+            throw MasterDataErrors.businessRule(
+                    "Only DRAFT_INTAKE Size Cards can start production (current status: " + sc.status() + ")");
+        }
+        if (sc.version() != request.version()) {
+            throw MasterDataErrors.staleVersion("SizeCard", scId);
+        }
+
+        SizeCardStartReadinessResponse readiness = evaluateStartReadiness(sc, false);
+        if (!readiness.ready()) {
+            List<String> allReasons = new ArrayList<>(readiness.headerReasons());
+            for (SizeCardStartReadinessResponse.ProductStartReadiness pr : readiness.products()) {
+                if (!pr.ready()) {
+                    allReasons.add(pr.productName() + ": " + String.join("; ", pr.reasons()));
+                }
+            }
+            throw MasterDataErrors.businessRule(
+                    "Size Card cannot start production: " + String.join(" | ", allReasons));
+        }
+
+        UUID actorId = currentUserId();
+        Instant now = Instant.now(clock);
+        int updated = repository.markSizeCardActive(scId, request.version(), now);
+        if (updated == 0) {
+            throw MasterDataErrors.staleVersion("SizeCard", scId);
+        }
+
+        AuditDiff.DiffResult diff = AuditDiff.of(
+                Map.of("status", sc.status().name()),
+                Map.of("status", ScStatus.ACTIVE.name()));
+        auditService.record(AuditEvent.of(
+                AuditAction.STATUS_CHANGE,
+                "size_card",
+                scId.toString(),
+                scId,
+                diff.oldValue(),
+                diff.newValue(),
+                null));
+
+        publishAfterCommit(new SizeCardStarted(sc.id(), sc.scNumber(), actorId, now));
+
+        return repository.findSizeCardDetail(scId)
+                .orElseThrow(() -> MasterDataErrors.notFound("SizeCard", scId));
+    }
+
+    @Transactional
+    public SizeCardDetailResponse cancel(UUID scId, CancelRecordRequest request) {
+        SizeCardHeader sc = repository.lockSizeCardForUpdate(scId)
+                .orElseThrow(() -> MasterDataErrors.notFound("SizeCard", scId));
+
+        if (sc.status() == ScStatus.CANCELLED || sc.status() == ScStatus.ARCHIVED) {
+            throw MasterDataErrors.businessRule(
+                    "Cannot cancel Size Card in status " + sc.status());
+        }
+        if (sc.version() != request.version()) {
+            throw MasterDataErrors.staleVersion("SizeCard", scId);
+        }
+        String trimmedReason = request.reason() == null ? "" : request.reason().trim();
+        if (trimmedReason.length() < IntakeConstraints.CANCEL_REASON_MIN_LENGTH) {
+            throw new ValidationException("Cancellation reason must be longer than 10 characters");
+        }
+
+        UUID actorId = currentUserId();
+        Instant now = Instant.now(clock);
+        int updated = repository.cancelSizeCard(scId, trimmedReason, actorId, now, request.version());
+        if (updated == 0) {
+            throw MasterDataErrors.staleVersion("SizeCard", scId);
+        }
+
+        AuditDiff.DiffResult diff = AuditDiff.of(
+                Map.of("status", sc.status().name()),
+                Map.of("status", ScStatus.CANCELLED.name()));
+        auditService.record(AuditEvent.of(
+                AuditAction.CANCELLATION,
+                "size_card",
+                scId.toString(),
+                scId,
+                diff.oldValue(),
+                diff.newValue(),
+                trimmedReason));
+
+        return repository.findSizeCardDetail(scId)
+                .orElseThrow(() -> MasterDataErrors.notFound("SizeCard", scId));
+    }
+
+    private SizeCardStartReadinessResponse evaluateStartReadiness(SizeCardHeader sc, boolean lockProducts) {
+        List<String> headerReasons = new ArrayList<>();
+        if (sc.status() != ScStatus.DRAFT_INTAKE) {
+            headerReasons.add("Size Card status is " + sc.status() + "; must be DRAFT_INTAKE");
+        }
+
+        List<OrderRepository.ScProductLockItem> products = repository.findScProductsOrdered(sc.id(), lockProducts);
+        if (products.isEmpty()) {
+            headerReasons.add("Size Card must have at least 1 product");
+        }
+
+        List<OrderRepository.FrozenStepReadinessRow> allSteps = repository.findFrozenStepsForStartReadiness(sc.id());
+        Map<UUID, List<OrderRepository.FrozenStepReadinessRow>> stepsByProduct = new LinkedHashMap<>();
+        for (OrderRepository.FrozenStepReadinessRow step : allSteps) {
+            stepsByProduct.computeIfAbsent(step.scProductId(), k -> new ArrayList<>()).add(step);
+        }
+
+        List<SizeCardStartReadinessResponse.ProductStartReadiness> productReadinessList = new ArrayList<>(products.size());
+        boolean allProductsReady = true;
+
+        for (OrderRepository.ScProductLockItem product : products) {
+            List<OrderRepository.FrozenStepReadinessRow> steps =
+                    stepsByProduct.getOrDefault(product.scProductId(), List.of());
+            List<String> reasons = new ArrayList<>();
+            UUID templateId = null;
+            boolean hasDesign = false;
+            boolean hasRm = false;
+            int opCount = 0;
+            Set<String> inactiveOpCodes = new LinkedHashSet<>();
+
+            for (OrderRepository.FrozenStepReadinessRow step : steps) {
+                if (templateId == null && step.sourceTemplateId() != null) {
+                    templateId = step.sourceTemplateId();
+                }
+                if ("DESIGN".equals(step.nodeType())) {
+                    hasDesign = true;
+                } else if ("RM".equals(step.nodeType())) {
+                    hasRm = true;
+                } else if ("OPERATION".equals(step.nodeType()) || "QC".equals(step.nodeType())) {
+                    opCount++;
+                    if (Boolean.FALSE.equals(step.operationActive())) {
+                        inactiveOpCodes.add(step.operationCode() != null ? step.operationCode() : String.valueOf(step.operationId()));
+                    }
+                }
+            }
+
+            if (steps.isEmpty() || opCount == 0) {
+                reasons.add("No process template steps selected");
+            }
+            if (!steps.isEmpty() && !hasDesign) {
+                reasons.add("Missing DESIGN tracking node");
+            }
+            if (!steps.isEmpty() && !hasRm) {
+                reasons.add("Missing RM tracking node");
+            }
+            if (!inactiveOpCodes.isEmpty()) {
+                reasons.add("Frozen steps reference inactive operation(s): " + String.join(", ", inactiveOpCodes));
+            }
+
+            boolean productReady = reasons.isEmpty();
+            if (!productReady) {
+                allProductsReady = false;
+            }
+            productReadinessList.add(new SizeCardStartReadinessResponse.ProductStartReadiness(
+                    product.scProductId(),
+                    product.productId(),
+                    product.productName(),
+                    templateId,
+                    productReady,
+                    reasons));
+        }
+
+        boolean ready = headerReasons.isEmpty() && allProductsReady;
+        return new SizeCardStartReadinessResponse(
+                sc.id(),
+                sc.scNumber(),
+                sc.status(),
+                ready,
+                headerReasons,
+                productReadinessList);
+    }
+
+    private void publishAfterCommit(SizeCardStarted event) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    eventPublisher.publishEvent(event);
+                }
+            });
+        } else {
+            eventPublisher.publishEvent(event);
+        }
     }
 
     private static UUID currentUserId() {

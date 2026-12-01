@@ -210,16 +210,28 @@ class ProductTemplateSelectionIntegrationTests {
                 assertThrows(BusinessRuleException.class, () -> tx.execute(s ->
                         h.selectionService().selectTemplate(scId, scProdId, new SelectProductTemplateRequest(tplAId, 3L))));
 
-                // 9. Block change when operator_values exist (even if piece_operation were PENDING)
+                // 9. Block change when operator_values exist (even if piece_operation is PENDING)
+                UUID poRowId = jdbc.queryForObject(
+                        "SELECT id FROM piece_operations WHERE piece_id = ?", UUID.class, pieceId);
+                UUID spParamId = UUID.randomUUID();
                 try (Statement st = conn.createStatement()) {
                     st.execute("UPDATE piece_operations SET status = 'PENDING' WHERE piece_id = '" + pieceId + "'");
-                    UUID poRowId = jdbc.queryForObject(
-                            "SELECT id FROM piece_operations WHERE piece_id = ?", UUID.class, pieceId);
-                    UUID spParamId = UUID.randomUUID();
                     st.execute("INSERT INTO sc_product_step_parameters (id, sc_id, sc_product_id, snapshot_step_id, code, name, kind, data_type, param_order) "
                             + "VALUES ('" + spParamId + "', '" + scId + "', '" + scProdId + "', '" + opStepId + "', 'P164', 'OD', 'STATIC', 'NUMERIC', 1)");
                     st.execute("INSERT INTO operator_values (id, sc_id, piece_id, piece_operation_id, snapshot_step_id, step_parameter_id, status, val_numeric) "
                             + "VALUES ('" + UUID.randomUUID() + "', '" + scId + "', '" + pieceId + "', '" + poRowId + "', '" + opStepId + "', '" + spParamId + "', 'DRAFT', 10.5)");
+                }
+                assertThrows(BusinessRuleException.class, () -> tx.execute(s ->
+                        h.selectionService().selectTemplate(scId, scProdId, new SelectProductTemplateRequest(tplAId, 3L))));
+
+                // 9b. Block change when measurement_values exist (even with operator_values removed and piece_operation PENDING)
+                try (Statement st = conn.createStatement()) {
+                    st.execute("DELETE FROM operator_values WHERE sc_id = '" + scId + "'");
+                    UUID qcInspId = UUID.randomUUID();
+                    st.execute("INSERT INTO qc_inspections (id, sc_id, piece_id, piece_operation_id, inspector_id, decision) "
+                            + "VALUES ('" + qcInspId + "', '" + scId + "', '" + pieceId + "', '" + poRowId + "', '" + userId + "', 'PASSED')");
+                    st.execute("INSERT INTO measurement_values (id, sc_id, qc_inspection_id, piece_id, piece_operation_id, snapshot_step_id, step_parameter_id, val_numeric, judged_target, result, recorded_by) "
+                            + "VALUES ('" + UUID.randomUUID() + "', '" + scId + "', '" + qcInspId + "', '" + pieceId + "', '" + poRowId + "', '" + opStepId + "', '" + spParamId + "', 10.1, 10.0, 'PASS', '" + userId + "')");
                 }
                 assertThrows(BusinessRuleException.class, () -> tx.execute(s ->
                         h.selectionService().selectTemplate(scId, scProdId, new SelectProductTemplateRequest(tplAId, 3L))));

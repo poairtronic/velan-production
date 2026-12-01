@@ -41,6 +41,18 @@ public interface OrderRepository {
             UUID sourceTemplateStepId) {
     }
 
+    record ScProductLockItem(UUID scProductId, UUID productId, String productName) {
+    }
+
+    record FrozenStepReadinessRow(
+            UUID scProductId,
+            String nodeType,
+            UUID sourceTemplateId,
+            UUID operationId,
+            String operationCode,
+            Boolean operationActive) {
+    }
+
     boolean existsPurchaseOrderByNumberNormalized(String poNumber);
 
     Optional<PurchaseOrder> findPurchaseOrderById(UUID poId);
@@ -105,4 +117,14 @@ public interface OrderRepository {
     int bumpScProductVersion(UUID scId, UUID scProductId, long expectedVersion, Instant now);
 
     List<ProductSnapshotStepResponse> findProductSnapshotSteps(UUID scProductId);
+
+    List<ScProductLockItem> findScProductsOrdered(UUID scId, boolean forUpdate);
+
+    List<FrozenStepReadinessRow> findFrozenStepsForStartReadiness(UUID scId);
+
+    int markSizeCardActive(UUID scId, long expectedVersion, Instant now);
+
+    int cancelSizeCard(UUID scId, String reason, UUID actorId, Instant now, long expectedVersion);
+
+    int cancelPurchaseOrder(UUID poId, String reason, UUID actorId, Instant now, long expectedVersion);
 }

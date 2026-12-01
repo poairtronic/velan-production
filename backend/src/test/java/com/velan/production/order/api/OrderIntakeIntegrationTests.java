@@ -341,7 +341,7 @@ class OrderIntakeIntegrationTests {
         OrderProductResolver resolver = new OrderProductResolver(repo, auditService);
         return new Services(
                 new PurchaseOrderService(repo, auditService, clockProvider),
-                new SizeCardService(repo, resolver, auditService, clockProvider),
+                new SizeCardService(repo, resolver, auditService, mock(org.springframework.context.ApplicationEventPublisher.class), clockProvider),
                 new SizeCardProductService(repo, resolver, auditService, clockProvider));
     }
 

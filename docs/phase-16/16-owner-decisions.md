@@ -73,6 +73,20 @@
 - **No Un-Select Endpoint:**
   > No un-select endpoint in phase 16. A selected template can only be changed to another startable template via `PUT /template`, or removed by deleting the product from the Size Card.
 
+### Phase 16.5 Start Production & Cancel Decisions (`2026-12-01`)
+
+- **Start-Readiness Endpoint:**
+  > `GET /api/v1/size-cards/{scId}/start-readiness` (`SC_STATUS_VIEW`, all six roles) returning `ready` plus per-product blocking reasons.
+
+- **Start Gate Frozen-Copy Rule:**
+  > The start gate checks each product's frozen copy: `DESIGN` and `RM` present, at least 1 `OPERATION`/`QC` step, and no frozen step referencing an inactive operation. A template deactivated after selection (`INACTIVE`) does NOT block start.
+
+- **After-Commit Event:**
+  > Publish `SizeCardStarted(scId, scNumber, startedBy, startedAt)` after commit with no listeners until phase 19.
+
+- **Cancel Scope:**
+  > Cancel = status change (`CANCELLED`, `cancel_reason`, `cancelled_by`, `cancelled_at`) plus `CANCELLATION` audit only. Pieces, operations, ECR, and material handling are carry-overs for the phases that create them.
+
 ---
 
 ## Pending

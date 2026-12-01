@@ -673,6 +673,88 @@ public class JdbcOrderRepository implements OrderRepository {
                 scProductId);
     }
 
+    @Override
+    public List<ScProductLockItem> findScProductsOrdered(UUID scId, boolean forUpdate) {
+        String sql = "SELECT sp.id AS sc_product_id, sp.product_id, pr.name AS product_name "
+                + "FROM sc_products sp "
+                + "JOIN products pr ON pr.id = sp.product_id "
+                + "WHERE sp.sc_id = ? "
+                + "ORDER BY sp.id ASC"
+                + (forUpdate ? " FOR UPDATE OF sp" : "");
+        return jdbcTemplate.query(
+                sql,
+                (rs, rowNum) -> new ScProductLockItem(
+                        MasterDataQuerySupport.readUuid(rs, "sc_product_id"),
+                        MasterDataQuerySupport.readUuid(rs, "product_id"),
+                        rs.getString("product_name")),
+                scId);
+    }
+
+    @Override
+    public List<FrozenStepReadinessRow> findFrozenStepsForStartReadiness(UUID scId) {
+        return jdbcTemplate.query(
+                "SELECT s.sc_product_id, s.node_type, s.source_template_id, s.operation_id, "
+                        + "       o.code AS operation_code, o.active AS operation_active "
+                        + "FROM sc_product_template_steps s "
+                        + "LEFT JOIN operations o ON o.id = s.operation_id "
+                        + "WHERE s.sc_id = ? AND s.is_extra_process = FALSE "
+                        + "ORDER BY s.sc_product_id ASC, s.step_order ASC",
+                (rs, rowNum) -> {
+                    boolean opActive = rs.getBoolean("operation_active");
+                    Boolean opActiveObj = rs.wasNull() ? null : opActive;
+                    return new FrozenStepReadinessRow(
+                            MasterDataQuerySupport.readUuid(rs, "sc_product_id"),
+                            rs.getString("node_type"),
+                            MasterDataQuerySupport.readUuid(rs, "source_template_id"),
+                            MasterDataQuerySupport.readUuid(rs, "operation_id"),
+                            rs.getString("operation_code"),
+                            opActiveObj);
+                },
+                scId);
+    }
+
+    @Override
+    public int markSizeCardActive(UUID scId, long expectedVersion, Instant now) {
+        return jdbcTemplate.update(
+                "UPDATE sc_headers SET status = 'ACTIVE', version = version + 1, updated_at = ? "
+                        + "WHERE id = ? AND version = ? AND status = 'DRAFT_INTAKE'",
+                Timestamp.from(now),
+                scId,
+                expectedVersion);
+    }
+
+    @Override
+    public int cancelSizeCard(UUID scId, String reason, UUID actorId, Instant now, long expectedVersion) {
+        Timestamp ts = Timestamp.from(now);
+        return jdbcTemplate.update(
+                "UPDATE sc_headers "
+                        + "SET status = 'CANCELLED', cancel_reason = ?, cancelled_by = ?, cancelled_at = ?, "
+                        + "    version = version + 1, updated_at = ? "
+                        + "WHERE id = ? AND version = ? AND status IN ('DRAFT_INTAKE', 'ACTIVE')",
+                reason,
+                actorId,
+                ts,
+                ts,
+                scId,
+                expectedVersion);
+    }
+
+    @Override
+    public int cancelPurchaseOrder(UUID poId, String reason, UUID actorId, Instant now, long expectedVersion) {
+        Timestamp ts = Timestamp.from(now);
+        return jdbcTemplate.update(
+                "UPDATE purchase_orders "
+                        + "SET status = 'CANCELLED', cancel_reason = ?, cancelled_by = ?, cancelled_at = ?, "
+                        + "    version = version + 1, updated_at = ? "
+                        + "WHERE id = ? AND version = ? AND status = 'ACTIVE'",
+                reason,
+                actorId,
+                ts,
+                ts,
+                poId,
+                expectedVersion);
+    }
+
     private List<SizeCardProductResponse> findSizeCardProductsByScId(UUID scId) {
         return jdbcTemplate.query(
                 productResponseSelect() + "WHERE sp.sc_id = ? ORDER BY sp.created_at ASC, sp.id ASC",

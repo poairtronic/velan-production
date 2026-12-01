@@ -49,4 +49,12 @@ public class PurchaseOrderController {
     public PurchaseOrderDetailResponse get(@PathVariable UUID id) {
         return service.getDetail(id);
     }
+
+    @PostMapping("/{id}/cancel")
+    @PreAuthorize("@permissions.has('RECORD_CANCEL_DELETE')")
+    public PurchaseOrderDetailResponse cancel(
+            @PathVariable UUID id,
+            @Valid @RequestBody CancelRecordRequest request) {
+        return service.cancel(id, request);
+    }
 }
