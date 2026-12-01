@@ -65,6 +65,14 @@
 - **Edit Rules (`DRAFT_INTAKE` vs. `ACTIVE` vs. `pieces`):**
   > Product add/edit/delete and quantity edits are allowed in `DRAFT_INTAKE`, and in `ACTIVE` only while zero `pieces` rows exist for that Size Card. Blocked once any `pieces` row exists, and when `CANCELLED` or `ARCHIVED`. Deleting a product that already has a selected template removes its frozen `sc_product_template_steps` and `sc_product_node_statuses` in the same transaction. Use `version` for stale-edit detection on product `PUT`/`DELETE`, Size Card row lock (`FOR UPDATE`) when adding a product (8-cap), and PO row lock (`FOR UPDATE`) when adding a Size Card (100-cap).
 
+### Phase 16.4 Template Selection Decisions (`2026-12-01`)
+
+- **`DESIGN` & `RM` Step Order and Initial Status:**
+  > `DESIGN` at `step_order = 1`, `RM` at `step_order = 2`, template `OPERATION`/`QC` steps at `3..M+2` (contiguous), initial `node_status = 'PENDING'` for `DESIGN` and `RM` in `sc_product_node_statuses`. `step_order` 1 and 2 are display order only: `DESIGN` and `RM` complete independently of each other (`DESIGN` via dynamic values in phase 21, `RM` via the material gate in phase 22). No sequencing rule between them.
+
+- **No Un-Select Endpoint:**
+  > No un-select endpoint in phase 16. A selected template can only be changed to another startable template via `PUT /template`, or removed by deleting the product from the Size Card.
+
 ---
 
 ## Pending

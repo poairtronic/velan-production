@@ -1,5 +1,6 @@
 package com.velan.production.order.internal.infrastructure;
 
+import com.velan.production.order.api.ProductSnapshotStepResponse;
 import com.velan.production.order.api.PurchaseOrderDetailResponse;
 import com.velan.production.order.api.PurchaseOrderSummaryResponse;
 import com.velan.production.order.api.SelectedTemplateSummary;
@@ -512,6 +513,164 @@ public class JdbcOrderRepository implements OrderRepository {
                 scProductId,
                 scId,
                 expectedVersion);
+    }
+
+    @Override
+    public Optional<LockedScProduct> lockScProductForUpdate(UUID scId, UUID scProductId) {
+        List<LockedScProduct> rows = jdbcTemplate.query(
+                "SELECT sp.id AS sc_product_id, sp.sc_id, sh.status AS sc_status, "
+                        + "       sp.product_id, pr.name AS product_name, sp.version "
+                        + "FROM sc_products sp "
+                        + "JOIN sc_headers sh ON sh.id = sp.sc_id "
+                        + "JOIN products pr ON pr.id = sp.product_id "
+                        + "WHERE sp.id = ? AND sp.sc_id = ? "
+                        + "FOR UPDATE OF sp",
+                (rs, rowNum) -> new LockedScProduct(
+                        MasterDataQuerySupport.readUuid(rs, "sc_product_id"),
+                        MasterDataQuerySupport.readUuid(rs, "sc_id"),
+                        ScStatus.valueOf(rs.getString("sc_status")),
+                        MasterDataQuerySupport.readUuid(rs, "product_id"),
+                        rs.getString("product_name"),
+                        rs.getLong("version")),
+                scProductId,
+                scId);
+        return rows.stream().findFirst();
+    }
+
+    @Override
+    public boolean hasStartedOperationOnProduct(UUID scProductId) {
+        Boolean started = jdbcTemplate.queryForObject(
+                "SELECT ("
+                        + "  EXISTS ("
+                        + "    SELECT 1 FROM piece_operations po "
+                        + "    JOIN sc_product_template_steps s ON s.id = po.snapshot_step_id "
+                        + "    WHERE s.sc_product_id = ? AND po.status <> 'PENDING'"
+                        + "  ) "
+                        + "  OR EXISTS ("
+                        + "    SELECT 1 FROM operator_values ov "
+                        + "    JOIN sc_product_template_steps s ON s.id = ov.snapshot_step_id "
+                        + "    WHERE s.sc_product_id = ?"
+                        + "  ) "
+                        + "  OR EXISTS ("
+                        + "    SELECT 1 FROM measurement_values mv "
+                        + "    JOIN sc_product_template_steps s ON s.id = mv.snapshot_step_id "
+                        + "    WHERE s.sc_product_id = ?"
+                        + "  )"
+                        + ")",
+                Boolean.class,
+                scProductId,
+                scProductId,
+                scProductId);
+        return Boolean.TRUE.equals(started);
+    }
+
+    @Override
+    public Optional<UUID> findSelectedTemplateIdForProduct(UUID scProductId) {
+        List<UUID> rows = jdbcTemplate.query(
+                "SELECT DISTINCT source_template_id "
+                        + "FROM sc_product_template_steps "
+                        + "WHERE sc_product_id = ? AND source_template_id IS NOT NULL "
+                        + "LIMIT 1",
+                (rs, rowNum) -> MasterDataQuerySupport.readUuid(rs, "source_template_id"),
+                scProductId);
+        return rows.stream().findFirst();
+    }
+
+    @Override
+    public void replaceProductTemplateSteps(
+            UUID scId,
+            UUID scProductId,
+            List<SnapshotStepInsert> steps,
+            UUID actorId,
+            Instant now) {
+        jdbcTemplate.update(
+                "DELETE FROM sc_product_node_statuses WHERE sc_id = ? AND sc_product_id = ?",
+                scId,
+                scProductId);
+        jdbcTemplate.update(
+                "DELETE FROM sc_product_template_steps WHERE sc_id = ? AND sc_product_id = ?",
+                scId,
+                scProductId);
+
+        if (steps.isEmpty()) {
+            return;
+        }
+
+        List<Object[]> stepBatch = new ArrayList<>(steps.size());
+        List<Object[]> nodeStatusBatch = new ArrayList<>();
+        Timestamp ts = Timestamp.from(now);
+        for (SnapshotStepInsert step : steps) {
+            stepBatch.add(new Object[]{
+                    step.id(),
+                    scId,
+                    scProductId,
+                    step.sourceTemplateId(),
+                    step.sourceTemplateStepId(),
+                    step.stepOrder(),
+                    step.nodeType(),
+                    step.operationId()
+            });
+            if ("DESIGN".equals(step.nodeType()) || "RM".equals(step.nodeType())) {
+                nodeStatusBatch.add(new Object[]{
+                        UUID.randomUUID(),
+                        scId,
+                        scProductId,
+                        step.id(),
+                        "PENDING",
+                        actorId,
+                        ts
+                });
+            }
+        }
+
+        jdbcTemplate.batchUpdate(
+                "INSERT INTO sc_product_template_steps "
+                        + "(id, sc_id, sc_product_id, source_template_id, source_template_step_id, "
+                        + " step_order, node_type, operation_id, is_extra_process, scoped_piece_id) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, FALSE, NULL)",
+                stepBatch);
+
+        if (!nodeStatusBatch.isEmpty()) {
+            jdbcTemplate.batchUpdate(
+                    "INSERT INTO sc_product_node_statuses "
+                            + "(id, sc_id, sc_product_id, snapshot_step_id, node_status, updated_by, updated_at) "
+                            + "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    nodeStatusBatch);
+        }
+    }
+
+    @Override
+    public int bumpScProductVersion(UUID scId, UUID scProductId, long expectedVersion, Instant now) {
+        return jdbcTemplate.update(
+                "UPDATE sc_products SET version = version + 1, updated_at = ? "
+                        + "WHERE id = ? AND sc_id = ? AND version = ?",
+                Timestamp.from(now),
+                scProductId,
+                scId,
+                expectedVersion);
+    }
+
+    @Override
+    public List<ProductSnapshotStepResponse> findProductSnapshotSteps(UUID scProductId) {
+        return jdbcTemplate.query(
+                "SELECT s.id, s.step_order, s.node_type, s.operation_id, o.code AS operation_code, o.name AS operation_name, "
+                        + "       s.source_template_id, s.source_template_step_id, pns.node_status "
+                        + "FROM sc_product_template_steps s "
+                        + "LEFT JOIN operations o ON o.id = s.operation_id "
+                        + "LEFT JOIN sc_product_node_statuses pns ON pns.snapshot_step_id = s.id "
+                        + "WHERE s.sc_product_id = ? "
+                        + "ORDER BY s.step_order ASC",
+                (rs, rowNum) -> new ProductSnapshotStepResponse(
+                        MasterDataQuerySupport.readUuid(rs, "id"),
+                        rs.getInt("step_order"),
+                        rs.getString("node_type"),
+                        MasterDataQuerySupport.readUuid(rs, "operation_id"),
+                        rs.getString("operation_code"),
+                        rs.getString("operation_name"),
+                        MasterDataQuerySupport.readUuid(rs, "source_template_id"),
+                        MasterDataQuerySupport.readUuid(rs, "source_template_step_id"),
+                        rs.getString("node_status")),
+                scProductId);
     }
 
     private List<SizeCardProductResponse> findSizeCardProductsByScId(UUID scId) {

@@ -1,5 +1,6 @@
 package com.velan.production.order.internal.application;
 
+import com.velan.production.order.api.ProductSnapshotStepResponse;
 import com.velan.production.order.api.PurchaseOrderDetailResponse;
 import com.velan.production.order.api.PurchaseOrderSummaryResponse;
 import com.velan.production.order.api.SizeCardDetailResponse;
@@ -13,12 +14,31 @@ import com.velan.production.order.internal.domain.SizeCardHeader;
 import com.velan.production.order.internal.domain.SizeCardProduct;
 import com.velan.production.shared.persistence.PageQuery;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 public interface OrderRepository {
 
     record ProductRow(UUID id, String name, boolean active) {
+    }
+
+    record LockedScProduct(
+            UUID scProductId,
+            UUID scId,
+            ScStatus scStatus,
+            UUID productId,
+            String productName,
+            long version) {
+    }
+
+    record SnapshotStepInsert(
+            UUID id,
+            int stepOrder,
+            String nodeType,
+            UUID operationId,
+            UUID sourceTemplateId,
+            UUID sourceTemplateStepId) {
     }
 
     boolean existsPurchaseOrderByNumberNormalized(String poNumber);
@@ -68,4 +88,21 @@ public interface OrderRepository {
     int updateSizeCardProduct(UUID scId, UUID scProductId, UUID productId, int quantity, long expectedVersion, Instant now);
 
     int deleteSizeCardProductWithTemplateSnapshot(UUID scId, UUID scProductId, long expectedVersion);
+
+    Optional<LockedScProduct> lockScProductForUpdate(UUID scId, UUID scProductId);
+
+    boolean hasStartedOperationOnProduct(UUID scProductId);
+
+    Optional<UUID> findSelectedTemplateIdForProduct(UUID scProductId);
+
+    void replaceProductTemplateSteps(
+            UUID scId,
+            UUID scProductId,
+            List<SnapshotStepInsert> steps,
+            UUID actorId,
+            Instant now);
+
+    int bumpScProductVersion(UUID scId, UUID scProductId, long expectedVersion, Instant now);
+
+    List<ProductSnapshotStepResponse> findProductSnapshotSteps(UUID scProductId);
 }

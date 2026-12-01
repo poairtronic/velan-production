@@ -76,12 +76,18 @@ class OrderIntakeIntegrationTests {
                 assertThrows(ConflictException.class,
                         () -> svc.poService().createManual(new CreatePurchaseOrderRequest("po-163-01")));
 
-                // 2. Create SC with unmatched product -> confirmCreateNew=false fails atomically (rolled back)
-                assertThrows(BusinessRuleException.class, () -> tx.execute(s -> svc.scService().createManual(new CreateSizeCardRequest(
-                        "SC-163-01",
-                        po.id(),
-                        List.of(new SizeCardProductLineRequest("APG Gate Valve", 10)),
-                        false))));
+                // 2. Create SC with unmatched products -> confirmCreateNew=false fails atomically listing ALL unmatched names
+                BusinessRuleException unmatchedEx = assertThrows(BusinessRuleException.class,
+                        () -> tx.execute(s -> svc.scService().createManual(new CreateSizeCardRequest(
+                                "SC-163-01",
+                                po.id(),
+                                List.of(
+                                        new SizeCardProductLineRequest("APG Gate Valve", 10),
+                                        new SizeCardProductLineRequest("Check Valve Z", 1)),
+                                false))));
+                assertTrue(unmatchedEx.getMessage().contains("APG Gate Valve")
+                        && unmatchedEx.getMessage().contains("Check Valve Z"),
+                        "Expected unmatched list to include both names, got: " + unmatchedEx.getMessage());
 
                 // Inactive product match -> 409 (rolled back atomically)
                 assertThrows(ConflictException.class, () -> tx.execute(s -> svc.scService().createManual(new CreateSizeCardRequest(
@@ -90,15 +96,19 @@ class OrderIntakeIntegrationTests {
                         List.of(new SizeCardProductLineRequest("old  valve", 10)),
                         true))));
 
-                // Create SC with confirmCreateNew=true -> creates product + SC + product line
+                // Create SC with confirmCreateNew=true (and quantity bounds 1 and 150) -> creates products + SC + product lines
                 SizeCardDetailResponse sc = tx.execute(s -> svc.scService().createManual(new CreateSizeCardRequest(
                         "SC-163-01",
                         po.id(),
-                        List.of(new SizeCardProductLineRequest("APG Gate Valve", 10)),
+                        List.of(
+                                new SizeCardProductLineRequest("APG Gate Valve", 1),
+                                new SizeCardProductLineRequest("Max Qty Valve", 150)),
                         true)));
                 assertEquals(ScStatus.DRAFT_INTAKE, sc.status());
-                assertEquals(1, sc.products().size());
-                assertEquals(10, sc.products().getFirst().quantity());
+                assertEquals(2, sc.products().size());
+                assertEquals(java.util.Set.of(1, 150), sc.products().stream()
+                        .map(SizeCardProductResponse::quantity)
+                        .collect(java.util.stream.Collectors.toSet()));
 
                 // Duplicate SC number (case/space) -> 409
                 assertThrows(ConflictException.class, () -> svc.scService().createManual(new CreateSizeCardRequest(
@@ -153,25 +163,52 @@ class OrderIntakeIntegrationTests {
                 assertNotNull(withTpl.selectedTemplate());
                 assertEquals(tplId, withTpl.selectedTemplate().templateId());
 
+                // Delete in ACTIVE (0 pieces) with stale version -> 409
+                assertThrows(ConflictException.class, () -> svc.productService().deleteProduct(sc.id(), updated.id(), 99L));
+
                 // Delete in ACTIVE (0 pieces) removes sc_product + template steps + node statuses
                 svc.productService().deleteProduct(sc.id(), updated.id(), 1L);
-                assertEquals(1, svc.scService().getDetail(sc.id()).products().size());
+                assertEquals(2, svc.scService().getDetail(sc.id()).products().size());
+                assertEquals(0, jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM sc_product_template_steps WHERE sc_product_id = ?",
+                        Integer.class, updated.id()));
+                assertEquals(0, jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM sc_product_node_statuses WHERE sc_product_id = ?",
+                        Integer.class, updated.id()));
 
-                // 6. Once a piece row exists on ACTIVE SC, edits are blocked
+                // 6. Once a piece row exists on ACTIVE SC, add/update/delete are all blocked
+                UUID firstScProdId = sc.products().getFirst().id();
                 try (Statement st = conn.createStatement()) {
-                    UUID firstScProdId = sc.products().getFirst().id();
                     st.execute("INSERT INTO pieces (id, sc_id, sc_product_id, serial_number, status) "
                             + "VALUES ('" + UUID.randomUUID() + "', '" + sc.id() + "', '" + firstScProdId + "', 'SC-163-01-APG-001', 'AWAITING_MATERIAL')");
                 }
                 assertThrows(BusinessRuleException.class, () -> svc.productService().addProduct(
                         sc.id(), new AddSizeCardProductRequest("Blocked Prod", 5, true)));
+                assertThrows(BusinessRuleException.class, () -> svc.productService().updateProduct(
+                        sc.id(), firstScProdId, new UpdateSizeCardProductRequest("APG Gate Valve", 2, 0L, false)));
+                assertThrows(BusinessRuleException.class, () -> svc.productService().deleteProduct(
+                        sc.id(), firstScProdId, 0L));
+
+                // CANCELLED and ARCHIVED Size Cards are read-only
+                UUID cancelledScId = UUID.randomUUID();
+                UUID archivedScId = UUID.randomUUID();
+                try (Statement st = conn.createStatement()) {
+                    st.execute("INSERT INTO sc_headers (id, sc_number, po_id, source, status, cancel_reason, cancelled_by, cancelled_at, created_by) "
+                            + "VALUES ('" + cancelledScId + "', 'SC-163-CANC', '" + po.id() + "', 'MANUAL', 'CANCELLED', 'Cancelled for test', '" + userId + "', NOW(), '" + userId + "')");
+                    st.execute("INSERT INTO sc_headers (id, sc_number, po_id, source, status, created_by) "
+                            + "VALUES ('" + archivedScId + "', 'SC-163-ARCH', '" + po.id() + "', 'MANUAL', 'ARCHIVED', '" + userId + "')");
+                }
+                assertThrows(BusinessRuleException.class, () -> svc.productService().addProduct(
+                        cancelledScId, new AddSizeCardProductRequest("APG Gate Valve", 5, false)));
+                assertThrows(BusinessRuleException.class, () -> svc.productService().addProduct(
+                        archivedScId, new AddSizeCardProductRequest("APG Gate Valve", 5, false)));
 
                 // 7. Verify list query counts (2 queries each: COUNT + SELECT)
                 sqlCount.set(0);
                 PageQuery.PageResult<PurchaseOrderSummaryResponse> poPage =
                         svc.poService().list(0, 20, null, null, "PO-163");
                 assertEquals(1, poPage.totalElements());
-                assertEquals(1L, poPage.items().getFirst().sizeCardCount());
+                assertEquals(2L, poPage.items().getFirst().sizeCardCount());
                 assertEquals(2, sqlCount.get(), "PO list must execute exactly 2 SQL queries");
 
                 sqlCount.set(0);
@@ -180,9 +217,16 @@ class OrderIntakeIntegrationTests {
                 assertEquals(1, scPage.totalElements());
                 assertEquals(2, sqlCount.get(), "SC list must execute exactly 2 SQL queries");
 
-                // 8. Verify audit rows written
-                Integer auditCount = jdbc.queryForObject("SELECT COUNT(*) FROM audit_logs", Integer.class);
-                assertTrue(auditCount != null && auditCount >= 6, "Expected audit rows for PO, SC, products");
+                // 8. Verify audit rows written for CREATE, UPDATE, DELETE with entity types
+                Integer createAudits = jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM audit_logs WHERE action = 'CREATE'", Integer.class);
+                Integer updateAudits = jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM audit_logs WHERE action = 'UPDATE' AND entity_type = 'size_card_product'", Integer.class);
+                Integer deleteAudits = jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM audit_logs WHERE action = 'DELETE' AND entity_type = 'size_card_product'", Integer.class);
+                assertTrue(createAudits != null && createAudits >= 5);
+                assertTrue(updateAudits != null && updateAudits >= 1);
+                assertTrue(deleteAudits != null && deleteAudits >= 1);
             } finally {
                 SecurityContextHolder.clearContext();
             }
