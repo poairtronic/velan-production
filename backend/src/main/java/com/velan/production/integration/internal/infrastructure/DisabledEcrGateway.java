@@ -1,9 +1,9 @@
 package com.velan.production.integration.internal.infrastructure;
 
-import com.velan.production.integration.api.EcrAck;
 import com.velan.production.integration.api.EcrExceptionPayload;
 import com.velan.production.integration.api.EcrGateway;
-import com.velan.production.integration.api.IntegrationResult;
+import com.velan.production.integration.api.EcrSendResult;
+import java.util.UUID;
 
 /**
  * Disabled stub for ECR exception gateway.
@@ -11,7 +11,7 @@ import com.velan.production.integration.api.IntegrationResult;
 class DisabledEcrGateway implements EcrGateway {
 
     @Override
-    public IntegrationResult<EcrAck> send(EcrExceptionPayload payload) {
-        return IntegrationResult.disabled();
+    public EcrSendResult dispatch(EcrExceptionPayload payload, UUID idempotencyKey) {
+        return EcrSendResult.disabled();
     }
 }

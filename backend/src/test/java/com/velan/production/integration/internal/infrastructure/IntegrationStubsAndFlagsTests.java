@@ -135,7 +135,7 @@ class IntegrationStubsAndFlagsTests {
                     Throwable ex = context.getStartupFailure();
                     assertNotNull(ex);
                     assertTrue(rootCauseMessage(ex)
-                                    .contains("ECR integration enabled but connector is not implemented yet (phases 13–14)"),
+                                    .contains("ECR LIVE mode requires ECR_API_BASE_URL and ECR_INTERNAL_SECRET"),
                             "Unexpected failure message: " + rootCauseMessage(ex));
                 });
     }

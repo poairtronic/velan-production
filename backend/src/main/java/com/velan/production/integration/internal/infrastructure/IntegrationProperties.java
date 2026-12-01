@@ -1,13 +1,17 @@
 package com.velan.production.integration.internal.infrastructure;
 
+import com.velan.production.integration.api.domain.EcrConnectorMode;
 import com.velan.production.integration.api.domain.RmConnectorMode;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import java.time.Duration;
+import java.util.List;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.ConstructorBinding;
 import org.springframework.validation.annotation.Validated;
 
 /**
@@ -18,21 +22,35 @@ import org.springframework.validation.annotation.Validated;
 @ConfigurationProperties(prefix = "app.integration")
 public record IntegrationProperties(
         @NotNull @Valid RmProperties rm,
-        @NotNull @Valid Toggle ecr) {
+        @NotNull @Valid EcrProperties ecr) {
 
+    @ConstructorBinding
     public IntegrationProperties {
         if (rm == null) {
             rm = RmProperties.disabledDefaults();
         }
         if (ecr == null) {
-            ecr = new Toggle(false);
+            ecr = EcrProperties.disabledDefaults();
         }
     }
 
+    /**
+     * Backward-compatible constructor for callers passing the legacy {@link Toggle} for ECR.
+     */
+    public IntegrationProperties(RmProperties rm, Toggle ecr) {
+        this(rm, ecr != null && ecr.enabled()
+                ? EcrProperties.liveDefaults()
+                : EcrProperties.disabledDefaults());
+    }
+
     public static IntegrationProperties of(Toggle rm, Toggle ecr) {
-        return new IntegrationProperties(rm != null && rm.enabled()
+        RmProperties rmProps = rm != null && rm.enabled()
                 ? RmProperties.liveDefaults()
-                : RmProperties.disabledDefaults(), ecr);
+                : RmProperties.disabledDefaults();
+        EcrProperties ecrProps = ecr != null && ecr.enabled()
+                ? EcrProperties.liveDefaults()
+                : EcrProperties.disabledDefaults();
+        return new IntegrationProperties(rmProps, ecrProps);
     }
 
     public record RmProperties(
@@ -115,12 +133,126 @@ public record IntegrationProperties(
             }
             return baseUrl.startsWith("http://") || baseUrl.startsWith("https://");
         }
+    }
 
-        private static boolean isPositive(Duration d) {
-            return d != null && !d.isZero() && !d.isNegative();
+    public record EcrProperties(
+            boolean enabled,
+            @NotNull EcrConnectorMode mode,
+            String baseUrl,
+            String internalSecret,
+            @NotNull Duration connectTimeout,
+            @NotNull Duration readTimeout,
+            @NotNull Duration pollInterval,
+            @NotEmpty List<Duration> retryDelays,
+            @Min(1) @Max(200) int batchSize,
+            @NotNull Duration staleInFlightAfter) {
+
+        public static final Duration DEFAULT_CONNECT_TIMEOUT = Duration.ofSeconds(5);
+        public static final Duration DEFAULT_READ_TIMEOUT = Duration.ofSeconds(20);
+        public static final Duration DEFAULT_POLL_INTERVAL = Duration.ofSeconds(10);
+        public static final List<Duration> DEFAULT_RETRY_DELAYS = List.of(
+                Duration.ofSeconds(10),
+                Duration.ofSeconds(30),
+                Duration.ofMinutes(2),
+                Duration.ofMinutes(5));
+        public static final int DEFAULT_BATCH_SIZE = 5;
+        public static final Duration DEFAULT_STALE_IN_FLIGHT_AFTER = Duration.ofMinutes(2);
+        public static final double MAX_DISPATCH_RATE_PER_MINUTE = 50.0;
+        public static final Duration STALE_SAFETY_MARGIN = Duration.ofSeconds(10);
+
+        public EcrProperties {
+            if (mode == null) {
+                mode = enabled ? EcrConnectorMode.LIVE : EcrConnectorMode.DISABLED;
+            }
+            if (connectTimeout == null) {
+                connectTimeout = DEFAULT_CONNECT_TIMEOUT;
+            }
+            if (readTimeout == null) {
+                readTimeout = DEFAULT_READ_TIMEOUT;
+            }
+            if (pollInterval == null) {
+                pollInterval = DEFAULT_POLL_INTERVAL;
+            }
+            if (retryDelays == null) {
+                retryDelays = DEFAULT_RETRY_DELAYS;
+            } else {
+                retryDelays = List.copyOf(retryDelays);
+            }
+            if (staleInFlightAfter == null) {
+                staleInFlightAfter = DEFAULT_STALE_IN_FLIGHT_AFTER;
+            }
+        }
+
+        public static EcrProperties disabledDefaults() {
+            return new EcrProperties(
+                    false, EcrConnectorMode.DISABLED, null, null,
+                    DEFAULT_CONNECT_TIMEOUT, DEFAULT_READ_TIMEOUT, DEFAULT_POLL_INTERVAL,
+                    DEFAULT_RETRY_DELAYS, DEFAULT_BATCH_SIZE, DEFAULT_STALE_IN_FLIGHT_AFTER);
+        }
+
+        public static EcrProperties liveDefaults() {
+            return new EcrProperties(
+                    true, EcrConnectorMode.LIVE, null, null,
+                    DEFAULT_CONNECT_TIMEOUT, DEFAULT_READ_TIMEOUT, DEFAULT_POLL_INTERVAL,
+                    DEFAULT_RETRY_DELAYS, DEFAULT_BATCH_SIZE, DEFAULT_STALE_IN_FLIGHT_AFTER);
+        }
+
+        public EcrConnectorMode effectiveMode() {
+            if (mode == EcrConnectorMode.FAKE) {
+                return EcrConnectorMode.FAKE;
+            }
+            if (mode == EcrConnectorMode.LIVE || enabled) {
+                return EcrConnectorMode.LIVE;
+            }
+            return EcrConnectorMode.DISABLED;
+        }
+
+        @AssertTrue(message = "ECR durations (connectTimeout, readTimeout, pollInterval, staleInFlightAfter, retryDelays) must be positive")
+        public boolean isDurationsPositive() {
+            return isPositive(connectTimeout)
+                    && isPositive(readTimeout)
+                    && isPositive(pollInterval)
+                    && isPositive(staleInFlightAfter)
+                    && retryDelays.stream().allMatch(IntegrationProperties::isPositive);
+        }
+
+        @AssertTrue(message = "ECR batchSize must be between 1 and 200")
+        public boolean isBatchSizeValid() {
+            return batchSize >= 1 && batchSize <= 200;
+        }
+
+        @AssertTrue(message = "ECR baseUrl must be a valid http(s) URL when provided")
+        public boolean isBaseUrlValidWhenPresent() {
+            if (baseUrl == null || baseUrl.isBlank()) {
+                return true;
+            }
+            return baseUrl.startsWith("http://") || baseUrl.startsWith("https://");
+        }
+
+        @AssertTrue(message = "ECR dispatch rate (batchSize * 60 / pollIntervalSeconds) must not exceed 50 calls/min")
+        public boolean isDispatchRateWithinEcrThrottle() {
+            if (pollInterval == null || pollInterval.isZero() || pollInterval.isNegative()) {
+                return true; // Caught by isDurationsPositive
+            }
+            double pollSeconds = pollInterval.toMillis() / 1000.0;
+            double callsPerMinute = (batchSize * 60.0) / pollSeconds;
+            return callsPerMinute <= MAX_DISPATCH_RATE_PER_MINUTE;
+        }
+
+        @AssertTrue(message = "ECR staleInFlightAfter must be greater than batchSize * readTimeout + 10s safety margin")
+        public boolean isStaleThresholdSafe() {
+            if (readTimeout == null || staleInFlightAfter == null || batchSize < 1) {
+                return true; // Caught by field/duration constraints
+            }
+            Duration minimumStale = readTimeout.multipliedBy(batchSize).plus(STALE_SAFETY_MARGIN);
+            return staleInFlightAfter.compareTo(minimumStale) > 0;
         }
     }
 
     public record Toggle(boolean enabled) {
+    }
+
+    private static boolean isPositive(Duration d) {
+        return d != null && !d.isZero() && !d.isNegative();
     }
 }

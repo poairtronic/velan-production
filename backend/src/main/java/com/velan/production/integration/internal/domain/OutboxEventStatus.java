@@ -5,5 +5,6 @@ public enum OutboxEventStatus {
     IN_FLIGHT,
     PUBLISHED,
     RETRY_SCHEDULED,
-    DEAD_LETTER
+    DEAD_LETTER,
+    AMBIGUOUS_TIMEOUT
 }

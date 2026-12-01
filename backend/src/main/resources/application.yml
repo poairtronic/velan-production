@@ -91,6 +91,14 @@ app:
       raw-payload-retention-days: ${RM_RAW_PAYLOAD_RETENTION_DAYS:90}
     ecr:
       enabled: ${ECR_SEND_ENABLED:false}
+      mode: ${ECR_SEND_MODE:DISABLED}
+      base-url: ${ECR_API_BASE_URL:}
+      internal-secret: ${ECR_INTERNAL_SECRET:}
+      connect-timeout: ${ECR_CONNECT_TIMEOUT:PT5S}
+      read-timeout: ${ECR_READ_TIMEOUT:PT20S}
+      poll-interval: ${ECR_POLL_INTERVAL:PT10S}
+      batch-size: ${ECR_BATCH_SIZE:5}
+      stale-in-flight-after: ${ECR_STALE_IN_FLIGHT_AFTER:PT2M}
 
 springdoc:
   api-docs:

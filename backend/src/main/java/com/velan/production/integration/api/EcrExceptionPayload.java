@@ -4,17 +4,24 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Exception payload sent to ECR via the outbox worker.
+ * Exception payload sent to ECR via the outbox dispatcher.
  */
 public record EcrExceptionPayload(
         UUID productionRef,
         String sizeCardNo,
+        String poNumber,
         String productName,
         String pieceSerial,
         String operation,
         String exceptionType,
         String dispositionType,
-        String reason) {
+        String reason,
+        int quantityAffected,
+        String raisedByName,
+        String stageOfFailure,
+        String errorType,
+        String reworkDescription,
+        String rejectionDescription) {
 
     public EcrExceptionPayload {
         Objects.requireNonNull(productionRef, "productionRef must not be null");
@@ -39,5 +46,38 @@ public record EcrExceptionPayload(
         if (reason == null || reason.isBlank()) {
             throw new IllegalArgumentException("reason must not be blank");
         }
+        if (quantityAffected < 1) {
+            throw new IllegalArgumentException("quantityAffected must be >= 1");
+        }
+    }
+
+    /**
+     * Backward-compatible constructor for existing callers and tests.
+     */
+    public EcrExceptionPayload(
+            UUID productionRef,
+            String sizeCardNo,
+            String productName,
+            String pieceSerial,
+            String operation,
+            String exceptionType,
+            String dispositionType,
+            String reason) {
+        this(
+                productionRef,
+                sizeCardNo,
+                null,
+                productName,
+                pieceSerial,
+                operation,
+                exceptionType,
+                dispositionType,
+                reason,
+                1,
+                null,
+                null,
+                null,
+                null,
+                null);
     }
 }

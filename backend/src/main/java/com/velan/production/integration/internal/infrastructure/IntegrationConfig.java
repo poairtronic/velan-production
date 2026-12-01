@@ -6,6 +6,7 @@ import com.velan.production.integration.api.EcrGateway;
 import com.velan.production.integration.api.MaterialIssueGate;
 import com.velan.production.integration.api.SizeCardIntakeSource;
 import com.velan.production.integration.api.VendorReturnSource;
+import com.velan.production.integration.api.domain.EcrConnectorMode;
 import com.velan.production.integration.api.domain.RmConnectorMode;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -26,8 +27,10 @@ public class IntegrationConfig {
             "RM LIVE mode requires RM_API_BASE_URL, RM_SERVICE_USERNAME, and RM_SERVICE_PASSWORD";
     private static final String RM_FAKE_FORBIDDEN_IN_PROD =
             "RM integration FAKE mode is forbidden in the prod profile";
-    private static final String ECR_NOT_IMPLEMENTED =
-            "ECR integration enabled but connector is not implemented yet (phases 13–14)";
+    private static final String ECR_FAKE_FORBIDDEN_IN_PROD =
+            "ECR integration FAKE mode is forbidden in the prod profile";
+    private static final String ECR_LIVE_MISSING_CONFIG =
+            "ECR LIVE mode requires ECR_API_BASE_URL and ECR_INTERNAL_SECRET";
 
     @Bean
     @ConditionalOnMissingBean(RmHttpClient.class)
@@ -86,11 +89,38 @@ public class IntegrationConfig {
 
     @Bean
     @ConditionalOnMissingBean(EcrGateway.class)
-    public EcrGateway ecrGateway(IntegrationProperties properties) {
-        if (properties.ecr().enabled()) {
-            throw new IllegalStateException(ECR_NOT_IMPLEMENTED);
+    public EcrGateway ecrGateway(
+            IntegrationProperties properties,
+            Environment environment,
+            ObjectProvider<RestClient.Builder> restClientBuilderProvider,
+            ObjectProvider<ObjectMapper> objectMapperProvider) {
+        return switch (resolveEcrMode(properties, environment)) {
+            case DISABLED -> new DisabledEcrGateway();
+            case FAKE -> new FakeEcrGateway();
+            case LIVE -> {
+                validateEcrLiveConfig(properties.ecr());
+                RestClient.Builder builder = restClientBuilderProvider.getIfAvailable(RestClient::builder);
+                ObjectMapper mapper = objectMapperProvider.getIfAvailable(() -> JsonMapper.builder().build());
+                yield new EcrHttpClient(builder, properties.ecr(), mapper);
+            }
+        };
+    }
+
+    private static void validateEcrLiveConfig(IntegrationProperties.EcrProperties ecr) {
+        if (isBlank(ecr.baseUrl()) || isBlank(ecr.internalSecret())) {
+            throw new IllegalStateException(ECR_LIVE_MISSING_CONFIG);
         }
-        return new DisabledEcrGateway();
+        if (!ecr.isBaseUrlValidWhenPresent()) {
+            throw new IllegalStateException("ECR_API_BASE_URL must be a valid http(s) URL");
+        }
+    }
+
+    private static EcrConnectorMode resolveEcrMode(IntegrationProperties properties, Environment environment) {
+        EcrConnectorMode effective = properties.ecr().effectiveMode();
+        if (effective == EcrConnectorMode.FAKE && environment.acceptsProfiles(Profiles.of("prod"))) {
+            throw new IllegalStateException(ECR_FAKE_FORBIDDEN_IN_PROD);
+        }
+        return effective;
     }
 
     private static RmConnectorMode resolveRmMode(IntegrationProperties properties, Environment environment) {
