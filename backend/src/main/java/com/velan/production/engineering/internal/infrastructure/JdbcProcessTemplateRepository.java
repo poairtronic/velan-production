@@ -9,6 +9,7 @@ import com.velan.production.engineering.internal.domain.ProcessTemplateStep;
 import com.velan.production.engineering.internal.domain.ProcessTemplateStepViewRecord;
 import com.velan.production.engineering.internal.domain.ProcessTemplateSummaryRecord;
 import com.velan.production.engineering.internal.domain.TemplateNodeType;
+import com.velan.production.engineering.internal.domain.TemplateUsageItemRecord;
 import com.velan.production.shared.persistence.MasterDataQuerySupport;
 import com.velan.production.shared.persistence.PageQuery;
 import java.sql.Timestamp;
@@ -360,6 +361,104 @@ public class JdbcProcessTemplateRepository implements ProcessTemplateRepository 
         jdbcTemplate.batchUpdate(
                 "UPDATE process_template_steps SET position = ? WHERE id = ? AND template_id = ?",
                 batchArgs);
+    }
+
+    @Override
+    public PageQuery.PageResult<TemplateUsageItemRecord> findUsagePage(UUID templateId, PageQuery pageQuery) {
+        if (jdbcTemplate == null || templateId == null) {
+            return new PageQuery.PageResult<>(List.of(), pageQuery.page(), pageQuery.size(), 0L, 0);
+        }
+        String baseWhere =
+                "FROM sc_products sp "
+                        + "JOIN sc_headers sh ON sh.id = sp.sc_id "
+                        + "JOIN products pr ON pr.id = sp.product_id "
+                        + "WHERE EXISTS ("
+                        + "    SELECT 1 FROM sc_product_template_steps s "
+                        + "    WHERE s.sc_product_id = sp.id AND s.source_template_id = ?"
+                        + ")";
+        Long totalObj = jdbcTemplate.queryForObject("SELECT COUNT(*) " + baseWhere, Long.class, templateId);
+        long total = totalObj == null ? 0L : totalObj;
+
+        List<TemplateUsageItemRecord> items = jdbcTemplate.query(
+                "SELECT sp.sc_id, sh.sc_number, sh.status AS sc_status, sp.id AS sc_product_id, "
+                        + "sp.product_id, pr.name AS product_name, sp.quantity "
+                        + baseWhere
+                        + " ORDER BY sh.sc_number ASC, pr.name ASC LIMIT ? OFFSET ?",
+                (rs, rowNum) -> new TemplateUsageItemRecord(
+                        MasterDataQuerySupport.readUuid(rs, "sc_id"),
+                        rs.getString("sc_number"),
+                        rs.getString("sc_status"),
+                        MasterDataQuerySupport.readUuid(rs, "sc_product_id"),
+                        MasterDataQuerySupport.readUuid(rs, "product_id"),
+                        rs.getString("product_name"),
+                        rs.getInt("quantity")),
+                templateId,
+                pageQuery.size(),
+                (long) pageQuery.page() * pageQuery.size());
+
+        int totalPages = total == 0 ? 0 : (int) Math.ceil((double) total / pageQuery.size());
+        return new PageQuery.PageResult<>(items, pageQuery.page(), pageQuery.size(), total, totalPages);
+    }
+
+    @Override
+    public Map<String, Long> findUsageCountsByScStatus(UUID templateId) {
+        if (jdbcTemplate == null || templateId == null) {
+            return Map.of();
+        }
+        Map<String, Long> counts = new java.util.LinkedHashMap<>();
+        jdbcTemplate.query(
+                "SELECT sh.status AS sc_status, COUNT(DISTINCT sp.id) AS cnt "
+                        + "FROM sc_products sp "
+                        + "JOIN sc_headers sh ON sh.id = sp.sc_id "
+                        + "WHERE EXISTS ("
+                        + "    SELECT 1 FROM sc_product_template_steps s "
+                        + "    WHERE s.sc_product_id = sp.id AND s.source_template_id = ?"
+                        + ") "
+                        + "GROUP BY sh.status "
+                        + "ORDER BY sh.status ASC",
+                rs -> {
+                    counts.put(rs.getString("sc_status"), rs.getLong("cnt"));
+                },
+                templateId);
+        return counts;
+    }
+
+    @Override
+    public List<ProcessTemplateSummaryRecord> findSelectableTemplates() {
+        if (jdbcTemplate == null) {
+            return List.of();
+        }
+        return jdbcTemplate.query(
+                "SELECT " + SELECT_COLUMNS + " FROM " + FROM_CLAUSE
+                        + " WHERE pt.status = 'ACTIVE' "
+                        + "   AND COALESCE(pts_agg.step_count, 0) >= 1 "
+                        + "   AND COALESCE(pts_agg.has_inactive_op, FALSE) = FALSE "
+                        + " ORDER BY pt.name ASC",
+                SUMMARY_MAPPER);
+    }
+
+    @Override
+    public Map<UUID, List<ProcessTemplateStepViewRecord>> findStepsByTemplateIds(Set<UUID> templateIds) {
+        if (jdbcTemplate == null || templateIds == null || templateIds.isEmpty()) {
+            return Map.of();
+        }
+        String placeholders = String.join(",", templateIds.stream().map(id -> "?").toList());
+        List<ProcessTemplateStepViewRecord> rows = jdbcTemplate.query(
+                "SELECT pts.id, pts.template_id, pts.position, pts.node_type, pts.operation_id, "
+                        + "o.code AS operation_code, o.name AS operation_name, o.kind AS operation_kind, "
+                        + "o.section_id, s.name AS section_name, o.active AS operation_active "
+                        + "FROM process_template_steps pts "
+                        + "JOIN operations o ON o.id = pts.operation_id "
+                        + "LEFT JOIN sections s ON s.id = o.section_id "
+                        + "WHERE pts.template_id IN (" + placeholders + ") "
+                        + "ORDER BY pts.template_id, pts.position ASC",
+                STEP_MAPPER,
+                templateIds.toArray());
+        Map<UUID, List<ProcessTemplateStepViewRecord>> map = new HashMap<>();
+        for (ProcessTemplateStepViewRecord row : rows) {
+            map.computeIfAbsent(row.templateId(), k -> new ArrayList<>()).add(row);
+        }
+        return map;
     }
 
     private static String resolveOrderBy(String sort) {

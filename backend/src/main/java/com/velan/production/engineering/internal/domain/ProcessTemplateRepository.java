@@ -42,4 +42,12 @@ public interface ProcessTemplateRepository {
     boolean deleteStepAndCompact(UUID templateId, UUID stepId);
 
     void reorderSteps(UUID templateId, List<UUID> orderedStepIds);
+
+    PageQuery.PageResult<TemplateUsageItemRecord> findUsagePage(UUID templateId, PageQuery pageQuery);
+
+    Map<String, Long> findUsageCountsByScStatus(UUID templateId);
+
+    List<ProcessTemplateSummaryRecord> findSelectableTemplates();
+
+    Map<UUID, List<ProcessTemplateStepViewRecord>> findStepsByTemplateIds(Set<UUID> templateIds);
 }

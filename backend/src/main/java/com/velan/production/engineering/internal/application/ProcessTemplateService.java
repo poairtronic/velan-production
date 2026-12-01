@@ -1,5 +1,6 @@
 package com.velan.production.engineering.internal.application;
 
+import com.velan.production.engineering.api.ProcessTemplateCloneRequest;
 import com.velan.production.engineering.api.ProcessTemplateCreateRequest;
 import com.velan.production.engineering.api.ProcessTemplateDetailResponse;
 import com.velan.production.engineering.api.ProcessTemplateResponse;
@@ -10,6 +11,10 @@ import com.velan.production.engineering.api.ProcessTemplateStepsReorderRequest;
 import com.velan.production.engineering.api.ProcessTemplateStepsReplaceRequest;
 import com.velan.production.engineering.api.ProcessTemplateUpdateRequest;
 import com.velan.production.engineering.api.ProcessTemplateVersionRequest;
+import com.velan.production.engineering.api.ProductTemplateSnapshotService;
+import com.velan.production.engineering.api.TemplateSelectionService;
+import com.velan.production.engineering.api.TemplateStartabilityResponse;
+import com.velan.production.engineering.api.TemplateUsageResponse;
 import com.velan.production.engineering.internal.domain.OperationValidationInfo;
 import com.velan.production.engineering.internal.domain.ProcessTemplate;
 import com.velan.production.engineering.internal.domain.ProcessTemplateRepository;
@@ -17,6 +22,7 @@ import com.velan.production.engineering.internal.domain.ProcessTemplateStatus;
 import com.velan.production.engineering.internal.domain.ProcessTemplateStep;
 import com.velan.production.engineering.internal.domain.ProcessTemplateStepViewRecord;
 import com.velan.production.engineering.internal.domain.ProcessTemplateSummaryRecord;
+import com.velan.production.engineering.internal.domain.TemplateUsageItemRecord;
 import com.velan.production.shared.audit.AuditService;
 import com.velan.production.shared.audit.MasterDataAuditSupport;
 import com.velan.production.shared.error.MasterDataErrors;
@@ -38,7 +44,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
-public class ProcessTemplateService {
+public class ProcessTemplateService implements TemplateSelectionService, ProductTemplateSnapshotService {
 
     private static final String ENTITY_TYPE = "PROCESS_TEMPLATE";
     private static final Set<String> ALLOWED_SORT_FIELDS =
@@ -217,6 +223,188 @@ public class ProcessTemplateService {
                 null);
 
         return toDetailResponse(requireSummary(id), steps);
+    }
+
+    @Transactional
+    public ProcessTemplateDetailResponse reactivate(UUID id, ProcessTemplateVersionRequest request) {
+        ProcessTemplateSummaryRecord currentSummary = requireSummary(id);
+        ProcessTemplate current = currentSummary.toDomain();
+        assertMatchingVersion(id, current.version(), request.version());
+
+        List<ProcessTemplateStepViewRecord> steps = repository.findStepsByTemplateId(id);
+        Set<UUID> opIds = steps.stream().map(ProcessTemplateStepViewRecord::operationId)
+                .collect(HashSet::new, Set::add, Set::addAll);
+        Map<UUID, OperationValidationInfo> opInfos = repository.findOperationValidationInfos(opIds);
+        boolean allValid = steps.stream().allMatch(s -> {
+            OperationValidationInfo info = opInfos.get(s.operationId());
+            return info != null && info.active() && info.effectiveParameterCount() > 0;
+        });
+
+        Instant now = utcClock.instant();
+        ProcessTemplate reactivated = current.reactivate(steps.size(), allValid, now);
+        if (!repository.updateTemplateWithVersion(reactivated, current.version())) {
+            throw MasterDataErrors.staleVersion("ProcessTemplate", id);
+        }
+
+        MasterDataAuditSupport.recordStatusChange(
+                auditService,
+                ENTITY_TYPE,
+                id,
+                auditState(current, steps),
+                auditState(reactivated, steps),
+                null);
+
+        return toDetailResponse(requireSummary(id), steps);
+    }
+
+    @Transactional
+    public ProcessTemplateDetailResponse cloneTemplate(UUID sourceId, ProcessTemplateCloneRequest request) {
+        ProcessTemplateSummaryRecord sourceSummary = requireSummary(sourceId);
+        ProcessTemplate source = sourceSummary.toDomain();
+
+        String newName = request.name().trim();
+        if (repository.existsByNameIgnoreCase(newName, null)) {
+            throw MasterDataErrors.duplicateName("ProcessTemplate", newName);
+        }
+        String newCode = (request.code() != null && !request.code().isBlank())
+                ? request.code().trim()
+                : generateUniqueCloneCode(source.code());
+        if (repository.existsByCodeIgnoreCase(newCode, null)) {
+            throw MasterDataErrors.duplicateCode("ProcessTemplate", newCode);
+        }
+
+        List<ProcessTemplateStepViewRecord> sourceSteps = repository.findStepsByTemplateId(sourceId);
+        Instant now = utcClock.instant();
+        UUID cloneId = UUID.randomUUID();
+        ProcessTemplate cloned = source.cloneAsDraft(cloneId, newCode, newName, request.description(), now);
+        List<ProcessTemplateStep> clonedSteps = new ArrayList<>(sourceSteps.size());
+        for (ProcessTemplateStepViewRecord s : sourceSteps) {
+            clonedSteps.add(ProcessTemplateStep.ofOperation(
+                    UUID.randomUUID(), cloneId, s.position(), s.operationId()));
+        }
+
+        try {
+            repository.insertTemplate(cloned);
+        } catch (DuplicateKeyException ex) {
+            throw resolveDuplicateConflict(ex, newCode, newName);
+        }
+        if (!clonedSteps.isEmpty()) {
+            repository.replaceAllSteps(cloneId, clonedSteps);
+        }
+
+        List<ProcessTemplateStepViewRecord> savedSteps = repository.findStepsByTemplateId(cloneId);
+        Map<String, Object> auditPayload = new LinkedHashMap<>(auditState(cloned, savedSteps));
+        auditPayload.put("clonedFromTemplateId", sourceId.toString());
+        MasterDataAuditSupport.recordCreate(auditService, ENTITY_TYPE, cloneId, auditPayload);
+
+        return toDetailResponse(requireSummary(cloneId), savedSteps);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public TemplateStartabilityResponse checkStartability(UUID templateId) {
+        ProcessTemplateSummaryRecord summary = requireSummary(templateId);
+        List<ProcessTemplateStepViewRecord> steps = repository.findStepsByTemplateId(templateId);
+
+        List<String> reasons = new ArrayList<>();
+        if (summary.status() != ProcessTemplateStatus.ACTIVE) {
+            reasons.add("Template status is " + summary.status() + "; only ACTIVE templates can start a Size Card");
+        }
+        if (steps.isEmpty()) {
+            reasons.add("Template has zero steps");
+        }
+        List<String> inactiveOps = steps.stream()
+                .filter(s -> !s.operationActive())
+                .map(ProcessTemplateStepViewRecord::operationCode)
+                .distinct()
+                .toList();
+        if (!inactiveOps.isEmpty()) {
+            reasons.add("Template references inactive operations: " + String.join(", ", inactiveOps));
+        }
+
+        return new TemplateStartabilityResponse(
+                summary.id(),
+                summary.status(),
+                reasons.isEmpty(),
+                summary.needsAttention(),
+                steps.size(),
+                reasons);
+    }
+
+    @Transactional(readOnly = true)
+    public TemplateUsageResponse getUsage(UUID templateId, Integer page, Integer size) {
+        ProcessTemplateSummaryRecord summary = requireSummary(templateId);
+        PageQuery pq = MasterDataQuerySupport.buildPageQuery(page, size, null, Set.of("scNumber"));
+        PageQuery.PageResult<TemplateUsageItemRecord> usagePage = repository.findUsagePage(templateId, pq);
+        Map<String, Long> countsByStatus = repository.findUsageCountsByScStatus(templateId);
+
+        PageQuery.PageResult<TemplateUsageResponse.Item> mappedPage = new PageQuery.PageResult<>(
+                usagePage.items().stream().map(u -> new TemplateUsageResponse.Item(
+                        u.scId(), u.scNumber(), u.scStatus(), u.scProductId(),
+                        u.productId(), u.productName(), u.quantity())).toList(),
+                usagePage.page(),
+                usagePage.size(),
+                usagePage.totalElements(),
+                usagePage.totalPages());
+
+        return new TemplateUsageResponse(templateId, summary.usageCount(), countsByStatus, mappedPage);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<SelectableTemplateSummary> listSelectableTemplates() {
+        List<ProcessTemplateSummaryRecord> templates = repository.findSelectableTemplates();
+        if (templates.isEmpty()) {
+            return List.of();
+        }
+        Set<UUID> ids = templates.stream().map(ProcessTemplateSummaryRecord::id)
+                .collect(HashSet::new, Set::add, Set::addAll);
+        Map<UUID, List<ProcessTemplateStepViewRecord>> stepsByTpl = repository.findStepsByTemplateIds(ids);
+
+        List<SelectableTemplateSummary> result = new ArrayList<>(templates.size());
+        for (ProcessTemplateSummaryRecord t : templates) {
+            List<ProcessTemplateStepResponse> stepResponses = stepsByTpl.getOrDefault(t.id(), List.of())
+                    .stream()
+                    .map(ProcessTemplateService::toStepResponse)
+                    .toList();
+            result.add(new SelectableTemplateSummary(
+                    t.id(), t.code(), t.name(), t.description(), t.stepCount(), stepResponses));
+        }
+        return result;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<FrozenTemplateStep> getStepsToFreezeForProduct(UUID templateId) {
+        TemplateStartabilityResponse startability = checkStartability(templateId);
+        if (!startability.startable()) {
+            throw MasterDataErrors.businessRule(
+                    "Template cannot be used for product/Size Card start: "
+                            + String.join("; ", startability.reasons()));
+        }
+        List<ProcessTemplateStepViewRecord> steps = repository.findStepsByTemplateId(templateId);
+        return steps.stream()
+                .map(s -> new FrozenTemplateStep(
+                        templateId,
+                        s.id(),
+                        s.position(),
+                        s.operationId(),
+                        s.operationCode(),
+                        s.operationName(),
+                        s.operationKind()))
+                .toList();
+    }
+
+    private String generateUniqueCloneCode(String sourceCode) {
+        String prefix = sourceCode.length() > 48 ? sourceCode.substring(0, 48) : sourceCode;
+        for (int i = 0; i < 5; i++) {
+            String suffix = "-COPY-" + UUID.randomUUID().toString().substring(0, 6).toUpperCase();
+            String candidate = prefix + suffix;
+            if (!repository.existsByCodeIgnoreCase(candidate, null)) {
+                return candidate;
+            }
+        }
+        return "TPL-" + UUID.randomUUID().toString().substring(0, 12).toUpperCase();
     }
 
     @Transactional

@@ -214,9 +214,15 @@ public class OperationService {
         }
         Instant now = Instant.now(utcClock);
         OperationRecord updated = repository.updateActive(id, active, now);
+        List<OperationTemplateUsageResponse> flaggedActiveTemplates = active
+                ? List.of()
+                : repository.findUsedByTemplates(id).stream()
+                        .filter(t -> t.active())
+                        .map(t -> new OperationTemplateUsageResponse(t.id(), t.code(), t.name(), t.active()))
+                        .toList();
         MasterDataAuditSupport.recordStatusChange(
                 auditService, ENTITY_TYPE, id, auditState(existing), auditState(updated), reason);
-        return toResponse(updated);
+        return toResponse(updated, flaggedActiveTemplates);
     }
 
     private void requireActiveSection(UUID sectionId) {
@@ -270,6 +276,11 @@ public class OperationService {
     }
 
     private static OperationResponse toResponse(OperationRecord record) {
+        return toResponse(record, List.of());
+    }
+
+    private static OperationResponse toResponse(
+            OperationRecord record, List<OperationTemplateUsageResponse> flaggedActiveTemplates) {
         return new OperationResponse(
                 record.id(),
                 record.code(),
@@ -284,6 +295,7 @@ public class OperationService {
                 record.effectiveParameterCount(),
                 record.machineCount(),
                 record.createdAt(),
-                record.updatedAt());
+                record.updatedAt(),
+                flaggedActiveTemplates);
     }
 }

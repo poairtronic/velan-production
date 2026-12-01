@@ -182,6 +182,26 @@ class ProcessTemplatesSecurityTests {
                 .content("{\"version\":1}"))
                 .andExpect(status().isOk());
 
+        mockMvc.perform(post("/api/v1/process-templates/" + id + "/reactivate")
+                .header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"version\":2}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/v1/process-templates/" + id + "/clone")
+                .header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"T1 Clone\"}"))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(get("/api/v1/process-templates/" + id + "/startability")
+                .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/v1/process-templates/" + id + "/usage")
+                .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk());
+
         mockMvc.perform(delete("/api/v1/process-templates/" + id)
                 .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isMethodNotAllowed());
@@ -191,6 +211,10 @@ class ProcessTemplatesSecurityTests {
         when(templateService.list(any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(new PageQuery.PageResult<>(List.of(), 0, 20, 0L, 0));
         when(templateService.getById(id)).thenReturn(detail(id));
+        when(templateService.checkStartability(id)).thenReturn(
+                new TemplateStartabilityResponse(id, ProcessTemplateStatus.ACTIVE, true, false, 1L, List.of()));
+        when(templateService.getUsage(any(), any(), any())).thenReturn(
+                new TemplateUsageResponse(id, 0L, Map.of(), new PageQuery.PageResult<>(List.of(), 0, 20, 0L, 0)));
     }
 
     private void stubWrites(UUID id) {
@@ -199,6 +223,8 @@ class ProcessTemplatesSecurityTests {
         when(templateService.update(any(), any())).thenReturn(detail);
         when(templateService.activate(any(), any())).thenReturn(detail);
         when(templateService.deactivate(any(), any())).thenReturn(detail);
+        when(templateService.reactivate(any(), any())).thenReturn(detail);
+        when(templateService.cloneTemplate(any(), any())).thenReturn(detail);
         when(templateService.addStep(any(), any())).thenReturn(detail);
         when(templateService.replaceSteps(any(), any())).thenReturn(detail);
         when(templateService.reorderSteps(any(), any())).thenReturn(detail);

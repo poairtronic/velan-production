@@ -7,12 +7,13 @@
 - Built `TemplateApplyRepository`, `JdbcTemplateApplyRepository`, `TemplateApplyService`, `ProcessTemplateApplyController` (`/apply-preview`, `/apply`, `/apply-reports`, `/apply-reports/{reportId}`), `TemplateApplyServiceTests`, `ProcessTemplateApplySecurityTests`, and `TemplateApplyIntegrationTests`.
 - Later phases (`16`–`24`) must respect: `sc_product_template_steps.source_template_id` & `source_template_step_id`, `DESIGN`/`RM` tracking nodes excluded from template-step matching, the locked-prefix rule (`maxStartedStepOrder`), and `template_apply_reports` for PM follow-up on `SKIPPED`/`FAILED` products.
 
-## Phase 15.5 (Lifecycle, Inactive-Op Handling, Clone, Usage Views & Interfaces)
-- Update Phase 12 `OperationService.deactivate` to report affected `ACTIVE` templates in its response.
-- Expose `TemplateSelectionService` and `ProductTemplateSnapshotService` (or equivalent) for Phase 16+ consumption.
+## Phase 15.5 (Completed)
+- Updated `OperationService.updateStatus` / `OperationResponse` to report `flaggedActiveTemplates` on deactivation (preserving Phase 12 behavior).
+- Added `/reactivate`, `/clone`, `/startability`, and `/usage` endpoints on `ProcessTemplateController`.
+- Exposed `TemplateSelectionService` and `ProductTemplateSnapshotService` in `com.velan.production.engineering.api` for Phases 16–24.
 
 ## Phase 15.6 (Hardening & Gate)
-- Run DB-backed `MigrationTests`, `V023MigrationTests`, `EnumToDatabaseTests`, `PermissionCatalogTests`, volume check, failure drills, and full `./mvnw -B verify` with Neon test DB configured.
+- Run review pass, volume check, failure drills, Flyway validation, and full `./mvnw -B verify` suite; write `15.6-phase-15-gate-report.md` and update `MASTER_PHASE_LIST.md`.
 
 ## Later Phases (16–24)
-- **Phase 16:** Designer selects a template per `sc_product` (`FLOW_SELECT`), copies `process_template_steps` into `sc_product_template_steps` (setting `source_template_id` and `source_template_step_id`), and automatically adds `DESIGN` and `RM` tracking nodes (`sc_product_node_statuses`).
+- **Phase 16:** Call `TemplateSelectionService.listSelectableTemplates()` for Designer selection (`FLOW_SELECT`), `TemplateSelectionService.checkStartability(templateId)` before Size Card start, and `ProductTemplateSnapshotService.getStepsToFreezeForProduct(templateId)` to populate `sc_product_template_steps` (`source_template_id`, `source_template_step_id`) alongside automatic `DESIGN` and `RM` tracking nodes (`sc_product_node_statuses`).

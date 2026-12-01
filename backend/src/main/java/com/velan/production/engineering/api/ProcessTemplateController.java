@@ -87,6 +87,42 @@ public class ProcessTemplateController {
         return service.deactivate(id, request);
     }
 
+    @Operation(summary = "Reactivate an INACTIVE process template (Admin only; requires >= 1 active operation step)")
+    @PostMapping("/{id}/reactivate")
+    @PreAuthorize("@permissions.has('TEMPLATE_DEACTIVATE')")
+    public ProcessTemplateDetailResponse reactivate(
+            @PathVariable UUID id,
+            @Valid @RequestBody ProcessTemplateVersionRequest request) {
+        return service.reactivate(id, request);
+    }
+
+    @Operation(summary = "Clone an existing process template into a new DRAFT template")
+    @PostMapping("/{id}/clone")
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("@permissions.has('TEMPLATE_MANAGE')")
+    public ProcessTemplateDetailResponse cloneTemplate(
+            @PathVariable UUID id,
+            @Valid @RequestBody ProcessTemplateCloneRequest request) {
+        return service.cloneTemplate(id, request);
+    }
+
+    @Operation(summary = "Check whether a template can start a new Size Card and return blocking reasons if not")
+    @GetMapping("/{id}/startability")
+    @PreAuthorize("@permissions.has('TEMPLATE_VIEW')")
+    public TemplateStartabilityResponse checkStartability(@PathVariable UUID id) {
+        return service.checkStartability(id);
+    }
+
+    @Operation(summary = "Get paged Size Card products using this template and counts by Size Card status")
+    @GetMapping("/{id}/usage")
+    @PreAuthorize("@permissions.has('TEMPLATE_VIEW')")
+    public TemplateUsageResponse getUsage(
+            @PathVariable UUID id,
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer size) {
+        return service.getUsage(id, page, size);
+    }
+
     @Operation(summary = "Add a step at a given 1-based position (or at the end)")
     @PostMapping("/{id}/steps")
     @ResponseStatus(HttpStatus.CREATED)
