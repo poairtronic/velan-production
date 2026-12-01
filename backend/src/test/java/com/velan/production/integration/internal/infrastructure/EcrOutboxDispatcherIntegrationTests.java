@@ -14,7 +14,7 @@ import com.velan.production.integration.internal.domain.OutboxEventType;
 import com.velan.production.shared.audit.AuditEvent;
 import com.velan.production.shared.audit.AuditProperties;
 import com.velan.production.shared.audit.AuditService;
-import com.velan.production.shared.error.ValidationException;
+import com.velan.production.shared.error.BusinessRuleException;
 import com.velan.production.shared.persistence.DatabaseTestSupport;
 import java.sql.Timestamp;
 import java.time.Clock;
@@ -97,7 +97,7 @@ class EcrOutboxDispatcherIntegrationTests {
 
             IntegrationProperties fakeModeProps = props(EcrConnectorMode.FAKE, 20);
             EcrOutboxDispatcher dispatcher = new EcrOutboxDispatcher(
-                    store, spyGateway, new EcrDispatchConfigAdapter(fakeModeProps), MAPPER, txManager, publisher, providerOf(mutableClock));
+                    store, spyGateway, new EcrDispatchConfigAdapter(fakeModeProps), MAPPER, providerOf(txManager), publisher, providerOf(mutableClock));
 
             AuditService auditService = new AuditService(
                     null, new AuditProperties(null), MAPPER, providerOf(mutableClock)) {
@@ -196,7 +196,7 @@ class EcrOutboxDispatcherIntegrationTests {
             // 5. DISABLED mode leaves rows PENDING and makes no call
             UUID disabledId = enqueuePayload(tx, outboxService, samplePayload(UUID.randomUUID(), "SC-DIS"));
             EcrOutboxDispatcher disabledDispatcher = new EcrOutboxDispatcher(
-                    store, spyGateway, new EcrDispatchConfigAdapter(props(EcrConnectorMode.DISABLED, 20)), MAPPER, txManager, publisher, providerOf(mutableClock));
+                    store, spyGateway, new EcrDispatchConfigAdapter(props(EcrConnectorMode.DISABLED, 20)), MAPPER, providerOf(txManager), publisher, providerOf(mutableClock));
             int callsBefore = callOrder.size();
             assertEquals(0, disabledDispatcher.runOnce());
             assertEquals(callsBefore, callOrder.size());
@@ -204,7 +204,7 @@ class EcrOutboxDispatcherIntegrationTests {
 
             // 6. Redrive resets attempts to 0 and writes audit row; AMBIGUOUS_TIMEOUT requires confirmation
             UUID adminId = UUID.randomUUID();
-            assertThrows(ValidationException.class,
+            assertThrows(BusinessRuleException.class,
                     () -> adminService.redrive(ambigId, adminId, "ADMIN", false));
             OutboxEvent redriven = adminService.redrive(ambigId, adminId, "ADMIN", true);
             assertEquals(OutboxEventStatus.PENDING, redriven.status());
@@ -215,7 +215,7 @@ class EcrOutboxDispatcherIntegrationTests {
             assertEquals(1, auditCount);
 
             // 7. Manual resolve requires reportNumber, publishes EcrReportDelivered
-            assertThrows(ValidationException.class,
+            assertThrows(BusinessRuleException.class,
                     () -> adminService.manualResolve(fatalId, adminId, "ADMIN", " ", null));
             int deliveredBefore = deliveredEvents.size();
             OutboxEvent resolved = adminService.manualResolve(
@@ -264,9 +264,9 @@ class EcrOutboxDispatcherIntegrationTests {
 
             IntegrationProperties fakeProps = props(EcrConnectorMode.FAKE, 3);
             EcrOutboxDispatcher d1 = new EcrOutboxDispatcher(
-                    store, slowGateway, new EcrDispatchConfigAdapter(fakeProps), MAPPER, txManager, evt -> {}, providerOf(Clock.systemUTC()));
+                    store, slowGateway, new EcrDispatchConfigAdapter(fakeProps), MAPPER, providerOf(txManager), evt -> {}, providerOf(Clock.systemUTC()));
             EcrOutboxDispatcher d2 = new EcrOutboxDispatcher(
-                    store, slowGateway, new EcrDispatchConfigAdapter(fakeProps), MAPPER, txManager, evt -> {}, providerOf(Clock.systemUTC()));
+                    store, slowGateway, new EcrDispatchConfigAdapter(fakeProps), MAPPER, providerOf(txManager), evt -> {}, providerOf(Clock.systemUTC()));
 
             CountDownLatch startLatch = new CountDownLatch(1);
             try (ExecutorService pool = Executors.newFixedThreadPool(2)) {

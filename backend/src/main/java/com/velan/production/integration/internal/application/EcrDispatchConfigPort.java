@@ -13,6 +13,8 @@ public interface EcrDispatchConfigPort {
 
     EcrConnectorMode effectiveMode();
 
+    Duration pollInterval();
+
     Duration staleInFlightAfter();
 
     int batchSize();

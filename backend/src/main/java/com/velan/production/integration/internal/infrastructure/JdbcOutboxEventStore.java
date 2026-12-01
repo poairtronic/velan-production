@@ -180,6 +180,65 @@ class JdbcOutboxEventStore implements OutboxEventStore, EcrOutboxStore {
     }
 
     @Override
+    public boolean existsByEcrReportNumberAndIdNot(String reportNumber, UUID excludeId) {
+        Objects.requireNonNull(reportNumber, "reportNumber must not be null");
+        Objects.requireNonNull(excludeId, "excludeId must not be null");
+        JdbcTemplate jdbc = requireJdbc();
+        Boolean exists = jdbc.queryForObject("""
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM outbox_events
+                    WHERE event_type = ?
+                      AND ecr_report_number = ?
+                      AND id <> ?
+                )
+                """,
+                Boolean.class,
+                ECR_EVENT_TYPE,
+                reportNumber.trim(),
+                excludeId);
+        return Boolean.TRUE.equals(exists);
+    }
+
+    @Override
+    public StatusMetrics getStatusMetrics() {
+        JdbcTemplate jdbc = requireJdbc();
+        Map<OutboxEventStatus, Long> counts = new EnumMap<>(OutboxEventStatus.class);
+        for (OutboxEventStatus s : OutboxEventStatus.values()) {
+            counts.put(s, 0L);
+        }
+        final Instant[] oldestPending = {null};
+        final Instant[] lastPublished = {null};
+        jdbc.query("""
+                SELECT status,
+                       COUNT(*) AS cnt,
+                       MIN(created_at) AS min_created_at,
+                       MAX(sent_at) AS max_sent_at
+                FROM outbox_events
+                WHERE event_type = ?
+                GROUP BY status
+                """,
+                rs -> {
+                    OutboxEventStatus s = OutboxEventStatus.valueOf(rs.getString("status"));
+                    counts.put(s, rs.getLong("cnt"));
+                    if (s == OutboxEventStatus.PENDING || s == OutboxEventStatus.RETRY_SCHEDULED) {
+                        Instant minCreated = toInstant(rs.getTimestamp("min_created_at"));
+                        if (minCreated != null && (oldestPending[0] == null || minCreated.isBefore(oldestPending[0]))) {
+                            oldestPending[0] = minCreated;
+                        }
+                    }
+                    if (s == OutboxEventStatus.PUBLISHED) {
+                        Instant maxSent = toInstant(rs.getTimestamp("max_sent_at"));
+                        if (maxSent != null && (lastPublished[0] == null || maxSent.isAfter(lastPublished[0]))) {
+                            lastPublished[0] = maxSent;
+                        }
+                    }
+                },
+                ECR_EVENT_TYPE);
+        return new StatusMetrics(Map.copyOf(counts), oldestPending[0], lastPublished[0]);
+    }
+
+    @Override
     public Map<OutboxEventStatus, Long> summarizeByStatus() {
         JdbcTemplate jdbc = requireJdbc();
         Map<OutboxEventStatus, Long> counts = new EnumMap<>(OutboxEventStatus.class);
@@ -228,6 +287,60 @@ class JdbcOutboxEventStore implements OutboxEventStore, EcrOutboxStore {
         List<OutboxEvent> items = jdbc.query(
                 "SELECT " + BASE_COLUMNS + " FROM outbox_events " + where
                         + " ORDER BY created_at DESC LIMIT ? OFFSET ?",
+                ROW_MAPPER,
+                pageParams.toArray());
+        return new PageQuery.PageResult<>(List.copyOf(items), page, size, total, totalPages);
+    }
+
+    @Override
+    public PageQuery.PageResult<OutboxEvent> findPageFiltered(
+            OutboxEventStatus status,
+            String aggregateId,
+            Instant from,
+            Instant to,
+            String reportNumberSearch,
+            int page,
+            int size) {
+        JdbcTemplate jdbc = requireJdbc();
+        StringBuilder where = new StringBuilder("WHERE event_type = ?");
+        List<Object> params = new ArrayList<>();
+        params.add(ECR_EVENT_TYPE);
+        if (status != null) {
+            where.append(" AND status = ?");
+            params.add(status.name());
+        }
+        if (aggregateId != null && !aggregateId.isBlank()) {
+            where.append(" AND aggregate_id = ?");
+            params.add(aggregateId.trim());
+        }
+        if (from != null) {
+            where.append(" AND created_at >= ?");
+            params.add(Timestamp.from(from));
+        }
+        if (to != null) {
+            where.append(" AND created_at <= ?");
+            params.add(Timestamp.from(to));
+        }
+        if (reportNumberSearch != null && !reportNumberSearch.isBlank()) {
+            where.append(" AND ecr_report_number ILIKE ?");
+            params.add("%" + reportNumberSearch.trim() + "%");
+        }
+
+        Long totalObj = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM outbox_events " + where,
+                Long.class,
+                params.toArray());
+        long total = totalObj == null ? 0L : totalObj;
+        int totalPages = size <= 0 ? 0 : (int) ((total + size - 1) / size);
+
+        List<Object> pageParams = new ArrayList<>(params);
+        pageParams.add(size);
+        pageParams.add((long) page * size);
+        List<OutboxEvent> items = jdbc.query("""
+                SELECT id, aggregate_type, aggregate_id, event_type, '{}'::text AS payload_text,
+                       status, attempts, next_retry_at, created_at, sent_at, sc_id,
+                       last_error, last_http_status, attempt_started_at, ecr_report_number, ecr_report_id
+                FROM outbox_events""" + " " + where + " ORDER BY created_at DESC LIMIT ? OFFSET ?",
                 ROW_MAPPER,
                 pageParams.toArray());
         return new PageQuery.PageResult<>(List.copyOf(items), page, size, total, totalPages);

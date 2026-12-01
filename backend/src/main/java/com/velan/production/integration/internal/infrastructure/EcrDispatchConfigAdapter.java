@@ -23,6 +23,11 @@ class EcrDispatchConfigAdapter implements EcrDispatchConfigPort {
     }
 
     @Override
+    public Duration pollInterval() {
+        return properties.ecr().pollInterval();
+    }
+
+    @Override
     public Duration staleInFlightAfter() {
         return properties.ecr().staleInFlightAfter();
     }

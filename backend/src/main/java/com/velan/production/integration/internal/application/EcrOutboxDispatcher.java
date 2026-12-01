@@ -47,15 +47,17 @@ public class EcrOutboxDispatcher {
             EcrGateway ecrGateway,
             EcrDispatchConfigPort configPort,
             ObjectMapper objectMapper,
-            PlatformTransactionManager transactionManager,
+            ObjectProvider<PlatformTransactionManager> transactionManagerProvider,
             ApplicationEventPublisher eventPublisher,
             ObjectProvider<Clock> clockProvider) {
         this.store = Objects.requireNonNull(store, "store must not be null");
         this.ecrGateway = Objects.requireNonNull(ecrGateway, "ecrGateway must not be null");
         this.configPort = Objects.requireNonNull(configPort, "configPort must not be null");
         this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper must not be null");
-        this.txTemplate = new TransactionTemplate(
-                Objects.requireNonNull(transactionManager, "transactionManager must not be null"));
+        PlatformTransactionManager txManager = transactionManagerProvider != null
+                ? transactionManagerProvider.getIfAvailable()
+                : null;
+        this.txTemplate = txManager != null ? new TransactionTemplate(txManager) : null;
         this.eventPublisher = Objects.requireNonNull(eventPublisher, "eventPublisher must not be null");
         this.clock = clockProvider.getIfAvailable(Clock::systemUTC);
     }
@@ -69,6 +71,9 @@ public class EcrOutboxDispatcher {
     public int runOnce() {
         if (configPort.effectiveMode() == EcrConnectorMode.DISABLED) {
             return 0;
+        }
+        if (txTemplate == null) {
+            throw new IllegalStateException("PlatformTransactionManager is not available");
         }
 
         Instant now = Instant.now(clock);

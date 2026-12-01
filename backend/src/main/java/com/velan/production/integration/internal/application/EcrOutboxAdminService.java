@@ -7,14 +7,16 @@ import com.velan.production.integration.internal.domain.OutboxEventStatus;
 import com.velan.production.shared.audit.AuditAction;
 import com.velan.production.shared.audit.AuditEvent;
 import com.velan.production.shared.audit.AuditService;
+import com.velan.production.shared.error.BusinessRuleException;
+import com.velan.production.shared.error.ConflictException;
 import com.velan.production.shared.error.NotFoundException;
-import com.velan.production.shared.error.ValidationException;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -27,6 +29,9 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  */
 @Service
 public class EcrOutboxAdminService {
+
+    public static final Pattern REPORT_NUMBER_PATTERN = Pattern.compile("^AGIPL-\\d{4}-ERR-\\d{5,}$");
+    public static final int MIN_REASON_LENGTH = 10;
 
     private final EcrOutboxStore store;
     private final AuditService auditService;
@@ -46,23 +51,36 @@ public class EcrOutboxAdminService {
 
     @Transactional
     public OutboxEvent redrive(UUID id, UUID actorId, String actorRole, boolean ambiguousConfirmed) {
+        return redrive(id, actorId, actorRole, ambiguousConfirmed, "Manual ECR outbox redrive");
+    }
+
+    @Transactional
+    public OutboxEvent redrive(
+            UUID id,
+            UUID actorId,
+            String actorRole,
+            boolean ambiguousConfirmed,
+            String reason) {
         Objects.requireNonNull(id, "id must not be null");
+        String normalizedReason = validateReason(reason);
+
         OutboxEvent current = store.findById(id)
                 .orElseThrow(() -> new NotFoundException("ECR outbox event not found: " + id));
 
+        if (current.status() != OutboxEventStatus.DEAD_LETTER
+                && current.status() != OutboxEventStatus.AMBIGUOUS_TIMEOUT) {
+            throw new ConflictException(
+                    "Cannot redrive outbox event from status " + current.status()
+                            + "; only DEAD_LETTER or AMBIGUOUS_TIMEOUT events can be retried");
+        }
+
         if (current.status() == OutboxEventStatus.AMBIGUOUS_TIMEOUT && !ambiguousConfirmed) {
-            throw new ValidationException(
+            throw new BusinessRuleException(
                     "Re-driving an AMBIGUOUS_TIMEOUT outbox event requires explicit confirmation that ECR has no existing report");
         }
 
         Instant now = Instant.now(clock);
-        OutboxEvent redriven;
-        try {
-            redriven = current.redrive(now);
-        } catch (IllegalStateException ex) {
-            throw new ValidationException(ex.getMessage());
-        }
-
+        OutboxEvent redriven = current.redrive(now);
         store.update(redriven);
 
         Map<String, Object> oldVal = new LinkedHashMap<>();
@@ -83,7 +101,7 @@ public class EcrOutboxAdminService {
                         current.scId(),
                         oldVal,
                         newVal,
-                        "Manual ECR outbox redrive"),
+                        normalizedReason),
                 actorId,
                 actorRole);
 
@@ -97,22 +115,46 @@ public class EcrOutboxAdminService {
             String actorRole,
             String reportNumber,
             String reportId) {
+        return manualResolve(id, actorId, actorRole, reportNumber, reportId, "Manual ECR outbox resolve");
+    }
+
+    @Transactional
+    public OutboxEvent manualResolve(
+            UUID id,
+            UUID actorId,
+            String actorRole,
+            String reportNumber,
+            String reportId,
+            String reason) {
         Objects.requireNonNull(id, "id must not be null");
+        String normalizedReason = validateReason(reason);
+
         if (reportNumber == null || reportNumber.isBlank()) {
-            throw new ValidationException("reportNumber must not be blank");
+            throw new BusinessRuleException("reportNumber must not be blank");
+        }
+        String trimmedReportNumber = reportNumber.trim();
+        if (!REPORT_NUMBER_PATTERN.matcher(trimmedReportNumber).matches()) {
+            throw new BusinessRuleException(
+                    "reportNumber must match ECR format AGIPL-YYYY-ERR-NNNNN (got: " + trimmedReportNumber + ")");
         }
 
         OutboxEvent current = store.findById(id)
                 .orElseThrow(() -> new NotFoundException("ECR outbox event not found: " + id));
 
-        Instant now = Instant.now(clock);
-        OutboxEvent resolved;
-        try {
-            resolved = current.manualResolve(now, reportNumber, reportId);
-        } catch (IllegalStateException | IllegalArgumentException ex) {
-            throw new ValidationException(ex.getMessage());
+        if (current.status() != OutboxEventStatus.DEAD_LETTER
+                && current.status() != OutboxEventStatus.AMBIGUOUS_TIMEOUT) {
+            throw new ConflictException(
+                    "Cannot manually resolve outbox event from status " + current.status()
+                            + "; only DEAD_LETTER or AMBIGUOUS_TIMEOUT events can be resolved");
         }
 
+        if (store.existsByEcrReportNumberAndIdNot(trimmedReportNumber, id)) {
+            throw new ConflictException(
+                    "ECR reportNumber " + trimmedReportNumber + " is already linked to another outbox event");
+        }
+
+        Instant now = Instant.now(clock);
+        OutboxEvent resolved = current.manualResolve(now, trimmedReportNumber, reportId);
         store.update(resolved);
 
         Map<String, Object> oldVal = new LinkedHashMap<>();
@@ -135,7 +177,7 @@ public class EcrOutboxAdminService {
                         current.scId(),
                         oldVal,
                         newVal,
-                        "Manual ECR outbox resolve"),
+                        normalizedReason),
                 actorId,
                 actorRole);
 
@@ -160,5 +202,13 @@ public class EcrOutboxAdminService {
         }
 
         return resolved;
+    }
+
+    private static String validateReason(String reason) {
+        if (reason == null || reason.trim().length() < MIN_REASON_LENGTH) {
+            throw new BusinessRuleException(
+                    "reason is required and must be at least " + MIN_REASON_LENGTH + " characters");
+        }
+        return reason.trim();
     }
 }
