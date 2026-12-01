@@ -25,6 +25,8 @@ import com.velan.production.engineering.internal.domain.ProcessTemplateSummaryRe
 import com.velan.production.engineering.internal.domain.TemplateUsageItemRecord;
 import com.velan.production.shared.audit.AuditService;
 import com.velan.production.shared.audit.MasterDataAuditSupport;
+import com.velan.production.shared.error.ConflictException;
+import com.velan.production.shared.error.ErrorCode;
 import com.velan.production.shared.error.MasterDataErrors;
 import com.velan.production.shared.persistence.MasterDataQuerySupport;
 import com.velan.production.shared.persistence.PageQuery;
@@ -139,6 +141,7 @@ public class ProcessTemplateService implements TemplateSelectionService, Product
         List<ProcessTemplateStepViewRecord> oldSteps = repository.findStepsByTemplateId(id);
         List<UUID> requestedOpIds = request.operationIds();
         if (requestedOpIds != null) {
+            assertNoInProgressProductsForPlainStepEdit(id);
             if (current.status() == ProcessTemplateStatus.ACTIVE && requestedOpIds.isEmpty()) {
                 throw MasterDataErrors.businessRule("An ACTIVE process template must have at least one step");
             }
@@ -411,6 +414,7 @@ public class ProcessTemplateService implements TemplateSelectionService, Product
     public ProcessTemplateDetailResponse addStep(UUID id, ProcessTemplateStepAddRequest request) {
         ProcessTemplate current = requireSummary(id).toDomain();
         assertMatchingVersion(id, current.version(), request.version());
+        assertNoInProgressProductsForPlainStepEdit(id);
 
         validateOperationsForSteps(List.of(request.operationId()));
         List<ProcessTemplateStepViewRecord> oldSteps = repository.findStepsByTemplateId(id);
@@ -445,6 +449,7 @@ public class ProcessTemplateService implements TemplateSelectionService, Product
     public ProcessTemplateDetailResponse replaceSteps(UUID id, ProcessTemplateStepsReplaceRequest request) {
         ProcessTemplate current = requireSummary(id).toDomain();
         assertMatchingVersion(id, current.version(), request.version());
+        assertNoInProgressProductsForPlainStepEdit(id);
 
         List<UUID> operationIds = request.operationIds();
         if (current.status() == ProcessTemplateStatus.ACTIVE && operationIds.isEmpty()) {
@@ -475,6 +480,7 @@ public class ProcessTemplateService implements TemplateSelectionService, Product
     public ProcessTemplateDetailResponse reorderSteps(UUID id, ProcessTemplateStepsReorderRequest request) {
         ProcessTemplate current = requireSummary(id).toDomain();
         assertMatchingVersion(id, current.version(), request.version());
+        assertNoInProgressProductsForPlainStepEdit(id);
 
         List<ProcessTemplateStepViewRecord> oldSteps = repository.findStepsByTemplateId(id);
         List<UUID> requestedIds = request.stepIds();
@@ -514,6 +520,7 @@ public class ProcessTemplateService implements TemplateSelectionService, Product
             UUID id, UUID stepId, ProcessTemplateStepReplaceOperationRequest request) {
         ProcessTemplate current = requireSummary(id).toDomain();
         assertMatchingVersion(id, current.version(), request.version());
+        assertNoInProgressProductsForPlainStepEdit(id);
 
         List<ProcessTemplateStepViewRecord> oldSteps = repository.findStepsByTemplateId(id);
         boolean stepExists = oldSteps.stream().anyMatch(s -> s.id().equals(stepId));
@@ -544,6 +551,7 @@ public class ProcessTemplateService implements TemplateSelectionService, Product
     public ProcessTemplateDetailResponse removeStep(UUID id, UUID stepId, long version) {
         ProcessTemplate current = requireSummary(id).toDomain();
         assertMatchingVersion(id, current.version(), version);
+        assertNoInProgressProductsForPlainStepEdit(id);
 
         List<ProcessTemplateStepViewRecord> oldSteps = repository.findStepsByTemplateId(id);
         boolean stepExists = oldSteps.stream().anyMatch(s -> s.id().equals(stepId));
@@ -581,6 +589,15 @@ public class ProcessTemplateService implements TemplateSelectionService, Product
     private static void assertMatchingVersion(UUID id, long actualVersion, Long expectedVersion) {
         if (expectedVersion == null || !Objects.equals(actualVersion, expectedVersion)) {
             throw MasterDataErrors.staleVersion("ProcessTemplate", id);
+        }
+    }
+
+    private void assertNoInProgressProductsForPlainStepEdit(UUID id) {
+        if (repository.hasInProgressProducts(id)) {
+            throw new ConflictException(
+                    ErrorCode.ERR_CONFLICT,
+                    "Template has in-progress products using it; use POST /api/v1/process-templates/"
+                            + id + "/apply-preview and /apply to choose whether to update existing products");
         }
     }
 

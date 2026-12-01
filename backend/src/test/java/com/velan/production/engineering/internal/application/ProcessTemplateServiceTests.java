@@ -148,6 +148,31 @@ class ProcessTemplateServiceTests {
         verify(auditService).record(any());
     }
 
+    @Test
+    void stepEditsBlockedWith409WhenInProgressProductsExistWhileMetadataEditAllowed() {
+        UUID id = UUID.randomUUID();
+        UUID opId = UUID.randomUUID();
+        UUID stepId = UUID.randomUUID();
+        when(repository.findById(id)).thenReturn(Optional.of(
+                new ProcessTemplateSummaryRecord(
+                        id, "T1", "T1", null, ProcessTemplateStatus.ACTIVE, true, 1L, 1L, 1L, false, NOW, NOW)));
+        when(repository.hasInProgressProducts(id)).thenReturn(true);
+
+        assertThrows(ConflictException.class, () -> service.addStep(
+                id, new ProcessTemplateStepAddRequest(1L, opId, null)));
+        assertThrows(ConflictException.class, () -> service.reorderSteps(
+                id, new ProcessTemplateStepsReorderRequest(1L, List.of(stepId))));
+        assertThrows(ConflictException.class, () -> service.removeStep(id, stepId, 1L));
+        assertThrows(ConflictException.class, () -> service.update(
+                id, new ProcessTemplateUpdateRequest(1L, "T1", null, List.of(opId))));
+
+        when(repository.existsByNameIgnoreCase("T1 Renamed", id)).thenReturn(false);
+        when(repository.updateTemplateWithVersion(any(), eq(1L))).thenReturn(true);
+        when(repository.findStepsByTemplateId(id)).thenReturn(List.of());
+        service.update(id, new ProcessTemplateUpdateRequest(1L, "T1 Renamed", "Desc", null));
+        verify(auditService).record(any());
+    }
+
     private static ProcessTemplateStepViewRecord step(
             UUID id, UUID tplId, int pos, UUID opId, String opCode) {
         return new ProcessTemplateStepViewRecord(

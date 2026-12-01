@@ -81,12 +81,25 @@ class ProcessTemplatesIntegrationTests {
                 AuditService auditService = mock(AuditService.class);
                 ProcessTemplateService service = new ProcessTemplateService(repo, auditService, clockProvider);
 
-                // 1. Create empty draft (0 steps), cannot activate yet
+                // 1. Create empty draft (0 steps), verify DRAFT + active=false + cannot be started
                 ProcessTemplateDetailResponse created = service.create(
                         new ProcessTemplateCreateRequest("TPL-APG", "APG Jet Press", "Main flow", List.of()));
                 assertEquals(ProcessTemplateStatus.DRAFT, created.status());
+                assertEquals(false, created.active());
+                assertEquals(false, service.checkStartability(created.id()).startable());
                 assertThrows(BusinessRuleException.class,
                         () -> service.activate(created.id(), new ProcessTemplateVersionRequest(created.version())));
+
+                // 1b. Operation with empty checklist cannot be added or activated
+                UUID emptyOp = UUID.randomUUID();
+                jdbc.update("INSERT INTO operations (id, code, name, section_id, kind, active) VALUES (?, 'OP-EMPTY', 'Empty Op', ?, 'IN_HOUSE', TRUE)", emptyOp, secId);
+                assertThrows(BusinessRuleException.class, () -> service.addStep(
+                        created.id(), new ProcessTemplateStepAddRequest(created.version(), emptyOp, null)));
+                UUID emptyChecklistDraftId = UUID.randomUUID();
+                jdbc.update("INSERT INTO process_templates (id, code, name, status, active, version) VALUES (?, 'TPL-EC', 'Empty Checklist Draft', 'DRAFT', FALSE, 0)", emptyChecklistDraftId);
+                jdbc.update("INSERT INTO process_template_steps (id, template_id, position, node_type, operation_id) VALUES (?, ?, 1, 'OPERATION', ?)", UUID.randomUUID(), emptyChecklistDraftId, emptyOp);
+                assertThrows(BusinessRuleException.class, () -> service.activate(
+                        emptyChecklistDraftId, new ProcessTemplateVersionRequest(0L)));
 
                 // 2. Add steps (including repeated op1)
                 ProcessTemplateDetailResponse s1Added = service.addStep(
@@ -111,28 +124,41 @@ class ProcessTemplatesIntegrationTests {
                                 + "VALUES (?, ?, ?, ?, ?, 1, 'OPERATION', ?)",
                         snapStepId, scId, scProdId, active.id(), active.steps().getFirst().id(), op1);
 
-                // 5. Plain template edit (replaceSteps) updates template but leaves sc_product_template_steps untouched
-                ProcessTemplateDetailResponse edited = service.replaceSteps(
-                        active.id(), new ProcessTemplateStepsReplaceRequest(active.version(), List.of(op2)));
-                assertEquals(1, edited.steps().size());
-                assertEquals("OP2", edited.steps().getFirst().operationCode());
+                // 5. Once in-progress product uses this template, plain step edits are blocked (409) while name/description edits stay allowed
+                assertThrows(ConflictException.class, () -> service.replaceSteps(
+                        active.id(), new ProcessTemplateStepsReplaceRequest(active.version(), List.of(op2))));
+                assertThrows(ConflictException.class, () -> service.addStep(
+                        active.id(), new ProcessTemplateStepAddRequest(active.version(), op2, null)));
+                assertThrows(ConflictException.class, () -> service.reorderSteps(
+                        active.id(), new ProcessTemplateStepsReorderRequest(active.version(), active.steps().stream().map(ProcessTemplateStepResponse::id).toList())));
+                assertThrows(ConflictException.class, () -> service.replaceStepOperation(
+                        active.id(), active.steps().getFirst().id(), new ProcessTemplateStepReplaceOperationRequest(active.version(), op2)));
+                assertThrows(ConflictException.class, () -> service.removeStep(
+                        active.id(), active.steps().getFirst().id(), active.version()));
+                assertThrows(ConflictException.class, () -> service.update(
+                        active.id(), new ProcessTemplateUpdateRequest(active.version(), "APG Jet Press", null, List.of(op2))));
+
+                // Name/description-only edit (operationIds == null) stays allowed and leaves sc_product_template_steps untouched
+                ProcessTemplateDetailResponse renamed = service.update(
+                        active.id(), new ProcessTemplateUpdateRequest(active.version(), "APG Jet Press V2", "Updated desc", null));
+                assertEquals("APG Jet Press V2", renamed.name());
 
                 UUID snapOpAfter = jdbc.queryForObject(
                         "SELECT operation_id FROM sc_product_template_steps WHERE id = ?",
                         UUID.class,
                         snapStepId);
-                assertEquals(op1, snapOpAfter, "Existing product snapshot must remain untouched on plain template edit");
+                assertEquals(op1, snapOpAfter, "Existing product snapshot must remain untouched");
 
                 // 6. Stale version conflict
                 assertThrows(ConflictException.class, () -> service.update(
                         active.id(), new ProcessTemplateUpdateRequest(active.version(), "Renamed", null, null)));
 
-                // 7. Paged list returns usageCount = 1, stepCount = 1
+                // 7. Paged list returns usageCount = 1, stepCount = 3
                 PageQuery.PageResult<ProcessTemplateResponse> page = service.list(
                         0, 20, "name,asc", null, null, null, "APG");
                 assertEquals(1L, page.totalElements());
                 assertEquals(1L, page.items().getFirst().usageCount());
-                assertEquals(1L, page.items().getFirst().stepCount());
+                assertEquals(3L, page.items().getFirst().stepCount());
 
                 // 8. Audit rows recorded
                 org.mockito.Mockito.verify(auditService, org.mockito.Mockito.atLeast(6))

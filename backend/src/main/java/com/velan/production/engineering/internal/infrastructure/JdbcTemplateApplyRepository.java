@@ -201,76 +201,93 @@ public class JdbcTemplateApplyRepository implements TemplateApplyRepository {
             keptStepIds.add(row.id());
         }
 
-        // Remove unlocked PENDING piece_operations and unlocked snapshot steps
+        // Remove unlocked PENDING piece_operations and unlocked snapshot steps in one round trip
         if (!unlockedTailStepIds.isEmpty()) {
             String placeholders = String.join(",", unlockedTailStepIds.stream().map(id -> "?").toList());
-            Object[] idsArr = unlockedTailStepIds.toArray();
+            Object[] idsArr = new Object[unlockedTailStepIds.size() * 2];
+            for (int i = 0; i < unlockedTailStepIds.size(); i++) {
+                UUID uid = unlockedTailStepIds.get(i);
+                idsArr[i] = uid;
+                idsArr[unlockedTailStepIds.size() + i] = uid;
+            }
             jdbcTemplate.update(
-                    "DELETE FROM piece_operations WHERE snapshot_step_id IN (" + placeholders + ") AND status = 'PENDING'",
-                    idsArr);
-            jdbcTemplate.update(
-                    "DELETE FROM sc_product_template_steps WHERE id IN (" + placeholders + ")",
+                    "WITH del_po AS ("
+                            + "    DELETE FROM piece_operations "
+                            + "    WHERE snapshot_step_id IN (" + placeholders + ") AND status = 'PENDING'"
+                            + ") "
+                            + "DELETE FROM sc_product_template_steps WHERE id IN (" + placeholders + ")",
                     idsArr);
         }
 
-        // Compact kept rows to step_order 1..keptStepIds.size() in one batch
+        // Compact kept rows to step_order 1..keptStepIds.size() only if any step_order is out of sequence
         int nextOrder = 1;
-        if (!keptStepIds.isEmpty()) {
-            List<Object[]> compactBatch = new ArrayList<>(keptStepIds.size());
-            for (UUID keptId : keptStepIds) {
-                compactBatch.add(new Object[]{nextOrder++, keptId});
+        List<Object[]> compactBatch = new ArrayList<>();
+        for (AllStepRow row : allRows) {
+            if (keptStepIds.contains(row.id())) {
+                if (row.stepOrder() != nextOrder) {
+                    compactBatch.add(new Object[]{nextOrder, row.id()});
+                }
+                nextOrder++;
             }
+        }
+        if (!compactBatch.isEmpty()) {
             jdbcTemplate.batchUpdate(
                     "UPDATE sc_product_template_steps SET step_order = ? WHERE id = ?",
                     compactBatch);
         }
 
-        // Insert new unlocked tail steps (positions maxStartedOrdinal + 1 .. newTemplateSteps.size())
+        // Insert new unlocked tail steps in a single multi-row INSERT
         List<UUID> newSnapshotStepIds = new ArrayList<>();
         if (maxStartedOrdinal < newTemplateSteps.size()) {
-            List<Object[]> stepBatch = new ArrayList<>();
+            int count = newTemplateSteps.size() - maxStartedOrdinal;
+            StringBuilder valuesSql = new StringBuilder();
+            List<Object> params = new ArrayList<>(count * 9);
             for (int i = maxStartedOrdinal; i < newTemplateSteps.size(); i++) {
                 ProcessTemplateStep ts = newTemplateSteps.get(i);
                 UUID snapId = UUID.randomUUID();
                 newSnapshotStepIds.add(snapId);
-                stepBatch.add(new Object[]{
-                        snapId,
-                        scId,
-                        scProductId,
-                        templateId,
-                        ts.id(),
-                        nextOrder++,
-                        "OPERATION",
-                        ts.operationId(),
-                        false
-                });
+                if (!valuesSql.isEmpty()) {
+                    valuesSql.append(", ");
+                }
+                valuesSql.append("(?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                params.add(snapId);
+                params.add(scId);
+                params.add(scProductId);
+                params.add(templateId);
+                params.add(ts.id());
+                params.add(nextOrder++);
+                params.add("OPERATION");
+                params.add(ts.operationId());
+                params.add(false);
             }
-            jdbcTemplate.batchUpdate(
+            jdbcTemplate.update(
                     "INSERT INTO sc_product_template_steps "
                             + "(id, sc_id, sc_product_id, source_template_id, source_template_step_id, "
                             + " step_order, node_type, operation_id, is_extra_process) "
-                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    stepBatch);
+                            + "VALUES " + valuesSql,
+                    params.toArray());
         }
 
-        // If non-scrapped pieces already exist for this sc_product, create PENDING piece_operations for new tail steps
+        // If non-scrapped pieces exist, create PENDING piece_operations in one INSERT ... SELECT statement
         if (!newSnapshotStepIds.isEmpty()) {
-            List<UUID> activePieceIds = jdbcTemplate.queryForList(
-                    "SELECT id FROM pieces WHERE sc_product_id = ? AND status <> 'SCRAPPED'",
-                    UUID.class,
-                    scProductId);
-            if (!activePieceIds.isEmpty()) {
-                List<Object[]> poBatch = new ArrayList<>(activePieceIds.size() * newSnapshotStepIds.size());
-                for (UUID pieceId : activePieceIds) {
-                    for (UUID snapStepId : newSnapshotStepIds) {
-                        poBatch.add(new Object[]{UUID.randomUUID(), scId, pieceId, snapStepId, 1, "PENDING"});
-                    }
+            StringBuilder snapValues = new StringBuilder();
+            List<Object> poParams = new ArrayList<>(2 + newSnapshotStepIds.size());
+            poParams.add(scId);
+            for (UUID snapStepId : newSnapshotStepIds) {
+                if (!snapValues.isEmpty()) {
+                    snapValues.append(", ");
                 }
-                jdbcTemplate.batchUpdate(
-                        "INSERT INTO piece_operations (id, sc_id, piece_id, snapshot_step_id, attempt_no, status) "
-                                + "VALUES (?, ?, ?, ?, ?, ?)",
-                        poBatch);
+                snapValues.append("(?::uuid)");
+                poParams.add(snapStepId.toString());
             }
+            poParams.add(scProductId);
+            jdbcTemplate.update(
+                    "INSERT INTO piece_operations (id, sc_id, piece_id, snapshot_step_id, attempt_no, status) "
+                            + "SELECT gen_random_uuid(), ?, p.id, v.snap_id, 1, 'PENDING' "
+                            + "FROM pieces p "
+                            + "CROSS JOIN (VALUES " + snapValues + ") AS v(snap_id) "
+                            + "WHERE p.sc_product_id = ? AND p.status <> 'SCRAPPED'",
+                    poParams.toArray());
         }
     }
 
@@ -373,6 +390,72 @@ public class JdbcTemplateApplyRepository implements TemplateApplyRepository {
                 item.outcome().name(),
                 item.maxStartedStepOrder(),
                 item.reason());
+    }
+
+    @Override
+    public void batchInsertReportItems(List<TemplateApplyReportItemRecord> items) {
+        if (jdbcTemplate == null || items == null || items.isEmpty()) {
+            return;
+        }
+        final int chunkSize = 200;
+        for (int start = 0; start < items.size(); start += chunkSize) {
+            List<TemplateApplyReportItemRecord> chunk = items.subList(
+                    start, Math.min(start + chunkSize, items.size()));
+            StringBuilder valuesSql = new StringBuilder();
+            List<Object> params = new ArrayList<>(chunk.size() * 10);
+            for (TemplateApplyReportItemRecord item : chunk) {
+                if (!valuesSql.isEmpty()) {
+                    valuesSql.append(", ");
+                }
+                valuesSql.append("(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                params.add(item.id());
+                params.add(item.reportId());
+                params.add(item.scId());
+                params.add(item.scNumber());
+                params.add(item.scProductId());
+                params.add(item.productId());
+                params.add(item.productName());
+                params.add(item.outcome().name());
+                params.add(item.maxStartedStepOrder());
+                params.add(item.reason());
+            }
+            jdbcTemplate.update(
+                    "INSERT INTO template_apply_report_items "
+                            + "(id, report_id, sc_id, sc_number, sc_product_id, product_id, product_name, "
+                            + " outcome, max_started_step_order, reason) "
+                            + "VALUES " + valuesSql,
+                    params.toArray());
+        }
+    }
+
+    @Override
+    public void batchInsertReportItems(List<TemplateApplyReportItemRecord> items) {
+        if (items == null || items.isEmpty()) {
+            return;
+        }
+        jdbcTemplate.batchUpdate(
+                "INSERT INTO template_apply_report_items "
+                        + "(id, report_id, sc_id, sc_number, sc_product_id, product_id, product_name, "
+                        + " outcome, max_started_step_order, reason) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                items,
+                items.size(),
+                (ps, item) -> {
+                    ps.setObject(1, item.id());
+                    ps.setObject(2, item.reportId());
+                    ps.setObject(3, item.scId());
+                    ps.setString(4, item.scNumber());
+                    ps.setObject(5, item.scProductId());
+                    ps.setObject(6, item.productId());
+                    ps.setString(7, item.productName());
+                    ps.setString(8, item.outcome().name());
+                    if (item.maxStartedStepOrder() != null) {
+                        ps.setInt(9, item.maxStartedStepOrder());
+                    } else {
+                        ps.setNull(9, java.sql.Types.INTEGER);
+                    }
+                    ps.setString(10, item.reason());
+                });
     }
 
     @Override

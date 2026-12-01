@@ -199,6 +199,30 @@ public class JdbcProcessTemplateRepository implements ProcessTemplateRepository 
     }
 
     @Override
+    public boolean hasInProgressProducts(UUID templateId) {
+        if (jdbcTemplate == null || templateId == null) {
+            return false;
+        }
+        Boolean exists = jdbcTemplate.queryForObject(
+                "SELECT EXISTS ("
+                        + "SELECT 1 FROM sc_products sp "
+                        + "JOIN sc_headers sh ON sh.id = sp.sc_id "
+                        + "WHERE sh.status IN ('DRAFT_INTAKE', 'ACTIVE') "
+                        + "  AND EXISTS ("
+                        + "      SELECT 1 FROM sc_product_template_steps s "
+                        + "      WHERE s.sc_product_id = sp.id AND s.source_template_id = ?"
+                        + "  ) "
+                        + "  AND ("
+                        + "      NOT EXISTS (SELECT 1 FROM pieces p WHERE p.sc_product_id = sp.id) "
+                        + "      OR EXISTS (SELECT 1 FROM pieces p WHERE p.sc_product_id = sp.id AND p.status NOT IN ('COMPLETED', 'SCRAPPED'))"
+                        + "  )"
+                        + ")",
+                Boolean.class,
+                templateId);
+        return Boolean.TRUE.equals(exists);
+    }
+
+    @Override
     public Map<UUID, OperationValidationInfo> findOperationValidationInfos(Set<UUID> operationIds) {
         if (jdbcTemplate == null || operationIds == null || operationIds.isEmpty()) {
             return Map.of();

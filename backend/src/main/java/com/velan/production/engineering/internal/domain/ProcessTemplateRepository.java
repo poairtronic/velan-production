@@ -25,6 +25,8 @@ public interface ProcessTemplateRepository {
 
     boolean existsByNameIgnoreCase(String name, UUID excludeId);
 
+    boolean hasInProgressProducts(UUID templateId);
+
     Map<UUID, OperationValidationInfo> findOperationValidationInfos(Set<UUID> operationIds);
 
     void insertTemplate(ProcessTemplate template);

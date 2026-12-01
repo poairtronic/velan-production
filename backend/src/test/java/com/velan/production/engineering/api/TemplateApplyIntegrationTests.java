@@ -119,6 +119,8 @@ class TemplateApplyIntegrationTests {
                 assertEquals(1, preview.applicableCount());
                 assertEquals(1, preview.skippedCount());
                 assertEquals(TemplateApplyVerdict.SKIPPED, preview.items().get(0).verdict());
+                org.junit.jupiter.api.Assertions.assertTrue(
+                        preview.items().get(0).reason() != null && !preview.items().get(0).reason().isBlank());
                 assertEquals(TemplateApplyVerdict.APPLICABLE, preview.items().get(1).verdict());
 
                 TemplateApplyReportResponse report = service.saveWithApply(

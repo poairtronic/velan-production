@@ -223,11 +223,78 @@ class ProcessTemplateVolumeAndFailureDrillsTests {
                 assertFalse(tplService.checkStartability(targetTplId).startable());
                 assertTrue(tplService.listSelectableTemplates().isEmpty());
 
-                // 5. Draft cannot be activated empty or with inactive operation
+                // 5. Draft cannot be activated empty or with inactive operation or empty-checklist operation
                 ProcessTemplateDetailResponse emptyDraft = tplService.create(
                         new ProcessTemplateCreateRequest("TPL-EMPTY", "Empty Draft", null, List.of()));
                 assertThrows(BusinessRuleException.class, () -> tplService.activate(
                         emptyDraft.id(), new ProcessTemplateVersionRequest(emptyDraft.version())));
+
+                // 6. Product with DRAFT operator_values on step 2 keeps them when apply changes only step 3+
+                UUID tplDraftVal = UUID.randomUUID();
+                jdbc.update("INSERT INTO process_templates (id, code, name, status, active, version) VALUES (?, 'TPL-DV', 'DraftVal Tpl', 'ACTIVE', TRUE, 1)", tplDraftVal);
+                jdbc.update("INSERT INTO process_template_steps (id, template_id, position, node_type, operation_id) VALUES (?, ?, 1, 'OPERATION', ?)", UUID.randomUUID(), tplDraftVal, ops.get(1));
+                jdbc.update("INSERT INTO process_template_steps (id, template_id, position, node_type, operation_id) VALUES (?, ?, 2, 'OPERATION', ?)", UUID.randomUUID(), tplDraftVal, ops.get(2));
+                jdbc.update("INSERT INTO process_template_steps (id, template_id, position, node_type, operation_id) VALUES (?, ?, 3, 'OPERATION', ?)", UUID.randomUUID(), tplDraftVal, ops.get(3));
+
+                UUID scDv = UUID.randomUUID();
+                UUID spDv = UUID.randomUUID();
+                UUID pieceDv = UUID.randomUUID();
+                UUID step1Dv = UUID.randomUUID();
+                UUID step2Dv = UUID.randomUUID();
+                UUID step3Dv = UUID.randomUUID();
+                UUID po2Dv = UUID.randomUUID();
+                UUID stepParamDv = UUID.randomUUID();
+                UUID opValId = UUID.randomUUID();
+                jdbc.update("INSERT INTO sc_headers (id, sc_number, source, status, created_by) VALUES (?, 'SC-DV', 'MANUAL', 'ACTIVE', ?)", scDv, userId);
+                jdbc.update("INSERT INTO sc_products (id, sc_id, product_id, quantity) VALUES (?, ?, ?, 1)", spDv, scDv, prodId);
+                jdbc.update("INSERT INTO pieces (id, sc_id, sc_product_id, serial_number, status) VALUES (?, ?, ?, 'SER-DV-1', 'IN_PRODUCTION')", pieceDv, scDv, spDv);
+                jdbc.update("INSERT INTO sc_product_template_steps (id, sc_id, sc_product_id, source_template_id, step_order, node_type, operation_id, is_extra_process) VALUES (?, ?, ?, ?, 1, 'OPERATION', ?, FALSE)", step1Dv, scDv, spDv, tplDraftVal, ops.get(1));
+                jdbc.update("INSERT INTO sc_product_template_steps (id, sc_id, sc_product_id, source_template_id, step_order, node_type, operation_id, is_extra_process) VALUES (?, ?, ?, ?, 2, 'OPERATION', ?, FALSE)", step2Dv, scDv, spDv, tplDraftVal, ops.get(2));
+                jdbc.update("INSERT INTO sc_product_template_steps (id, sc_id, sc_product_id, source_template_id, step_order, node_type, operation_id, is_extra_process) VALUES (?, ?, ?, ?, 3, 'OPERATION', ?, FALSE)", step3Dv, scDv, spDv, tplDraftVal, ops.get(3));
+                jdbc.update("INSERT INTO piece_operations (id, sc_id, piece_id, snapshot_step_id, attempt_no, status) VALUES (?, ?, ?, ?, 1, 'PASSED')", UUID.randomUUID(), scDv, pieceDv, step1Dv);
+                jdbc.update("INSERT INTO piece_operations (id, sc_id, piece_id, snapshot_step_id, attempt_no, status) VALUES (?, ?, ?, ?, 1, 'OPENED')", po2Dv, scDv, pieceDv, step2Dv);
+                jdbc.update("INSERT INTO piece_operations (id, sc_id, piece_id, snapshot_step_id, attempt_no, status) VALUES (?, ?, ?, ?, 1, 'PENDING')", UUID.randomUUID(), scDv, pieceDv, step3Dv);
+                jdbc.update("INSERT INTO sc_product_step_parameters (id, sc_id, sc_product_id, snapshot_step_id, source_parameter_id, code, name, kind, data_type, param_order) VALUES (?, ?, ?, ?, ?, 'P1', 'Dim', 'STATIC', 'NUMERIC', 1)", stepParamDv, scDv, spDv, step2Dv, paramId);
+                jdbc.update("INSERT INTO operator_values (id, sc_id, piece_id, piece_operation_id, snapshot_step_id, step_parameter_id, status, val_numeric) VALUES (?, ?, ?, ?, ?, ?, 'DRAFT', 12.3400)", opValId, scDv, pieceDv, po2Dv, step2Dv, stepParamDv);
+
+                List<UUID> dvProposed = List.of(ops.get(1), ops.get(2), ops.get(4));
+                TemplateApplyPreviewResponse dvPrev = applyService.preview(tplDraftVal, new TemplateApplyPreviewRequest(1L, dvProposed));
+                assertEquals(1, dvPrev.applicableCount());
+                TemplateApplyReportResponse dvApply = applyService.saveWithApply(tplDraftVal, new TemplateApplySaveRequest(1L, "DraftVal Tpl", null, dvProposed, true, dvPrev.previewToken()));
+                assertEquals(1, dvApply.updatedCount());
+                String keptDraftVal = jdbc.queryForObject("SELECT val_numeric::text FROM operator_values WHERE id = ?", String.class, opValId);
+                assertEquals("12.3400", keptDraftVal);
+
+                // 7. Mid-apply per-product failure drill: spy applyRepo throws on 1 product, others continue and failing product stays rolled back
+                JdbcTemplateApplyRepository spyApplyRepo = org.mockito.Mockito.spy(applyRepo);
+                TemplateApplyService spyApplyService = new TemplateApplyService(tplRepo, spyApplyRepo, auditService, clockProvider, txProvider);
+                UUID scOk = UUID.randomUUID();
+                UUID spOk = UUID.randomUUID();
+                UUID scBad = UUID.randomUUID();
+                UUID spBad = UUID.randomUUID();
+                UUID tplFailDrill = UUID.randomUUID();
+                jdbc.update("INSERT INTO process_templates (id, code, name, status, active, version) VALUES (?, 'TPL-FD', 'FailDrill Tpl', 'ACTIVE', TRUE, 1)", tplFailDrill);
+                jdbc.update("INSERT INTO process_template_steps (id, template_id, position, node_type, operation_id) VALUES (?, ?, 1, 'OPERATION', ?)", UUID.randomUUID(), tplFailDrill, ops.get(1));
+                jdbc.update("INSERT INTO sc_headers (id, sc_number, source, status, created_by) VALUES (?, 'SC-FD-1', 'MANUAL', 'ACTIVE', ?)", scOk, userId);
+                jdbc.update("INSERT INTO sc_products (id, sc_id, product_id, quantity) VALUES (?, ?, ?, 1)", spOk, scOk, prodId);
+                jdbc.update("INSERT INTO sc_product_template_steps (id, sc_id, sc_product_id, source_template_id, step_order, node_type, operation_id, is_extra_process) VALUES (?, ?, ?, ?, 1, 'OPERATION', ?, FALSE)", UUID.randomUUID(), scOk, spOk, tplFailDrill, ops.get(1));
+                jdbc.update("INSERT INTO sc_headers (id, sc_number, source, status, created_by) VALUES (?, 'SC-FD-2', 'MANUAL', 'ACTIVE', ?)", scBad, userId);
+                jdbc.update("INSERT INTO sc_products (id, sc_id, product_id, quantity) VALUES (?, ?, ?, 1)", spBad, scBad, prodId);
+                jdbc.update("INSERT INTO sc_product_template_steps (id, sc_id, sc_product_id, source_template_id, step_order, node_type, operation_id, is_extra_process) VALUES (?, ?, ?, ?, 1, 'OPERATION', ?, FALSE)", UUID.randomUUID(), scBad, spBad, tplFailDrill, ops.get(1));
+
+                List<UUID> fdProposed = List.of(ops.get(1), ops.get(2));
+                TemplateApplyPreviewResponse fdPrev = spyApplyService.preview(tplFailDrill, new TemplateApplyPreviewRequest(1L, fdProposed));
+                org.mockito.Mockito.doAnswer(inv -> {
+                    inv.callRealMethod();
+                    throw new RuntimeException("Simulated mid-tx failure after partial write");
+                }).when(spyApplyRepo).applyUnlockedTailToProduct(org.mockito.ArgumentMatchers.eq(scBad), org.mockito.ArgumentMatchers.eq(spBad), org.mockito.ArgumentMatchers.eq(tplFailDrill), org.mockito.ArgumentMatchers.eq(0), any());
+
+                TemplateApplyReportResponse fdRes = spyApplyService.saveWithApply(tplFailDrill, new TemplateApplySaveRequest(1L, "FailDrill Tpl", null, fdProposed, true, fdPrev.previewToken()));
+                assertEquals(1, fdRes.updatedCount());
+                assertEquals(1, fdRes.failedCount());
+                // Verify scBad rolled back cleanly to 1 step (never half-updated!)
+                assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM sc_product_template_steps WHERE sc_product_id = ?", Integer.class, spBad));
+                assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM sc_product_template_steps WHERE sc_product_id = ?", Integer.class, spOk));
             } finally {
                 SecurityContextHolder.clearContext();
             }

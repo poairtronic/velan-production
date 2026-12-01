@@ -28,5 +28,7 @@ public interface TemplateApplyRepository {
 
     void insertReportItem(TemplateApplyReportItemRecord item);
 
+    void batchInsertReportItems(List<TemplateApplyReportItemRecord> items);
+
     void updateReportCounts(UUID reportId, int updatedCount, int skippedCount, int failedCount);
 }

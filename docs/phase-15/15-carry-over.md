@@ -15,5 +15,8 @@
 ## Phase 15.6 (Hardening & Gate)
 - Run review pass, volume check, failure drills, Flyway validation, and full `./mvnw -B verify` suite; write `15.6-phase-15-gate-report.md` and update `MASTER_PHASE_LIST.md`.
 
-## Later Phases (16–24)
-- **Phase 16:** Call `TemplateSelectionService.listSelectableTemplates()` for Designer selection (`FLOW_SELECT`), `TemplateSelectionService.checkStartability(templateId)` before Size Card start, and `ProductTemplateSnapshotService.getStepsToFreezeForProduct(templateId)` to populate `sc_product_template_steps` (`source_template_id`, `source_template_step_id`) alongside automatic `DESIGN` and `RM` tracking nodes (`sc_product_node_statuses`).
+## Later Phases (16–25)
+- **Phase 16:** Designer selects a template per `sc_product` (`FLOW_SELECT`); call `TemplateSelectionService.listSelectableTemplates()`, enforce `TemplateSelectionService.checkStartability(templateId)` before production start, call `ProductTemplateSnapshotService.getStepsToFreezeForProduct(templateId)` to populate `sc_product_template_steps` (`source_template_id`, `source_template_step_id`), and automatically add `DESIGN` and `RM` tracking nodes (`sc_product_node_statuses`). Template change on a product is allowed only before any operation has started.
+- **Phases 19 & 21:** Generate `piece_operations` and attach `sc_product_dynamic_values` from the frozen step copies.
+- **Phase 25:** Operator step start must respect the `FOR UPDATE OF sp` row lock on `sc_products` used by `TemplateApplyService` so an apply and a step start cannot interleave.
+- **Apply report retention:** `template_apply_report_items` retains `sc_id`, `sc_number`, `sc_product_id`, `product_id`, and `product_name` after `purge_sc` (`V015`).

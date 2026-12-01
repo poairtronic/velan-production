@@ -174,6 +174,7 @@ public class TemplateApplyService {
         int skippedCount = 0;
         int failedCount = 0;
         List<TemplateApplyReportItemRecord> items = new ArrayList<>(preview.items().size());
+        List<TemplateApplyReportItemRecord> preSkippedItems = new ArrayList<>();
 
         for (TemplateApplyPreviewResponse.Item pItem : preview.items()) {
             if (pItem.verdict() == TemplateApplyVerdict.SKIPPED) {
@@ -181,9 +182,17 @@ public class TemplateApplyService {
                         UUID.randomUUID(), reportId, pItem.scId(), pItem.scNumber(),
                         pItem.scProductId(), pItem.productId(), pItem.productName(),
                         TemplateApplyOutcome.SKIPPED, pItem.maxStartedStepOrder(), pItem.reason());
-                inNewTx(() -> applyRepository.insertReportItem(rec));
+                preSkippedItems.add(rec);
                 items.add(rec);
                 skippedCount++;
+            }
+        }
+        if (!preSkippedItems.isEmpty()) {
+            inNewTx(() -> applyRepository.batchInsertReportItems(preSkippedItems));
+        }
+
+        for (TemplateApplyPreviewResponse.Item pItem : preview.items()) {
+            if (pItem.verdict() == TemplateApplyVerdict.SKIPPED) {
                 continue;
             }
 
