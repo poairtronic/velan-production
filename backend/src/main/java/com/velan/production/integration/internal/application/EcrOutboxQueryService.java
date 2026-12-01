@@ -67,7 +67,7 @@ public class EcrOutboxQueryService implements EcrOutboxAdminFacade {
                 : Math.max(0L, Duration.between(oldestAt, Instant.now(clock)).getSeconds());
 
         List<String> retryDelays = configPort.retryDelays().stream()
-                .map(Duration::toString)
+                .map(d -> d.toString())
                 .toList();
 
         return new EcrStatusResponse(

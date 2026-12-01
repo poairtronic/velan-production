@@ -4,9 +4,7 @@ import com.velan.production.integration.api.domain.EcrConnectorMode;
 import com.velan.production.integration.internal.application.EcrDispatchConfigPort;
 import com.velan.production.integration.internal.application.EcrOutboxAdminService;
 import com.velan.production.integration.internal.application.EcrOutboxQueryService;
-import com.velan.production.integration.internal.application.OutboxService;
 import com.velan.production.integration.internal.domain.EcrOutboxStore;
-import com.velan.production.integration.internal.domain.OutboxEventStatus;
 import com.velan.production.integration.internal.domain.OutboxEventType;
 import com.velan.production.shared.audit.AuditEvent;
 import com.velan.production.shared.audit.AuditProperties;
@@ -37,9 +35,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.ObjectMapper;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class EcrOutboxAdminIntegrationTests {
 

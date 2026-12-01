@@ -106,7 +106,7 @@ class JdbcOutboxEventStore implements OutboxEventStore, EcrOutboxStore {
                 ts,
                 batchSize,
                 ts);
-        claimed.sort(Comparator.comparing(OutboxEvent::createdAt));
+        claimed.sort(Comparator.comparing(e -> e.createdAt()));
         return List.copyOf(claimed);
     }
 

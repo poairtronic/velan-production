@@ -47,8 +47,6 @@ import tools.jackson.databind.ObjectMapper;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -124,7 +122,6 @@ class EcrOutboxDispatcherIntegrationTests {
                     store, MAPPER, providerOf(new AuditProperties(null)), providerOf(mutableClock));
 
             // 1. Success + oldest-first ordering + non-ECR untouched + unreadable/CONTINUE dead-lettered
-            UUID scId = UUID.randomUUID();
             UUID firstId = enqueuePayload(tx, outboxService, samplePayload(UUID.randomUUID(), "SC-OLDEST"));
             clockNow.set(clockNow.get().plusSeconds(1));
             UUID secondId = enqueuePayload(tx, outboxService, samplePayload(UUID.randomUUID(), "SC-SECOND"));
