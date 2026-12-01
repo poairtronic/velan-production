@@ -149,11 +149,7 @@ public class RmSyncService {
                         return failRun(run, startedAt, 0, 0, res.message());
                     }
                     readCount = res.data().size();
-                    for (var item : res.data()) {
-                        if (inboxService.upsertSizeCard(item)) {
-                            writtenCount++;
-                        }
-                    }
+                    writtenCount = inboxService.upsertSizeCardsBatch(res.data());
                 }
                 case MATERIAL_ISSUE -> {
                     IntegrationResult<List<RmMappedItem<com.velan.production.integration.api.MaterialIssueNotice>>> res =
@@ -162,11 +158,7 @@ public class RmSyncService {
                         return failRun(run, startedAt, 0, 0, res.message());
                     }
                     readCount = res.data().size();
-                    for (var item : res.data()) {
-                        if (inboxService.upsertMaterialIssue(item)) {
-                            writtenCount++;
-                        }
-                    }
+                    writtenCount = inboxService.upsertMaterialIssuesBatch(res.data());
                 }
                 case VENDOR_DC -> {
                     IntegrationResult<List<RmMappedItem<com.velan.production.integration.api.VendorReturnNotice>>> res =
@@ -175,11 +167,7 @@ public class RmSyncService {
                         return failRun(run, startedAt, 0, 0, res.message());
                     }
                     readCount = res.data().size();
-                    for (var item : res.data()) {
-                        if (inboxService.upsertVendorDc(item)) {
-                            writtenCount++;
-                        }
-                    }
+                    writtenCount = inboxService.upsertVendorDcsBatch(res.data());
                 }
                 case ECR_ISSUE -> {
                     IntegrationResult<List<RmMappedItem<com.velan.production.integration.api.EcrReplacementIssueNotice>>> res =
@@ -188,11 +176,7 @@ public class RmSyncService {
                         return failRun(run, startedAt, 0, 0, res.message());
                     }
                     readCount = res.data().size();
-                    for (var item : res.data()) {
-                        if (inboxService.upsertEcrIssue(item)) {
-                            writtenCount++;
-                        }
-                    }
+                    writtenCount = inboxService.upsertEcrIssuesBatch(res.data());
                 }
             }
 

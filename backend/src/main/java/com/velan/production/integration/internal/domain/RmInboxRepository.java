@@ -17,13 +17,28 @@ public interface RmInboxRepository {
             long count) {
     }
 
+    record ExistingInboxRow(
+            UUID id,
+            String externalId,
+            String payloadHash,
+            RmInboxEventStatus status) {
+    }
+
     Optional<UUID> findIdByEntityAndHash(RmEntityType entityType, String externalId, String payloadHash);
+
+    List<ExistingInboxRow> findExistingByExternalIds(RmEntityType entityType, List<String> externalIds);
 
     void touchLastSeen(UUID id, Instant seenAt);
 
+    int touchLastSeenBatch(List<UUID> ids, Instant seenAt);
+
     int markPendingAsSuperseded(RmEntityType entityType, String externalId, String reason);
 
+    int markPendingAsSupersededBatch(RmEntityType entityType, List<String> externalIds, String reason);
+
     void insert(RmInboxEvent event);
+
+    int insertBatchIgnoreConflicts(List<RmInboxEvent> events);
 
     int nullRawPayloadOlderThan(Instant cutoff);
 

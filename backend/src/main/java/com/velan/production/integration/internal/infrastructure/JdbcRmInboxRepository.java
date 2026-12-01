@@ -5,15 +5,19 @@ import com.velan.production.integration.internal.domain.RmInboxEvent;
 import com.velan.production.integration.internal.domain.RmInboxEventStatus;
 import com.velan.production.integration.internal.domain.RmInboxRepository;
 import com.velan.production.shared.persistence.PageQuery;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.jdbc.core.BatchPreparedStatementSetter;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -41,11 +45,45 @@ class JdbcRmInboxRepository implements RmInboxRepository {
     }
 
     @Override
+    public List<ExistingInboxRow> findExistingByExternalIds(RmEntityType entityType, List<String> externalIds) {
+        if (externalIds == null || externalIds.isEmpty()) {
+            return List.of();
+        }
+        String placeholders = String.join(",", Collections.nCopies(externalIds.size(), "?"));
+        List<Object> params = new ArrayList<>(1 + externalIds.size());
+        params.add(entityType.name());
+        params.addAll(externalIds);
+        return requireJdbc().query(
+                "SELECT id, external_id, payload_hash, status FROM rm_inbox_events "
+                        + "WHERE entity_type = ? AND external_id IN (" + placeholders + ")",
+                (rs, rowNum) -> new ExistingInboxRow(
+                        UUID.fromString(rs.getString("id")),
+                        rs.getString("external_id"),
+                        rs.getString("payload_hash"),
+                        RmInboxEventStatus.valueOf(rs.getString("status"))),
+                params.toArray());
+    }
+
+    @Override
     public void touchLastSeen(UUID id, Instant seenAt) {
         requireJdbc().update(
                 "UPDATE rm_inbox_events SET last_seen_at = ? WHERE id = ?",
                 Timestamp.from(seenAt),
                 id);
+    }
+
+    @Override
+    public int touchLastSeenBatch(List<UUID> ids, Instant seenAt) {
+        if (ids == null || ids.isEmpty()) {
+            return 0;
+        }
+        String placeholders = String.join(",", Collections.nCopies(ids.size(), "?"));
+        List<Object> params = new ArrayList<>(1 + ids.size());
+        params.add(Timestamp.from(seenAt));
+        params.addAll(ids);
+        return requireJdbc().update(
+                "UPDATE rm_inbox_events SET last_seen_at = ? WHERE id IN (" + placeholders + ")",
+                params.toArray());
     }
 
     @Override
@@ -56,6 +94,22 @@ class JdbcRmInboxRepository implements RmInboxRepository {
                 reason,
                 entityType.name(),
                 externalId);
+    }
+
+    @Override
+    public int markPendingAsSupersededBatch(RmEntityType entityType, List<String> externalIds, String reason) {
+        if (externalIds == null || externalIds.isEmpty()) {
+            return 0;
+        }
+        String placeholders = String.join(",", Collections.nCopies(externalIds.size(), "?"));
+        List<Object> params = new ArrayList<>(2 + externalIds.size());
+        params.add(reason);
+        params.add(entityType.name());
+        params.addAll(externalIds);
+        return requireJdbc().update(
+                "UPDATE rm_inbox_events SET status = 'IGNORED', error_message = ? "
+                        + "WHERE entity_type = ? AND status = 'PENDING' AND external_id IN (" + placeholders + ")",
+                params.toArray());
     }
 
     @Override
@@ -78,6 +132,53 @@ class JdbcRmInboxRepository implements RmInboxRepository {
                 Timestamp.from(event.lastSeenAt()),
                 event.consumedAt() != null ? Timestamp.from(event.consumedAt()) : null,
                 event.errorMessage());
+    }
+
+    @Override
+    public int insertBatchIgnoreConflicts(List<RmInboxEvent> events) {
+        if (events == null || events.isEmpty()) {
+            return 0;
+        }
+        int[] counts = requireJdbc().batchUpdate("""
+                INSERT INTO rm_inbox_events
+                    (id, entity_type, external_id, external_ref, payload_hash, normalized_payload, raw_payload,
+                     status, first_seen_at, last_seen_at, consumed_at, error_message)
+                VALUES (?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?, ?, ?)
+                ON CONFLICT (entity_type, external_id, payload_hash) DO NOTHING
+                """,
+                new BatchPreparedStatementSetter() {
+                    @Override
+                    public void setValues(PreparedStatement ps, int i) throws SQLException {
+                        RmInboxEvent event = events.get(i);
+                        ps.setObject(1, event.id());
+                        ps.setString(2, event.entityType().name());
+                        ps.setString(3, event.externalId());
+                        ps.setString(4, event.externalRef());
+                        ps.setString(5, event.payloadHash());
+                        ps.setString(6, event.normalizedPayloadJson());
+                        ps.setString(7, event.rawPayloadJson());
+                        ps.setString(8, event.status().name());
+                        ps.setTimestamp(9, Timestamp.from(event.firstSeenAt()));
+                        ps.setTimestamp(10, Timestamp.from(event.lastSeenAt()));
+                        ps.setTimestamp(11, event.consumedAt() != null ? Timestamp.from(event.consumedAt()) : null);
+                        ps.setString(12, event.errorMessage());
+                    }
+
+                    @Override
+                    public int getBatchSize() {
+                        return events.size();
+                    }
+                });
+
+        int inserted = 0;
+        for (int c : counts) {
+            if (c > 0) {
+                inserted += c;
+            } else if (c == Statement.SUCCESS_NO_INFO) {
+                inserted += 1;
+            }
+        }
+        return inserted;
     }
 
     @Override
@@ -139,7 +240,6 @@ class JdbcRmInboxRepository implements RmInboxRepository {
         dataParams.add(pageQuery.size());
         dataParams.add((long) pageQuery.page() * pageQuery.size());
 
-        // Omit raw_payload in list query
         List<RmInboxEvent> items = requireJdbc().query(
                 "SELECT id, entity_type, external_id, external_ref, payload_hash, "
                         + "normalized_payload::text AS normalized_payload, NULL::text AS raw_payload, "
