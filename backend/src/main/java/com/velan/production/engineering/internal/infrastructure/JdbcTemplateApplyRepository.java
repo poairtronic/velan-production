@@ -429,36 +429,6 @@ public class JdbcTemplateApplyRepository implements TemplateApplyRepository {
     }
 
     @Override
-    public void batchInsertReportItems(List<TemplateApplyReportItemRecord> items) {
-        if (items == null || items.isEmpty()) {
-            return;
-        }
-        jdbcTemplate.batchUpdate(
-                "INSERT INTO template_apply_report_items "
-                        + "(id, report_id, sc_id, sc_number, sc_product_id, product_id, product_name, "
-                        + " outcome, max_started_step_order, reason) "
-                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                items,
-                items.size(),
-                (ps, item) -> {
-                    ps.setObject(1, item.id());
-                    ps.setObject(2, item.reportId());
-                    ps.setObject(3, item.scId());
-                    ps.setString(4, item.scNumber());
-                    ps.setObject(5, item.scProductId());
-                    ps.setObject(6, item.productId());
-                    ps.setString(7, item.productName());
-                    ps.setString(8, item.outcome().name());
-                    if (item.maxStartedStepOrder() != null) {
-                        ps.setInt(9, item.maxStartedStepOrder());
-                    } else {
-                        ps.setNull(9, java.sql.Types.INTEGER);
-                    }
-                    ps.setString(10, item.reason());
-                });
-    }
-
-    @Override
     public void updateReportCounts(UUID reportId, int updatedCount, int skippedCount, int failedCount) {
         jdbcTemplate.update(
                 "UPDATE template_apply_reports SET updated_count = ?, skipped_count = ?, failed_count = ? WHERE id = ?",

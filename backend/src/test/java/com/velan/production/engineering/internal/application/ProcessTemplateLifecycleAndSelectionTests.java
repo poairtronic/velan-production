@@ -178,10 +178,10 @@ class ProcessTemplateLifecycleAndSelectionTests {
         UUID opId = UUID.randomUUID();
         UUID stepId = UUID.randomUUID();
 
-        when(templateRepository.findById(tplId)).thenReturn(
-                Optional.of(new ProcessTemplateSummaryRecord(
-                        tplId, "T1", "APG", null, ProcessTemplateStatus.INACTIVE, false, 2L, 1L, 0L, false, NOW, NOW)),
-                Optional.of(new ProcessTemplateSummaryRecord(
+        when(templateRepository.findById(tplId))
+                .thenReturn(Optional.of(new ProcessTemplateSummaryRecord(
+                        tplId, "T1", "APG", null, ProcessTemplateStatus.INACTIVE, false, 2L, 1L, 0L, false, NOW, NOW)))
+                .thenReturn(Optional.of(new ProcessTemplateSummaryRecord(
                         tplId, "T1", "APG", null, ProcessTemplateStatus.ACTIVE, true, 3L, 1L, 0L, false, NOW, NOW)));
         when(templateRepository.findStepsByTemplateId(tplId)).thenReturn(List.of(
                 new ProcessTemplateStepViewRecord(

@@ -2,7 +2,6 @@ package com.velan.production.engineering.api;
 
 import com.velan.production.engineering.internal.application.TemplateApplyService;
 import com.velan.production.engineering.internal.domain.InProgressProductSnapshot;
-import com.velan.production.engineering.internal.domain.TemplateApplyOutcome;
 import com.velan.production.engineering.internal.domain.TemplateApplyVerdict;
 import com.velan.production.engineering.internal.infrastructure.JdbcProcessTemplateRepository;
 import com.velan.production.engineering.internal.infrastructure.JdbcTemplateApplyRepository;
@@ -11,7 +10,6 @@ import com.velan.production.shared.persistence.DatabaseTestSupport;
 import com.velan.production.shared.security.AuthenticatedUser;
 import java.sql.Statement;
 import java.time.Clock;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import javax.sql.DataSource;

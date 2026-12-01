@@ -3,7 +3,6 @@ package com.velan.production.engineering.api;
 import com.velan.production.engineering.internal.application.OperationService;
 import com.velan.production.engineering.internal.application.ProcessTemplateService;
 import com.velan.production.engineering.internal.application.TemplateApplyService;
-import com.velan.production.engineering.internal.domain.ProcessTemplateStatus;
 import com.velan.production.engineering.internal.infrastructure.JdbcChecklistParameterRepository;
 import com.velan.production.engineering.internal.infrastructure.JdbcOperationLinkRepository;
 import com.velan.production.engineering.internal.infrastructure.JdbcOperationRepository;

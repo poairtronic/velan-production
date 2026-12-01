@@ -303,18 +303,20 @@ public class JdbcProcessTemplateRepository implements ProcessTemplateRepository 
         if (steps.isEmpty()) {
             return;
         }
+        List<Object[]> batchArgs = new ArrayList<>(steps.size());
+        for (ProcessTemplateStep step : steps) {
+            batchArgs.add(new Object[]{
+                    step.id(),
+                    step.templateId(),
+                    step.position(),
+                    step.nodeType().name(),
+                    step.operationId()
+            });
+        }
         jdbcTemplate.batchUpdate(
                 "INSERT INTO process_template_steps (id, template_id, position, node_type, operation_id) "
                         + "VALUES (?, ?, ?, ?, ?)",
-                steps,
-                steps.size(),
-                (ps, step) -> {
-                    ps.setObject(1, step.id());
-                    ps.setObject(2, step.templateId());
-                    ps.setInt(3, step.position());
-                    ps.setString(4, step.nodeType().name());
-                    ps.setObject(5, step.operationId());
-                });
+                batchArgs);
     }
 
     @Override
