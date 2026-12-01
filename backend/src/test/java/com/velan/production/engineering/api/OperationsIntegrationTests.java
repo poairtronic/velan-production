@@ -151,9 +151,9 @@ class OperationsIntegrationTests {
                 assertEquals(1L, detail.directParameterCount());
                 assertEquals(3L, detail.effectiveParameterCount());
                 assertEquals(List.of("P_OD", "P_LEN", "P_MARK"),
-                        detail.effectiveParameters().stream().map(OperationEffectiveParameterResponse::code).toList());
+                        detail.effectiveParameters().stream().map(p -> p.code()).toList());
                 assertEquals(List.of("CHECKLIST", "CHECKLIST", "DIRECT"),
-                        detail.effectiveParameters().stream().map(OperationEffectiveParameterResponse::source).toList());
+                        detail.effectiveParameters().stream().map(p -> p.source()).toList());
 
                 // 5. Machines: IN_HOUSE and QC allowed; VENDOR rejected 422; other-section rejected 422
                 MachineResponse mTurn = tx.execute(s -> machineService.create(

@@ -111,18 +111,18 @@ class ChecklistsIntegrationTests {
                 List<ChecklistParameterResponse> reordered = tx.execute(s ->
                         linkService.reorder(cl.id(), List.of(p3.id(), p1.id(), p2.id())));
                 assertEquals(List.of(p3.id(), p1.id(), p2.id()),
-                        reordered.stream().map(ChecklistParameterResponse::parameterId).toList());
+                        reordered.stream().map(p -> p.parameterId()).toList());
                 assertEquals(List.of(1, 2, 3),
-                        reordered.stream().map(ChecklistParameterResponse::position).toList());
+                        reordered.stream().map(p -> p.position()).toList());
 
                 // 4. Remove middle link (p1) & verify compaction to [1, 2]
                 tx.executeWithoutResult(s -> linkService.removeParameter(cl.id(), p1.id()));
                 ChecklistDetailResponse detail = checklistService.getById(cl.id());
                 assertEquals(2L, detail.parameterCount());
                 assertEquals(List.of(p3.id(), p2.id()),
-                        detail.parameters().stream().map(ChecklistParameterResponse::parameterId).toList());
+                        detail.parameters().stream().map(p -> p.parameterId()).toList());
                 assertEquals(List.of(1, 2),
-                        detail.parameters().stream().map(ChecklistParameterResponse::position).toList());
+                        detail.parameters().stream().map(p -> p.position()).toList());
 
                 // 5. Parameter deactivated later stays inside existing checklist
                 tx.execute(s -> paramService.updateStatus(p2.id(), false, "Deactivate later"));
