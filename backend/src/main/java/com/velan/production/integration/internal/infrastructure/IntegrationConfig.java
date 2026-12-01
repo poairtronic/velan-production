@@ -6,6 +6,7 @@ import com.velan.production.integration.api.EcrGateway;
 import com.velan.production.integration.api.MaterialIssueGate;
 import com.velan.production.integration.api.SizeCardIntakeSource;
 import com.velan.production.integration.api.VendorReturnSource;
+import com.velan.production.integration.api.domain.EcrConnectorMode;
 import com.velan.production.integration.api.domain.RmConnectorMode;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -26,6 +27,8 @@ public class IntegrationConfig {
             "RM LIVE mode requires RM_API_BASE_URL, RM_SERVICE_USERNAME, and RM_SERVICE_PASSWORD";
     private static final String RM_FAKE_FORBIDDEN_IN_PROD =
             "RM integration FAKE mode is forbidden in the prod profile";
+    private static final String ECR_FAKE_FORBIDDEN_IN_PROD =
+            "ECR integration FAKE mode is forbidden in the prod profile";
     private static final String ECR_NOT_IMPLEMENTED =
             "ECR integration enabled but connector is not implemented yet (phases 13–14)";
 
@@ -86,11 +89,20 @@ public class IntegrationConfig {
 
     @Bean
     @ConditionalOnMissingBean(EcrGateway.class)
-    public EcrGateway ecrGateway(IntegrationProperties properties) {
-        if (properties.ecr().enabled()) {
-            throw new IllegalStateException(ECR_NOT_IMPLEMENTED);
+    public EcrGateway ecrGateway(IntegrationProperties properties, Environment environment) {
+        return switch (resolveEcrMode(properties, environment)) {
+            case DISABLED -> new DisabledEcrGateway();
+            case FAKE -> new FakeEcrGateway();
+            case LIVE -> throw new IllegalStateException(ECR_NOT_IMPLEMENTED);
+        };
+    }
+
+    private static EcrConnectorMode resolveEcrMode(IntegrationProperties properties, Environment environment) {
+        EcrConnectorMode effective = properties.ecr().effectiveMode();
+        if (effective == EcrConnectorMode.FAKE && environment.acceptsProfiles(Profiles.of("prod"))) {
+            throw new IllegalStateException(ECR_FAKE_FORBIDDEN_IN_PROD);
         }
-        return new DisabledEcrGateway();
+        return effective;
     }
 
     private static RmConnectorMode resolveRmMode(IntegrationProperties properties, Environment environment) {

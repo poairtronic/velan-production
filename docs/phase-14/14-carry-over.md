@@ -2,7 +2,13 @@
 
 ## Phase 14 (In Progress)
 
-- **14.7 (Gate):** Update `MigrationTests` expected migration count (`21` → `22`) and verify full backend suite (`.\mvnw.cmd -B verify`).
+- **14.5 (Outbox Dispatcher):**
+  - `redrive(now)` resets `attempts` to `0` so manually re-driven events get a fresh 4-retry budget, while writing an audit row (`audit_logs`) recording the prior attempt count.
+  - Sweeper recovers stale `IN_FLIGHT` rows (older than `app.integration.ecr.stale-in-flight-after`, default `PT2M`) by transitioning them to `AMBIGUOUS_TIMEOUT` (never auto-retrying per `BR-062`).
+- **14.6 (Admin Outbox API):**
+  - Manual re-drive (`POST /outbox/{id}/retry`) of an `AMBIGUOUS_TIMEOUT` row requires an explicit Admin confirmation field attesting that ECR was checked and has no existing report for that exception.
+- **14.7 (Gate):**
+  - Update `MigrationTests` expected migration count (`21` → `22`) and run full backend verification (`.\mvnw.cmd -B verify`).
 
 ## Phase 31 (ECR Exception Sending)
 
