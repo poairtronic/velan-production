@@ -65,6 +65,7 @@ class OutboxEventDomainTests {
 
         OutboxEvent redriven = deadLetter.redrive(t4);
         assertEquals(OutboxEventStatus.PENDING, redriven.status());
+        assertEquals(0, redriven.attempts());
         assertEquals(t4, redriven.nextRetryAt());
         assertNull(redriven.attemptStartedAt());
     }

@@ -139,7 +139,17 @@ public record OutboxEvent(
         }
         return new OutboxEvent(
                 id, aggregateType, aggregateId, eventType, payloadJson,
-                OutboxEventStatus.PENDING, attempts, now, createdAt, sentAt,
+                OutboxEventStatus.PENDING, 0, now, createdAt, sentAt,
+                scId, lastError, lastHttpStatus, null, ecrReportNumber, ecrReportId);
+    }
+
+    public OutboxEvent releaseFromDisabled() {
+        if (status != OutboxEventStatus.IN_FLIGHT) {
+            throw new IllegalStateException("Cannot release outbox event from status " + status);
+        }
+        return new OutboxEvent(
+                id, aggregateType, aggregateId, eventType, payloadJson,
+                OutboxEventStatus.PENDING, attempts, nextRetryAt, createdAt, sentAt,
                 scId, lastError, lastHttpStatus, null, ecrReportNumber, ecrReportId);
     }
 

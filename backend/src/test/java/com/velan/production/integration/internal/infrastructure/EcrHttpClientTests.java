@@ -154,8 +154,8 @@ class EcrHttpClientTests {
             assertEquals(status, res.httpStatus());
         }
 
-        // 500, 502, 503 -> RETRYABLE_FAILURE (strictly 1 request per call)
-        for (int status : List.of(500, 502, 503)) {
+        // 429, 500, 502, 503 -> RETRYABLE_FAILURE (strictly 1 request per call)
+        for (int status : List.of(429, 500, 502, 503)) {
             RestClient.Builder builder = RestClient.builder();
             MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
             EcrHttpClient client = new EcrHttpClient(builder, liveProps("https://ecr.example.test"), MAPPER, true);

@@ -146,7 +146,7 @@ class EcrHttpClient implements EcrGateway {
         if (status == 408 || status == 504 || status == 409) {
             return EcrSendResult.ambiguousTimeout(status, msg);
         }
-        if (status == 500 || status == 502 || status == 503) {
+        if (status == 429 || status == 500 || status == 502 || status == 503) {
             return EcrSendResult.retryableFailure(status, msg);
         }
         if (status >= 400 && status < 500) {
