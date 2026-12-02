@@ -71,7 +71,7 @@ MERC and Velan Dashboard remain independent (no integration now; read access lat
 ## 6. Product and piece business model
 A PO can contain multiple SCs. An SC contains one or more manufactured products. Under each product, individual pieces are tracked. (D-02)
 
-Piece count per product is the quantity RM sends for that product (one RM line per product; SRG is a set = 2 numbers and RM already sends the number; e.g. APG 50 means 100 SRG). (D-02)
+Piece count per product is the quantity RM sends for that product (one RM line per product; SRG is a set = 2 numbers and RM already sends the number; e.g. APG 50 means 100 SRG). (D-02) *(updated 2026-12-02, Po decision: Every set item — e.g. `SRG`, `SPG`, `SD` — is split into two individually tracked products `"<part name> hm"` and `"<part name> lm"` with even split `total NOS / 2`, odd totals rejected; max `16` products per Size Card and max `150` quantity per product/half. Pending Po confirmation: in manual and Excel entry, `Set = Yes` quantity is total NOS.)*
 
 Proposed serial format: `SC-2579-APG-001` (OPEN — BUSINESS DECISION REQUIRED: O-02).
 

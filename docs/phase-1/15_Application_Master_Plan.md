@@ -17,7 +17,7 @@ Velan Production is the manufacturing execution and traceability application bet
 Login with individual credentials per employee, six confirmed roles (Admin, PM, Designer, Operator, QC, Management), dynamic RBAC, custom permissions, user overrides, suspension, audit/security logs, and Admin-managed notification settings.
 
 ### 3.2 SC intake (manual entry, Excel import, RM sync)
-Intake via read-only RM sync, permanent manual SC entry, and Excel SC import with validation, preview, and audit trail. Deduplication on RM SC id and SC number; diff-based RM revision tracking; in-progress SC import on PM request. (D-01, D-17)
+Intake via read-only RM sync, permanent manual SC entry, and Excel SC import (`.xlsx`, 2 MB, 1,000 rows, preview, per-SC all-or-nothing, `Set` split `hm`/`lm`, max `16` products per SC, no R2 file storage) with validation and audit trail. Deduplication on RM SC id and SC number; diff-based RM revision tracking; in-progress SC import on PM request. (D-01, D-17) *(updated 2026-12-02, Po decision)*
 
 ### 3.3 Product and piece traceability
 PO → SC → product → piece hierarchy. Unique piece serials, product-level piece generation, `replaced_piece_id` scrap lineage, search by PO/SC/product/serial. (QR labels and scanning deferred under OPEN — BUSINESS DECISION REQUIRED: O-08). Set concept is OPEN — BUSINESS DECISION REQUIRED (O-03).
@@ -100,11 +100,11 @@ Quantities are strictly derived from piece records, never edited by hand. (BR-06
 ### E Production core
 - **Phase 15:** Process templates and operation sequences.
 - **Phase 16:** SC intake manual entry.
-- **Phase 17:** SC intake Excel import.
-- **Phase 18:** SC intake from RM (sync worker, deduplication, diff-based revisions).
+- **Phase 17:** SC intake Excel import *(updated 2026-12-02, Po decision: `.xlsx` 2 MB / 1,000 rows, `Set` split `hm`/`lm`, cap `8` -> `16`, no R2 storage)*.
+- **Phase 18:** SC intake from RM (sync worker, deduplication, `Set` split `hm`/`lm`, SC clash flag, diff-based revisions; *updated 2026-12-02, Po decision*).
 - **Phase 19:** Piece generation (unique serials, product linking).
 - **Phase 20:** Files and drawings (Cloudflare R2 attachment management).
-- **Phase 21:** Dynamic tolerance (Excel/PDF extraction, Designer verification, PM approval).
+- **Phase 21:** Dynamic tolerance (dynamic-values Excel `Product Code`, `Operation Code`, `Parameters Name`, `Min`, `Max`, `Target` in SC/PO scope, `hm`/`lm` rows, Designer verification, PM approval; *updated 2026-12-02, Po decision*).
 - **Phase 22:** Material-issued gate (read RM issue status, manual override, piece blocking).
 - **Phase 23:** PM daily priority list.
 - **Phase 24:** Work assignment and worklists.

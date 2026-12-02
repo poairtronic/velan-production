@@ -57,7 +57,7 @@
   > Drop `PUT /api/v1/purchase-orders/{id}`. Nothing is editable (`poNumber` is immutable; status changes only through cancel in `16.5`).
 
 - **Products in Size Card Create (`POST /api/v1/size-cards`):**
-  > Accept `products` (`0..8`, atomic) in `POST /api/v1/size-cards` with the 8-product cap, quantity `1..150`, name matching, and `confirmCreateNew` rules. One `confirmCreateNew` flag covers all unmatched names in the request, and the error response lists them. Also keep `/api/v1/size-cards/{scId}/products` for add/edit/remove afterwards.
+  > Accept `products` (`0..8`, atomic) in `POST /api/v1/size-cards` with the 8-product cap, quantity `1..150`, name matching, and `confirmCreateNew` rules. One `confirmCreateNew` flag covers all unmatched names in the request, and the error response lists them. Also keep `/api/v1/size-cards/{scId}/products` for add/edit/remove afterwards. *(Superseded/updated by Po decision 2026-12-02 in Phase 17: `MAX_PRODUCTS_PER_SIZE_CARD` raised from `8` to `16`, and create/add-product lines gain an optional additive `set` flag that splits into `"<name> hm"` and `"<name> lm"` via `SetProductSplitter`.)*
 
 - **Size Card Header Immutability (`poId`, `poNumber`, `scNumber`):**
   > `poId` is immutable after creation (required on create). Drop `PUT /api/v1/size-cards/{id}`. Editing a Size Card means editing its products through `/api/v1/size-cards/{scId}/products`. A wrong PO link is fixed by Admin cancel and re-entry.

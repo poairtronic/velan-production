@@ -5,9 +5,9 @@ Updated 2026-11-24 — decisions D-01 to D-19 (see 00_DECISION_LOG.md)
 The stories below use the six confirmed primary roles: **Admin, PM, Designer, Operator, QC, Management**. Permissions remain enforced by RBAC; a role name alone does not automatically grant every action. Individual login per employee.
 
 ## Designer
-- **DSG-US-001:** As Designer, I want to enter an SC manually or import it from Excel so that an SC can start without waiting for RM.
+- **DSG-US-001:** As Designer, I want to enter an SC manually or import it from Excel so that an SC can start without waiting for RM. *(updated 2026-12-02, Po decision: supports optional `Set` flag splitting into `<name> hm`/`<name> lm`, preview with single unmatched-product confirmation, per-SC all-or-nothing, and max 16 products per SC.)*
 - **DSG-US-002:** As Designer, I want to select the process flow for each product so that every product follows the correct operations.
-- **DSG-US-003:** As Designer, I want to upload drawings and the tolerance sheet, verify extracted values and submit them to the PM.
+- **DSG-US-003:** As Designer, I want to upload drawings and the tolerance sheet, verify extracted values and submit them to the PM. *(updated 2026-12-02, Po decision: Phase 21 dynamic-values Excel uses `Product Code`, `Operation Code`, `Parameters Name`, `Min`, `Max`, `Target` uploaded inside a chosen SC or PO scope, with separate `hm`/`lm` rows.)*
 
 ## Admin
 - **ADM-US-001:** As Admin, I want to create, activate and deactivate users, including individual login credentials, so that access reflects employment status.

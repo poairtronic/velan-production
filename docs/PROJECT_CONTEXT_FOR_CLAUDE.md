@@ -5,6 +5,7 @@
 > **Status:** Authoritative Design Baseline (Phases 1 & 2 Approved / Frozen; Phase 2.6 Completed Awaiting Review)  
 > **Target Roadmap Phase:** Transition to Phase 3 (Standards and Technical Specification)  
 > **Repository Path:** `docs/PROJECT_CONTEXT_FOR_CLAUDE.md`  
+> **Later Update (updated 2026-12-02, Po decision):** Phases 1–16 are complete (`V001`–`V024`). Per Po's 2026-12-02 decisions: set products split via `SetProductSplitter` into `"<part name> hm"` and `"<part name> lm"` (`total NOS / 2` each, odd rejected); `MAX_PRODUCTS_PER_SIZE_CARD` is raised from `8` to `16` (`150` max per product/half); Phase 17 Excel SC import uses `.xlsx` (2 MB, 1,000 rows, preview/commit, per-SC all-or-nothing, `source = 'EXCEL'`, no R2 file storage); Phase 21 dynamic-values Excel uses 6 columns (`Product Code`, `Operation Code`, `Parameters Name`, `Min`, `Max`, `Target`) in SC/PO scope. See `docs/updates/2026-12-02-set-products-and-excel-intake.md`.  
 
 ---
 

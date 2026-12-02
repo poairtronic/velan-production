@@ -119,6 +119,7 @@ On the shop floor, an operator records multiple dimensional measurements for a s
 * **Batch Size Limit:** Maximum **50 measurements** per operation submit.
 
 #### B. Excel/CSV Contract and BOM Data Import
+*(Updated 2026-12-02, Po decision: For Phase 17 Size Card Excel import, the endpoint family is `/api/v1/size-cards/import/*` (`.xlsx` only, max **2 MB**, max **1,000 rows**), using a two-step preview + commit flow with **per-Size-Card all-or-nothing** semantics rather than whole-file atomic or 500-row/10 MB limits.)*
 For importing Size Cards, Product Line Items, or Process Routings:
 * **Endpoint:** `POST /api/v1/sales-contracts/import`
 * **Transaction Semantics:** **Configurable Atomic vs Partial-Failure.**

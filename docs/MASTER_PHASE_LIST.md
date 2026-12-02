@@ -1,8 +1,8 @@
 # Velan Production — Master Phase List (Single Source of Truth)
 
 **Purpose:** Single source of truth for the Velan Production development roadmap. Phases may be added, merged, or removed over time under the governance rules below.  
-**Last Updated:** 2026-12-01  
-**Totals:** **51** roadmap phases (**50** active: **15** `DONE`, **0** `IN PROGRESS`, **35** `NOT STARTED`; **1** `MERGED`; **0** `REMOVED`; **0** `ADDED`).
+**Last Updated:** 2026-12-02  
+**Totals:** **51** roadmap phases (**50** active: **15** `DONE`, **1** `IN PROGRESS`, **34** `NOT STARTED`; **1** `MERGED`; **0** `REMOVED`; **0** `ADDED`).
 
 ---
 
@@ -39,11 +39,11 @@
 | 14 | ECR sender | HTTP intake client, secret header, and payload formatting. | D Integration adapter | DONE | 8 | `docs/phase-14/`, `V022`, `integration` ECR client, outbox dispatcher, ShedLock, admin APIs (`14.1`–`14.7`) | `15_Application_Master_Plan.md:98` |
 | 15 | Process templates and operation sequences | Reusable process templates and ordered operation sequences. | E Production core | DONE | 12 | `docs/phase-15/`, `V023`, `engineering` templates/steps/apply/selection APIs (`15.1`–`15.6`) | `15_Application_Master_Plan.md:101` |
 | 16 | SC intake manual entry | Manual SC, PO, customer, and product line entry. | E Production core | DONE | 15 | `docs/phase-16/`, `V024`, `order` PO/SC/product/template-selection/start/cancel APIs (`16.1`–`16.6`) | `15_Application_Master_Plan.md:102` |
-| 17 | SC intake Excel import | Excel SC import with validation, preview, and audit trail. | E Production core | NOT STARTED | 16 | — | `15_Application_Master_Plan.md:103` |
-| 18 | SC intake from RM | RM sync worker, deduplication, and diff-based revisions. | E Production core | NOT STARTED | 13, 16 | — | `15_Application_Master_Plan.md:104` |
+| 17 | SC intake Excel import | Excel SC import (`.xlsx`, 2 MB, 1,000 rows, preview, per-SC all-or-nothing, `Set` split `hm`/`lm`, 16-product cap, no R2 file storage; updated 2026-12-02, Po decision). | E Production core | IN PROGRESS | 16 | `docs/phase-17/` (`17.1`) | `15_Application_Master_Plan.md:103` |
+| 18 | SC intake from RM | RM sync worker, deduplication, `Set` split `hm`/`lm`, SC clash flag, and diff-based revisions (updated 2026-12-02, Po decision). | E Production core | NOT STARTED | 13, 16 | `docs/phase-18/18-requirements-input.md` | `15_Application_Master_Plan.md:104` |
 | 19 | Piece generation | Generate individual pieces with unique serials linked to products. | E Production core | NOT STARTED | 16 | — | `15_Application_Master_Plan.md:105` |
 | 20 | Files and drawings | Cloudflare R2 attachment management for drawings and documents. | E Production core | NOT STARTED | 8, 16 | Storage port/adapters in 8.8 (`c0371fb`) | `15_Application_Master_Plan.md:106` |
-| 21 | Dynamic tolerance | Excel/PDF tolerance extraction, Designer verification, and PM approval. | E Production core | NOT STARTED | 15, 20 | — | `15_Application_Master_Plan.md:107` |
+| 21 | Dynamic tolerance | Dynamic values Excel (`Product Code`, `Operation Code`, `Parameters Name`, `Min`, `Max`, `Target`; SC/PO scoped, `hm`/`lm` rows, Designer verification, PM approval; updated 2026-12-02, Po decision). | E Production core | NOT STARTED | 15, 20 | `docs/phase-21/21-requirements-input.md` | `15_Application_Master_Plan.md:107` |
 | 22 | Material-issued gate | Read RM issue status, manual override, and piece blocking. | E Production core | NOT STARTED | 13, 19 | — | `15_Application_Master_Plan.md:108` |
 | 23 | PM daily priority list | PM daily priority list per operator. | E Production core | NOT STARTED | 19 | — | `15_Application_Master_Plan.md:109` |
 | 24 | Work assignment and worklists | Assign/reassign work and build operator/QC worklists. | E Production core | NOT STARTED | 23 | — | `15_Application_Master_Plan.md:110` |
@@ -107,3 +107,4 @@
 | 2026-12-01 | Marked Phase 14 (`ECR sender`) `DONE` (`13` `DONE`, `37` `NOT STARTED`). | Completed Phases 14.1–14.7 (`V022`, `EcrRequestMapper`, FAKE/DISABLED/LIVE modes, `EcrHttpClient`, ShedLock outbox dispatcher/retry/DLQ/stale recovery, admin APIs, drills, gate). | Po |
 | 2026-12-01 | Marked Phase 15 (`Process templates and operation sequences`) `DONE` (`14` `DONE`, `36` `NOT STARTED`). | Completed Phases 15.1–15.6 (`V023`, `TEMPLATE_VIEW`/`TEMPLATE_MANAGE`/`TEMPLATE_DEACTIVATE`, template/step CRUD, locked-prefix preview & apply engine, clone/usage/startability, `OperationService` deactivation reporting, `TemplateSelectionService` & `ProductTemplateSnapshotService`, Neon volume/failure drills, gate). | Po |
 | 2026-12-01 | Marked Phase 16 (`SC intake manual entry`) `DONE` (`15` `DONE`, `35` `NOT STARTED`). | Completed Phases 16.1–16.6 (`V024`, `SC_EDIT`/`SC_START`, PO/SC/product APIs, Designer template selection per product moved into Phase 16, customer name & due date excluded due to no columns, steps-only copy with parameters deferred to Phases 19/21, explicit PM start production action + `SizeCardStarted` event, Admin cancel, concurrency/volume hardening, gate). | Po |
+| 2026-12-02 | Updated Phases 17, 18, and 21 scope notes (no renumbering): set products (`<name> hm` / `<name> lm` even split via shared `SetProductSplitter`), product cap raised `8` -> `16`, additive `set` flag on Phase 16 manual intake, Excel SC import rules (`.xlsx`, 2 MB, 1,000 rows, per-SC all-or-nothing, no R2 storage), and Phase 21 6-column dynamic-values Excel capture; marked Phase 17 `IN PROGRESS` (`17.1`). | Po decision 2026-12-02 during Phase 17.1 alignment. | Po |

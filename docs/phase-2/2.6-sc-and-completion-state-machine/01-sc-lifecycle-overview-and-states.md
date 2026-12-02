@@ -76,6 +76,7 @@ flowchart TD
 ```
 
 #### Core Structural Invariants:
+*(Superseded/updated by Po decision 2026-12-02 & Phase 16: `subcontract_products` is implemented as `sc_products` with direct `quantity` (`1..150`) instead of `target_set_qty` + `assembled_sets`; set products are split by `SetProductSplitter` into `"<part name> hm"` and `"<part name> lm"` (`total NOS / 2` each), up to `16` products per Size Card; `DRAFT_INTAKE` -> `ACTIVE` does not generate pieces until Phase 19.)*
 1. **Multi-Product Line Item Support:** An SC can contain one or multiple product lines (`subcontract_products`). Uniqueness within an SC is enforced by `UNIQUE (sc_id, line_number)`. The same catalog product may appear across multiple distinct lines with differing delivery dates, quantities, or drawing revisions.
 2. **Independent Product-Level Material Gate:** Raw material readiness is tracked per product line item (`subcontract_products.material_ready`). In multi-product SCs, material issued for Line 1 unlocks only Line 1's pieces; Line 2 remains strictly locked in `AWAITING_MATERIAL` until RM confirms material issue for Line 2 (`BR-009, BR-010`).
 3. **Deterministic Pre-Allocation:** Sets (`assembled_sets`) and individual physical pieces (`pieces`) are instantiated and deterministically bound at the moment of SC activation. There is no unassigned floating component pool.

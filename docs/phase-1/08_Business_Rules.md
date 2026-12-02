@@ -9,7 +9,7 @@ Updated 2026-11-24 — decisions D-01 to D-19 (see 00_DECISION_LOG.md)
 | BR-003 | Duplicate sync, import or entry must not create duplicate SCs, products or pieces (dedupe on RM SC id and SC number). |
 | BR-004 | Preserve PO → SC → product → piece relationships. |
 | BR-005 | [REMOVED from baseline — OPEN — BUSINESS DECISION REQUIRED: O-03] Set quantity is the SC target quantity where RM defines it as the number of sets. |
-| BR-006 | Piece count per product is the quantity RM supplies for that product (SRG already counted in numbers); never hard-code product composition. |
+| BR-006 | Piece count per product is the quantity RM supplies for that product (SRG already counted in numbers); never hard-code product composition. *(updated 2026-12-02, Po decision: see BR-071 and BR-072 for set splitting into `hm`/`lm` and 16-product cap.)* |
 | BR-007 | Every piece has a unique serial (proposed `SC-2579-APG-001`, OPEN — BUSINESS DECISION REQUIRED: O-02). |
 | BR-008 | [REMOVED from baseline — replaced by BR-059 and BR-060 per D-10] |
 | BR-009 | Pieces progress independently. |
@@ -74,3 +74,6 @@ Updated 2026-11-24 — decisions D-01 to D-19 (see 00_DECISION_LOG.md)
 | BR-068 | Quantities and statuses are derived from piece records, never edited by hand. |
 | BR-069 | An in-progress SC is imported from RM only when the PM requests it. |
 | BR-070 | An extra process creates a new operation with its own tolerance list; after QC pass the piece continues after the originally failed operation. |
+| BR-071 | *(updated 2026-12-02, Po decision)* Set products (e.g. `SRG`, `SPG`, `SD`) split via shared `SetProductSplitter` into two individually tracked products `"<part name> hm"` and `"<part name> lm"` with even split (`total NOS / 2`); odd totals are rejected. Pending Po confirmation: in manual and Excel entry, `Set = Yes` quantity is total NOS. |
+| BR-072 | *(updated 2026-12-02, Po decision)* Maximum products per Size Card is `16` (`MAX_PRODUCTS_PER_SIZE_CARD = 16`); maximum quantity `150` applies per product (per half for sets). |
+| BR-073 | *(updated 2026-12-02, Po decision)* Excel SC import accepts `.xlsx` only (max 2 MB, max 1,000 rows), validates and previews before commit (`source = 'EXCEL'`), confirms unmatched product names once per file, enforces per-SC all-or-nothing, rejects existing SC numbers (never updates), adds new SCs to existing `ACTIVE` POs, and stores summary + per-row results without storing the uploaded file (R2 not created yet). |

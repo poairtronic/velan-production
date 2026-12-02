@@ -28,7 +28,7 @@ The business hierarchy is PO → SC → product → piece. (D-02)
 The supplied UI screenshot represents the RM source view (PO number and customer, multiple SC cards, manufactured product name and target quantity, and raw material items). Production maps each RM line item directly to a manufactured product and generates individual pieces.
 
 ## 5. Piece model and identity
-Tracking is at the individual piece level. Piece count per product = the quantity RM sends for that product (one RM line per product; SRG is a set = 2 numbers and RM already sends the number; e.g. APG 50 means 100 SRG). (D-02)  
+Tracking is at the individual piece level. Piece count per product = the quantity RM sends for that product (one RM line per product; SRG is a set = 2 numbers and RM already sends the number; e.g. APG 50 means 100 SRG). (D-02) *(updated 2026-12-02, Po decision: Set items split via `SetProductSplitter` into `"<part name> hm"` and `"<part name> lm"` with even split `total NOS / 2`, odd totals rejected; max `16` products per SC, max `150` per product/half.)*  
 Proposed serial syntax: `SC-2579-APG-001` (OPEN — BUSINESS DECISION REQUIRED: O-02).  
 *Set concept:* The previous drafts defined set-level completion and partial dispatch of complete sets. Confirmed rule D-10 completes the SC automatically when all products are complete. Whether "set" remains as a logical grouping (e.g. per SC target quantity) or the SC is the only delivery unit is OPEN — BUSINESS DECISION REQUIRED (O-03). The earlier `SC002-1 ARG` label discussion is superseded.
 
@@ -38,7 +38,7 @@ Stores marks material issued in RM. Production only needs issued yes/no per prod
 ## 7. Tolerance and measurements
 - Reusable templates supply standard/static operation parameters.
 - Designer selects process flow per product; flow is snapshotted per product. (D-14)
-- Designer uploads SC-specific tolerance sheet (Excel primarily, PDF supported).
+- Designer uploads SC-specific tolerance sheet (Excel: `Product Code`, `Operation Code`, `Parameters Name`, `Min`, `Max`, `Target` inside a chosen SC or PO scope, with separate `hm`/`lm` rows; `min <= target <= max`, target-only allowed). *(updated 2026-12-02, Po decision)*
 - Five parameter types supported: numeric, yes/no, text, signature, image. (D-14)
 - System extracts/maps values; Designer verifies/corrects; PM approves.
 - Operator measurements are entered in a bulk grid per piece (rows = pieces, columns = parameters) with paste from Excel. (D-16)

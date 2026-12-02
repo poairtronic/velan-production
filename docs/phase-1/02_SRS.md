@@ -30,7 +30,7 @@ Confirmed primary roles: **Admin, PM, Designer, Operator, QC, Management**. (D-0
 ### FR-002 PO/SC intake
 - (a) RM sync: Production polls RM's existing read APIs with a read-only service account and provides a "refresh now" action.
 - (b) Manual SC entry: Designer, PM, or Admin can enter SC, PO, customer, product lines, quantities, and optional due date.
-- (c) Excel SC import: Support Excel SC import with schema validation, preview, and import audit trail.
+- (c) Excel SC import: Support Excel SC import with schema validation, preview, and import audit trail. *(updated 2026-12-02, Po decision: `.xlsx` only, max 2 MB, max 1,000 rows; one row per product with `PO Number`, `Size Card Number`, `Product Name`, `Quantity`, optional `Set` Y/N; multiple POs allowed; per-SC all-or-nothing; unmatched product names confirmed once for the whole file; existing `ACTIVE` PO accepts new SCs; existing SC number rejected; no template column; uploaded file not stored while R2 is not yet created — summary and per-row results kept on import record; `SC_MANUAL_EXCEL_INTAKE`.)*
 - One Production SC per RM SC; deduplicate repeated polls or imports on RM SC id and SC number.
 - Apply RM revisions and quantity changes by diff on each poll and log an audit trail.
 - At go-live, process new SCs only; an in-progress SC is imported from RM only on explicit PM request. (D-17)
@@ -42,7 +42,7 @@ Confirmed primary roles: **Admin, PM, Designer, Operator, QC, Management**. (D-0
 - Maintain immutable lineage for piece history; link replacement pieces to scrapped parents via `replaced_piece_id`.
 
 ### FR-004 Piece generation
-- Generate individual pieces per product based on RM product quantity (one RM line per product; SRG is a set = 2 numbers and RM already sends the number; e.g. APG 50 means 100 SRG). (D-02)
+- Generate individual pieces per product based on RM product quantity (one RM line per product; SRG is a set = 2 numbers and RM already sends the number; e.g. APG 50 means 100 SRG). (D-02) *(updated 2026-12-02, Po decision: Set products are split via shared `SetProductSplitter` into `"<part name> hm"` and `"<part name> lm"` with even split `total NOS / 2`, odd totals rejected; max `16` products per Size Card, max `150` per product/half.)*
 - Assign a unique serial to every piece (proposed format `SC-2579-APG-001`; OPEN — BUSINESS DECISION REQUIRED: O-02).
 - Attach an immutable snapshot of the process flow template per product.
 - Set-level completion and partial dispatch of sets is OPEN — BUSINESS DECISION REQUIRED (O-03). SC completion is calculated automatically when all products are complete (D-10).
@@ -54,7 +54,7 @@ Confirmed primary roles: **Admin, PM, Designer, Operator, QC, Management**. (D-0
 - Designer selects the process flow per product; fixed machine and operator (or allowed vendor) per operation; five parameter types (numeric, yes/no, text, signature, image); flow is snapshotted per product so later template changes never alter existing work. (D-14)
 
 ### FR-006 Design drawings and tolerances
-- Accept SC-specific tolerance sheets in Excel primarily and PDF also; tolerance sheet carries SC number, product name, and operation values (OPEN — BUSINESS DECISION REQUIRED: O-06).
+- Accept SC-specific tolerance sheets in Excel primarily and PDF also; tolerance sheet carries SC number, product name, and operation values (OPEN — BUSINESS DECISION REQUIRED: O-06). *(updated 2026-12-02, Po decision for Phase 21: Dynamic-values Excel has columns `Product Code`, `Operation Code`, `Parameters Name`, `Min`, `Max`, `Target` with no PO, SC, or quantity columns; uploaded inside a chosen SC or PO scope; `hm`/`lm` entered as separate rows; `min <= target <= max`, target-only allowed; static params excluded; extension products have no dynamic values; master operation codes & parameter names must exist; no auto-reuse across SCs.)*
 - Support CAD/drawing PDF attachments against the relevant SC/product as required.
 - Extract and map tolerance values using SC + product + operation + parameter.
 - Show extraction confidence/errors and allow Designer to verify/correct before submission.

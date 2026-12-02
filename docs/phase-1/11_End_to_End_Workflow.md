@@ -14,7 +14,7 @@ This document explains the application in operational language, alongside the di
 ## Stage 2 — Production intake and piece generation
 1. Production's sync reads the submitted SC through RM's read APIs (or the user enters/imports it).
 2. It matches by RM id and deduplicates by RM SC id and SC number.
-3. It creates the Production SC record, products (one per RM line), and pieces (quantity per product). (D-02)
+3. It creates the Production SC record, products (one per non-set line; two halves `"<name> hm"` and `"<name> lm"` via `SetProductSplitter` for set items, max `16` products per SC), and pieces (quantity per product/half, max `150`). (D-02) *(updated 2026-12-02, Po decision)*
 4. Each piece receives a unique serial (proposed `SC-2579-APG-001`, OPEN — BUSINESS DECISION REQUIRED: O-02).
 5. It preserves original RM IDs and applies RM revisions by diff on each poll.
 *(QR label creation and scanning are deferred under OPEN — BUSINESS DECISION REQUIRED: O-08).*
@@ -22,7 +22,7 @@ This document explains the application in operational language, alongside the di
 ## Stage 3 — Process flow selection, drawing and tolerance setup
 1. Designer selects the approved process flow per product (fixed machine and operator, or allowed vendor, per operation); the flow is snapshotted per product so future template changes never alter existing work. (D-14)
 2. Process template defines operation order, instructions, standard parameters (5 types: numeric, yes/no, text, signature, image) and expected durations.
-3. Designer uploads SC-specific tolerance sheet (Excel primarily, PDF also) and applicable drawing/CAD PDF.
+3. Designer uploads SC-specific tolerance sheet (Excel: `Product Code`, `Operation Code`, `Parameters Name`, `Min`, `Max`, `Target` inside a chosen SC or PO scope, with separate `hm`/`lm` rows) and applicable drawing/CAD PDF. *(updated 2026-12-02, Po decision)*
 4. System extracts values and maps each value to SC + product + operation + parameter.
 5. Designer verifies/corrects extraction and submits it.
 6. PM approves or rejects the tolerance revision. Only the approved revision is released to production.

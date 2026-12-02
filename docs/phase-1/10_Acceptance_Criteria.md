@@ -11,7 +11,7 @@ Use Given–When–Then. Each test should be automated where practical and linke
 **Given** one PO contains multiple SCs and each SC has products, **when** imported or created, **then** the hierarchy PO → SC → product → piece is correctly linked and searchable by PO, SC, product and piece serial.
 
 ## AC-003 — Piece generation
-**Given** an SC with APG quantity 50 and SRG quantity 100, **when** pieces are generated, **then** 50 APG and 100 SRG pieces exist, each with a unique serial linked to its product.
+**Given** an SC with APG quantity 50 and SRG quantity 100 (`Set = Y`), **when** split and pieces are generated, **then** 50 `APG`, 50 `SRG hm`, and 50 `SRG lm` pieces exist, each with a unique serial linked to its product. *(updated 2026-12-02, Po decision: odd set totals are rejected; max 16 products per SC and 150 per product/half.)*
 
 ## AC-004 — Completion rules
 **Given** a product with several pieces, **when** only some are Packed, **then** the product stays in progress. When all are Packed the product is complete. When all products are complete the SC becomes Delivered automatically. (Set-level completion wording is pending OPEN — BUSINESS DECISION REQUIRED: O-03).
@@ -65,7 +65,7 @@ Use Given–When–Then. Each test should be automated where practical and linke
 **Given** production records have known piece/operation states, **when** dashboard totals are calculated, **then** all displayed totals reconcile to source records and respect filters and RBAC (no packing/dispatch totals).
 
 ## AC-021 — Manual SC entry and Excel import
-**Given** valid manual SC input or a valid Excel import file, **when** submitted, **then** the system validates, previews and creates the exact same production records as the RM sync; Excel import is fully audited.
+**Given** valid manual SC input or a valid `.xlsx` import file (<= 2 MB, <= 1,000 rows), **when** previewed and committed (with single file-level confirmation for unmatched product names), **then** the system creates the exact same production records (`source = 'EXCEL'`) using Phase 16 intake rules and `SetProductSplitter`, enforces per-SC all-or-nothing, rejects existing SC numbers, enforces max `16` products per SC and `150` per product/half, and records summary + per-row results without storing the file. *(updated 2026-12-02, Po decision)*
 
 ## AC-022 — Bulk grid measurement entry
 **Given** up to 20 pieces at an operation, **when** the operator enters measurements or pastes rows from Excel, **then** values can be entered in one grid; out-of-tolerance cells are highlighted; values are saved even when outside tolerance.

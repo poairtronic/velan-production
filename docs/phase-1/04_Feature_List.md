@@ -47,8 +47,8 @@ Feature IDs are stable references for planning, user stories and testing (IDs FE
 | FEAT-039 | Packing | [REMOVED: Replaced by automatic completion in FEAT-045 (D-10)] | Handled via FEAT-045 |
 | FEAT-040 | Dispatch | [REMOVED: Replaced by automatic completion in FEAT-045 (D-10)] | Handled via FEAT-045 |
 | FEAT-041 | Cancellation | Admin-only cancellation/deletion workflow with audit | Controlled record closure |
-| FEAT-042 | Manual SC entry | Manual SC entry (SC, PO, customer, products, quantities, optional due date) | Direct production intake |
-| FEAT-043 | Excel SC import | Excel SC import with validation, preview and audit trail | Bulk SC creation |
+| FEAT-042 | Manual SC entry | Manual SC entry (SC, PO, customer, products, quantities, optional due date) *(updated 2026-12-02, Po decision: additive `set` flag splits into `hm`/`lm`, max `16` products per SC, max `150` per product/half)* | Direct production intake |
+| FEAT-043 | Excel SC import | Excel SC import with validation, preview and audit trail *(updated 2026-12-02, Po decision: `.xlsx`, 2 MB, 1,000 rows, optional `Set` Y/N, per-SC all-or-nothing, no R2 storage)* | Bulk SC creation |
 | FEAT-044 | PM QC decision | PM QC decision: CONTINUE (reason), EXTRA PROCESS, RETURN TO EARLIER OPERATION, REJECT AND RESTART | Binding exception resolution |
 | FEAT-045 | Automatic completion | Automatic completion: Packed (all operations passed), product complete, SC Delivered | Automatic delivery transition |
 | FEAT-046 | Bulk entry grid | Bulk entry grid with paste from Excel | High-efficiency operator entry |
