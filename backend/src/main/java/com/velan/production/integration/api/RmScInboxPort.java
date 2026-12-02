@@ -19,7 +19,17 @@ public interface RmScInboxPort {
             RmContractVersion contractVersion,
             int batchSize,
             Duration timeBudget,
-            int maxRetries) {
+            int maxRetries,
+            Duration absenceGracePeriod) {
+
+        public RmIntakeConfig(
+                boolean enabled,
+                RmContractVersion contractVersion,
+                int batchSize,
+                Duration timeBudget,
+                int maxRetries) {
+            this(enabled, contractVersion, batchSize, timeBudget, maxRetries, Duration.ofMinutes(10));
+        }
     }
 
     record RmPendingScEvent(

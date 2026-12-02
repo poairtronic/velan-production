@@ -18,6 +18,8 @@ public final class RmAttentionPolicy {
     public static final String MSG_RM_ONLY_FIX_IN_RM =
             "Fix the data in RM first; the Size Card is re-evaluated automatically when RM sends corrected data";
     public static final String MSG_HANDLED_BY_REVISION_REVIEW = "handled by revision review";
+    public static final String MSG_IDENTITY_CHANGE_NO_REEVALUATE =
+            "SC/PO identity changes cannot be re-evaluated automatically; fix in RM or dismiss/resolve";
 
     public enum ReasonGroup {
         RM_ONLY,
@@ -56,7 +58,7 @@ public final class RmAttentionPolicy {
         map.put(RmAttentionReasonCode.UNKNOWN_RM_STATUS, ReasonGroup.RM_ONLY);
         map.put(RmAttentionReasonCode.INVALID_CONTRACT_PAYLOAD, ReasonGroup.RM_ONLY);
 
-        // Production-fixable causes (8)
+        // Production-fixable causes (9, including RM_SC_IDENTITY_CHANGED which allows dismiss/resolve only)
         map.put(RmAttentionReasonCode.SC_NUMBER_CLASH, ReasonGroup.PRODUCTION_FIXABLE);
         map.put(RmAttentionReasonCode.INACTIVE_PRODUCT_MATCH, ReasonGroup.PRODUCTION_FIXABLE);
         map.put(RmAttentionReasonCode.EXTENSION_MISMATCH, ReasonGroup.PRODUCTION_FIXABLE);
@@ -65,6 +67,7 @@ public final class RmAttentionPolicy {
         map.put(RmAttentionReasonCode.PO_SC_CAP_EXCEEDED, ReasonGroup.PRODUCTION_FIXABLE);
         map.put(RmAttentionReasonCode.PO_RM_REF_MISMATCH, ReasonGroup.PRODUCTION_FIXABLE);
         map.put(RmAttentionReasonCode.INTAKE_FAILED, ReasonGroup.PRODUCTION_FIXABLE);
+        map.put(RmAttentionReasonCode.RM_SC_IDENTITY_CHANGED, ReasonGroup.PRODUCTION_FIXABLE);
 
         // Phase 18.5 revision/tombstone causes (6)
         map.put(RmAttentionReasonCode.TEMPLATE_OR_DYNAMIC_VALUES_WIPE_REQUIRED, ReasonGroup.REVISION_18_5);
@@ -94,13 +97,16 @@ public final class RmAttentionPolicy {
         if (status != RmAttentionStatus.OPEN) {
             return new AllowedActions(false, false, false);
         }
+        if (reasonCode == RmAttentionReasonCode.RM_SC_IDENTITY_CHANGED) {
+            return new AllowedActions(true, true, false);
+        }
         return switch (groupOf(reasonCode)) {
             case RM_ONLY -> new AllowedActions(true, false, false);
             case PRODUCTION_FIXABLE -> new AllowedActions(
                     true,
                     true,
                     rmScId != null && !rmScId.isBlank() && importedScId == null);
-            case REVISION_18_5 -> new AllowedActions(false, false, false);
+            case REVISION_18_5 -> new AllowedActions(true, true, false);
         };
     }
 
@@ -108,10 +114,7 @@ public final class RmAttentionPolicy {
             RmAttentionReasonCode reasonCode,
             RmAttentionStatus currentStatus,
             String rawNote) {
-        ReasonGroup group = groupOf(reasonCode);
-        if (group == ReasonGroup.REVISION_18_5) {
-            throw new BusinessRuleException(MSG_HANDLED_BY_REVISION_REVIEW);
-        }
+        groupOf(reasonCode);
         requireOpenStatus(currentStatus);
         return requireMinNote(rawNote);
     }
@@ -123,9 +126,6 @@ public final class RmAttentionPolicy {
         ReasonGroup group = groupOf(reasonCode);
         if (group == ReasonGroup.RM_ONLY) {
             throw new BusinessRuleException(MSG_RM_ONLY_FIX_IN_RM);
-        }
-        if (group == ReasonGroup.REVISION_18_5) {
-            throw new BusinessRuleException(MSG_HANDLED_BY_REVISION_REVIEW);
         }
         requireOpenStatus(currentStatus);
         return requireMinNote(rawNote);
@@ -142,6 +142,9 @@ public final class RmAttentionPolicy {
         }
         if (group == ReasonGroup.REVISION_18_5) {
             throw new BusinessRuleException(MSG_HANDLED_BY_REVISION_REVIEW);
+        }
+        if (reasonCode == RmAttentionReasonCode.RM_SC_IDENTITY_CHANGED) {
+            throw new BusinessRuleException(MSG_IDENTITY_CHANGE_NO_REEVALUATE);
         }
         requireOpenStatus(currentStatus);
         if (rmScId == null || rmScId.isBlank()) {

@@ -387,6 +387,39 @@ class JdbcRmIntakeRepository implements RmIntakeRepository {
                 expectedStatus.name());
     }
 
+    @Override
+    public int refreshRegistryLastSeenBatch(Collection<String> rmScIds, Instant seenAt) {
+        if (rmScIds == null || rmScIds.isEmpty()) {
+            return 0;
+        }
+        List<String> ids = new ArrayList<>(rmScIds);
+        String placeholders = String.join(",", Collections.nCopies(ids.size(), "?"));
+        List<Object> params = new ArrayList<>(1 + ids.size());
+        params.add(Timestamp.from(seenAt));
+        params.addAll(ids);
+        return requireJdbc().update(
+                "UPDATE rm_sc_registry SET last_seen_at = ? WHERE rm_sc_id IN (" + placeholders + ")",
+                params.toArray());
+    }
+
+    @Override
+    public List<ActiveImportedRegistryRow> findActiveImportedRegistryEntries() {
+        return requireJdbc().query(
+                "SELECT reg.rm_sc_id, sh.sc_number, reg.imported_sc_id, reg.last_seen_at "
+                        + "FROM rm_sc_registry reg "
+                        + "JOIN sc_headers sh ON sh.id = reg.imported_sc_id "
+                        + "WHERE reg.imported_sc_id IS NOT NULL "
+                        + "  AND sh.status IN ('DRAFT_INTAKE', 'ACTIVE')",
+                (rs, rowNum) -> {
+                    Timestamp lastSeen = rs.getTimestamp("last_seen_at");
+                    return new ActiveImportedRegistryRow(
+                            rs.getString("rm_sc_id"),
+                            rs.getString("sc_number"),
+                            MasterDataQuerySupport.readUuid(rs, "imported_sc_id"),
+                            lastSeen == null ? null : lastSeen.toInstant());
+                });
+    }
+
     private static AttentionListRow mapAttentionListRow(ResultSet rs) throws SQLException {
         Timestamp resolvedAt = rs.getTimestamp("resolved_at");
         return new AttentionListRow(

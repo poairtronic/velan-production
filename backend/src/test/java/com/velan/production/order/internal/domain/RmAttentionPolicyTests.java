@@ -18,7 +18,7 @@ class RmAttentionPolicyTests {
 
     @Test
     void everyAttentionReasonCodeHasExplicitGroupAndExpectedCount() {
-        assertEquals(33, RmAttentionReasonCode.values().length,
+        assertEquals(34, RmAttentionReasonCode.values().length,
                 "Update RmAttentionPolicyTests when adding new RmAttentionReasonCode values");
 
         int rmOnly = 0;
@@ -34,7 +34,7 @@ class RmAttentionPolicyTests {
             }
         }
         assertEquals(19, rmOnly);
-        assertEquals(8, prodFixable);
+        assertEquals(9, prodFixable);
         assertEquals(6, revision185);
     }
 
@@ -63,7 +63,7 @@ class RmAttentionPolicyTests {
     }
 
     @Test
-    void productionFixableCodesAllowDismissResolveAndReEvaluate() {
+    void productionFixableCodesAllowDismissResolveAndConditionalReEvaluate() {
         for (RmAttentionReasonCode code : RmAttentionReasonCode.values()) {
             if (RmAttentionPolicy.groupOf(code) != ReasonGroup.PRODUCTION_FIXABLE) {
                 continue;
@@ -71,33 +71,37 @@ class RmAttentionPolicyTests {
             AllowedActions openActions = RmAttentionPolicy.allowedActions(code, RmAttentionStatus.OPEN, "rm-1", null);
             assertTrue(openActions.canDismiss());
             assertTrue(openActions.canResolve());
-            assertTrue(openActions.canReEvaluate());
-
             assertEquals("Resolved in Production",
                     RmAttentionPolicy.validateResolve(code, RmAttentionStatus.OPEN, "Resolved in Production"));
-            RmAttentionPolicy.validateReEvaluate(code, RmAttentionStatus.OPEN, "rm-1", null);
+
+            if (code == RmAttentionReasonCode.RM_SC_IDENTITY_CHANGED) {
+                assertFalse(openActions.canReEvaluate());
+                assertEquals(RmAttentionPolicy.MSG_IDENTITY_CHANGE_NO_REEVALUATE,
+                        assertThrows(BusinessRuleException.class,
+                                () -> RmAttentionPolicy.validateReEvaluate(code, RmAttentionStatus.OPEN, "rm-1", null))
+                                .getMessage());
+            } else {
+                assertTrue(openActions.canReEvaluate());
+                RmAttentionPolicy.validateReEvaluate(code, RmAttentionStatus.OPEN, "rm-1", null);
+            }
         }
     }
 
     @Test
-    void phase185CodesRejectAllActionsIn184With422() {
+    void phase185CodesAllowDismissAndResolveButRejectReEvaluateWith422() {
         for (RmAttentionReasonCode code : RmAttentionReasonCode.values()) {
             if (RmAttentionPolicy.groupOf(code) != ReasonGroup.REVISION_18_5) {
                 continue;
             }
             AllowedActions openActions = RmAttentionPolicy.allowedActions(code, RmAttentionStatus.OPEN, "rm-1", null);
-            assertFalse(openActions.canDismiss());
-            assertFalse(openActions.canResolve());
-            assertFalse(openActions.canReEvaluate());
+            assertTrue(openActions.canDismiss(), code + " must allow dismiss per Q9");
+            assertTrue(openActions.canResolve(), code + " must allow resolve per Q9");
+            assertFalse(openActions.canReEvaluate(), code + " must not allow re-evaluate");
 
-            assertEquals(RmAttentionPolicy.MSG_HANDLED_BY_REVISION_REVIEW,
-                    assertThrows(BusinessRuleException.class,
-                            () -> RmAttentionPolicy.validateDismiss(code, RmAttentionStatus.OPEN, "1234567890"))
-                            .getMessage());
-            assertEquals(RmAttentionPolicy.MSG_HANDLED_BY_REVISION_REVIEW,
-                    assertThrows(BusinessRuleException.class,
-                            () -> RmAttentionPolicy.validateResolve(code, RmAttentionStatus.OPEN, "1234567890"))
-                            .getMessage());
+            assertEquals("Dismissed note >= 10",
+                    RmAttentionPolicy.validateDismiss(code, RmAttentionStatus.OPEN, "  Dismissed note >= 10  "));
+            assertEquals("Resolved note >= 10",
+                    RmAttentionPolicy.validateResolve(code, RmAttentionStatus.OPEN, "  Resolved note >= 10  "));
             assertEquals(RmAttentionPolicy.MSG_HANDLED_BY_REVISION_REVIEW,
                     assertThrows(BusinessRuleException.class,
                             () -> RmAttentionPolicy.validateReEvaluate(code, RmAttentionStatus.OPEN, "rm-1", null))

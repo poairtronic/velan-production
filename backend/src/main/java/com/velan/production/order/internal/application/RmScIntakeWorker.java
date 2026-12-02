@@ -12,6 +12,7 @@ import net.javacrumbs.shedlock.core.LockConfiguration;
 import net.javacrumbs.shedlock.core.LockProvider;
 import net.javacrumbs.shedlock.core.SimpleLock;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -38,6 +39,7 @@ public class RmScIntakeWorker {
 
     private final RmScInboxPort inboxPort;
     private final RmScIntakeService intakeService;
+    private final RmScRevisionService revisionService;
     private final LockProvider lockProvider;
     private final Clock clock;
     private final ReentrantLock localLock = new ReentrantLock();
@@ -47,8 +49,19 @@ public class RmScIntakeWorker {
             RmScIntakeService intakeService,
             ObjectProvider<LockProvider> lockProvider,
             ObjectProvider<Clock> clockProvider) {
+        this(inboxPort, intakeService, null, lockProvider, clockProvider);
+    }
+
+    @Autowired
+    public RmScIntakeWorker(
+            RmScInboxPort inboxPort,
+            RmScIntakeService intakeService,
+            ObjectProvider<RmScRevisionService> revisionServiceProvider,
+            ObjectProvider<LockProvider> lockProvider,
+            ObjectProvider<Clock> clockProvider) {
         this.inboxPort = Objects.requireNonNull(inboxPort, "inboxPort must not be null");
         this.intakeService = Objects.requireNonNull(intakeService, "intakeService must not be null");
+        this.revisionService = revisionServiceProvider != null ? revisionServiceProvider.getIfAvailable() : null;
         this.lockProvider = lockProvider != null
                 ? lockProvider.getIfAvailable(() -> cfg -> Optional.of(() -> {}))
                 : cfg -> Optional.of(() -> {});
@@ -63,10 +76,14 @@ public class RmScIntakeWorker {
     @Async("rmIntakeTaskExecutor")
     @EventListener
     public void onPollCompleted(RmScPollCompletedEvent event) {
-        runOnce();
+        runOnce(event);
     }
 
     public WorkerRunResult runOnce() {
+        return runOnce(null);
+    }
+
+    private WorkerRunResult runOnce(RmScPollCompletedEvent pollEvent) {
         if (!inboxPort.getIntakeConfig().enabled()) {
             return new WorkerRunResult(WorkerRunOutcome.SKIPPED_DISABLED, null);
         }
@@ -82,6 +99,9 @@ public class RmScIntakeWorker {
                 return new WorkerRunResult(WorkerRunOutcome.SKIPPED_ALREADY_RUNNING, null);
             }
             IntakeBatchReport report = intakeService.processOneBatch();
+            if (pollEvent != null && revisionService != null) {
+                revisionService.handlePollCompletion(pollEvent);
+            }
             return new WorkerRunResult(WorkerRunOutcome.COMPLETED, report);
         } finally {
             distributedLock.ifPresent(SimpleLock::unlock);

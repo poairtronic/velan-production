@@ -96,6 +96,7 @@ app:
         batch-size: ${RM_INTAKE_BATCH_SIZE:20}
         time-budget: ${RM_INTAKE_TIME_BUDGET:PT20S}
         max-retries: ${RM_INTAKE_MAX_RETRIES:3}
+        absence-grace-period: ${RM_ABSENCE_GRACE_PERIOD:PT10M}
     ecr:
       enabled: ${ECR_SEND_ENABLED:false}
       mode: ${ECR_SEND_MODE:DISABLED}

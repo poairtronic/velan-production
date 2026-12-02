@@ -53,7 +53,8 @@ class RmScInboxAdapter implements RmScInboxPort {
                 rm.contract(),
                 intake.batchSize(),
                 intake.timeBudget(),
-                intake.maxRetries());
+                intake.maxRetries(),
+                intake.absenceGracePeriod());
     }
 
     @Override

@@ -46,6 +46,7 @@ import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -79,6 +80,7 @@ public class RmScIntakeService {
     private final OrderRepository orderRepository;
     private final RmIntakeValidator validator;
     private final RmProductResolver productResolver;
+    private final RmScRevisionService revisionService;
     private final AuditService auditService;
     private final TransactionTemplate transactionTemplate;
     private final ObjectMapper objectMapper;
@@ -94,11 +96,28 @@ public class RmScIntakeService {
             ObjectProvider<TransactionTemplate> txTemplateProvider,
             ObjectProvider<ObjectMapper> objectMapperProvider,
             ObjectProvider<Clock> clockProvider) {
+        this(inboxPort, intakeRepository, orderRepository, validator, productResolver, null,
+                auditService, txTemplateProvider, objectMapperProvider, clockProvider);
+    }
+
+    @Autowired
+    public RmScIntakeService(
+            RmScInboxPort inboxPort,
+            RmIntakeRepository intakeRepository,
+            OrderRepository orderRepository,
+            RmIntakeValidator validator,
+            RmProductResolver productResolver,
+            ObjectProvider<RmScRevisionService> revisionServiceProvider,
+            AuditService auditService,
+            ObjectProvider<TransactionTemplate> txTemplateProvider,
+            ObjectProvider<ObjectMapper> objectMapperProvider,
+            ObjectProvider<Clock> clockProvider) {
         this.inboxPort = Objects.requireNonNull(inboxPort, "inboxPort must not be null");
         this.intakeRepository = Objects.requireNonNull(intakeRepository, "intakeRepository must not be null");
         this.orderRepository = Objects.requireNonNull(orderRepository, "orderRepository must not be null");
         this.validator = Objects.requireNonNull(validator, "validator must not be null");
         this.productResolver = Objects.requireNonNull(productResolver, "productResolver must not be null");
+        this.revisionService = revisionServiceProvider != null ? revisionServiceProvider.getIfAvailable() : null;
         this.auditService = Objects.requireNonNull(auditService, "auditService must not be null");
         this.transactionTemplate = txTemplateProvider != null ? txTemplateProvider.getIfAvailable() : null;
         this.objectMapper = objectMapperProvider != null
@@ -236,6 +255,7 @@ public class RmScIntakeService {
         List<RmScRegistryUpsert> registryOnlyUpserts = new ArrayList<>();
         List<UUID> registryOnlyEventIds = new ArrayList<>();
         List<MappedEvent> autoCreateCandidates = new ArrayList<>();
+        List<ImportedRevisionCandidate> revisionCandidates = new ArrayList<>();
         Instant now = clock.instant();
 
         for (MappedEvent me : mappedEvents) {
@@ -255,6 +275,8 @@ public class RmScIntakeService {
                     status, isBaselineEntry, importedScId);
             if (action == PostBaselineAction.AUTO_CREATE) {
                 autoCreateCandidates.add(me);
+            } else if (action == PostBaselineAction.ALREADY_IMPORTED_REGISTRY_ONLY && revisionService != null) {
+                revisionCandidates.add(new ImportedRevisionCandidate(me, importedScId));
             } else {
                 registryOnlyUpserts.add(new RmScRegistryUpsert(
                         p.rmScId(),
@@ -287,8 +309,23 @@ public class RmScIntakeService {
         boolean stoppedByBudget = false;
         Duration timeBudget = config.timeBudget();
 
-        for (MappedEvent candidate : autoCreateCandidates) {
+        for (ImportedRevisionCandidate revCandidate : revisionCandidates) {
             if (timeBudget != null && Duration.between(cycleStart, clock.instant()).compareTo(timeBudget) >= 0) {
+                stoppedByBudget = true;
+                break;
+            }
+            SingleScOutcome revOutcome = processSingleRevision(revCandidate, config.maxRetries());
+            switch (revOutcome) {
+                case CREATED, ALREADY_IMPORTED -> registryUpdatedCount++;
+                case FLAGGED -> flaggedCount++;
+                case RETRY_SCHEDULED -> retriesScheduled++;
+                case FAILED_TERMINAL -> failedTerminally++;
+            }
+        }
+
+        for (MappedEvent candidate : autoCreateCandidates) {
+            if (stoppedByBudget
+                    || (timeBudget != null && Duration.between(cycleStart, clock.instant()).compareTo(timeBudget) >= 0)) {
                 stoppedByBudget = true;
                 break;
             }
@@ -314,6 +351,25 @@ public class RmScIntakeService {
                 stoppedByBudget);
     }
 
+    private SingleScOutcome processSingleRevision(
+            ImportedRevisionCandidate candidate,
+            int maxRetries) {
+        RmPendingScEvent event = candidate.event().event();
+        RmScContractPayload payload = candidate.event().payload();
+        try {
+            RmScRevisionService.RevisionOutcome outcome = revisionService.applyRevision(
+                    event, payload, candidate.importedScId());
+            return switch (outcome) {
+                case PROPOSED -> SingleScOutcome.FLAGGED;
+                case PARTIAL_APPLIED, APPLIED, HEADER_ONLY, NO_OP -> SingleScOutcome.ALREADY_IMPORTED;
+            };
+        } catch (Exception ex) {
+            log.error("Unexpected RM SC revision failure for rmScId={} scNumber={}: {}",
+                    payload.rmScId(), payload.scNumber(), ex.getMessage(), ex);
+            return recordUnexpectedFailure(event, payload, maxRetries, ex);
+        }
+    }
+
     private SingleScOutcome processSingleAutoCreate(
             MappedEvent candidate,
             Map<String, UUID> knownImportedIds,
@@ -336,35 +392,43 @@ public class RmScIntakeService {
         } catch (Exception ex) {
             log.error("Unexpected RM SC intake failure for rmScId={} scNumber={}: {}",
                     payload.rmScId(), payload.scNumber(), ex.getMessage(), ex);
-            RetryDecision decision = RmIntakeRetryPolicy.onUnexpectedFailure(event.retryCount(), maxRetries);
-            try {
-                executeInTx(() -> {
-                    Instant now = clock.instant();
-                    String errMsg = safeErrorMessage(ex);
-                    RmIntakeAttentionInsert failureAttention = buildAttentionInsert(
-                            RmAttentionReasonCode.INTAKE_FAILED,
-                            RmAttentionSeverity.ERROR,
-                            payload.rmScId(),
-                            null,
-                            null,
-                            payload.scNumber(),
-                            Map.of(
-                                    "message", errMsg,
-                                    "retryCount", decision.newRetryCount(),
-                                    "terminal", decision.markFailed()),
-                            event.payloadHash(),
-                            now);
-                    intakeRepository.insertAttentionBatchIgnoreConflicts(List.of(failureAttention));
-                    inboxPort.recordRetryOrFail(
-                            event.id(), decision.newRetryCount(), decision.markFailed(), errMsg, now);
-                    return null;
-                });
-            } catch (Exception recordEx) {
-                log.error("Failed recording RM intake retry state for event {}: {}",
-                        event.id(), recordEx.getMessage(), recordEx);
-            }
-            return decision.markFailed() ? SingleScOutcome.FAILED_TERMINAL : SingleScOutcome.RETRY_SCHEDULED;
+            return recordUnexpectedFailure(event, payload, maxRetries, ex);
         }
+    }
+
+    private SingleScOutcome recordUnexpectedFailure(
+            RmPendingScEvent event,
+            RmScContractPayload payload,
+            int maxRetries,
+            Exception ex) {
+        RetryDecision decision = RmIntakeRetryPolicy.onUnexpectedFailure(event.retryCount(), maxRetries);
+        try {
+            executeInTx(() -> {
+                Instant now = clock.instant();
+                String errMsg = safeErrorMessage(ex);
+                RmIntakeAttentionInsert failureAttention = buildAttentionInsert(
+                        RmAttentionReasonCode.INTAKE_FAILED,
+                        RmAttentionSeverity.ERROR,
+                        payload.rmScId(),
+                        null,
+                        null,
+                        payload.scNumber(),
+                        Map.of(
+                                "message", errMsg,
+                                "retryCount", decision.newRetryCount(),
+                                "terminal", decision.markFailed()),
+                        event.payloadHash(),
+                        now);
+                intakeRepository.insertAttentionBatchIgnoreConflicts(List.of(failureAttention));
+                inboxPort.recordRetryOrFail(
+                        event.id(), decision.newRetryCount(), decision.markFailed(), errMsg, now);
+                return null;
+            });
+        } catch (Exception recordEx) {
+            log.error("Failed recording RM intake retry state for event {}: {}",
+                    event.id(), recordEx.getMessage(), recordEx);
+        }
+        return decision.markFailed() ? SingleScOutcome.FAILED_TERMINAL : SingleScOutcome.RETRY_SCHEDULED;
     }
 
     private SingleScResult createSingleScInTx(
@@ -744,6 +808,9 @@ public class RmScIntakeService {
     }
 
     private record MappedEvent(RmPendingScEvent event, RmScContractPayload payload) {
+    }
+
+    private record ImportedRevisionCandidate(MappedEvent event, UUID importedScId) {
     }
 
     private enum SingleScOutcome {

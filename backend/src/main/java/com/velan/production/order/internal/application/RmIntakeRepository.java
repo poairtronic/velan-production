@@ -120,6 +120,13 @@ public interface RmIntakeRepository {
             UUID registryImportedScId) {
     }
 
+    record ActiveImportedRegistryRow(
+            String rmScId,
+            String scNumber,
+            UUID importedScId,
+            Instant lastSeenAt) {
+    }
+
     Map<String, RmScRegistryEntry> findRegistryByRmScIds(Collection<String> rmScIds);
 
     void upsertRegistryBatch(List<RmScRegistryUpsert> entries);
@@ -148,4 +155,8 @@ public interface RmIntakeRepository {
             UUID resolvedBy,
             Instant resolvedAt,
             String resolutionNote);
+
+    int refreshRegistryLastSeenBatch(Collection<String> rmScIds, Instant seenAt);
+
+    List<ActiveImportedRegistryRow> findActiveImportedRegistryEntries();
 }

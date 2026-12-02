@@ -114,7 +114,7 @@ public class RmSyncService {
         }
 
         Optional<SimpleLock> distributedLock = Optional.empty();
-        boolean scSucceeded = false;
+        EntitySyncOutcome scOutcome = null;
         try {
             distributedLock = lockProvider.lock(
                     new LockConfiguration(clock.instant(), LOCK_NAME, LOCK_AT_MOST_FOR, Duration.ZERO));
@@ -127,20 +127,28 @@ public class RmSyncService {
 
             Map<RmEntityType, RmSyncStatus> statuses = new EnumMap<>(RmEntityType.class);
             for (RmEntityType entityType : targets) {
-                statuses.put(entityType, syncEntity(entityType, triggerType, triggeredByUserId));
+                EntitySyncOutcome outcome = syncEntity(entityType, triggerType, triggeredByUserId);
+                statuses.put(entityType, outcome.status());
+                if (entityType == RmEntityType.SC) {
+                    scOutcome = outcome;
+                }
             }
-            scSucceeded = statuses.get(RmEntityType.SC) == RmSyncStatus.SUCCESS;
             return new RmSyncExecutionResult(RmSyncOutcome.COMPLETED, Map.copyOf(statuses), "RM sync completed");
         } finally {
             distributedLock.ifPresent(lock -> lock.unlock());
             localLock.unlock();
-            if (scSucceeded && eventPublisher != null) {
-                eventPublisher.publishEvent(new RmScPollCompletedEvent(clock.instant(), true));
+            if (scOutcome != null && scOutcome.status() == RmSyncStatus.SUCCESS && eventPublisher != null) {
+                eventPublisher.publishEvent(new RmScPollCompletedEvent(
+                        scOutcome.startedAt(),
+                        scOutcome.finishedAt(),
+                        true,
+                        scOutcome.seenRmScIds(),
+                        List.of()));
             }
         }
     }
 
-    private RmSyncStatus syncEntity(
+    private EntitySyncOutcome syncEntity(
             RmEntityType entityType,
             RmSyncTriggerType triggerType,
             UUID triggeredByUserId) {
@@ -161,22 +169,28 @@ public class RmSyncService {
 
         int readCount = 0;
         int writtenCount = 0;
+        List<String> seenRmScIds = List.of();
         try {
             switch (entityType) {
                 case SC -> {
                     IntegrationResult<List<RmMappedItem<com.velan.production.integration.api.SizeCardIntakeNotice>>> res =
                             liveFetchPort.fetchSizeCards();
                     if (!res.isAvailable()) {
-                        return failRun(run, startedAt, 0, 0, res.message());
+                        return new EntitySyncOutcome(failRun(run, startedAt, 0, 0, res.message()), startedAt, clock.instant(), List.of());
                     }
                     readCount = res.data().size();
+                    seenRmScIds = res.data().stream()
+                            .map(item -> item.dto().rmScId())
+                            .filter(id -> id != null && !id.isBlank())
+                            .distinct()
+                            .toList();
                     writtenCount = inboxService.upsertSizeCardsBatch(res.data());
                 }
                 case MATERIAL_ISSUE -> {
                     IntegrationResult<List<RmMappedItem<com.velan.production.integration.api.MaterialIssueNotice>>> res =
                             liveFetchPort.fetchMaterialIssues();
                     if (!res.isAvailable()) {
-                        return failRun(run, startedAt, 0, 0, res.message());
+                        return new EntitySyncOutcome(failRun(run, startedAt, 0, 0, res.message()), startedAt, clock.instant(), List.of());
                     }
                     readCount = res.data().size();
                     writtenCount = inboxService.upsertMaterialIssuesBatch(res.data());
@@ -185,7 +199,7 @@ public class RmSyncService {
                     IntegrationResult<List<RmMappedItem<com.velan.production.integration.api.VendorReturnNotice>>> res =
                             liveFetchPort.fetchVendorReturns();
                     if (!res.isAvailable()) {
-                        return failRun(run, startedAt, 0, 0, res.message());
+                        return new EntitySyncOutcome(failRun(run, startedAt, 0, 0, res.message()), startedAt, clock.instant(), List.of());
                     }
                     readCount = res.data().size();
                     writtenCount = inboxService.upsertVendorDcsBatch(res.data());
@@ -194,7 +208,7 @@ public class RmSyncService {
                     IntegrationResult<List<RmMappedItem<com.velan.production.integration.api.EcrReplacementIssueNotice>>> res =
                             liveFetchPort.fetchEcrIssues();
                     if (!res.isAvailable()) {
-                        return failRun(run, startedAt, 0, 0, res.message());
+                        return new EntitySyncOutcome(failRun(run, startedAt, 0, 0, res.message()), startedAt, clock.instant(), List.of());
                     }
                     readCount = res.data().size();
                     writtenCount = inboxService.upsertEcrIssuesBatch(res.data());
@@ -207,11 +221,18 @@ public class RmSyncService {
             cursorRepository.upsertSuccess(entityType, startedAt, finishedAt, fullSnapshot);
             historyRepository.updateFinished(
                     run.completeSuccess(finishedAt, readCount, writtenCount, startedAt, durationMs));
-            return RmSyncStatus.SUCCESS;
+            return new EntitySyncOutcome(RmSyncStatus.SUCCESS, startedAt, finishedAt, seenRmScIds);
         } catch (Exception ex) {
             log.error("RM sync failed for {}: {}", entityType, ex.getMessage());
-            return failRun(run, startedAt, readCount, writtenCount, ex.getMessage());
+            return new EntitySyncOutcome(failRun(run, startedAt, readCount, writtenCount, ex.getMessage()), startedAt, clock.instant(), List.of());
         }
+    }
+
+    private record EntitySyncOutcome(
+            RmSyncStatus status,
+            Instant startedAt,
+            Instant finishedAt,
+            List<String> seenRmScIds) {
     }
 
     private RmSyncStatus failRun(

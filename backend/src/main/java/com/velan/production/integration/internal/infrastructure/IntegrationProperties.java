@@ -188,12 +188,23 @@ public record IntegrationProperties(
             @NotNull Duration pollInterval,
             @Min(1) @Max(200) int batchSize,
             @NotNull Duration timeBudget,
-            @Min(0) @Max(20) int maxRetries) {
+            @Min(0) @Max(20) int maxRetries,
+            @NotNull Duration absenceGracePeriod) {
 
         public static final Duration DEFAULT_POLL_INTERVAL = Duration.ofSeconds(30);
         public static final int DEFAULT_BATCH_SIZE = 20;
         public static final Duration DEFAULT_TIME_BUDGET = Duration.ofSeconds(20);
         public static final int DEFAULT_MAX_RETRIES = 3;
+        public static final Duration DEFAULT_ABSENCE_GRACE_PERIOD = Duration.ofMinutes(10);
+
+        public RmIntakeProperties(
+                boolean enabled,
+                Duration pollInterval,
+                int batchSize,
+                Duration timeBudget,
+                int maxRetries) {
+            this(enabled, pollInterval, batchSize, timeBudget, maxRetries, DEFAULT_ABSENCE_GRACE_PERIOD);
+        }
 
         @ConstructorBinding
         public RmIntakeProperties {
@@ -206,16 +217,20 @@ public record IntegrationProperties(
             if (timeBudget == null) {
                 timeBudget = DEFAULT_TIME_BUDGET;
             }
+            if (absenceGracePeriod == null) {
+                absenceGracePeriod = DEFAULT_ABSENCE_GRACE_PERIOD;
+            }
         }
 
         public static RmIntakeProperties disabledDefaults() {
             return new RmIntakeProperties(
-                    false, DEFAULT_POLL_INTERVAL, DEFAULT_BATCH_SIZE, DEFAULT_TIME_BUDGET, DEFAULT_MAX_RETRIES);
+                    false, DEFAULT_POLL_INTERVAL, DEFAULT_BATCH_SIZE,
+                    DEFAULT_TIME_BUDGET, DEFAULT_MAX_RETRIES, DEFAULT_ABSENCE_GRACE_PERIOD);
         }
 
-        @AssertTrue(message = "RM intake pollInterval and timeBudget must be positive")
+        @AssertTrue(message = "RM intake pollInterval, timeBudget, and absenceGracePeriod must be positive")
         public boolean isDurationsPositive() {
-            return isPositive(pollInterval) && isPositive(timeBudget);
+            return isPositive(pollInterval) && isPositive(timeBudget) && isPositive(absenceGracePeriod);
         }
     }
 

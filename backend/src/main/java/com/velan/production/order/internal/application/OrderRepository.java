@@ -9,6 +9,8 @@ import com.velan.production.order.api.SizeCardSummaryResponse;
 import com.velan.production.order.internal.domain.IntakeSource;
 import com.velan.production.order.internal.domain.PurchaseOrder;
 import com.velan.production.order.internal.domain.PurchaseOrderStatus;
+import com.velan.production.order.internal.domain.RmRevisionSource;
+import com.velan.production.order.internal.domain.RmRevisionStatus;
 import com.velan.production.order.internal.domain.ScStatus;
 import com.velan.production.order.internal.domain.SetHalf;
 import com.velan.production.order.internal.domain.SizeCardHeader;
@@ -85,6 +87,58 @@ public interface OrderRepository {
             String rmItemId,
             SetHalf setHalf,
             long version) {
+    }
+
+    record RmRevisionScHeader(
+            UUID id,
+            String scNumber,
+            UUID poId,
+            String poNumber,
+            ScStatus status,
+            String rmScRef,
+            String rmContentHash,
+            Integer rmRevisionNo,
+            String rmStatus) {
+    }
+
+    record RelinkUpdate(UUID scProductId, String newRmItemId) {
+    }
+
+    record QuantityUpdate(UUID scProductId, int newQuantity) {
+    }
+
+    record RmRevisionInsert(
+            UUID id,
+            UUID scId,
+            int revisionNo,
+            String summary,
+            UUID createdBy,
+            Instant createdAt,
+            Long rmVersion,
+            RmRevisionSource source,
+            RmRevisionStatus status,
+            String diffJson,
+            UUID appliedBy,
+            Instant appliedAt) {
+    }
+
+    record RmRevisionRow(
+            UUID id,
+            UUID scId,
+            int revisionNo,
+            String summary,
+            Long rmVersion,
+            RmRevisionSource source,
+            RmRevisionStatus status,
+            String diffJson,
+            UUID createdBy,
+            String createdByEmployeeId,
+            String createdByName,
+            Instant createdAt,
+            UUID appliedBy,
+            String appliedByEmployeeId,
+            String appliedByName,
+            Instant appliedAt) {
     }
 
     boolean existsPurchaseOrderByNumberNormalized(String poNumber);
@@ -199,4 +253,41 @@ public interface OrderRepository {
     void insertRmSizeCardProductsBatch(List<RmSizeCardProductInsert> items);
 
     Optional<RmScProductRow> findRmScProduct(UUID scId, UUID scProductId);
+
+    // --- Phase 18.5 RM revision & history methods ---
+
+    Optional<RmRevisionScHeader> findRmRevisionScHeader(UUID scId);
+
+    List<RmRevisionPlanner.StoredScProductRow> findStoredScProductsForRevision(UUID scId);
+
+    boolean hasStartedOperationsOnSizeCard(UUID scId);
+
+    int updateRmSizeCardHeaderMetadata(
+            UUID scId, String rmContentHash, Integer rmRevisionNo, String rmStatus, Instant now);
+
+    void updateScProductsRmItemIdBatch(UUID scId, List<RelinkUpdate> updates, Instant now);
+
+    void updateScProductsQuantityBatch(UUID scId, List<QuantityUpdate> updates, Instant now);
+
+    void deleteScProductsByIdsBatch(UUID scId, List<UUID> scProductIds);
+
+    int nextRevisionNumber(UUID scId);
+
+    int supersedeProposedRevisions(UUID scId, UUID actorId, Instant now);
+
+    void insertRmRevision(RmRevisionInsert revision);
+
+    PageQuery.PageResult<RmRevisionRow> listRmRevisions(UUID scId, PageQuery pageQuery);
+
+    Optional<RmRevisionRow> findRmRevisionDetail(UUID scId, UUID revisionId);
+
+    Optional<RmRevisionStatus> findRmRevisionStatus(UUID scId, UUID revisionId);
+
+    int transitionProposedRevision(
+            UUID scId,
+            UUID revisionId,
+            RmRevisionStatus targetStatus,
+            UUID actorId,
+            Instant now,
+            String note);
 }

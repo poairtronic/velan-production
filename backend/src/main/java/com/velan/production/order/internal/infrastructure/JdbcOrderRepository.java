@@ -8,9 +8,12 @@ import com.velan.production.order.api.SizeCardDetailResponse;
 import com.velan.production.order.api.SizeCardProductResponse;
 import com.velan.production.order.api.SizeCardSummaryResponse;
 import com.velan.production.order.internal.application.OrderRepository;
+import com.velan.production.order.internal.application.RmRevisionPlanner;
 import com.velan.production.order.internal.domain.IntakeSource;
 import com.velan.production.order.internal.domain.PurchaseOrder;
 import com.velan.production.order.internal.domain.PurchaseOrderStatus;
+import com.velan.production.order.internal.domain.RmRevisionSource;
+import com.velan.production.order.internal.domain.RmRevisionStatus;
 import com.velan.production.order.internal.domain.ScStatus;
 import com.velan.production.order.internal.domain.SetHalf;
 import com.velan.production.order.internal.domain.SizeCardHeader;
@@ -1181,5 +1184,297 @@ public class JdbcOrderRepository implements OrderRepository {
                 scProductId,
                 scId);
         return rows.stream().findFirst();
+    }
+
+    // --- Phase 18.5 RM revision & history methods ---
+
+    @Override
+    public Optional<RmRevisionScHeader> findRmRevisionScHeader(UUID scId) {
+        List<RmRevisionScHeader> rows = jdbcTemplate.query(
+                "SELECT sh.id, sh.sc_number, sh.po_id, po.po_number, sh.status, sh.rm_sc_ref, "
+                        + "       sh.rm_content_hash, sh.rm_revision_no, sh.rm_status "
+                        + "FROM sc_headers sh "
+                        + "LEFT JOIN purchase_orders po ON po.id = sh.po_id "
+                        + "WHERE sh.id = ?",
+                (rs, rowNum) -> {
+                    int revRaw = rs.getInt("rm_revision_no");
+                    Integer revNo = rs.wasNull() ? null : revRaw;
+                    return new RmRevisionScHeader(
+                            MasterDataQuerySupport.readUuid(rs, "id"),
+                            rs.getString("sc_number"),
+                            MasterDataQuerySupport.readUuid(rs, "po_id"),
+                            rs.getString("po_number"),
+                            ScStatus.valueOf(rs.getString("status")),
+                            rs.getString("rm_sc_ref"),
+                            rs.getString("rm_content_hash"),
+                            revNo,
+                            rs.getString("rm_status"));
+                },
+                scId);
+        return rows.stream().findFirst();
+    }
+
+    @Override
+    public List<RmRevisionPlanner.StoredScProductRow> findStoredScProductsForRevision(UUID scId) {
+        return jdbcTemplate.query(
+                "SELECT sp.id AS sc_product_id, sp.product_id, pr.name AS product_name, sp.quantity, "
+                        + "       sp.rm_item_id, sp.set_half, pr.is_extension, "
+                        + "       EXISTS (SELECT 1 FROM sc_product_template_steps ts WHERE ts.sc_product_id = sp.id) AS has_template, "
+                        + "       EXISTS (SELECT 1 FROM sc_product_dynamic_values dv WHERE dv.sc_product_id = sp.id) AS has_dynamic_values "
+                        + "FROM sc_products sp "
+                        + "JOIN products pr ON pr.id = sp.product_id "
+                        + "WHERE sp.sc_id = ? "
+                        + "ORDER BY sp.id ASC",
+                (rs, rowNum) -> {
+                    String rawHalf = rs.getString("set_half");
+                    return new RmRevisionPlanner.StoredScProductRow(
+                            MasterDataQuerySupport.readUuid(rs, "sc_product_id"),
+                            MasterDataQuerySupport.readUuid(rs, "product_id"),
+                            rs.getString("product_name"),
+                            rs.getInt("quantity"),
+                            rs.getString("rm_item_id"),
+                            rawHalf == null ? null : SetHalf.valueOf(rawHalf),
+                            rs.getBoolean("is_extension"),
+                            rs.getBoolean("has_template"),
+                            rs.getBoolean("has_dynamic_values"));
+                },
+                scId);
+    }
+
+    @Override
+    public boolean hasStartedOperationsOnSizeCard(UUID scId) {
+        Boolean started = jdbcTemplate.queryForObject(
+                "SELECT ("
+                        + "  EXISTS (SELECT 1 FROM piece_operations po JOIN pieces p ON p.id = po.piece_id WHERE p.sc_id = ? AND po.status <> 'PENDING') "
+                        + "  OR EXISTS (SELECT 1 FROM operator_values ov WHERE ov.sc_id = ?) "
+                        + "  OR EXISTS (SELECT 1 FROM measurement_values mv WHERE mv.sc_id = ?)"
+                        + ")",
+                Boolean.class,
+                scId,
+                scId,
+                scId);
+        return Boolean.TRUE.equals(started);
+    }
+
+    @Override
+    public int updateRmSizeCardHeaderMetadata(
+            UUID scId, String rmContentHash, Integer rmRevisionNo, String rmStatus, Instant now) {
+        return jdbcTemplate.update(
+                "UPDATE sc_headers "
+                        + "SET rm_content_hash = ?, rm_revision_no = COALESCE(?, rm_revision_no), "
+                        + "    rm_status = ?, updated_at = ? "
+                        + "WHERE id = ?",
+                rmContentHash,
+                rmRevisionNo,
+                rmStatus,
+                Timestamp.from(now),
+                scId);
+    }
+
+    @Override
+    public void updateScProductsRmItemIdBatch(UUID scId, List<RelinkUpdate> updates, Instant now) {
+        if (updates == null || updates.isEmpty()) {
+            return;
+        }
+        Timestamp ts = Timestamp.from(now);
+        jdbcTemplate.batchUpdate(
+                "UPDATE sc_products SET rm_item_id = ?, version = version + 1, updated_at = ? "
+                        + "WHERE id = ? AND sc_id = ?",
+                new BatchPreparedStatementSetter() {
+                    @Override
+                    public void setValues(PreparedStatement ps, int i) throws SQLException {
+                        RelinkUpdate u = updates.get(i);
+                        ps.setString(1, u.newRmItemId());
+                        ps.setTimestamp(2, ts);
+                        ps.setObject(3, u.scProductId());
+                        ps.setObject(4, scId);
+                    }
+
+                    @Override
+                    public int getBatchSize() {
+                        return updates.size();
+                    }
+                });
+    }
+
+    @Override
+    public void updateScProductsQuantityBatch(UUID scId, List<QuantityUpdate> updates, Instant now) {
+        if (updates == null || updates.isEmpty()) {
+            return;
+        }
+        Timestamp ts = Timestamp.from(now);
+        jdbcTemplate.batchUpdate(
+                "UPDATE sc_products SET quantity = ?, version = version + 1, updated_at = ? "
+                        + "WHERE id = ? AND sc_id = ?",
+                new BatchPreparedStatementSetter() {
+                    @Override
+                    public void setValues(PreparedStatement ps, int i) throws SQLException {
+                        QuantityUpdate u = updates.get(i);
+                        ps.setInt(1, u.newQuantity());
+                        ps.setTimestamp(2, ts);
+                        ps.setObject(3, u.scProductId());
+                        ps.setObject(4, scId);
+                    }
+
+                    @Override
+                    public int getBatchSize() {
+                        return updates.size();
+                    }
+                });
+    }
+
+    @Override
+    public void deleteScProductsByIdsBatch(UUID scId, List<UUID> scProductIds) {
+        if (scProductIds == null || scProductIds.isEmpty()) {
+            return;
+        }
+        String placeholders = String.join(",", Collections.nCopies(scProductIds.size(), "?"));
+        List<Object> params = new ArrayList<>(1 + scProductIds.size());
+        params.add(scId);
+        params.addAll(scProductIds);
+        jdbcTemplate.update(
+                "DELETE FROM sc_products WHERE sc_id = ? AND id IN (" + placeholders + ")",
+                params.toArray());
+    }
+
+    @Override
+    public int nextRevisionNumber(UUID scId) {
+        Integer next = jdbcTemplate.queryForObject(
+                "SELECT COALESCE(MAX(revision_no), 0) + 1 FROM sc_revisions WHERE sc_id = ?",
+                Integer.class,
+                scId);
+        return next == null ? 1 : next;
+    }
+
+    @Override
+    public int supersedeProposedRevisions(UUID scId, UUID actorId, Instant now) {
+        return jdbcTemplate.update(
+                "UPDATE sc_revisions "
+                        + "SET status = 'DISMISSED', applied_by = ?, applied_at = ?, "
+                        + "    summary = summary || ' [superseded]' "
+                        + "WHERE sc_id = ? AND status = 'PROPOSED'",
+                actorId,
+                Timestamp.from(now),
+                scId);
+    }
+
+    @Override
+    public void insertRmRevision(RmRevisionInsert rev) {
+        jdbcTemplate.update(
+                "INSERT INTO sc_revisions "
+                        + "(id, sc_id, revision_no, summary, created_by, created_at, "
+                        + " rm_version, source, status, diff_json, applied_by, applied_at) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?)",
+                rev.id(),
+                rev.scId(),
+                rev.revisionNo(),
+                rev.summary(),
+                rev.createdBy(),
+                Timestamp.from(rev.createdAt()),
+                rev.rmVersion(),
+                rev.source().name(),
+                rev.status().name(),
+                rev.diffJson(),
+                rev.appliedBy(),
+                rev.appliedAt() == null ? null : Timestamp.from(rev.appliedAt()));
+    }
+
+    @Override
+    public PageQuery.PageResult<RmRevisionRow> listRmRevisions(UUID scId, PageQuery pageQuery) {
+        Long totalObj = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM sc_revisions WHERE sc_id = ?",
+                Long.class,
+                scId);
+        long total = totalObj == null ? 0L : totalObj;
+
+        List<RmRevisionRow> items = jdbcTemplate.query(
+                "SELECT r.id, r.sc_id, r.revision_no, r.summary, r.rm_version, r.source, r.status, "
+                        + "       NULL::text AS diff_json, "
+                        + "       r.created_by, cb.employee_id AS cb_emp, cb.name AS cb_name, r.created_at, "
+                        + "       r.applied_by, ab.employee_id AS ab_emp, ab.name AS ab_name, r.applied_at "
+                        + "FROM sc_revisions r "
+                        + "LEFT JOIN users cb ON cb.id = r.created_by "
+                        + "LEFT JOIN users ab ON ab.id = r.applied_by "
+                        + "WHERE r.sc_id = ? "
+                        + "ORDER BY r.revision_no DESC, r.id DESC "
+                        + "LIMIT ? OFFSET ?",
+                (rs, rowNum) -> mapRmRevisionRow(rs),
+                scId,
+                pageQuery.size(),
+                (long) pageQuery.page() * pageQuery.size());
+
+        int totalPages = total == 0 ? 0 : (int) Math.ceil((double) total / pageQuery.size());
+        return new PageQuery.PageResult<>(items, pageQuery.page(), pageQuery.size(), total, totalPages);
+    }
+
+    @Override
+    public Optional<RmRevisionRow> findRmRevisionDetail(UUID scId, UUID revisionId) {
+        List<RmRevisionRow> rows = jdbcTemplate.query(
+                "SELECT r.id, r.sc_id, r.revision_no, r.summary, r.rm_version, r.source, r.status, "
+                        + "       r.diff_json::text AS diff_json, "
+                        + "       r.created_by, cb.employee_id AS cb_emp, cb.name AS cb_name, r.created_at, "
+                        + "       r.applied_by, ab.employee_id AS ab_emp, ab.name AS ab_name, r.applied_at "
+                        + "FROM sc_revisions r "
+                        + "LEFT JOIN users cb ON cb.id = r.created_by "
+                        + "LEFT JOIN users ab ON ab.id = r.applied_by "
+                        + "WHERE r.id = ? AND r.sc_id = ?",
+                (rs, rowNum) -> mapRmRevisionRow(rs),
+                revisionId,
+                scId);
+        return rows.stream().findFirst();
+    }
+
+    @Override
+    public Optional<RmRevisionStatus> findRmRevisionStatus(UUID scId, UUID revisionId) {
+        List<RmRevisionStatus> rows = jdbcTemplate.query(
+                "SELECT status FROM sc_revisions WHERE id = ? AND sc_id = ?",
+                (rs, rowNum) -> RmRevisionStatus.valueOf(rs.getString("status")),
+                revisionId,
+                scId);
+        return rows.stream().findFirst();
+    }
+
+    @Override
+    public int transitionProposedRevision(
+            UUID scId,
+            UUID revisionId,
+            RmRevisionStatus targetStatus,
+            UUID actorId,
+            Instant now,
+            String note) {
+        return jdbcTemplate.update(
+                "UPDATE sc_revisions "
+                        + "SET status = ?, applied_by = ?, applied_at = ?, "
+                        + "    diff_json = jsonb_set(COALESCE(diff_json, '{}'::jsonb), '{resolutionNote}', to_jsonb(?::text)) "
+                        + "WHERE id = ? AND sc_id = ? AND status = 'PROPOSED'",
+                targetStatus.name(),
+                actorId,
+                Timestamp.from(now),
+                note,
+                revisionId,
+                scId);
+    }
+
+    private static RmRevisionRow mapRmRevisionRow(ResultSet rs) throws SQLException {
+        long rmVerRaw = rs.getLong("rm_version");
+        Long rmVersion = rs.wasNull() ? null : rmVerRaw;
+        Timestamp appliedAt = rs.getTimestamp("applied_at");
+        return new RmRevisionRow(
+                MasterDataQuerySupport.readUuid(rs, "id"),
+                MasterDataQuerySupport.readUuid(rs, "sc_id"),
+                rs.getInt("revision_no"),
+                rs.getString("summary"),
+                rmVersion,
+                RmRevisionSource.valueOf(rs.getString("source")),
+                RmRevisionStatus.valueOf(rs.getString("status")),
+                rs.getString("diff_json"),
+                MasterDataQuerySupport.readUuid(rs, "created_by"),
+                rs.getString("cb_emp"),
+                rs.getString("cb_name"),
+                rs.getTimestamp("created_at").toInstant(),
+                MasterDataQuerySupport.readUuid(rs, "applied_by"),
+                rs.getString("ab_emp"),
+                rs.getString("ab_name"),
+                appliedAt == null ? null : appliedAt.toInstant());
     }
 }
