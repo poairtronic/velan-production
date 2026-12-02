@@ -115,7 +115,7 @@ public class ProductTemplateSelectionService {
         Map<String, Object> oldState = new LinkedHashMap<>();
         oldState.put("productId", locked.productId().toString());
         oldState.put("productName", locked.productName());
-        oldState.put("templateId", oldTemplateId.map(UUID::toString).orElse(null));
+        oldState.put("templateId", oldTemplateId.map(id -> id.toString()).orElse(null));
 
         Map<String, Object> newState = new LinkedHashMap<>();
         newState.put("productId", locked.productId().toString());

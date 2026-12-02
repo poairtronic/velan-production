@@ -185,9 +185,9 @@ class ProductTemplateSelectionIntegrationTests {
                 assertEquals(2L, sel2.version());
                 assertEquals(4, sel2.steps().size());
                 assertEquals(List.of("DESIGN", "RM", "OPERATION", "OPERATION"),
-                        sel2.steps().stream().map(ProductSnapshotStepResponse::nodeType).toList());
+                        sel2.steps().stream().map(s -> s.nodeType()).toList());
                 assertEquals(List.of(1, 2, 3, 4),
-                        sel2.steps().stream().map(ProductSnapshotStepResponse::stepOrder).toList());
+                        sel2.steps().stream().map(s -> s.stepOrder()).toList());
 
                 // 7. Re-selecting same template in ACTIVE (piece-less) is idempotent & bumps version
                 try (Statement st = conn.createStatement()) {

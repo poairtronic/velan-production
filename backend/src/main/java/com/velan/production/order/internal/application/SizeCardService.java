@@ -124,7 +124,7 @@ public class SizeCardService {
 
         if (!lines.isEmpty()) {
             boolean confirmCreateNew = Boolean.TRUE.equals(request.confirmCreateNew());
-            List<String> rawNames = lines.stream().map(SizeCardProductLineRequest::productName).toList();
+            List<String> rawNames = lines.stream().map(line -> line.productName()).toList();
             List<UUID> productIds = productResolver.resolveAllForBatch(rawNames, confirmCreateNew, sc.id(), now);
             for (int i = 0; i < lines.size(); i++) {
                 SizeCardProductLineRequest line = lines.get(i);

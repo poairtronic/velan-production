@@ -35,7 +35,6 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -107,7 +106,7 @@ class OrderIntakeIntegrationTests {
                 assertEquals(ScStatus.DRAFT_INTAKE, sc.status());
                 assertEquals(2, sc.products().size());
                 assertEquals(java.util.Set.of(1, 150), sc.products().stream()
-                        .map(SizeCardProductResponse::quantity)
+                        .map(p -> p.quantity())
                         .collect(java.util.stream.Collectors.toSet()));
 
                 // Duplicate SC number (case/space) -> 409
