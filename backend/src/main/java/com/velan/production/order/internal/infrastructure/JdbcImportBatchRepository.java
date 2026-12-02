@@ -5,6 +5,8 @@ import com.velan.production.order.internal.domain.PurchaseOrderStatus;
 import com.velan.production.order.internal.domain.ScStatus;
 import java.math.BigDecimal;
 import java.sql.Array;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.Instant;
@@ -15,6 +17,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.jdbc.core.BatchPreparedStatementSetter;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -449,49 +452,56 @@ public class JdbcImportBatchRepository implements ImportBatchRepository {
                     expected_numeric, expected_bool, expected_option_code, expected_option_label, param_order
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?)
                 """,
-                inserts,
-                inserts.size(),
-                (ps, row) -> {
-                    ps.setObject(1, row.id());
-                    ps.setObject(2, row.scId());
-                    ps.setObject(3, row.scProductId());
-                    ps.setObject(4, row.snapshotStepId());
-                    ps.setObject(5, row.sourceParameterId());
-                    ps.setString(6, row.code());
-                    ps.setString(7, row.name());
-                    ps.setString(8, row.kind());
-                    ps.setString(9, row.dataType());
-                    if (row.unit() != null) {
-                        ps.setString(10, row.unit());
-                    } else {
-                        ps.setNull(10, Types.VARCHAR);
+                new BatchPreparedStatementSetter() {
+                    @Override
+                    public void setValues(PreparedStatement ps, int i) throws SQLException {
+                        StepParameterInsert row = inserts.get(i);
+                        ps.setObject(1, row.id());
+                        ps.setObject(2, row.scId());
+                        ps.setObject(3, row.scProductId());
+                        ps.setObject(4, row.snapshotStepId());
+                        ps.setObject(5, row.sourceParameterId());
+                        ps.setString(6, row.code());
+                        ps.setString(7, row.name());
+                        ps.setString(8, row.kind());
+                        ps.setString(9, row.dataType());
+                        if (row.unit() != null) {
+                            ps.setString(10, row.unit());
+                        } else {
+                            ps.setNull(10, Types.VARCHAR);
+                        }
+                        if (row.optionsJson() != null) {
+                            ps.setString(11, row.optionsJson());
+                        } else {
+                            ps.setNull(11, Types.VARCHAR);
+                        }
+                        if (row.expectedNumeric() != null) {
+                            ps.setBigDecimal(12, row.expectedNumeric());
+                        } else {
+                            ps.setNull(12, Types.NUMERIC);
+                        }
+                        if (row.expectedBool() != null) {
+                            ps.setBoolean(13, row.expectedBool());
+                        } else {
+                            ps.setNull(13, Types.BOOLEAN);
+                        }
+                        if (row.expectedOptionCode() != null) {
+                            ps.setString(14, row.expectedOptionCode());
+                        } else {
+                            ps.setNull(14, Types.VARCHAR);
+                        }
+                        if (row.expectedOptionLabel() != null) {
+                            ps.setString(15, row.expectedOptionLabel());
+                        } else {
+                            ps.setNull(15, Types.VARCHAR);
+                        }
+                        ps.setInt(16, row.paramOrder());
                     }
-                    if (row.optionsJson() != null) {
-                        ps.setString(11, row.optionsJson());
-                    } else {
-                        ps.setNull(11, Types.VARCHAR);
+
+                    @Override
+                    public int getBatchSize() {
+                        return inserts.size();
                     }
-                    if (row.expectedNumeric() != null) {
-                        ps.setBigDecimal(12, row.expectedNumeric());
-                    } else {
-                        ps.setNull(12, Types.NUMERIC);
-                    }
-                    if (row.expectedBool() != null) {
-                        ps.setBoolean(13, row.expectedBool());
-                    } else {
-                        ps.setNull(13, Types.BOOLEAN);
-                    }
-                    if (row.expectedOptionCode() != null) {
-                        ps.setString(14, row.expectedOptionCode());
-                    } else {
-                        ps.setNull(14, Types.VARCHAR);
-                    }
-                    if (row.expectedOptionLabel() != null) {
-                        ps.setString(15, row.expectedOptionLabel());
-                    } else {
-                        ps.setNull(15, Types.VARCHAR);
-                    }
-                    ps.setInt(16, row.paramOrder());
                 });
     }
 
@@ -513,27 +523,34 @@ public class JdbcImportBatchRepository implements ImportBatchRepository {
                     updated_by = EXCLUDED.updated_by,
                     updated_at = EXCLUDED.updated_at
                 """,
-                upserts,
-                upserts.size(),
-                (ps, row) -> {
-                    ps.setObject(1, row.id());
-                    ps.setObject(2, row.scId());
-                    ps.setObject(3, row.scProductId());
-                    ps.setObject(4, row.snapshotStepId());
-                    ps.setObject(5, row.stepParameterId());
-                    if (row.minValue() != null) {
-                        ps.setBigDecimal(6, row.minValue());
-                    } else {
-                        ps.setNull(6, Types.NUMERIC);
+                new BatchPreparedStatementSetter() {
+                    @Override
+                    public void setValues(PreparedStatement ps, int i) throws SQLException {
+                        DynamicValueUpsert row = upserts.get(i);
+                        ps.setObject(1, row.id());
+                        ps.setObject(2, row.scId());
+                        ps.setObject(3, row.scProductId());
+                        ps.setObject(4, row.snapshotStepId());
+                        ps.setObject(5, row.stepParameterId());
+                        if (row.minValue() != null) {
+                            ps.setBigDecimal(6, row.minValue());
+                        } else {
+                            ps.setNull(6, Types.NUMERIC);
+                        }
+                        if (row.maxValue() != null) {
+                            ps.setBigDecimal(7, row.maxValue());
+                        } else {
+                            ps.setNull(7, Types.NUMERIC);
+                        }
+                        ps.setBigDecimal(8, row.targetValue());
+                        ps.setObject(9, row.updatedBy());
+                        ps.setTimestamp(10, Timestamp.from(row.updatedAt()));
                     }
-                    if (row.maxValue() != null) {
-                        ps.setBigDecimal(7, row.maxValue());
-                    } else {
-                        ps.setNull(7, Types.NUMERIC);
+
+                    @Override
+                    public int getBatchSize() {
+                        return upserts.size();
                     }
-                    ps.setBigDecimal(8, row.targetValue());
-                    ps.setObject(9, row.updatedBy());
-                    ps.setTimestamp(10, Timestamp.from(row.updatedAt()));
                 });
     }
 
@@ -602,15 +619,22 @@ public class JdbcImportBatchRepository implements ImportBatchRepository {
                 INSERT INTO import_records (id, sc_id, source, file_id, imported_by, imported_at, import_batch_id)
                 VALUES (?, ?, ?, NULL, ?, ?, ?)
                 """,
-                records,
-                records.size(),
-                (ps, row) -> {
-                    ps.setObject(1, row.id());
-                    ps.setObject(2, row.scId());
-                    ps.setString(3, row.source());
-                    ps.setObject(4, row.importedBy());
-                    ps.setTimestamp(5, Timestamp.from(row.importedAt()));
-                    ps.setObject(6, row.importBatchId());
+                new BatchPreparedStatementSetter() {
+                    @Override
+                    public void setValues(PreparedStatement ps, int i) throws SQLException {
+                        ImportRecordInsert row = records.get(i);
+                        ps.setObject(1, row.id());
+                        ps.setObject(2, row.scId());
+                        ps.setString(3, row.source());
+                        ps.setObject(4, row.importedBy());
+                        ps.setTimestamp(5, Timestamp.from(row.importedAt()));
+                        ps.setObject(6, row.importBatchId());
+                    }
+
+                    @Override
+                    public int getBatchSize() {
+                        return records.size();
+                    }
                 });
     }
 

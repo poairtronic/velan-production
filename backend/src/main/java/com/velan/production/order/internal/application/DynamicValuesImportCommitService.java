@@ -4,7 +4,6 @@ import com.velan.production.order.api.DynamicValuesCommitRequest;
 import com.velan.production.order.api.DynamicValuesCommitResponse;
 import com.velan.production.order.api.DynamicValuesPreviewResponse;
 import com.velan.production.order.api.DynamicValuesScopeType;
-import com.velan.production.order.internal.domain.ProductNameNormalizer;
 import com.velan.production.order.internal.domain.PurchaseOrderStatus;
 import com.velan.production.order.internal.domain.ScStatus;
 import com.velan.production.shared.audit.AuditAction;
