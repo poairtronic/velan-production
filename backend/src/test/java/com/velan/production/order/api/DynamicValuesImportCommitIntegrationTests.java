@@ -31,6 +31,7 @@ import java.sql.Connection;
 import java.sql.Statement;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -268,7 +269,9 @@ class DynamicValuesImportCommitIntegrationTests {
                 DynamicValuesCommitResponse res2 = f2.get();
                 assertEquals("COMMITTED", res1.status());
                 assertEquals("COMMITTED", res2.status());
-                assertEquals(res1.committedAt(), res2.committedAt());
+                assertEquals(
+                        res1.committedAt().truncatedTo(ChronoUnit.MICROS),
+                        res2.committedAt().truncatedTo(ChronoUnit.MICROS));
             } finally {
                 pool.shutdownNow();
             }

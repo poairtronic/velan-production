@@ -1,18 +1,24 @@
 package com.velan.production.order.internal.infrastructure;
 
+import com.velan.production.order.api.DynamicValuesScopeType;
 import com.velan.production.order.internal.application.ImportBatchRepository;
 import com.velan.production.order.internal.domain.PurchaseOrderStatus;
 import com.velan.production.order.internal.domain.ScStatus;
+import com.velan.production.shared.persistence.MasterDataQuerySupport;
+import com.velan.production.shared.persistence.PageQuery;
 import java.math.BigDecimal;
 import java.sql.Array;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -23,6 +29,34 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 public class JdbcImportBatchRepository implements ImportBatchRepository {
+
+    private static final Map<String, String> HISTORY_SORT_COLUMNS = Map.of(
+            "createdAt", "ib.created_at",
+            "committedAt", "ib.committed_at",
+            "fileName", "LOWER(ib.file_name)",
+            "status", "ib.status",
+            "totalRows", "ib.total_rows",
+            "totalProducts", "ib.total_products",
+            "succeededProducts", "ib.succeeded_products",
+            "failedProducts", "ib.failed_products");
+
+    private static final String SUMMARY_SELECT = """
+            SELECT ib.id, ib.source, ib.scope_type, ib.scope_id,
+                   COALESCE(sh.sc_number, po.po_number) AS scope_label,
+                   ib.file_name, ib.file_sha256, ib.file_size_bytes, ib.status,
+                   ib.total_rows, ib.total_products, ib.succeeded_products, ib.failed_products,
+                   ib.preview_expires_at,
+                   ib.created_by, cu.employee_id AS created_by_employee_id, cu.name AS created_by_name, ib.created_at,
+                   ib.committed_by, mu.employee_id AS committed_by_employee_id, mu.name AS committed_by_name, ib.committed_at
+            """;
+
+    private static final String SUMMARY_FROM = """
+            FROM import_batches ib
+            JOIN users cu ON cu.id = ib.created_by
+            LEFT JOIN users mu ON mu.id = ib.committed_by
+            LEFT JOIN sc_headers sh ON ib.scope_type = 'SC' AND sh.id = ib.scope_id
+            LEFT JOIN purchase_orders po ON ib.scope_type = 'PO' AND po.id = ib.scope_id
+            """;
 
     private final JdbcTemplate jdbcTemplate;
 
@@ -669,7 +703,157 @@ public class JdbcImportBatchRepository implements ImportBatchRepository {
                 importBatchId);
     }
 
-    private static ScopedProductRow mapScopedProduct(java.sql.ResultSet rs) throws java.sql.SQLException {
+    @Override
+    public PageQuery.PageResult<ImportBatchSummaryRow> listImportBatches(
+            PageQuery pageQuery,
+            ImportBatchHistoryFilter filter) {
+        StringBuilder where = new StringBuilder(" WHERE 1=1");
+        List<Object> params = new ArrayList<>();
+        if (filter.status() != null) {
+            where.append(" AND ib.status = ?");
+            params.add(filter.status().name());
+        }
+        if (filter.scopeType() != null) {
+            where.append(" AND ib.scope_type = ?");
+            params.add(filter.scopeType().name());
+        }
+        if (filter.scopeId() != null) {
+            where.append(" AND ib.scope_id = ?");
+            params.add(filter.scopeId());
+        }
+        if (filter.createdBy() != null) {
+            where.append(" AND ib.created_by = ?");
+            params.add(filter.createdBy());
+        }
+        if (filter.from() != null) {
+            where.append(" AND ib.created_at >= ?");
+            params.add(Timestamp.from(filter.from()));
+        }
+        if (filter.to() != null) {
+            where.append(" AND ib.created_at <= ?");
+            params.add(Timestamp.from(filter.to()));
+        }
+        if (filter.q() != null && !filter.q().isBlank()) {
+            String pattern = "%" + escapeLike(filter.q().trim().toLowerCase()) + "%";
+            where.append("""
+                     AND (LOWER(ib.file_name) LIKE ? ESCAPE '\\'
+                          OR LOWER(cu.name) LIKE ? ESCAPE '\\'
+                          OR LOWER(cu.employee_id) LIKE ? ESCAPE '\\'
+                          OR LOWER(COALESCE(sh.sc_number, po.po_number, '')) LIKE ? ESCAPE '\\')
+                    """);
+            params.add(pattern);
+            params.add(pattern);
+            params.add(pattern);
+            params.add(pattern);
+        }
+
+        Long totalObj = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) " + SUMMARY_FROM + where,
+                Long.class,
+                params.toArray());
+        long total = totalObj == null ? 0L : totalObj;
+
+        String orderBy = resolveOrderBy(pageQuery.sort());
+        List<Object> pageParams = new ArrayList<>(params);
+        pageParams.add(pageQuery.size());
+        pageParams.add((long) pageQuery.page() * pageQuery.size());
+
+        List<ImportBatchSummaryRow> items = jdbcTemplate.query(
+                SUMMARY_SELECT + SUMMARY_FROM + where + " ORDER BY " + orderBy + " LIMIT ? OFFSET ?",
+                (rs, rowNum) -> mapSummaryRow(rs),
+                pageParams.toArray());
+
+        int totalPages = total == 0 ? 0 : (int) Math.ceil((double) total / pageQuery.size());
+        return new PageQuery.PageResult<>(items, pageQuery.page(), pageQuery.size(), total, totalPages);
+    }
+
+    @Override
+    public Optional<ImportBatchDetailRow> findImportBatchDetail(UUID importBatchId) {
+        String sql = SUMMARY_SELECT
+                + ", ib.summary_json::text AS summary_json, ib.row_results_json::text AS row_results_json "
+                + SUMMARY_FROM
+                + " WHERE ib.id = ?";
+        List<ImportBatchDetailRow> rows = jdbcTemplate.query(
+                sql,
+                (rs, rowNum) -> new ImportBatchDetailRow(
+                        mapSummaryRow(rs),
+                        rs.getString("summary_json"),
+                        rs.getString("row_results_json")),
+                importBatchId);
+        return rows.stream().findFirst();
+    }
+
+    @Override
+    public List<LinkedImportRecordRow> findImportRecordsByBatchId(UUID importBatchId) {
+        return jdbcTemplate.query(
+                """
+                SELECT ir.id, ir.sc_id, sh.sc_number, ir.source, ir.imported_at
+                FROM import_records ir
+                LEFT JOIN sc_headers sh ON sh.id = ir.sc_id
+                WHERE ir.import_batch_id = ?
+                ORDER BY ir.imported_at ASC, sh.sc_number ASC, ir.id ASC
+                """,
+                (rs, rowNum) -> new LinkedImportRecordRow(
+                        MasterDataQuerySupport.readUuid(rs, "id"),
+                        MasterDataQuerySupport.readUuid(rs, "sc_id"),
+                        rs.getString("sc_number"),
+                        rs.getString("source"),
+                        rs.getTimestamp("imported_at").toInstant()),
+                importBatchId);
+    }
+
+    private static ImportBatchSummaryRow mapSummaryRow(ResultSet rs) throws SQLException {
+        Timestamp committedAt = rs.getTimestamp("committed_at");
+        return new ImportBatchSummaryRow(
+                MasterDataQuerySupport.readUuid(rs, "id"),
+                rs.getString("source"),
+                DynamicValuesScopeType.valueOf(rs.getString("scope_type")),
+                MasterDataQuerySupport.readUuid(rs, "scope_id"),
+                rs.getString("scope_label"),
+                rs.getString("file_name"),
+                rs.getString("file_sha256"),
+                rs.getInt("file_size_bytes"),
+                rs.getString("status"),
+                rs.getInt("total_rows"),
+                rs.getInt("total_products"),
+                rs.getInt("succeeded_products"),
+                rs.getInt("failed_products"),
+                rs.getTimestamp("preview_expires_at").toInstant(),
+                MasterDataQuerySupport.readUuid(rs, "created_by"),
+                rs.getString("created_by_employee_id"),
+                rs.getString("created_by_name"),
+                rs.getTimestamp("created_at").toInstant(),
+                MasterDataQuerySupport.readUuid(rs, "committed_by"),
+                rs.getString("committed_by_employee_id"),
+                rs.getString("committed_by_name"),
+                committedAt == null ? null : committedAt.toInstant());
+    }
+
+    private static String resolveOrderBy(String sort) {
+        if (sort == null || sort.isBlank()) {
+            return "ib.created_at DESC, ib.id ASC";
+        }
+        String[] parts = sort.split(",");
+        String field = parts[0].trim();
+        String column = HISTORY_SORT_COLUMNS.get(field);
+        if (column == null) {
+            return "ib.created_at DESC, ib.id ASC";
+        }
+        String direction = parts.length > 1 && "asc".equalsIgnoreCase(parts[1].trim()) ? "ASC" : "DESC";
+        if (parts.length == 1) {
+            direction = "createdAt".equals(field) || "committedAt".equals(field) ? "DESC" : "ASC";
+        }
+        return column + " " + direction + " NULLS LAST, ib.id ASC";
+    }
+
+    private static String escapeLike(String value) {
+        return value
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
+    }
+
+    private static ScopedProductRow mapScopedProduct(ResultSet rs) throws SQLException {
         return new ScopedProductRow(
                 UUID.fromString(rs.getString("sc_id")),
                 rs.getString("sc_number"),

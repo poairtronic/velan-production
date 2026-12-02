@@ -8,7 +8,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.velan.production.order.internal.application.DynamicValuesImportCommitService;
+import com.velan.production.order.internal.application.DynamicValuesImportHistoryService;
 import com.velan.production.order.internal.application.DynamicValuesImportPreviewService;
+import com.velan.production.shared.persistence.PageQuery;
 import com.velan.production.shared.security.JwtService;
 import com.velan.production.shared.security.PermissionRepository;
 import java.time.Instant;
@@ -52,6 +54,9 @@ class DynamicValuesImportSecurityTests {
     @MockitoBean
     private DynamicValuesImportCommitService commitService;
 
+    @MockitoBean
+    private DynamicValuesImportHistoryService historyService;
+
     private MockMvc mockMvc;
 
     @BeforeEach
@@ -76,6 +81,14 @@ class DynamicValuesImportSecurityTests {
         mockMvc.perform(post("/api/v1/dynamic-values/import/commit")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"importBatchId\":\"" + UUID.randomUUID() + "\"}"))
+                .andExpect(status().isUnauthorized());
+
+        UUID batchId = UUID.randomUUID();
+        mockMvc.perform(get("/api/v1/dynamic-values/imports"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/dynamic-values/imports/" + batchId))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/dynamic-values/imports/" + batchId + "/errors.csv"))
                 .andExpect(status().isUnauthorized());
     }
 
@@ -131,6 +144,55 @@ class DynamicValuesImportSecurityTests {
                             .header("Idempotency-Key", UUID.randomUUID().toString())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("{\"importBatchId\":\"" + batchId + "\"}"))
+                    .andExpect(status().isForbidden());
+        }
+    }
+
+    @Test
+    void historyAndErrorReportEnforcePermissionsAcrossAllSixRoles() throws Exception {
+        UUID batchId = UUID.randomUUID();
+        UUID scopeId = UUID.randomUUID();
+        when(historyService.list(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(new PageQuery.PageResult<>(List.of(), 0, 20, 0L, 0));
+        when(historyService.getDetail(batchId)).thenReturn(new DynamicValuesImportDetailResponse(
+                batchId, "EXCEL", DynamicValuesScopeType.SC, scopeId, "SC-1", "dyn.xlsx",
+                "a".repeat(64), 120, false, "COMMITTED", false, Instant.now(),
+                new DynamicValuesImportSummaryResponse.ActorSummary(UUID.randomUUID(), "EMP-D", "Designer"),
+                Instant.now(),
+                new DynamicValuesImportSummaryResponse.ActorSummary(UUID.randomUUID(), "EMP-D", "Designer"),
+                Instant.now(),
+                new DynamicValuesImportDetailResponse.Summary(1, 1, 1, 0, 1, 1),
+                List.of(), List.of(), List.of()));
+        when(historyService.exportErrorsCsv(batchId))
+                .thenReturn("Row Number,Product Code,Column,Error Code,Message\r\n".getBytes());
+
+        Map<String, Set<String>> allowedRoles = Map.of(
+                "ADMIN", Set.of("AUDIT_LOGS_VIEW"),
+                "PM", Set.of("TOLERANCE_REVIEW"),
+                "DESIGNER", Set.of("DRAWING_UPLOAD"));
+        for (Map.Entry<String, Set<String>> entry : allowedRoles.entrySet()) {
+            String token = tokenWith(entry.getKey(), entry.getValue());
+            mockMvc.perform(get("/api/v1/dynamic-values/imports")
+                            .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isOk());
+            mockMvc.perform(get("/api/v1/dynamic-values/imports/" + batchId)
+                            .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isOk());
+            mockMvc.perform(get("/api/v1/dynamic-values/imports/" + batchId + "/errors.csv")
+                            .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isOk());
+        }
+
+        for (String deniedRole : List.of("OPERATOR", "QC", "MANAGEMENT")) {
+            String deniedToken = tokenWith(deniedRole, Set.of("DRAWING_VIEW", "SC_STATUS_VIEW", "REPORTS_VIEW"));
+            mockMvc.perform(get("/api/v1/dynamic-values/imports")
+                            .header("Authorization", "Bearer " + deniedToken))
+                    .andExpect(status().isForbidden());
+            mockMvc.perform(get("/api/v1/dynamic-values/imports/" + batchId)
+                            .header("Authorization", "Bearer " + deniedToken))
+                    .andExpect(status().isForbidden());
+            mockMvc.perform(get("/api/v1/dynamic-values/imports/" + batchId + "/errors.csv")
+                            .header("Authorization", "Bearer " + deniedToken))
                     .andExpect(status().isForbidden());
         }
     }

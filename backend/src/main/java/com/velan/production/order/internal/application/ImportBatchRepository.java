@@ -1,8 +1,10 @@
 package com.velan.production.order.internal.application;
 
 import com.velan.production.order.api.DynamicValuesScopeType;
+import com.velan.production.order.api.ImportBatchStatus;
 import com.velan.production.order.internal.domain.PurchaseOrderStatus;
 import com.velan.production.order.internal.domain.ScStatus;
+import com.velan.production.shared.persistence.PageQuery;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Collection;
@@ -185,6 +187,55 @@ public interface ImportBatchRepository {
             UUID importBatchId) {
     }
 
+    record ImportBatchHistoryFilter(
+            ImportBatchStatus status,
+            DynamicValuesScopeType scopeType,
+            UUID scopeId,
+            UUID createdBy,
+            String q,
+            Instant from,
+            Instant to) {
+    }
+
+    record ImportBatchSummaryRow(
+            UUID id,
+            String source,
+            DynamicValuesScopeType scopeType,
+            UUID scopeId,
+            String scopeLabel,
+            String fileName,
+            String fileSha256,
+            int fileSizeBytes,
+            String status,
+            int totalRows,
+            int totalProducts,
+            int succeededProducts,
+            int failedProducts,
+            Instant previewExpiresAt,
+            UUID createdBy,
+            String createdByEmployeeId,
+            String createdByName,
+            Instant createdAt,
+            UUID committedBy,
+            String committedByEmployeeId,
+            String committedByName,
+            Instant committedAt) {
+    }
+
+    record ImportBatchDetailRow(
+            ImportBatchSummaryRow header,
+            String summaryJson,
+            String rowResultsJson) {
+    }
+
+    record LinkedImportRecordRow(
+            UUID id,
+            UUID scId,
+            String scNumber,
+            String source,
+            Instant importedAt) {
+    }
+
     Optional<PurchaseOrderScopeRow> findPurchaseOrderScope(UUID poId);
 
     Optional<SizeCardScopeRow> findSizeCardScope(UUID scId);
@@ -235,4 +286,12 @@ public interface ImportBatchRepository {
             String rowResultsJson,
             UUID committedBy,
             Instant committedAt);
+
+    PageQuery.PageResult<ImportBatchSummaryRow> listImportBatches(
+            PageQuery pageQuery,
+            ImportBatchHistoryFilter filter);
+
+    Optional<ImportBatchDetailRow> findImportBatchDetail(UUID importBatchId);
+
+    List<LinkedImportRecordRow> findImportRecordsByBatchId(UUID importBatchId);
 }
