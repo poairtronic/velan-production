@@ -43,7 +43,7 @@ public class DynamicValuesImportHistoryService {
             "failedProducts");
 
     private static final Comparator<DynamicValuesPreviewResponse.RowError> ERROR_ORDER = Comparator
-            .comparingInt(DynamicValuesPreviewResponse.RowError::rowNumber)
+            .comparingInt((DynamicValuesPreviewResponse.RowError e) -> e.rowNumber())
             .thenComparing(e -> e.productCode() == null ? "" : e.productCode())
             .thenComparing(e -> e.column() == null ? "" : e.column())
             .thenComparing(e -> e.code() == null ? "" : e.code());
