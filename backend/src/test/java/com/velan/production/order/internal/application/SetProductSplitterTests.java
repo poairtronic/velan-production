@@ -3,6 +3,7 @@ package com.velan.production.order.internal.application;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import com.velan.production.order.internal.domain.SetProductOrigin;
 import com.velan.production.shared.error.BusinessRuleException;
 import com.velan.production.shared.error.ConflictException;
 import java.util.ArrayList;
@@ -17,15 +18,15 @@ class SetProductSplitterTests {
     void plainLinePassesThroughWithTrimmedName() {
         List<SetProductSplitter.SplitProduct> result = splitter.splitSingle("  APG Body  ", 50, false);
         assertEquals(1, result.size());
-        assertEquals(new SetProductSplitter.SplitProduct("APG Body", 50, SetProductSplitter.ProductOrigin.PLAIN), result.getFirst());
+        assertEquals(new SetProductSplitter.SplitProduct("APG Body", 50, SetProductOrigin.PLAIN), result.getFirst());
     }
 
     @Test
     void setLineSplitsEvenlyIntoHmAndLm() {
         List<SetProductSplitter.SplitProduct> result = splitter.splitSingle("  SRG Ring  ", 100, true);
         assertEquals(2, result.size());
-        assertEquals(new SetProductSplitter.SplitProduct("SRG Ring hm", 50, SetProductSplitter.ProductOrigin.SET_HM), result.get(0));
-        assertEquals(new SetProductSplitter.SplitProduct("SRG Ring lm", 50, SetProductSplitter.ProductOrigin.SET_LM), result.get(1));
+        assertEquals(new SetProductSplitter.SplitProduct("SRG Ring hm", 50, SetProductOrigin.SET_HM), result.get(0));
+        assertEquals(new SetProductSplitter.SplitProduct("SRG Ring lm", 50, SetProductOrigin.SET_LM), result.get(1));
     }
 
     @Test
@@ -69,7 +70,7 @@ class SetProductSplitterTests {
     void plainWithHmOrLmNameAllowed() {
         List<SetProductSplitter.SplitProduct> result = splitter.splitSingle("SRG hm", 25, false);
         assertEquals("SRG hm", result.getFirst().productName());
-        assertEquals(SetProductSplitter.ProductOrigin.PLAIN, result.getFirst().origin());
+        assertEquals(SetProductOrigin.PLAIN, result.getFirst().origin());
     }
 
     @Test

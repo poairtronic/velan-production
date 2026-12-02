@@ -1,7 +1,7 @@
 package com.velan.production.order.internal.application;
 
-import com.velan.production.order.api.DynamicValuesScopeType;
-import com.velan.production.order.api.ImportBatchStatus;
+import com.velan.production.order.api.domain.DynamicValuesScopeType;
+import com.velan.production.order.api.domain.ImportBatchStatus;
 import com.velan.production.order.internal.domain.PurchaseOrderStatus;
 import com.velan.production.order.internal.domain.ScStatus;
 import com.velan.production.shared.persistence.PageQuery;

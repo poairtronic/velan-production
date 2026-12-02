@@ -3,7 +3,7 @@ package com.velan.production.order.internal.application;
 import com.velan.production.order.api.DynamicValuesCommitRequest;
 import com.velan.production.order.api.DynamicValuesCommitResponse;
 import com.velan.production.order.api.DynamicValuesPreviewResponse;
-import com.velan.production.order.api.DynamicValuesScopeType;
+import com.velan.production.order.api.domain.DynamicValuesScopeType;
 import com.velan.production.order.internal.domain.PurchaseOrderStatus;
 import com.velan.production.order.internal.domain.ScStatus;
 import com.velan.production.shared.audit.AuditAction;
@@ -18,6 +18,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -55,6 +56,15 @@ public class DynamicValuesImportCommitService {
     @Autowired
     public DynamicValuesImportCommitService(
             ImportBatchRepository repository,
+            ObjectProvider<IdempotencyService> idempotencyServiceProvider,
+            AuditService auditService,
+            ObjectMapper objectMapper,
+            ObjectProvider<Clock> clockProvider) {
+        this(repository, idempotencyServiceProvider.getIfAvailable(), auditService, objectMapper, clockProvider);
+    }
+
+    public DynamicValuesImportCommitService(
+            ImportBatchRepository repository,
             IdempotencyService idempotencyService,
             AuditService auditService,
             ObjectMapper objectMapper,
@@ -68,6 +78,9 @@ public class DynamicValuesImportCommitService {
 
     @Transactional
     public DynamicValuesCommitResponse commit(DynamicValuesCommitRequest request, String idempotencyKey) {
+        if (idempotencyService == null) {
+            throw new IllegalStateException("IdempotencyService bean is required");
+        }
         if (idempotencyKey == null || idempotencyKey.isBlank()) {
             throw new ValidationException("Idempotency-Key header is required");
         }
@@ -99,7 +112,7 @@ public class DynamicValuesImportCommitService {
             return alreadyCommitted;
         }
 
-        Instant now = Instant.now(clock);
+        Instant now = Instant.now(clock).truncatedTo(ChronoUnit.MICROS);
         if (batch.previewExpiresAt().isBefore(now)) {
             throw MasterDataErrors.businessRule(EXPIRED_OR_MISSING_MSG);
         }

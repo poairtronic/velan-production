@@ -17,6 +17,8 @@ import com.velan.production.integration.internal.domain.RmEntityType;
 import com.velan.production.integration.internal.domain.RmInboxEventStatus;
 import com.velan.production.integration.internal.domain.RmSyncStatus;
 import com.velan.production.integration.internal.domain.RmSyncTriggerType;
+import com.velan.production.order.api.domain.DynamicValuesScopeType;
+import com.velan.production.order.api.domain.ImportBatchStatus;
 import com.velan.production.order.internal.domain.ImportSource;
 import com.velan.production.order.internal.domain.IntakeSource;
 import com.velan.production.order.internal.domain.PurchaseOrderStatus;
@@ -84,7 +86,10 @@ class EnumToDatabaseTests {
             new EnumCheckMapping("rm_sync_history", "trigger_type", RmSyncTriggerType.class),
             new EnumCheckMapping("rm_inbox_events", "entity_type", RmEntityType.class),
             new EnumCheckMapping("rm_inbox_events", "status", RmInboxEventStatus.class),
-            new EnumCheckMapping("rm_sync_cursors", "entity_type", RmEntityType.class)
+            new EnumCheckMapping("rm_sync_cursors", "entity_type", RmEntityType.class),
+            new EnumCheckMapping("import_batches", "source", ImportSource.class),
+            new EnumCheckMapping("import_batches", "scope_type", DynamicValuesScopeType.class),
+            new EnumCheckMapping("import_batches", "status", ImportBatchStatus.class)
     );
 
     @Test

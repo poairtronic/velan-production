@@ -2,6 +2,7 @@ package com.velan.production.order.internal.application;
 
 import com.velan.production.order.internal.domain.IntakeConstraints;
 import com.velan.production.order.internal.domain.ProductNameNormalizer;
+import com.velan.production.order.internal.domain.SetProductOrigin;
 import com.velan.production.shared.error.ConflictException;
 import com.velan.production.shared.error.ErrorCode;
 import com.velan.production.shared.error.MasterDataErrors;
@@ -21,16 +22,10 @@ public class SetProductSplitter {
 
     private static final int MAX_PRODUCT_NAME_LENGTH = 150;
 
-    public enum ProductOrigin {
-        PLAIN,
-        SET_HM,
-        SET_LM
-    }
-
     public record LineInput(String productName, int quantity, boolean set) {
     }
 
-    public record SplitProduct(String productName, int quantity, ProductOrigin origin) {
+    public record SplitProduct(String productName, int quantity, SetProductOrigin origin) {
     }
 
     public List<SplitProduct> split(List<LineInput> inputs) {
@@ -79,7 +74,7 @@ public class SetProductSplitter {
                 throw MasterDataErrors.businessRule(
                         "Product quantity must be between 1 and " + IntakeConstraints.MAX_PRODUCT_QUANTITY);
             }
-            out.add(new SplitProduct(trimmed, qty, ProductOrigin.PLAIN));
+            out.add(new SplitProduct(trimmed, qty, SetProductOrigin.PLAIN));
             return;
         }
 
@@ -108,7 +103,7 @@ public class SetProductSplitter {
             throw MasterDataErrors.businessRule(
                     "Derived set product name exceeds " + MAX_PRODUCT_NAME_LENGTH + " characters: " + trimmed);
         }
-        out.add(new SplitProduct(hmName, halfQty, ProductOrigin.SET_HM));
-        out.add(new SplitProduct(lmName, halfQty, ProductOrigin.SET_LM));
+        out.add(new SplitProduct(hmName, halfQty, SetProductOrigin.SET_HM));
+        out.add(new SplitProduct(lmName, halfQty, SetProductOrigin.SET_LM));
     }
 }

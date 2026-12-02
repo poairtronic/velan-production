@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.velan.production.order.api.domain.DynamicValuesScopeType;
 import com.velan.production.order.internal.application.DynamicValuesImportCommitService;
 import com.velan.production.order.internal.application.DynamicValuesImportHistoryService;
 import com.velan.production.order.internal.application.DynamicValuesImportPreviewService;

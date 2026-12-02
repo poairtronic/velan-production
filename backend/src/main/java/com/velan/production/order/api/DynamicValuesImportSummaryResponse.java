@@ -1,5 +1,6 @@
 package com.velan.production.order.api;
 
+import com.velan.production.order.api.domain.DynamicValuesScopeType;
 import java.time.Instant;
 import java.util.UUID;
 

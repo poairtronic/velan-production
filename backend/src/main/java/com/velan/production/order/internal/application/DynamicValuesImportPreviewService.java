@@ -1,7 +1,7 @@
 package com.velan.production.order.internal.application;
 
 import com.velan.production.order.api.DynamicValuesPreviewResponse;
-import com.velan.production.order.api.DynamicValuesScopeType;
+import com.velan.production.order.api.domain.DynamicValuesScopeType;
 import com.velan.production.order.internal.domain.ProductNameNormalizer;
 import com.velan.production.order.internal.domain.PurchaseOrderStatus;
 import com.velan.production.order.internal.domain.ScStatus;

@@ -1,5 +1,6 @@
 package com.velan.production.order.internal.application;
 
+import com.velan.production.order.internal.domain.DynamicValuesExcelColumn;
 import com.velan.production.order.internal.domain.ProductNameNormalizer;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -125,8 +126,8 @@ public class DynamicValuesExcelParser {
                         "Header row (row 1) is missing");
             }
 
-            Map<DynamicValuesExcelTemplate.Column, Integer> colIndex =
-                    new EnumMap<>(DynamicValuesExcelTemplate.Column.class);
+            Map<DynamicValuesExcelColumn, Integer> colIndex =
+                    new EnumMap<>(DynamicValuesExcelColumn.class);
             short lastCell = headerRow.getLastCellNum();
             for (int c = 0; c < lastCell; c++) {
                 Cell cell = headerRow.getCell(c);
@@ -142,7 +143,7 @@ public class DynamicValuesExcelParser {
                 if (rawHeader == null || rawHeader.isEmpty()) {
                     continue;
                 }
-                DynamicValuesExcelTemplate.Column matched = DynamicValuesExcelTemplate.matchHeader(rawHeader);
+                DynamicValuesExcelColumn matched = DynamicValuesExcelTemplate.matchHeader(rawHeader);
                 if (matched == null) {
                     return ParseResult.fileError(
                             "IMPORT_UNKNOWN_COLUMN",
@@ -156,7 +157,7 @@ public class DynamicValuesExcelParser {
                 colIndex.put(matched, c);
             }
 
-            for (DynamicValuesExcelTemplate.Column col : DynamicValuesExcelTemplate.Column.values()) {
+            for (DynamicValuesExcelColumn col : DynamicValuesExcelColumn.values()) {
                 if (col.required() && !colIndex.containsKey(col)) {
                     return ParseResult.fileError(
                             "IMPORT_MISSING_COLUMN",
@@ -207,7 +208,7 @@ public class DynamicValuesExcelParser {
     private ParsedRow parseDataRow(
             int oneBasedRowNum,
             Row row,
-            Map<DynamicValuesExcelTemplate.Column, Integer> colIndex,
+            Map<DynamicValuesExcelColumn, Integer> colIndex,
             List<CellRangeAddress> mergedRegions) {
 
         List<CellError> errors = new ArrayList<>();
@@ -216,7 +217,7 @@ public class DynamicValuesExcelParser {
         }
 
         int zeroBasedRow = oneBasedRowNum - 1;
-        for (Map.Entry<DynamicValuesExcelTemplate.Column, Integer> entry : colIndex.entrySet()) {
+        for (Map.Entry<DynamicValuesExcelColumn, Integer> entry : colIndex.entrySet()) {
             if (isCellMerged(zeroBasedRow, entry.getValue(), mergedRegions)) {
                 errors.add(new CellError(
                         oneBasedRowNum,
@@ -227,23 +228,23 @@ public class DynamicValuesExcelParser {
         }
 
         String productCode = readTextField(
-                oneBasedRowNum, row, colIndex.get(DynamicValuesExcelTemplate.Column.PRODUCT_CODE),
+                oneBasedRowNum, row, colIndex.get(DynamicValuesExcelColumn.PRODUCT_CODE),
                 DynamicValuesExcelTemplate.COL_PRODUCT_CODE, MAX_PRODUCT_NAME_LENGTH, errors);
         String operationCode = readTextField(
-                oneBasedRowNum, row, colIndex.get(DynamicValuesExcelTemplate.Column.OPERATION_CODE),
+                oneBasedRowNum, row, colIndex.get(DynamicValuesExcelColumn.OPERATION_CODE),
                 DynamicValuesExcelTemplate.COL_OPERATION_CODE, MAX_CODE_LENGTH, errors);
         String parameterName = readTextField(
-                oneBasedRowNum, row, colIndex.get(DynamicValuesExcelTemplate.Column.PARAMETERS_NAME),
+                oneBasedRowNum, row, colIndex.get(DynamicValuesExcelColumn.PARAMETERS_NAME),
                 DynamicValuesExcelTemplate.COL_PARAMETERS_NAME, MAX_PARAM_NAME_LENGTH, errors);
 
         BigDecimal minVal = readDecimalField(
-                oneBasedRowNum, row, colIndex.get(DynamicValuesExcelTemplate.Column.MIN),
+                oneBasedRowNum, row, colIndex.get(DynamicValuesExcelColumn.MIN),
                 DynamicValuesExcelTemplate.COL_MIN, false, errors);
         BigDecimal maxVal = readDecimalField(
-                oneBasedRowNum, row, colIndex.get(DynamicValuesExcelTemplate.Column.MAX),
+                oneBasedRowNum, row, colIndex.get(DynamicValuesExcelColumn.MAX),
                 DynamicValuesExcelTemplate.COL_MAX, false, errors);
         BigDecimal targetVal = readDecimalField(
-                oneBasedRowNum, row, colIndex.get(DynamicValuesExcelTemplate.Column.TARGET),
+                oneBasedRowNum, row, colIndex.get(DynamicValuesExcelColumn.TARGET),
                 DynamicValuesExcelTemplate.COL_TARGET, true, errors);
 
         if (minVal != null && maxVal != null && minVal.compareTo(maxVal) > 0) {

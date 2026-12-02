@@ -1,6 +1,6 @@
 package com.velan.production.order.internal.infrastructure;
 
-import com.velan.production.order.api.DynamicValuesScopeType;
+import com.velan.production.order.api.domain.DynamicValuesScopeType;
 import com.velan.production.order.internal.application.ImportBatchRepository;
 import com.velan.production.order.internal.domain.PurchaseOrderStatus;
 import com.velan.production.order.internal.domain.ScStatus;
@@ -283,7 +283,7 @@ public class JdbcImportBatchRepository implements ImportBatchRepository {
                     Timestamp committedTs = rs.getTimestamp("committed_at");
                     return new LockedImportBatchRow(
                             UUID.fromString(rs.getString("id")),
-                            com.velan.production.order.api.DynamicValuesScopeType.valueOf(rs.getString("scope_type")),
+                            DynamicValuesScopeType.valueOf(rs.getString("scope_type")),
                             UUID.fromString(rs.getString("scope_id")),
                             rs.getString("status"),
                             rs.getInt("total_rows"),
