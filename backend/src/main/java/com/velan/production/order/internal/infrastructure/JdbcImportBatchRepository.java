@@ -3,13 +3,16 @@ package com.velan.production.order.internal.infrastructure;
 import com.velan.production.order.internal.application.ImportBatchRepository;
 import com.velan.production.order.internal.domain.PurchaseOrderStatus;
 import com.velan.production.order.internal.domain.ScStatus;
+import java.math.BigDecimal;
 import java.sql.Array;
-import java.sql.Connection;
 import java.sql.Timestamp;
+import java.sql.Types;
 import java.time.Instant;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -225,6 +228,421 @@ public class JdbcImportBatchRepository implements ImportBatchRepository {
         return jdbcTemplate.update(
                 "DELETE FROM import_batches WHERE status = 'PREVIEWED' AND preview_expires_at < ?",
                 Timestamp.from(cutoff));
+    }
+
+    @Override
+    public Optional<LockedImportBatchRow> lockImportBatchForUpdate(UUID importBatchId) {
+        List<LockedImportBatchRow> rows = jdbcTemplate.query(
+                """
+                SELECT id, scope_type, scope_id, status, total_rows, total_products,
+                       succeeded_products, failed_products, parsed_payload_json::text,
+                       summary_json::text, row_results_json::text, preview_expires_at,
+                       created_by, committed_at
+                FROM import_batches
+                WHERE id = ?
+                FOR UPDATE
+                """,
+                (rs, rowNum) -> {
+                    Timestamp committedTs = rs.getTimestamp("committed_at");
+                    return new LockedImportBatchRow(
+                            UUID.fromString(rs.getString("id")),
+                            com.velan.production.order.api.DynamicValuesScopeType.valueOf(rs.getString("scope_type")),
+                            UUID.fromString(rs.getString("scope_id")),
+                            rs.getString("status"),
+                            rs.getInt("total_rows"),
+                            rs.getInt("total_products"),
+                            rs.getInt("succeeded_products"),
+                            rs.getInt("failed_products"),
+                            rs.getString("parsed_payload_json"),
+                            rs.getString("summary_json"),
+                            rs.getString("row_results_json"),
+                            rs.getTimestamp("preview_expires_at").toInstant(),
+                            UUID.fromString(rs.getString("created_by")),
+                            committedTs != null ? committedTs.toInstant() : null);
+                },
+                importBatchId);
+        return rows.stream().findFirst();
+    }
+
+    @Override
+    public List<LockedScProductDetailRow> lockScProductsOrdered(Collection<UUID> scProductIds) {
+        if (scProductIds == null || scProductIds.isEmpty()) {
+            return List.of();
+        }
+        UUID[] ids = scProductIds.toArray(UUID[]::new);
+        return jdbcTemplate.query(
+                con -> {
+                    Array sqlArr = con.createArrayOf("uuid", ids);
+                    var ps = con.prepareStatement("""
+                            SELECT sp.id AS sc_product_id, sp.sc_id, sh.sc_number, sh.status AS sc_status,
+                                   sp.product_id, p.name AS product_name, p.is_extension, sp.quantity
+                            FROM sc_products sp
+                            JOIN sc_headers sh ON sh.id = sp.sc_id
+                            JOIN products p ON p.id = sp.product_id
+                            WHERE sp.id = ANY(?)
+                            ORDER BY sp.id ASC
+                            FOR UPDATE OF sp
+                            """);
+                    ps.setArray(1, sqlArr);
+                    return ps;
+                },
+                (rs, rowNum) -> new LockedScProductDetailRow(
+                        UUID.fromString(rs.getString("sc_product_id")),
+                        UUID.fromString(rs.getString("sc_id")),
+                        rs.getString("sc_number"),
+                        ScStatus.valueOf(rs.getString("sc_status")),
+                        UUID.fromString(rs.getString("product_id")),
+                        rs.getString("product_name"),
+                        rs.getBoolean("is_extension"),
+                        rs.getInt("quantity")));
+    }
+
+    @Override
+    public void lockScHeadersOrdered(Collection<UUID> scIds) {
+        if (scIds == null || scIds.isEmpty()) {
+            return;
+        }
+        UUID[] ids = scIds.toArray(UUID[]::new);
+        jdbcTemplate.query(
+                con -> {
+                    Array sqlArr = con.createArrayOf("uuid", ids);
+                    var ps = con.prepareStatement(
+                            "SELECT id FROM sc_headers WHERE id = ANY(?) ORDER BY id ASC FOR UPDATE");
+                    ps.setArray(1, sqlArr);
+                    return ps;
+                },
+                (rs, rowNum) -> rs.getString(1));
+    }
+
+    @Override
+    public Set<UUID> findScProductIdsWithPiecesOrStartedOperations(Collection<UUID> scProductIds) {
+        if (scProductIds == null || scProductIds.isEmpty()) {
+            return Set.of();
+        }
+        UUID[] ids = scProductIds.toArray(UUID[]::new);
+        List<UUID> found = jdbcTemplate.query(
+                con -> {
+                    Array sqlArr = con.createArrayOf("uuid", ids);
+                    var ps = con.prepareStatement("""
+                            SELECT sp.id
+                            FROM sc_products sp
+                            WHERE sp.id = ANY(?)
+                              AND (
+                                  EXISTS (SELECT 1 FROM pieces pc WHERE pc.sc_product_id = sp.id)
+                                  OR EXISTS (
+                                      SELECT 1
+                                      FROM sc_product_template_steps spts
+                                      JOIN piece_operations po ON po.snapshot_step_id = spts.id
+                                      WHERE spts.sc_product_id = sp.id AND po.status <> 'PENDING'
+                                  )
+                                  OR EXISTS (
+                                      SELECT 1
+                                      FROM sc_product_template_steps spts
+                                      JOIN operator_values ov ON ov.snapshot_step_id = spts.id
+                                      WHERE spts.sc_product_id = sp.id
+                                  )
+                                  OR EXISTS (
+                                      SELECT 1
+                                      FROM sc_product_template_steps spts
+                                      JOIN measurement_values mv ON mv.snapshot_step_id = spts.id
+                                      WHERE spts.sc_product_id = sp.id
+                                  )
+                              )
+                            """);
+                    ps.setArray(1, sqlArr);
+                    return ps;
+                },
+                (rs, rowNum) -> UUID.fromString(rs.getString(1)));
+        return new HashSet<>(found);
+    }
+
+    @Override
+    public List<ScProductStepParamRow> findStepParametersForSteps(Collection<UUID> snapshotStepIds) {
+        if (snapshotStepIds == null || snapshotStepIds.isEmpty()) {
+            return List.of();
+        }
+        UUID[] ids = snapshotStepIds.toArray(UUID[]::new);
+        return jdbcTemplate.query(
+                con -> {
+                    Array sqlArr = con.createArrayOf("uuid", ids);
+                    var ps = con.prepareStatement("""
+                            SELECT id, sc_id, sc_product_id, snapshot_step_id, source_parameter_id,
+                                   code, name, kind, data_type
+                            FROM sc_product_step_parameters
+                            WHERE snapshot_step_id = ANY(?)
+                            ORDER BY snapshot_step_id, param_order ASC
+                            """);
+                    ps.setArray(1, sqlArr);
+                    return ps;
+                },
+                (rs, rowNum) -> {
+                    String srcParam = rs.getString("source_parameter_id");
+                    return new ScProductStepParamRow(
+                            UUID.fromString(rs.getString("id")),
+                            UUID.fromString(rs.getString("sc_id")),
+                            UUID.fromString(rs.getString("sc_product_id")),
+                            UUID.fromString(rs.getString("snapshot_step_id")),
+                            srcParam != null ? UUID.fromString(srcParam) : null,
+                            rs.getString("code"),
+                            rs.getString("name"),
+                            rs.getString("kind"),
+                            rs.getString("data_type"));
+                });
+    }
+
+    @Override
+    public List<OperationParamSnapshotSource> findOperationParamSnapshotSources(Collection<UUID> operationIds) {
+        if (operationIds == null || operationIds.isEmpty()) {
+            return List.of();
+        }
+        UUID[] ids = operationIds.toArray(UUID[]::new);
+        return jdbcTemplate.query(
+                con -> {
+                    Array sqlArr = con.createArrayOf("uuid", ids);
+                    var ps = con.prepareStatement("""
+                            SELECT op.operation_id, p.id AS source_parameter_id, p.code, p.name, p.kind, p.data_type, p.unit,
+                                   (SELECT jsonb_agg(jsonb_build_object('code', po.code, 'label', po.label, 'position', po.position) ORDER BY po.position ASC)::text
+                                    FROM parameter_options po
+                                    WHERE po.parameter_id = p.id AND po.active = TRUE) AS options_json,
+                                   p.expected_numeric, p.expected_bool,
+                                   exp_opt.code AS expected_option_code, exp_opt.label AS expected_option_label,
+                                   op.position AS param_order
+                            FROM operation_parameters op
+                            JOIN parameters p ON p.id = op.parameter_id
+                            LEFT JOIN parameter_options exp_opt ON exp_opt.id = p.expected_option_id
+                            WHERE op.operation_id = ANY(?)
+                            ORDER BY op.operation_id, op.position ASC
+                            """);
+                    ps.setArray(1, sqlArr);
+                    return ps;
+                },
+                (rs, rowNum) -> {
+                    BigDecimal expNum = rs.getBigDecimal("expected_numeric");
+                    Boolean expBool = rs.getObject("expected_bool", Boolean.class);
+                    return new OperationParamSnapshotSource(
+                            UUID.fromString(rs.getString("operation_id")),
+                            UUID.fromString(rs.getString("source_parameter_id")),
+                            rs.getString("code"),
+                            rs.getString("name"),
+                            rs.getString("kind"),
+                            rs.getString("data_type"),
+                            rs.getString("unit"),
+                            rs.getString("options_json"),
+                            expNum,
+                            expBool,
+                            rs.getString("expected_option_code"),
+                            rs.getString("expected_option_label"),
+                            rs.getInt("param_order"));
+                });
+    }
+
+    @Override
+    public void batchInsertStepParameters(List<StepParameterInsert> inserts) {
+        if (inserts == null || inserts.isEmpty()) {
+            return;
+        }
+        jdbcTemplate.batchUpdate(
+                """
+                INSERT INTO sc_product_step_parameters (
+                    id, sc_id, sc_product_id, snapshot_step_id, source_parameter_id,
+                    code, name, kind, data_type, unit, options_json,
+                    expected_numeric, expected_bool, expected_option_code, expected_option_label, param_order
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?)
+                """,
+                inserts,
+                inserts.size(),
+                (ps, row) -> {
+                    ps.setObject(1, row.id());
+                    ps.setObject(2, row.scId());
+                    ps.setObject(3, row.scProductId());
+                    ps.setObject(4, row.snapshotStepId());
+                    ps.setObject(5, row.sourceParameterId());
+                    ps.setString(6, row.code());
+                    ps.setString(7, row.name());
+                    ps.setString(8, row.kind());
+                    ps.setString(9, row.dataType());
+                    if (row.unit() != null) {
+                        ps.setString(10, row.unit());
+                    } else {
+                        ps.setNull(10, Types.VARCHAR);
+                    }
+                    if (row.optionsJson() != null) {
+                        ps.setString(11, row.optionsJson());
+                    } else {
+                        ps.setNull(11, Types.VARCHAR);
+                    }
+                    if (row.expectedNumeric() != null) {
+                        ps.setBigDecimal(12, row.expectedNumeric());
+                    } else {
+                        ps.setNull(12, Types.NUMERIC);
+                    }
+                    if (row.expectedBool() != null) {
+                        ps.setBoolean(13, row.expectedBool());
+                    } else {
+                        ps.setNull(13, Types.BOOLEAN);
+                    }
+                    if (row.expectedOptionCode() != null) {
+                        ps.setString(14, row.expectedOptionCode());
+                    } else {
+                        ps.setNull(14, Types.VARCHAR);
+                    }
+                    if (row.expectedOptionLabel() != null) {
+                        ps.setString(15, row.expectedOptionLabel());
+                    } else {
+                        ps.setNull(15, Types.VARCHAR);
+                    }
+                    ps.setInt(16, row.paramOrder());
+                });
+    }
+
+    @Override
+    public void batchUpsertDynamicValues(List<DynamicValueUpsert> upserts) {
+        if (upserts == null || upserts.isEmpty()) {
+            return;
+        }
+        jdbcTemplate.batchUpdate(
+                """
+                INSERT INTO sc_product_dynamic_values (
+                    id, sc_id, sc_product_id, snapshot_step_id, step_parameter_id,
+                    min_value, max_value, target_value, updated_by, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (snapshot_step_id, step_parameter_id) DO UPDATE SET
+                    min_value = EXCLUDED.min_value,
+                    max_value = EXCLUDED.max_value,
+                    target_value = EXCLUDED.target_value,
+                    updated_by = EXCLUDED.updated_by,
+                    updated_at = EXCLUDED.updated_at
+                """,
+                upserts,
+                upserts.size(),
+                (ps, row) -> {
+                    ps.setObject(1, row.id());
+                    ps.setObject(2, row.scId());
+                    ps.setObject(3, row.scProductId());
+                    ps.setObject(4, row.snapshotStepId());
+                    ps.setObject(5, row.stepParameterId());
+                    if (row.minValue() != null) {
+                        ps.setBigDecimal(6, row.minValue());
+                    } else {
+                        ps.setNull(6, Types.NUMERIC);
+                    }
+                    if (row.maxValue() != null) {
+                        ps.setBigDecimal(7, row.maxValue());
+                    } else {
+                        ps.setNull(7, Types.NUMERIC);
+                    }
+                    ps.setBigDecimal(8, row.targetValue());
+                    ps.setObject(9, row.updatedBy());
+                    ps.setTimestamp(10, Timestamp.from(row.updatedAt()));
+                });
+    }
+
+    @Override
+    public List<ProductDynamicCoverageRow> findProductDynamicCoverage(Collection<UUID> scProductIds) {
+        if (scProductIds == null || scProductIds.isEmpty()) {
+            return List.of();
+        }
+        UUID[] ids = scProductIds.toArray(UUID[]::new);
+        return jdbcTemplate.query(
+                con -> {
+                    Array sqlArr = con.createArrayOf("uuid", ids);
+                    var ps = con.prepareStatement("""
+                            SELECT spsp.sc_product_id,
+                                   COUNT(*) FILTER (WHERE spsp.kind = 'DYNAMIC' AND spsp.data_type = 'NUMERIC')::int AS total_dyn,
+                                   COUNT(scdv.id)::int AS populated_dyn
+                            FROM sc_product_step_parameters spsp
+                            JOIN sc_product_template_steps spts ON spts.id = spsp.snapshot_step_id
+                            LEFT JOIN sc_product_dynamic_values scdv
+                                   ON scdv.step_parameter_id = spsp.id AND scdv.snapshot_step_id = spsp.snapshot_step_id
+                            WHERE spsp.sc_product_id = ANY(?)
+                              AND spts.node_type = 'OPERATION'
+                              AND spts.is_extra_process = FALSE
+                            GROUP BY spsp.sc_product_id
+                            """);
+                    ps.setArray(1, sqlArr);
+                    return ps;
+                },
+                (rs, rowNum) -> new ProductDynamicCoverageRow(
+                        UUID.fromString(rs.getString("sc_product_id")),
+                        rs.getInt("total_dyn"),
+                        rs.getInt("populated_dyn")));
+    }
+
+    @Override
+    public int batchCompleteDesignNodes(Collection<UUID> scProductIds, UUID actorId, Instant now) {
+        if (scProductIds == null || scProductIds.isEmpty()) {
+            return 0;
+        }
+        UUID[] ids = scProductIds.toArray(UUID[]::new);
+        return jdbcTemplate.update(con -> {
+            Array sqlArr = con.createArrayOf("uuid", ids);
+            var ps = con.prepareStatement("""
+                    UPDATE sc_product_node_statuses pns
+                    SET node_status = 'COMPLETED', updated_by = ?, updated_at = ?
+                    FROM sc_product_template_steps spts
+                    WHERE pns.snapshot_step_id = spts.id
+                      AND spts.sc_product_id = ANY(?)
+                      AND spts.node_type = 'DESIGN'
+                      AND pns.node_status <> 'COMPLETED'
+                    """);
+            ps.setObject(1, actorId);
+            ps.setTimestamp(2, Timestamp.from(now));
+            ps.setArray(3, sqlArr);
+            return ps;
+        });
+    }
+
+    @Override
+    public void batchInsertImportRecords(List<ImportRecordInsert> records) {
+        if (records == null || records.isEmpty()) {
+            return;
+        }
+        jdbcTemplate.batchUpdate(
+                """
+                INSERT INTO import_records (id, sc_id, source, file_id, imported_by, imported_at, import_batch_id)
+                VALUES (?, ?, ?, NULL, ?, ?, ?)
+                """,
+                records,
+                records.size(),
+                (ps, row) -> {
+                    ps.setObject(1, row.id());
+                    ps.setObject(2, row.scId());
+                    ps.setString(3, row.source());
+                    ps.setObject(4, row.importedBy());
+                    ps.setTimestamp(5, Timestamp.from(row.importedAt()));
+                    ps.setObject(6, row.importBatchId());
+                });
+    }
+
+    @Override
+    public void markImportBatchCommitted(
+            UUID importBatchId,
+            int succeededProducts,
+            int failedProducts,
+            String summaryJson,
+            String rowResultsJson,
+            UUID committedBy,
+            Instant committedAt) {
+        jdbcTemplate.update(
+                """
+                UPDATE import_batches
+                SET status = 'COMMITTED',
+                    succeeded_products = ?,
+                    failed_products = ?,
+                    parsed_payload_json = NULL,
+                    summary_json = ?::jsonb,
+                    row_results_json = ?::jsonb,
+                    committed_by = ?,
+                    committed_at = ?
+                WHERE id = ?
+                """,
+                succeededProducts,
+                failedProducts,
+                summaryJson,
+                rowResultsJson,
+                committedBy,
+                Timestamp.from(committedAt),
+                importBatchId);
     }
 
     private static ScopedProductRow mapScopedProduct(java.sql.ResultSet rs) throws java.sql.SQLException {

@@ -4,8 +4,10 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.velan.production.order.internal.application.DynamicValuesImportCommitService;
 import com.velan.production.order.internal.application.DynamicValuesImportPreviewService;
 import com.velan.production.shared.security.JwtService;
 import com.velan.production.shared.security.PermissionRepository;
@@ -19,6 +21,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.web.FilterChainProxy;
 import org.springframework.test.context.ActiveProfiles;
@@ -46,6 +49,9 @@ class DynamicValuesImportSecurityTests {
     @MockitoBean
     private DynamicValuesImportPreviewService previewService;
 
+    @MockitoBean
+    private DynamicValuesImportCommitService commitService;
+
     private MockMvc mockMvc;
 
     @BeforeEach
@@ -66,16 +72,26 @@ class DynamicValuesImportSecurityTests {
                         .param("scopeType", "SC")
                         .param("scopeId", UUID.randomUUID().toString()))
                 .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(post("/api/v1/dynamic-values/import/commit")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"importBatchId\":\"" + UUID.randomUUID() + "\"}"))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
-    void templateAndPreviewEnforceDrawingUploadPermissionAcrossAllSixRoles() throws Exception {
+    void templatePreviewAndCommitEnforceDrawingUploadPermissionAcrossAllSixRoles() throws Exception {
         when(previewService.generateTemplate()).thenReturn(new byte[]{1, 2, 3});
         UUID scopeId = UUID.randomUUID();
+        UUID batchId = UUID.randomUUID();
         when(previewService.preview(any(), any(), any())).thenReturn(new DynamicValuesPreviewResponse(
-                UUID.randomUUID(), DynamicValuesScopeType.SC, scopeId, "dyn.xlsx",
+                batchId, DynamicValuesScopeType.SC, scopeId, "dyn.xlsx",
                 Instant.now(), new DynamicValuesPreviewResponse.Summary(1, 1, 1, 0, 1),
                 List.of(), List.of()));
+        when(commitService.commit(any(), any())).thenReturn(new DynamicValuesCommitResponse(
+                batchId, DynamicValuesScopeType.SC, scopeId, "COMMITTED",
+                new DynamicValuesCommitResponse.Summary(1, 1, 1, 0, 1, 1),
+                List.of(), Instant.now()));
 
         String designerToken = tokenWith("DESIGNER", Set.of("DRAWING_UPLOAD"));
         mockMvc.perform(get("/api/v1/dynamic-values/import/template")
@@ -90,6 +106,13 @@ class DynamicValuesImportSecurityTests {
                         .header("Authorization", "Bearer " + designerToken))
                 .andExpect(status().isOk());
 
+        mockMvc.perform(post("/api/v1/dynamic-values/import/commit")
+                        .header("Authorization", "Bearer " + designerToken)
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"importBatchId\":\"" + batchId + "\"}"))
+                .andExpect(status().isOk());
+
         for (String role : List.of("ADMIN", "PM", "OPERATOR", "QC", "MANAGEMENT")) {
             String deniedToken = tokenWith(role, Set.of("SC_STATUS_VIEW", "SC_MANUAL_EXCEL_INTAKE"));
             mockMvc.perform(get("/api/v1/dynamic-values/import/template")
@@ -101,6 +124,13 @@ class DynamicValuesImportSecurityTests {
                             .param("scopeType", "SC")
                             .param("scopeId", scopeId.toString())
                             .header("Authorization", "Bearer " + deniedToken))
+                    .andExpect(status().isForbidden());
+
+            mockMvc.perform(post("/api/v1/dynamic-values/import/commit")
+                            .header("Authorization", "Bearer " + deniedToken)
+                            .header("Idempotency-Key", UUID.randomUUID().toString())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"importBatchId\":\"" + batchId + "\"}"))
                     .andExpect(status().isForbidden());
         }
     }

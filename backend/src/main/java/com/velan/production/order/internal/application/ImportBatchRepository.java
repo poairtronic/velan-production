@@ -3,10 +3,12 @@ package com.velan.production.order.internal.application;
 import com.velan.production.order.api.DynamicValuesScopeType;
 import com.velan.production.order.internal.domain.PurchaseOrderStatus;
 import com.velan.production.order.internal.domain.ScStatus;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 public interface ImportBatchRepository {
@@ -80,6 +82,109 @@ public interface ImportBatchRepository {
             Instant createdAt) {
     }
 
+    record LockedImportBatchRow(
+            UUID id,
+            DynamicValuesScopeType scopeType,
+            UUID scopeId,
+            String status,
+            int totalRows,
+            int totalProducts,
+            int succeededProducts,
+            int failedProducts,
+            String parsedPayloadJson,
+            String summaryJson,
+            String rowResultsJson,
+            Instant previewExpiresAt,
+            UUID createdBy,
+            Instant committedAt) {
+    }
+
+    record LockedScProductDetailRow(
+            UUID scProductId,
+            UUID scId,
+            String scNumber,
+            ScStatus scStatus,
+            UUID productId,
+            String productName,
+            boolean isExtension,
+            int quantity) {
+    }
+
+    record ScProductStepParamRow(
+            UUID id,
+            UUID scId,
+            UUID scProductId,
+            UUID snapshotStepId,
+            UUID sourceParameterId,
+            String code,
+            String name,
+            String kind,
+            String dataType) {
+    }
+
+    record OperationParamSnapshotSource(
+            UUID operationId,
+            UUID sourceParameterId,
+            String code,
+            String name,
+            String kind,
+            String dataType,
+            String unit,
+            String optionsJson,
+            BigDecimal expectedNumeric,
+            Boolean expectedBool,
+            String expectedOptionCode,
+            String expectedOptionLabel,
+            int paramOrder) {
+    }
+
+    record StepParameterInsert(
+            UUID id,
+            UUID scId,
+            UUID scProductId,
+            UUID snapshotStepId,
+            UUID sourceParameterId,
+            String code,
+            String name,
+            String kind,
+            String dataType,
+            String unit,
+            String optionsJson,
+            BigDecimal expectedNumeric,
+            Boolean expectedBool,
+            String expectedOptionCode,
+            String expectedOptionLabel,
+            int paramOrder) {
+    }
+
+    record DynamicValueUpsert(
+            UUID id,
+            UUID scId,
+            UUID scProductId,
+            UUID snapshotStepId,
+            UUID stepParameterId,
+            BigDecimal minValue,
+            BigDecimal maxValue,
+            BigDecimal targetValue,
+            UUID updatedBy,
+            Instant updatedAt) {
+    }
+
+    record ProductDynamicCoverageRow(
+            UUID scProductId,
+            int totalDynamicNumericParams,
+            int populatedDynamicValues) {
+    }
+
+    record ImportRecordInsert(
+            UUID id,
+            UUID scId,
+            String source,
+            UUID importedBy,
+            Instant importedAt,
+            UUID importBatchId) {
+    }
+
     Optional<PurchaseOrderScopeRow> findPurchaseOrderScope(UUID poId);
 
     Optional<SizeCardScopeRow> findSizeCardScope(UUID scId);
@@ -99,4 +204,35 @@ public interface ImportBatchRepository {
     void insertPreviewBatch(PreviewBatchInsert batch);
 
     int deleteExpiredPreviewBatches(Instant cutoff);
+
+    Optional<LockedImportBatchRow> lockImportBatchForUpdate(UUID importBatchId);
+
+    List<LockedScProductDetailRow> lockScProductsOrdered(Collection<UUID> scProductIds);
+
+    void lockScHeadersOrdered(Collection<UUID> scIds);
+
+    Set<UUID> findScProductIdsWithPiecesOrStartedOperations(Collection<UUID> scProductIds);
+
+    List<ScProductStepParamRow> findStepParametersForSteps(Collection<UUID> snapshotStepIds);
+
+    List<OperationParamSnapshotSource> findOperationParamSnapshotSources(Collection<UUID> operationIds);
+
+    void batchInsertStepParameters(List<StepParameterInsert> inserts);
+
+    void batchUpsertDynamicValues(List<DynamicValueUpsert> upserts);
+
+    List<ProductDynamicCoverageRow> findProductDynamicCoverage(Collection<UUID> scProductIds);
+
+    int batchCompleteDesignNodes(Collection<UUID> scProductIds, UUID actorId, Instant now);
+
+    void batchInsertImportRecords(List<ImportRecordInsert> records);
+
+    void markImportBatchCommitted(
+            UUID importBatchId,
+            int succeededProducts,
+            int failedProducts,
+            String summaryJson,
+            String rowResultsJson,
+            UUID committedBy,
+            Instant committedAt);
 }

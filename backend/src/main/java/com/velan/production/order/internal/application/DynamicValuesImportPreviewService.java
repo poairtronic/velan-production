@@ -39,6 +39,7 @@ import tools.jackson.databind.ObjectMapper;
 public class DynamicValuesImportPreviewService {
 
     public record ValidatedValueItem(
+            String productCode,
             UUID scId,
             UUID scProductId,
             UUID snapshotStepId,
@@ -298,6 +299,7 @@ public class DynamicValuesImportPreviewService {
                     }
                     for (ImportBatchRepository.FrozenOperationStepRow step : matchingSteps) {
                         candidateItems.add(new ValidatedValueItem(
+                                displayCode,
                                 sp.scId(),
                                 sp.scProductId(),
                                 step.snapshotStepId(),

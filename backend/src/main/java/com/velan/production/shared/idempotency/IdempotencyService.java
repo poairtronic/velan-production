@@ -8,7 +8,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -32,21 +31,21 @@ public class IdempotencyService {
     public Optional<String> begin(String key, String requestHash) {
         Instant now = Instant.now();
         Instant expiresAt = now.plus(properties.ttl());
-        try {
-            jdbcTemplate.update("""
-                    INSERT INTO idempotency_keys (id, actor_id, idempotency_key, request_hash, response_status, expires_at, created_at)
-                    VALUES (?, ?, ?, ?, 0, ?, ?)
-                    """,
-                    UUID.randomUUID(),
-                    SYSTEM_ACTOR_ID,
-                    key,
-                    requestHash,
-                    Timestamp.from(expiresAt),
-                    Timestamp.from(now));
+        int inserted = jdbcTemplate.update("""
+                INSERT INTO idempotency_keys (id, actor_id, idempotency_key, request_hash, response_status, expires_at, created_at)
+                VALUES (?, ?, ?, ?, 0, ?, ?)
+                ON CONFLICT (actor_id, idempotency_key) DO NOTHING
+                """,
+                UUID.randomUUID(),
+                SYSTEM_ACTOR_ID,
+                key,
+                requestHash,
+                Timestamp.from(expiresAt),
+                Timestamp.from(now));
+        if (inserted == 1) {
             return Optional.empty();
-        } catch (DuplicateKeyException ex) {
-            return handleExisting(key, requestHash);
         }
+        return handleExisting(key, requestHash);
     }
 
     public void complete(String key, String responseJson) {
