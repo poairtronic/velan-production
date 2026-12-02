@@ -496,12 +496,22 @@ public class DynamicValuesExcelParser {
                     hasWorkbook = true;
                 }
                 long entryBytes = 0;
+                boolean isXmlPart = name.endsWith(".xml") || name.endsWith(".rels");
+                String xmlTail = "";
                 int read;
                 while ((read = zis.read(buf)) > 0) {
                     entryBytes += read;
                     if (entryBytes > DynamicValuesExcelTemplate.MAX_ZIP_ENTRY_SIZE_BYTES) {
                         return ParseResult.fileError("IMPORT_ZIP_BOMB_DETECTED",
                                 "Archive entry exceeds maximum uncompressed size limit");
+                    }
+                    if (isXmlPart) {
+                        String combined = xmlTail + extractLowerAsciiSkippingNul(buf, read);
+                        if (combined.contains("<!doctype") || combined.contains("<!entity")) {
+                            return ParseResult.fileError("IMPORT_XXE_NOT_ALLOWED",
+                                    "XML DOCTYPE and ENTITY declarations are not allowed");
+                        }
+                        xmlTail = combined.length() > 16 ? combined.substring(combined.length() - 16) : combined;
                     }
                 }
             }
@@ -514,5 +524,21 @@ public class DynamicValuesExcelParser {
                     "File is not a valid .xlsx workbook");
         }
         return null;
+    }
+
+    private static String extractLowerAsciiSkippingNul(byte[] buf, int len) {
+        StringBuilder sb = new StringBuilder(len);
+        for (int i = 0; i < len; i++) {
+            int b = buf[i] & 0xFF;
+            if (b == 0) {
+                continue;
+            }
+            if (b >= 'A' && b <= 'Z') {
+                sb.append((char) (b + ('a' - 'A')));
+            } else if (b < 128) {
+                sb.append((char) b);
+            }
+        }
+        return sb.toString();
     }
 }

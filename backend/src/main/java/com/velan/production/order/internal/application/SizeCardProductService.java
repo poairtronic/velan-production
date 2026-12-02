@@ -1,8 +1,10 @@
 package com.velan.production.order.internal.application;
 
 import com.velan.production.order.api.AddSizeCardProductRequest;
+import com.velan.production.order.api.ProductExtensionResponse;
 import com.velan.production.order.api.ProductResolveResponse;
 import com.velan.production.order.api.SizeCardProductResponse;
+import com.velan.production.order.api.UpdateProductExtensionRequest;
 import com.velan.production.order.api.UpdateSizeCardProductRequest;
 import com.velan.production.order.internal.domain.IntakeConstraints;
 import com.velan.production.order.internal.domain.ProductNameNormalizer;
@@ -207,8 +209,14 @@ public class SizeCardProductService {
 
     @Transactional
     public void deleteProduct(UUID scId, UUID scProductId, long version) {
+        deleteProduct(scId, scProductId, version, false);
+    }
+
+    @Transactional
+    public void deleteProduct(
+            UUID scId, UUID scProductId, long version, boolean confirmOverwriteDynamicValues) {
         // Unified lock order: sc_products -> sc_headers
-        repository.lockScProductForUpdate(scId, scProductId)
+        OrderRepository.LockedScProduct lockedProduct = repository.lockScProductForUpdate(scId, scProductId)
                 .orElseThrow(() -> MasterDataErrors.notFound("SizeCardProduct", scProductId));
         lockAndRequireEditable(scId);
 
@@ -217,6 +225,14 @@ public class SizeCardProductService {
         if (existing.version() != version) {
             throw MasterDataErrors.staleVersion("SizeCardProduct", scProductId);
         }
+
+        List<OrderRepository.DeletedDynamicValueAuditRow> dynamicValuesToDelete =
+                DynamicValueWipeAuditSupport.requireConfirmationIfDynamicValuesExist(
+                        repository,
+                        scId,
+                        scProductId,
+                        confirmOverwriteDynamicValues,
+                        "Deleting product");
 
         int deleted = repository.deleteSizeCardProductWithTemplateSnapshot(scId, scProductId, version);
         if (deleted == 0) {
@@ -234,6 +250,49 @@ public class SizeCardProductService {
                 diff.oldValue(),
                 diff.newValue(),
                 null));
+
+        DynamicValueWipeAuditSupport.recordDeletedValuesAudit(
+                auditService,
+                scId,
+                scProductId,
+                lockedProduct.productId(),
+                lockedProduct.productName(),
+                dynamicValuesToDelete,
+                "Product deleted with confirmOverwriteDynamicValues=true");
+    }
+
+    @Transactional
+    public ProductExtensionResponse updateProductExtension(
+            UUID productId, UpdateProductExtensionRequest request) {
+        OrderRepository.ProductExtensionRow locked = repository.lockProductByIdForUpdate(productId)
+                .orElseThrow(() -> MasterDataErrors.notFound("Product", productId));
+        boolean target = Boolean.TRUE.equals(request.isExtension());
+        if (locked.isExtension() == target) {
+            return new ProductExtensionResponse(
+                    locked.id(), locked.name(), locked.active(), locked.isExtension(), locked.updatedAt());
+        }
+        if (target && repository.existsDynamicValuesForProduct(productId)) {
+            throw new ConflictException(
+                    ErrorCode.ERR_CONFLICT,
+                    "Cannot mark product as extension because dynamic values already exist for '"
+                            + locked.name() + "'");
+        }
+        Instant now = Instant.now(clock);
+        repository.updateProductExtension(productId, target, now);
+
+        AuditDiff.DiffResult diff = AuditDiff.of(
+                Map.of("isExtension", locked.isExtension()),
+                Map.of("isExtension", target));
+        auditService.record(AuditEvent.of(
+                AuditAction.UPDATE,
+                "product",
+                productId.toString(),
+                null,
+                diff.oldValue(),
+                diff.newValue(),
+                null));
+
+        return new ProductExtensionResponse(locked.id(), locked.name(), locked.active(), target, now);
     }
 
     @Transactional(readOnly = true)

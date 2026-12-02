@@ -2,6 +2,7 @@ package com.velan.production.order.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -27,6 +28,7 @@ import com.velan.production.order.internal.infrastructure.JdbcImportBatchReposit
 import com.velan.production.order.internal.infrastructure.JdbcOrderRepository;
 import com.velan.production.shared.audit.AuditService;
 import com.velan.production.shared.error.ApiException;
+import com.velan.production.shared.error.ConflictException;
 import com.velan.production.shared.idempotency.IdempotencyProperties;
 import com.velan.production.shared.idempotency.IdempotencyService;
 import com.velan.production.shared.persistence.DatabaseTestSupport;
@@ -268,14 +270,19 @@ class DynamicValuesImportHardeningAndVolumeTests {
                     pool3.shutdownNow();
                 }
 
-                // Explicit template switch after commit with fresh version must clean pre-start dynamic values & step params without FK violation
+                // Explicit template switch after commit requires confirmOverwriteDynamicValues=true and cleans pre-start dynamic values & step params without FK violation
                 long currentVer = scService.getDetail(sc1Id).products().stream()
                         .filter(p -> p.id().equals(sc1HmId))
                         .findFirst()
                         .orElseThrow()
                         .version();
+                ConflictException switchConflict = assertThrows(ConflictException.class, () ->
+                        selectionService.selectTemplate(
+                                sc1Id, sc1HmId, new SelectProductTemplateRequest(tpl2Id, currentVer)));
+                assertTrue(switchConflict.getMessage().contains("1 imported dynamic value(s)"));
+
                 ProductTemplateSelectionResponse switched = selectionService.selectTemplate(
-                        sc1Id, sc1HmId, new SelectProductTemplateRequest(tpl2Id, currentVer));
+                        sc1Id, sc1HmId, new SelectProductTemplateRequest(tpl2Id, currentVer, true));
                 assertEquals(tpl2Id, switched.selectedTemplate().templateId());
                 assertEquals(0L, jdbc.queryForObject(
                         "SELECT COUNT(*) FROM sc_product_dynamic_values WHERE sc_product_id = ?",

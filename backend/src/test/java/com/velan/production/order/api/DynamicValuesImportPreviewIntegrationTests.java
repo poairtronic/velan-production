@@ -1,6 +1,8 @@
 package com.velan.production.order.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
@@ -13,10 +15,15 @@ import com.velan.production.order.internal.application.DynamicValuesExcelTemplat
 import com.velan.production.order.internal.application.DynamicValuesImportPreviewService;
 import com.velan.production.order.internal.application.DynamicValuesTemplateGenerator;
 import com.velan.production.order.internal.application.ExcelImportProperties;
+import com.velan.production.order.internal.application.OrderProductResolver;
+import com.velan.production.order.internal.application.SizeCardProductService;
 import com.velan.production.order.internal.infrastructure.ExcelImportPreviewCleanupJob;
 import com.velan.production.order.internal.infrastructure.JdbcImportBatchRepository;
+import com.velan.production.order.internal.infrastructure.JdbcOrderRepository;
 import com.velan.production.shared.audit.AuditEvent;
 import com.velan.production.shared.audit.AuditService;
+import com.velan.production.shared.error.ConflictException;
+import com.velan.production.shared.error.NotFoundException;
 import com.velan.production.shared.persistence.DatabaseTestSupport;
 import com.velan.production.shared.security.AuthenticatedUser;
 import java.io.ByteArrayInputStream;
@@ -25,6 +32,7 @@ import java.sql.Statement;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.apache.poi.ss.usermodel.Row;
@@ -33,9 +41,11 @@ import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
 class DynamicValuesImportPreviewIntegrationTests {
@@ -245,6 +255,172 @@ class DynamicValuesImportPreviewIntegrationTests {
                 assertEquals(1, deleted);
                 assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM import_batches WHERE id = ?",
                         Integer.class, poPreview.importBatchId()));
+            } finally {
+                SecurityContextHolder.clearContext();
+            }
+        });
+    }
+
+    @Test
+    void extensionFlagSetViaApiRejectsPreviewBlocksWhenValuesExistAndAuditsOnNeon() throws Exception {
+        var cfg = DatabaseTestSupport.requireDirectOrPooledUrl();
+        DatabaseTestSupport.withMigratedSchema(cfg, "velan_ext_api", (conn, schema) -> {
+            DataSource ds = DatabaseTestSupport.getSharedDataSource(cfg, schema);
+            JdbcTemplate jdbc = new JdbcTemplate(ds);
+            TransactionTemplate tx = new TransactionTemplate(new DataSourceTransactionManager(ds));
+            JsonMapper jsonMapper = JsonMapper.builder().build();
+
+            UUID deptId = UUID.randomUUID();
+            UUID secId = UUID.randomUUID();
+            UUID userId = UUID.randomUUID();
+            UUID poId = UUID.randomUUID();
+            UUID scId = UUID.randomUUID();
+            UUID prodFlaggedId = UUID.randomUUID();
+            UUID prodRegularId = UUID.randomUUID();
+            UUID scProdFlaggedId = UUID.randomUUID();
+            UUID scProdRegularId = UUID.randomUUID();
+            UUID opId = UUID.randomUUID();
+            UUID dynParamId = UUID.randomUUID();
+            UUID tplId = UUID.randomUUID();
+            UUID stepRegularId = UUID.randomUUID();
+            UUID spParamRegularId = UUID.randomUUID();
+
+            try (Statement st = conn.createStatement()) {
+                st.execute("INSERT INTO departments (id, code, name) VALUES ('" + deptId + "', 'DEXT', 'Dept Ext')");
+                st.execute("INSERT INTO sections (id, code, name) VALUES ('" + secId + "', 'SEXT', 'Sec Ext')");
+                st.execute("INSERT INTO users (id, name, login, password_hash, employee_id, department_id) "
+                        + "VALUES ('" + userId + "', 'PM Ext', 'pm_ext', 'hash', 'EMP-EXT', '" + deptId + "')");
+                st.execute("INSERT INTO operations (id, code, name, section_id, kind, active) "
+                        + "VALUES ('" + opId + "', 'OP_EXT', 'Turning', '" + secId + "', 'IN_HOUSE', TRUE)");
+                st.execute("INSERT INTO parameters (id, code, name, kind, data_type, active) "
+                        + "VALUES ('" + dynParamId + "', 'OD_EXT', 'OD EXT', 'DYNAMIC', 'NUMERIC', TRUE)");
+                st.execute("INSERT INTO operation_parameters (id, operation_id, parameter_id, position) "
+                        + "VALUES ('" + UUID.randomUUID() + "', '" + opId + "', '" + dynParamId + "', 1)");
+                st.execute("INSERT INTO process_templates (id, code, name, status, active) "
+                        + "VALUES ('" + tplId + "', 'TPL-EXT', 'Ext Tpl', 'ACTIVE', TRUE)");
+
+                st.execute("INSERT INTO products (id, name, is_extension, active) VALUES ('" + prodFlaggedId + "', 'Pipe Extension', FALSE, TRUE)");
+                st.execute("INSERT INTO products (id, name, is_extension, active) VALUES ('" + prodRegularId + "', 'Body Regular', FALSE, TRUE)");
+                st.execute("INSERT INTO purchase_orders (id, po_number, source, status, created_by) "
+                        + "VALUES ('" + poId + "', 'PO-EXT-1', 'MANUAL', 'ACTIVE', '" + userId + "')");
+                st.execute("INSERT INTO sc_headers (id, sc_number, po_id, source, status, created_by) "
+                        + "VALUES ('" + scId + "', 'SC-EXT-1', '" + poId + "', 'MANUAL', 'DRAFT_INTAKE', '" + userId + "')");
+                st.execute("INSERT INTO sc_products (id, sc_id, product_id, quantity) VALUES ('" + scProdFlaggedId + "', '" + scId + "', '" + prodFlaggedId + "', 10)");
+                st.execute("INSERT INTO sc_products (id, sc_id, product_id, quantity) VALUES ('" + scProdRegularId + "', '" + scId + "', '" + prodRegularId + "', 10)");
+
+                st.execute("INSERT INTO sc_product_template_steps (id, sc_id, sc_product_id, source_template_id, step_order, node_type, operation_id) "
+                        + "VALUES ('" + UUID.randomUUID() + "', '" + scId + "', '" + scProdFlaggedId + "', '" + tplId + "', 3, 'OPERATION', '" + opId + "')");
+                st.execute("INSERT INTO sc_product_template_steps (id, sc_id, sc_product_id, source_template_id, step_order, node_type, operation_id) "
+                        + "VALUES ('" + stepRegularId + "', '" + scId + "', '" + scProdRegularId + "', '" + tplId + "', 3, 'OPERATION', '" + opId + "')");
+                st.execute("INSERT INTO sc_product_step_parameters (id, sc_id, sc_product_id, snapshot_step_id, source_parameter_id, code, name, kind, data_type, param_order) "
+                        + "VALUES ('" + spParamRegularId + "', '" + scId + "', '" + scProdRegularId + "', '" + stepRegularId + "', '" + dynParamId + "', 'OD_EXT', 'OD EXT', 'DYNAMIC', 'NUMERIC', 1)");
+                st.execute("INSERT INTO sc_product_dynamic_values (id, sc_id, sc_product_id, snapshot_step_id, step_parameter_id, min_value, max_value, target_value, updated_by) "
+                        + "VALUES ('" + UUID.randomUUID() + "', '" + scId + "', '" + scProdRegularId + "', '" + stepRegularId + "', '" + spParamRegularId + "', 10.0, 11.0, 10.5, '" + userId + "')");
+            }
+
+            @SuppressWarnings("unchecked")
+            ObjectProvider<JdbcTemplate> jdbcProvider = mock(ObjectProvider.class);
+            when(jdbcProvider.getIfAvailable()).thenReturn(jdbc);
+            @SuppressWarnings("unchecked")
+            ObjectProvider<Clock> clockProvider = mock(ObjectProvider.class);
+            when(clockProvider.getIfAvailable(any())).thenReturn(Clock.systemUTC());
+
+            AuditService auditService = mock(AuditService.class);
+            doAnswer(inv -> {
+                AuditEvent ev = inv.getArgument(0);
+                AuthenticatedUser actor = (AuthenticatedUser) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+                String details = jsonMapper.writeValueAsString(Map.of(
+                        "oldValue", ev.oldValue(),
+                        "newValue", ev.newValue()));
+                jdbc.update(
+                        "INSERT INTO audit_logs (id, sc_id, actor_id, actor_role, action, entity_type, entity_id, details) "
+                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?::jsonb)",
+                        UUID.randomUUID(), ev.scId(), actor.userId(), actor.roles().getFirst(),
+                        ev.action().name(), ev.entityType(), ev.entityId(), details);
+                return null;
+            }).when(auditService).record(any(AuditEvent.class));
+
+            JdbcOrderRepository orderRepo = new JdbcOrderRepository(jdbcProvider);
+            SizeCardProductService productService = new SizeCardProductService(
+                    orderRepo, new OrderProductResolver(orderRepo, auditService), auditService, clockProvider);
+            JdbcImportBatchRepository batchRepo = new JdbcImportBatchRepository(jdbcProvider);
+            DynamicValuesImportPreviewService previewService = new DynamicValuesImportPreviewService(
+                    batchRepo,
+                    new DynamicValuesExcelParser(),
+                    new DynamicValuesTemplateGenerator(),
+                    new ExcelImportProperties(Duration.ofMinutes(30), "0 */15 * * * *"),
+                    jsonMapper,
+                    clockProvider);
+
+            AuthenticatedUser principal = new AuthenticatedUser(userId, "EMP-EXT", List.of("PM", "DESIGNER"), false);
+            SecurityContextHolder.getContext().setAuthentication(
+                    new UsernamePasswordAuthenticationToken(principal, null, List.of()));
+            try {
+                // 1. Unknown product -> 404
+                assertThrows(NotFoundException.class, () -> tx.execute(s ->
+                        productService.updateProductExtension(UUID.randomUUID(), new UpdateProductExtensionRequest(true))));
+
+                // 2. Setting isExtension=true when sc_product_dynamic_values already exist -> 409 ERR_CONFLICT
+                assertThrows(ConflictException.class, () -> tx.execute(s ->
+                        productService.updateProductExtension(prodRegularId, new UpdateProductExtensionRequest(true))));
+
+                // 3. Flag prodFlaggedId via API -> succeeds & writes audit with oldValue/newValue/actor
+                ProductExtensionResponse flagged = tx.execute(s ->
+                        productService.updateProductExtension(prodFlaggedId, new UpdateProductExtensionRequest(true)));
+                assertTrue(flagged.isExtension());
+
+                // 4. Idempotent repeat does not fail or write duplicate audit
+                ProductExtensionResponse idempotent = tx.execute(s ->
+                        productService.updateProductExtension(prodFlaggedId, new UpdateProductExtensionRequest(true)));
+                assertTrue(idempotent.isExtension());
+
+                Integer auditCount = jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM audit_logs WHERE entity_type = 'product' AND entity_id = ? AND actor_id = ?",
+                        Integer.class, prodFlaggedId.toString(), userId);
+                assertEquals(1, auditCount);
+                String details = jdbc.queryForObject(
+                        "SELECT details::text FROM audit_logs WHERE entity_type = 'product' AND entity_id = ?",
+                        String.class, prodFlaggedId.toString());
+                var detailsNode = jsonMapper.readTree(details);
+                assertFalse(detailsNode.get("oldValue").get("isExtension").asBoolean());
+                assertTrue(detailsNode.get("newValue").get("isExtension").asBoolean());
+
+                // 5. Preview rejects flagged product and accepts non-flagged product
+                byte[] excel = buildExcel(wb -> {
+                    Sheet s = wb.createSheet("DynamicValues");
+                    Row h = s.createRow(0);
+                    for (int i = 0; i < DynamicValuesExcelTemplate.CANONICAL_HEADERS.size(); i++) {
+                        h.createCell(i).setCellValue(DynamicValuesExcelTemplate.CANONICAL_HEADERS.get(i));
+                    }
+                    Row r1 = s.createRow(1);
+                    r1.createCell(0).setCellValue("Pipe Extension");
+                    r1.createCell(1).setCellValue("OP_EXT");
+                    r1.createCell(2).setCellValue("OD EXT");
+                    r1.createCell(5).setCellValue(12.0);
+
+                    Row r2 = s.createRow(2);
+                    r2.createCell(0).setCellValue("Body Regular");
+                    r2.createCell(1).setCellValue("OP_EXT");
+                    r2.createCell(2).setCellValue("OD EXT");
+                    r2.createCell(5).setCellValue(12.0);
+                });
+
+                DynamicValuesPreviewResponse preview = previewService.preview(
+                        DynamicValuesScopeType.SC,
+                        scId,
+                        new MockMultipartFile("file", "ext-check.xlsx", DynamicValuesExcelTemplate.XLSX_CONTENT_TYPE, excel));
+                assertEquals(1, preview.summary().validProducts());
+                assertEquals(1, preview.summary().failedProducts());
+                assertTrue(preview.products().stream()
+                        .anyMatch(p -> "Pipe Extension".equals(p.productCode()) && "FAILED".equals(p.status())
+                                && p.errors().stream().anyMatch(e -> "DYNAMIC_EXTENSION_PRODUCT_NOT_ALLOWED".equals(e.code()))));
+                assertTrue(preview.products().stream()
+                        .anyMatch(p -> "Body Regular".equals(p.productCode()) && "VALID".equals(p.status())));
+
+                // 6. Unflagging returns it to normal
+                ProductExtensionResponse unflagged = tx.execute(s ->
+                        productService.updateProductExtension(prodFlaggedId, new UpdateProductExtensionRequest(false)));
+                assertFalse(unflagged.isExtension());
             } finally {
                 SecurityContextHolder.clearContext();
             }

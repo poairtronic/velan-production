@@ -41,4 +41,6 @@
   - `SizeCardIntakeNotice`: `rmScId`, `poNumber`, `sizeCardNo`, `customerCode`, `customerName`, `drawingNumber`, `revisionNumber`, `submittedAt`, `List<SizeCardIntakeItem> items`.
   - `SizeCardIntakeItem`: `rmItemId`, `partNumber`, `partName`, `productName`, `material`, `grade`, `size`, `quantity`.
   - `rm_inbox_events` (`V021`) stores both `normalized_payload` and `raw_payload` (90-day retention).
-- **Missing field:** Neither `SizeCardIntakeItem` nor `RmPayloadMapper` currently exposes a `SET (x2)` flag or multiplier. **Po will check RM separately; if missing in RM's API, RM will be changed later to expose it (not part of Phase 17).**
+- **Missing fields (to check in Phase 18.1):**
+  - Neither `SizeCardIntakeItem` nor `RmPayloadMapper` currently exposes a `SET (x2)` flag or multiplier. **Po will check RM separately; if missing in RM's API, RM will be changed later to expose it (not part of Phase 17).**
+  - **Open question for Phase 18.1 (`products.is_extension`):** Can RM expose an `is_extension` / extension-product flag per item/product in its API so the Phase 18 RM mapper can populate `products.is_extension` automatically (in addition to the Admin/PM `PATCH /api/v1/products/{productId}/extension` endpoint added in Phase 17.7)?

@@ -13,6 +13,7 @@ import com.velan.production.order.internal.domain.ScStatus;
 import com.velan.production.order.internal.domain.SizeCardHeader;
 import com.velan.production.order.internal.domain.SizeCardProduct;
 import com.velan.production.shared.persistence.PageQuery;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -21,6 +22,18 @@ import java.util.UUID;
 public interface OrderRepository {
 
     record ProductRow(UUID id, String name, boolean active) {
+    }
+
+    record ProductExtensionRow(UUID id, String name, boolean active, boolean isExtension, Instant updatedAt) {
+    }
+
+    record DeletedDynamicValueAuditRow(
+            String operationCode,
+            String parameterCode,
+            String parameterName,
+            BigDecimal minValue,
+            BigDecimal maxValue,
+            BigDecimal targetValue) {
     }
 
     record LockedScProduct(
@@ -88,6 +101,14 @@ public interface OrderRepository {
     Optional<ProductRow> findProductByNormalizedName(String normalizedName);
 
     void insertProduct(UUID id, String name, Instant now);
+
+    Optional<ProductExtensionRow> lockProductByIdForUpdate(UUID productId);
+
+    boolean existsDynamicValuesForProduct(UUID productId);
+
+    void updateProductExtension(UUID productId, boolean isExtension, Instant now);
+
+    List<DeletedDynamicValueAuditRow> findDynamicValuesForProductAudit(UUID scId, UUID scProductId);
 
     Optional<SizeCardProduct> findSizeCardProduct(UUID scId, UUID scProductId);
 

@@ -7,5 +7,10 @@ public record SelectProductTemplateRequest(
         @NotNull(message = "templateId is required")
         UUID templateId,
         @NotNull(message = "version is required")
-        Long version) {
+        Long version,
+        Boolean confirmOverwriteDynamicValues) {
+
+    public SelectProductTemplateRequest(UUID templateId, Long version) {
+        this(templateId, version, null);
+    }
 }

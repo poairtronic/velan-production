@@ -86,6 +86,15 @@ public class ProductTemplateSelectionService {
 
         Optional<UUID> oldTemplateId = repository.findSelectedTemplateIdForProduct(scProductId);
 
+        // 5b. Require explicit confirmation if imported dynamic values would be wiped
+        List<OrderRepository.DeletedDynamicValueAuditRow> dynamicValuesToDelete =
+                DynamicValueWipeAuditSupport.requireConfirmationIfDynamicValuesExist(
+                        repository,
+                        scId,
+                        scProductId,
+                        request.confirmOverwriteDynamicValues(),
+                        "Switching template");
+
         // 6. Build DESIGN (step_order 1), RM (step_order 2), and OPERATION steps (3..M+2)
         List<OrderRepository.SnapshotStepInsert> inserts = new ArrayList<>(frozenSteps.size() + 2);
         inserts.add(new OrderRepository.SnapshotStepInsert(
@@ -131,6 +140,15 @@ public class ProductTemplateSelectionService {
                 diff.oldValue(),
                 diff.newValue(),
                 null));
+
+        DynamicValueWipeAuditSupport.recordDeletedValuesAudit(
+                auditService,
+                scId,
+                scProductId,
+                locked.productId(),
+                locked.productName(),
+                dynamicValuesToDelete,
+                "Template switched with confirmOverwriteDynamicValues=true");
 
         SizeCardProductResponse updated = repository.findSizeCardProductResponse(scId, scProductId)
                 .orElseThrow(() -> MasterDataErrors.notFound("SizeCardProduct", scProductId));

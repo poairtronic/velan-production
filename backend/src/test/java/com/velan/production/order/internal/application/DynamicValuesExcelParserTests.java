@@ -5,11 +5,13 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
@@ -232,6 +234,87 @@ class DynamicValuesExcelParserTests {
         assertEquals("IMPORT_ZIP_BOMB_DETECTED", parser.parse(zipWithEntry("xl/sharedStrings.xml", zeros), "bomb.xlsx").fileErrorCode());
     }
 
+    @Test
+    void zipInflateRatioEntryCountXxeNonXlsxHeaderFormulaAndNumericBoundsChecked() throws Exception {
+        // 1. Non-.xlsx extensions (.xls, .csv) -> IMPORT_INVALID_FILE_FORMAT
+        byte[] valid = buildWorkbook(wb -> {
+            Sheet s = wb.createSheet("S");
+            writeHeader(s);
+            Row r = s.createRow(1);
+            r.createCell(0).setCellValue("P1");
+            r.createCell(1).setCellValue("OP1");
+            r.createCell(2).setCellValue("OD");
+            r.createCell(5).setCellValue(10);
+        });
+        assertEquals("IMPORT_INVALID_FILE_FORMAT", parser.parse(valid, "values.xls").fileErrorCode());
+        assertEquals("IMPORT_INVALID_FILE_FORMAT", parser.parse(valid, "values.csv").fileErrorCode());
+
+        // 2. Formula in header -> IMPORT_FORMULA_IN_HEADER
+        byte[] headerFormula = buildWorkbook(wb -> {
+            Sheet s = wb.createSheet("S");
+            Row h = s.createRow(0);
+            h.createCell(0).setCellFormula("\"Product Code\"");
+            h.createCell(1).setCellValue("Operation Code");
+            h.createCell(2).setCellValue("Parameters Name");
+            h.createCell(5).setCellValue("Target");
+        });
+        assertEquals("IMPORT_FORMULA_IN_HEADER", parser.parse(headerFormula, "hformula.xlsx").fileErrorCode());
+
+        // 3. ZipSecureFile inflate ratio guard (< 0.01) using a small ~300 KB repetitive XML entry inside valid .xlsx
+        byte[] highRatioSheet = replaceZipEntry(valid, "xl/worksheets/sheet1.xml", oldBytes -> {
+            String xml = new String(oldBytes, StandardCharsets.UTF_8);
+            String pad = "<!-- " + " ".repeat(300_000) + " -->";
+            return xml.replace("</worksheet>", pad + "</worksheet>").getBytes(StandardCharsets.UTF_8);
+        });
+        assertEquals("IMPORT_ZIP_BOMB_DETECTED", parser.parse(highRatioSheet, "ratio-bomb.xlsx").fileErrorCode());
+
+        // 4. ZIP entry count limit (> MAX_ZIP_ENTRY_COUNT = 500)
+        byte[] manyEntries = zipWithManyEntries(DynamicValuesExcelTemplate.MAX_ZIP_ENTRY_COUNT + 1);
+        assertEquals("IMPORT_ZIP_BOMB_DETECTED", parser.parse(manyEntries, "many-entries.xlsx").fileErrorCode());
+
+        // 5. XXE DOCTYPE / ENTITY injection in OOXML part -> IMPORT_XXE_NOT_ALLOWED
+        byte[] xxeWorkbook = replaceZipEntry(valid, "xl/workbook.xml", oldBytes -> {
+            String xml = new String(oldBytes, StandardCharsets.UTF_8);
+            String doctype = "<!DOCTYPE foo [<!ENTITY xxe SYSTEM \"http://127.0.0.1:1/xxe\">]>";
+            int idx = xml.indexOf("?>");
+            String injected = idx >= 0
+                    ? xml.substring(0, idx + 2) + doctype + xml.substring(idx + 2)
+                    : doctype + xml;
+            return injected.getBytes(StandardCharsets.UTF_8);
+        });
+        assertEquals("IMPORT_XXE_NOT_ALLOWED", parser.parse(xxeWorkbook, "xxe.xlsx").fileErrorCode());
+
+        // 6. NUMERIC(14,4) bounds: >10 integer digits and >4 scale fail; 10 int digits + 4 scale passes
+        byte[] precisionBounds = buildWorkbook(wb -> {
+            Sheet s = wb.createSheet("S");
+            writeHeader(s);
+
+            Row ok = s.createRow(1);
+            ok.createCell(0).setCellValue("P-OK");
+            ok.createCell(1).setCellValue("OP1");
+            ok.createCell(2).setCellValue("OD");
+            ok.createCell(5).setCellValue("1234567890.1234");
+
+            Row tooManyInt = s.createRow(2);
+            tooManyInt.createCell(0).setCellValue("P-INT");
+            tooManyInt.createCell(1).setCellValue("OP1");
+            tooManyInt.createCell(2).setCellValue("OD");
+            tooManyInt.createCell(5).setCellValue("12345678901"); // 11 integer digits
+
+            Row tooManyScale = s.createRow(3);
+            tooManyScale.createCell(0).setCellValue("P-SCALE");
+            tooManyScale.createCell(1).setCellValue("OP1");
+            tooManyScale.createCell(2).setCellValue("OD");
+            tooManyScale.createCell(5).setCellValue("10.12345"); // 5 decimal places
+        });
+        DynamicValuesExcelParser.ParseResult precRes = parser.parse(precisionBounds, "precision.xlsx");
+        assertTrue(precRes.fileValid());
+        assertTrue(precRes.rows().get(0).valid());
+        assertEquals(new BigDecimal("1234567890.1234"), precRes.rows().get(0).targetValue());
+        assertTrue(precRes.rows().get(1).errors().stream().anyMatch(e -> "DYNAMIC_PRECISION_EXCEEDED".equals(e.code())));
+        assertTrue(precRes.rows().get(2).errors().stream().anyMatch(e -> "DYNAMIC_PRECISION_EXCEEDED".equals(e.code())));
+    }
+
     private static void writeHeader(Sheet s) {
         Row h = s.createRow(0);
         h.createCell(0).setCellValue("Product Code");
@@ -261,6 +344,46 @@ class DynamicValuesExcelParserTests {
             zos.putNextEntry(new ZipEntry(entryName));
             zos.write(content);
             zos.closeEntry();
+            zos.finish();
+            return out.toByteArray();
+        }
+    }
+
+    private static byte[] zipWithManyEntries(int count) throws IOException {
+        try (ByteArrayOutputStream out = new ByteArrayOutputStream();
+             ZipOutputStream zos = new ZipOutputStream(out)) {
+            zos.putNextEntry(new ZipEntry("[Content_Types].xml"));
+            zos.write("<xml/>".getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+            zos.putNextEntry(new ZipEntry("xl/workbook.xml"));
+            zos.write("<xml/>".getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+            for (int i = 2; i < count; i++) {
+                zos.putNextEntry(new ZipEntry("xl/extra/e-" + i + ".txt"));
+                zos.write('a');
+                zos.closeEntry();
+            }
+            zos.finish();
+            return out.toByteArray();
+        }
+    }
+
+    private static byte[] replaceZipEntry(
+            byte[] zipBytes, String targetEntry, java.util.function.UnaryOperator<byte[]> transform)
+            throws IOException {
+        try (ZipInputStream zis = new ZipInputStream(new ByteArrayInputStream(zipBytes));
+             ByteArrayOutputStream out = new ByteArrayOutputStream();
+             ZipOutputStream zos = new ZipOutputStream(out)) {
+            ZipEntry entry;
+            while ((entry = zis.getNextEntry()) != null) {
+                byte[] data = zis.readAllBytes();
+                if (targetEntry.equals(entry.getName())) {
+                    data = transform.apply(data);
+                }
+                zos.putNextEntry(new ZipEntry(entry.getName()));
+                zos.write(data);
+                zos.closeEntry();
+            }
             zos.finish();
             return out.toByteArray();
         }

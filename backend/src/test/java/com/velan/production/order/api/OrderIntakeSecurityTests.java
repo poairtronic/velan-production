@@ -30,6 +30,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -87,6 +88,10 @@ class OrderIntakeSecurityTests {
         mockMvc.perform(delete("/api/v1/size-cards/" + id + "/products/" + prodId + "?version=0"))
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/v1/products/resolve?name=APG")).andExpect(status().isUnauthorized());
+        mockMvc.perform(patch("/api/v1/products/" + prodId + "/extension")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"isExtension\":true}"))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -120,6 +125,8 @@ class OrderIntakeSecurityTests {
         when(sizeCardProductService.updateProduct(any(), any(), any())).thenReturn(prodResp);
         when(sizeCardProductService.resolveProduct(any())).thenReturn(
                 new ProductResolveResponse(false, null, null, false, "apg"));
+        when(sizeCardProductService.updateProductExtension(any(), any())).thenReturn(
+                new ProductExtensionResponse(scProdId, "APG", true, true, now));
 
         // 1. ADMIN & PM: create, view, edit all allowed
         for (String role : List.of("ADMIN", "PM")) {
@@ -172,6 +179,12 @@ class OrderIntakeSecurityTests {
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"scNumber\":\"SC-1\",\"poId\":\"" + poId + "\",\"products\":[{\"productName\":\"APG\",\"quantity\":151}]}"))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(patch("/api/v1/products/" + UUID.randomUUID() + "/extension")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
                 .andExpect(status().isBadRequest());
     }
 
@@ -228,6 +241,11 @@ class OrderIntakeSecurityTests {
         mockMvc.perform(delete("/api/v1/size-cards/" + scId + "/products/" + scProdId + "?version=0")
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isNoContent());
+        mockMvc.perform(patch("/api/v1/products/" + scProdId + "/extension")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"isExtension\":true}"))
+                .andExpect(status().isOk());
     }
 
     private void assertEditDenied(String token, UUID scId, UUID scProdId) throws Exception {
@@ -243,6 +261,11 @@ class OrderIntakeSecurityTests {
                 .andExpect(status().isForbidden());
         mockMvc.perform(delete("/api/v1/size-cards/" + scId + "/products/" + scProdId + "?version=0")
                         .header("Authorization", "Bearer " + token))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(patch("/api/v1/products/" + scProdId + "/extension")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"isExtension\":true}"))
                 .andExpect(status().isForbidden());
     }
 

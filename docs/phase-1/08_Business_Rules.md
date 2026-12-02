@@ -4,7 +4,7 @@ Updated 2026-11-24 — decisions D-01 to D-19 (see 00_DECISION_LOG.md)
 
 | ID | Rule |
 |---|---|
-| BR-001 | A submitted RM SC creates a Production record through the RM sync; a Designer/PM/Admin can also create an SC by manual entry or Excel import. |
+| BR-001 | A submitted RM SC creates a Production record through the RM sync; a Designer/PM/Admin can also create an SC by manual entry (SC/PO/Product Excel import dropped 2026-12-02). |
 | BR-002 | Preserve the original RM SC/requisition ID and source references. |
 | BR-003 | Duplicate sync, import or entry must not create duplicate SCs, products or pieces (dedupe on RM SC id and SC number). |
 | BR-004 | Preserve PO → SC → product → piece relationships. |
@@ -74,6 +74,6 @@ Updated 2026-11-24 — decisions D-01 to D-19 (see 00_DECISION_LOG.md)
 | BR-068 | Quantities and statuses are derived from piece records, never edited by hand. |
 | BR-069 | An in-progress SC is imported from RM only when the PM requests it. |
 | BR-070 | An extra process creates a new operation with its own tolerance list; after QC pass the piece continues after the originally failed operation. |
-| BR-071 | *(updated 2026-12-02, Po decision)* Set products (e.g. `SRG`, `SPG`, `SD`) split via shared `SetProductSplitter` into two individually tracked products `"<part name> hm"` and `"<part name> lm"` with even split (`total NOS / 2`); odd totals are rejected. Pending Po confirmation: in manual and Excel entry, `Set = Yes` quantity is total NOS. |
+| BR-071 | *(updated 2026-12-02, Po decision; `O-03` & `D17-1` confirmed)* Set products (e.g. `SRG`, `SPG`, `SD`) split via shared `SetProductSplitter` into two individually tracked products `"<part name> hm"` and `"<part name> lm"` with even split (`total NOS / 2`); odd totals and names already ending in `hm`/`lm` with `Set = Y` (`D17-2`) are rejected (`422`). In manual entry and RM intake, `Set = Yes` quantity is total NOS (max `300` total, `150` per half). |
 | BR-072 | *(updated 2026-12-02, Po decision)* Maximum products per Size Card is `16` (`MAX_PRODUCTS_PER_SIZE_CARD = 16`); maximum quantity `150` applies per product (per half for sets). |
-| BR-073 | *(updated 2026-12-02, Po decision)* Excel SC import accepts `.xlsx` only (max 2 MB, max 1,000 rows), validates and previews before commit (`source = 'EXCEL'`), confirms unmatched product names once per file, enforces per-SC all-or-nothing, rejects existing SC numbers (never updates), adds new SCs to existing `ACTIVE` POs, and stores summary + per-row results without storing the uploaded file (R2 not created yet). |
+| BR-073 | **SUPERSEDED 2026-12-02 by Dynamic Interval Values Excel import** (SC/PO/Product Excel import dropped). Replacement: Dynamic Interval Values Excel import (`DRAWING_UPLOAD`, `.xlsx` only, max 2 MB, max 1,000 rows, 6 columns `Product Code`, `Operation Code`, `Parameters Name`, `Min`, `Max`, `Target` in SC/PO scope) validates against selected process templates and `products.is_extension`, previews without persisting values, commits atomically per valid product (`sc_product_step_parameters` snapshot + `sc_product_dynamic_values` + `DESIGN` node completion), requires `confirmOverwriteDynamicValues=true` (with 500-row-capped audit) on pre-start template switch or product deletion, and stores summary + per-row results without storing the uploaded file (R2 not created yet). |

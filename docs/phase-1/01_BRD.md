@@ -13,7 +13,7 @@ Velan Production is the manufacturing execution and traceability application tha
 Manufacturing work spans multiple products, components, operations, departments, material dependencies and quality checks. A single requisition can contain multiple SCs and products. The business needs a reliable way to know which piece is at which operation, who performed the work, what was measured, whether QC passed, what is waiting for material or a vendor, and when pieces and products reach completion.
 
 ## 3. Business objectives
-1. Receive SC data from RM automatically, and also allow manual SC entry and Excel import. (D-01, D-11)
+1. Receive SC data from RM automatically, and also allow permanent manual SC entry (plus Dynamic Interval Values Excel import for tolerances). (D-01, D-11) *(updated 2026-12-02: SC/PO/Product Excel import dropped)*
 2. Preserve the PO → SC → product → piece hierarchy.
 3. Track every **piece** individually and calculate product and SC completion from piece status. (D-02)
 4. Apply reusable, product-specific process templates and operation sequences.
@@ -32,7 +32,7 @@ Manufacturing work spans multiple products, components, operations, departments,
 ## 4. Business scope
 ### Included
 - RM SC/requisition intake and updates; synchronization monitoring.
-- Manual SC entry and Excel SC import.
+- Manual SC entry (and Dynamic Interval Values Excel import for product tolerances; SC/PO/Product Excel import dropped 2026-12-02).
 - PO/SC/product/piece identity and search.
 - Product masters, operation masters and reusable process templates.
 - Design drawing and tolerance file management; extraction, review and approval.
@@ -71,11 +71,11 @@ MERC and Velan Dashboard remain independent (no integration now; read access lat
 ## 6. Product and piece business model
 A PO can contain multiple SCs. An SC contains one or more manufactured products. Under each product, individual pieces are tracked. (D-02)
 
-Piece count per product is the quantity RM sends for that product (one RM line per product; SRG is a set = 2 numbers and RM already sends the number; e.g. APG 50 means 100 SRG). (D-02) *(updated 2026-12-02, Po decision: Every set item — e.g. `SRG`, `SPG`, `SD` — is split into two individually tracked products `"<part name> hm"` and `"<part name> lm"` with even split `total NOS / 2`, odd totals rejected; max `16` products per Size Card and max `150` quantity per product/half. Pending Po confirmation: in manual and Excel entry, `Set = Yes` quantity is total NOS.)*
+Piece count per product is the quantity RM supplies for that product (one RM line per product; SRG is a set = 2 numbers and RM already sends the number; e.g. APG 50 means 100 SRG). (D-02) *(updated 2026-12-02, Po decision: Every set item — e.g. `SRG`, `SPG`, `SD` — is split into two individually tracked products `"<part name> hm"` and `"<part name> lm"` with even split `total NOS / 2`, odd totals rejected; max `16` products per Size Card and max `150` quantity per product/half. Confirmed 2026-12-02 (`D17-1`): in manual entry and RM intake, `Set = Yes` quantity is total NOS.)*
 
 Proposed serial format: `SC-2579-APG-001` (OPEN — BUSINESS DECISION REQUIRED: O-02).
 
-*Set concept:* The previous drafts defined set-level completion and partial dispatch of complete sets. Confirmed rule D-10 completes the SC automatically when all products are complete. Whether "set" remains as a logical grouping (e.g. per SC target quantity) or the SC is the only delivery unit is OPEN — BUSINESS DECISION REQUIRED (O-03). The earlier SC002 ARG/SPG/VBM/Jig-feet example is illustrative only.
+*Set concept (`O-03` — CLOSED 2026-12-02):* The previous drafts defined set-level completion and partial dispatch of complete sets. Confirmed rule `D-10` completes the SC automatically when all products are complete, and Po decided (`2026-12-02`) that set items split evenly (`total NOS / 2`) into `"<part name> hm"` and `"<part name> lm"` via `SetProductSplitter`, with the SC remaining the automatic delivery unit. The earlier SC002 ARG/SPG/VBM/Jig-feet example is illustrative only.
 
 Parent-child lineage for replacement pieces is tracked via `replaced_piece_id`.
 
@@ -99,7 +99,7 @@ SC from RM, manual entry or Excel → products and pieces → process flow and t
 
 ## 10. Assumptions and unresolved items
 ### Closed decisions (see 00_DECISION_LOG.md)
-- Root record is RM SC, plus permanent manual entry and Excel import (D-01).
+- Root record is RM SC, plus permanent manual SC entry (D-01; SC/PO/Product Excel import dropped 2026-12-02; Dynamic Interval Values Excel import delivered in Phase 17).
 - Tracking is per individual piece (D-02).
 - Six primary roles confirmed (D-03).
 - Material gate: issued flag yes/no per product (D-04).
@@ -114,9 +114,9 @@ SC from RM, manual entry or Excel → products and pieces → process flow and t
 ### Open items (OPEN — BUSINESS DECISION REQUIRED)
 - O-01: Source of the delivery/due date (RM `purchase_orders.reference_date` vs manual/Excel per SC).
 - O-02: Confirm piece serial format (`SC-2579-APG-001`).
-- O-03: Set concept — decide whether "set" remains as a grouping or SC is the only delivery unit.
+- O-03: *[CLOSED 2026-12-02]* Set concept decided as `hm`/`lm` product split (`SetProductSplitter`, `total NOS / 2`, odd rejected); SC remains the automatic delivery unit (`D-10`).
 - O-05: SC cancellation / quantity reduction after work has started.
-- O-06: Excel formats: SC import sheet and tolerance sheet.
+- O-06: Excel format for Dynamic Interval Values (6 columns delivered in Phase 17) and PDF tolerance/drawing extraction details (Phase 21).
 - O-11: Backup, retention and performance targets.
 
 ## 11. Approval

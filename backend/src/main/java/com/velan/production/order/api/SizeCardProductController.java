@@ -49,7 +49,8 @@ public class SizeCardProductController {
     public void delete(
             @PathVariable UUID scId,
             @PathVariable UUID scProductId,
-            @RequestParam long version) {
-        service.deleteProduct(scId, scProductId, version);
+            @RequestParam long version,
+            @RequestParam(required = false, defaultValue = "false") boolean confirmOverwriteDynamicValues) {
+        service.deleteProduct(scId, scProductId, version, confirmOverwriteDynamicValues);
     }
 }

@@ -13,7 +13,7 @@ The application uses these six fixed roles (not user-creatable) with individual 
 | Manage per-user permission overrides | Yes | No by default | No | No | No | No |
 | Manage notification settings for users | Yes | No | No | No | No | No |
 | Cancel/delete records | Yes only | No by default | No | No | No | No |
-| Enter SC manually / Excel import (`SC_MANUAL_EXCEL_INTAKE`, updated 2026-12-02, Po decision) | Yes | Yes | Yes | No | No | No |
+| Enter SC manually (`SC_MANUAL_EXCEL_INTAKE` governs manual Size Card creation in Phase 16; key kept frozen from `V014`; SC/PO/Product Excel import dropped 2026-12-02) | Yes | Yes | Yes | No | No | No |
 | Import in-progress SC from RM | Yes | Yes | No | No | No | No |
 | View RM SC intake/status | Yes | Yes | Yes | Assigned scope | QC scope | Dashboard scope |
 | View integration/sync status | Yes | Yes | No | No | No | No |

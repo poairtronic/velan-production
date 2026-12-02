@@ -3,7 +3,7 @@
 Updated 2026-11-24 — decisions D-01 to D-19 (see 00_DECISION_LOG.md)
 
 ## 1. Product definition
-Velan Production is the manufacturing execution and traceability application between RM V-SMART and the final customer handoff. It converts RM SC information (or direct manual/Excel entries) into traceable products and individual pieces, plans operations and operator daily priorities, records bulk measurements per piece, controls independent QC and PM exception decisions, tracks vendor processing and material readiness, and completes automatically to Delivered. (D-10)
+Velan Production is the manufacturing execution and traceability application between RM V-SMART and the final customer handoff. It converts RM SC information (or direct manual SC entries, plus Dynamic Interval Values Excel imports) into traceable products and individual pieces, plans operations and operator daily priorities, records bulk measurements per piece, controls independent QC and PM exception decisions, tracks vendor processing and material readiness, and completes automatically to Delivered. (D-10)
 
 ## 2. Product boundaries
 - **Inputs from RM:** SC, PO, customer, product lines and quantities, material issued yes/no, vendor DC details and return status, ECR material issue status (all read-only via service account).
@@ -16,11 +16,11 @@ Velan Production is the manufacturing execution and traceability application bet
 ### 3.1 Identity and administration
 Login with individual credentials per employee, six confirmed roles (Admin, PM, Designer, Operator, QC, Management), dynamic RBAC, custom permissions, user overrides, suspension, audit/security logs, and Admin-managed notification settings.
 
-### 3.2 SC intake (manual entry, Excel import, RM sync)
-Intake via read-only RM sync, permanent manual SC entry, and Excel SC import (`.xlsx`, 2 MB, 1,000 rows, preview, per-SC all-or-nothing, `Set` split `hm`/`lm`, max `16` products per SC, no R2 file storage) with validation and audit trail. Deduplication on RM SC id and SC number; diff-based RM revision tracking; in-progress SC import on PM request. (D-01, D-17) *(updated 2026-12-02, Po decision)*
+### 3.2 SC intake (manual entry, RM sync) & Dynamic Interval Values Excel import
+SC intake occurs via read-only RM sync and permanent manual SC entry (with `Set` split `hm`/`lm`, max `16` products per SC, max `150` per product/half). SC/PO/Product Excel import was dropped on 2026-12-02; Phase 17 delivers Dynamic Interval Values `.xlsx` import (`.xlsx`, 2 MB, 1,000 rows, SC/PO scope, preview/cleanup, batched commit, history/CSV error export, no R2 file storage) with validation and audit trail. Deduplication on RM SC id and SC number; diff-based RM revision tracking; in-progress SC import on PM request. (D-01, D-17) *(updated 2026-12-02, Po decision)*
 
 ### 3.3 Product and piece traceability
-PO → SC → product → piece hierarchy. Unique piece serials, product-level piece generation, `replaced_piece_id` scrap lineage, search by PO/SC/product/serial. (QR labels and scanning deferred under OPEN — BUSINESS DECISION REQUIRED: O-08). Set concept is OPEN — BUSINESS DECISION REQUIRED (O-03).
+PO → SC → product → piece hierarchy. Unique piece serials, product-level piece generation, `replaced_piece_id` scrap lineage, search by PO/SC/product/serial. (QR labels and scanning deferred under OPEN — BUSINESS DECISION REQUIRED: O-08). Set concept (`O-03`) closed 2026-12-02: set products split evenly (`total NOS / 2`) into `"<name> hm"` and `"<name> lm"`, and the SC remains the automatic delivery unit (`D-10`).
 
 ### 3.4 Process templates and flow snapshots
 Reusable process templates, Designer selection of process flow per product, fixed machine and operator (or allowed vendor) per operation, five parameter types (numeric, yes/no, text, signature, image), and immutable flow snapshots per product. (D-14)
@@ -66,7 +66,7 @@ Recommended domains (logical entities):
 - Material gate: material_issued_flags, rm_issue_snapshots.
 - Planning: shifts, work_calendar, holidays, employee_capacity, schedules, schedule_changes, production_targets.
 - Operations support: notifications, notification_settings, audit_events.
-*(Removed: sets/BOM lines pending O-03, qr_labels, packing_checks, packing_confirmations, dispatch_confirmations, integration_inbox for RM).*
+*(Removed: standalone set-completion/BOM-line tables — O-03 closed as `hm`/`lm` product split, qr_labels, packing_checks, packing_confirmations, dispatch_confirmations, integration_inbox for RM).*
 
 ## 5. Status and quantity model principles
 Candidate piece states: Pending, Ready (material issued), Submitted, QC Pending, Flagged (waiting PM), At Vendor, Passed (per operation), Scrapped, Packed.  
@@ -100,7 +100,7 @@ Quantities are strictly derived from piece records, never edited by hand. (BR-06
 ### E Production core
 - **Phase 15:** Process templates and operation sequences.
 - **Phase 16:** SC intake manual entry.
-- **Phase 17:** SC intake Excel import *(updated 2026-12-02, Po decision: **SC/PO/Product Excel import dropped** — SCs enter only via Manual Phase 16 or RM Phase 18; Phase 17 delivered `SetProductSplitter` `hm`/`lm`, cap `8` -> `16`, additive manual `set` flag, and 6-column Dynamic Interval Values `.xlsx` import in `SC`/`PO` scope, preview/cleanup, batched commit, history/CSV export, no R2 storage)*.
+- **Phase 17:** Dynamic interval values Excel import & set product splitting *(updated 2026-12-02, Po decision: **SC/PO/Product Excel import dropped** — SCs enter only via Manual Phase 16 or RM Phase 18; Phase 17 delivered `SetProductSplitter` `hm`/`lm`, cap `8` -> `16`, additive manual `set` flag, and 6-column Dynamic Interval Values `.xlsx` import in `SC`/`PO` scope, preview/cleanup, batched commit, history/CSV export, no R2 storage)*.
 - **Phase 18:** SC intake from RM (sync worker, deduplication, `Set` split `hm`/`lm`, SC clash flag, diff-based revisions; *updated 2026-12-02, Po decision*).
 - **Phase 19:** Piece generation (unique serials, product linking).
 - **Phase 20:** Files and drawings (Cloudflare R2 attachment management).
@@ -149,7 +149,7 @@ Quantities are strictly derived from piece records, never edited by hand. (BR-06
 - Integration: RM SC poll, material gate, vendor DC read, ECR outbox once-only send, retries, and duplicate event prevention.
 - Database: Flyway migrations, constraints, row-level locking (`SELECT ... FOR UPDATE SKIP LOCKED`), and piece status conservation.
 - UI: Role-based bulk grids, worklists, Excel paste, forms, and error states.
-- End-to-end: SC intake (manual/Excel/RM) → material gate → operator execution → QC inspection → PM exception resolution → vendor return → automatic completion (Packed, Delivered).
+- End-to-end: SC intake (manual/RM) → template selection & dynamic values Excel import → material gate → operator execution → QC inspection → PM exception resolution → vendor return → automatic completion (Packed, Delivered).
 - Security: Direct backend API authorization, session security, and immutable audit logs.
 - Negative tests: Material not issued, replacement piece not released, duplicate ECR send, RM revision after submit, Excel import errors.
 

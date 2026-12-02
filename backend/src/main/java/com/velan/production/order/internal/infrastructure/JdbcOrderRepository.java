@@ -413,6 +413,68 @@ public class JdbcOrderRepository implements OrderRepository {
     }
 
     @Override
+    public Optional<ProductExtensionRow> lockProductByIdForUpdate(UUID productId) {
+        List<ProductExtensionRow> rows = jdbcTemplate.query(
+                "SELECT id, name, active, is_extension, updated_at FROM products WHERE id = ? FOR UPDATE",
+                (rs, rowNum) -> new ProductExtensionRow(
+                        MasterDataQuerySupport.readUuid(rs, "id"),
+                        rs.getString("name"),
+                        rs.getBoolean("active"),
+                        rs.getBoolean("is_extension"),
+                        rs.getTimestamp("updated_at").toInstant()),
+                productId);
+        return rows.stream().findFirst();
+    }
+
+    @Override
+    public boolean existsDynamicValuesForProduct(UUID productId) {
+        Boolean exists = jdbcTemplate.queryForObject(
+                "SELECT EXISTS ("
+                        + "SELECT 1 FROM sc_product_dynamic_values dv "
+                        + "JOIN sc_products sp ON sp.id = dv.sc_product_id "
+                        + "WHERE sp.product_id = ?"
+                        + ")",
+                Boolean.class,
+                productId);
+        return Boolean.TRUE.equals(exists);
+    }
+
+    @Override
+    public void updateProductExtension(UUID productId, boolean isExtension, Instant now) {
+        jdbcTemplate.update(
+                "UPDATE products SET is_extension = ?, updated_at = ? WHERE id = ?",
+                isExtension,
+                Timestamp.from(now),
+                productId);
+    }
+
+    @Override
+    public List<DeletedDynamicValueAuditRow> findDynamicValuesForProductAudit(UUID scId, UUID scProductId) {
+        return jdbcTemplate.query(
+                "SELECT COALESCE(o.code, '') AS operation_code, "
+                        + "       psp.code AS parameter_code, "
+                        + "       psp.name AS parameter_name, "
+                        + "       dv.min_value, "
+                        + "       dv.max_value, "
+                        + "       dv.target_value "
+                        + "FROM sc_product_dynamic_values dv "
+                        + "JOIN sc_product_step_parameters psp ON psp.id = dv.step_parameter_id "
+                        + "JOIN sc_product_template_steps pts ON pts.id = dv.snapshot_step_id "
+                        + "LEFT JOIN operations o ON o.id = pts.operation_id "
+                        + "WHERE dv.sc_id = ? AND dv.sc_product_id = ? "
+                        + "ORDER BY pts.step_order ASC, psp.param_order ASC, dv.id ASC",
+                (rs, rowNum) -> new DeletedDynamicValueAuditRow(
+                        rs.getString("operation_code"),
+                        rs.getString("parameter_code"),
+                        rs.getString("parameter_name"),
+                        rs.getBigDecimal("min_value"),
+                        rs.getBigDecimal("max_value"),
+                        rs.getBigDecimal("target_value")),
+                scId,
+                scProductId);
+    }
+
+    @Override
     public Optional<SizeCardProduct> findSizeCardProduct(UUID scId, UUID scProductId) {
         List<SizeCardProduct> rows = jdbcTemplate.query(
                 "SELECT id, sc_id, product_id, quantity, version, created_at, updated_at "

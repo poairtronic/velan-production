@@ -35,10 +35,10 @@ Updated 2026-11-24 — decisions D-01 to D-19 (see 00_DECISION_LOG.md)
 |---|---|
 | O-01 | Source of the delivery/due date (RM `purchase_orders.reference_date` vs manual/Excel per SC). Scheduling priority depends on it. |
 | O-02 | Confirm the piece serial format. |
-| O-03 | **Set concept.** The documents define set-level completion and partial dispatch of complete sets. Confirmed rule D-10 completes the SC when all products are complete. Decide whether "set" remains as a grouping (e.g. per SC target quantity) or the SC is the only delivery unit. |
+| O-03 | **Set concept.** *[CLOSED 2026-12-02]* Po decided that set items split evenly (`total NOS / 2`) into `"<part name> hm"` and `"<part name> lm"` via `SetProductSplitter`, and the SC remains the automatic delivery unit (`D-10`). |
 | O-04 | Confirm D-11 (RM read-only polling, ECR existing intake, ADDITIONAL_PROCESS sent to ECR as REWORK with a label). |
 | O-05 | SC cancellation / quantity reduction after work has started. |
-| O-06 | Excel formats: SC import sheet (defined 2026-12-02 in Phase 17: `.xlsx` 2 MB / 1,000 rows, columns `PO Number`, `Size Card Number`, `Product Name`, `Quantity`, optional `Set` Y/N; NOS convention pending Po confirmation) and dynamic-values sheet (6-column format captured 2026-12-02 for Phase 21; PDF/matching details open). |
+| O-06 | Excel format for Dynamic Interval Values (6-column `.xlsx` delivered in Phase 17) and PDF drawing/tolerance extraction details (Phase 21). *(SC/PO/Product Excel import was dropped 2026-12-02.)* |
 | O-07 | Real-time mechanism: SSE vs WebSocket. |
 | O-08 | QR codes and scanning are removed from the baseline (operators pick from their queue). Confirm they stay out. |
 | O-09 | Credential type and minimum length for shop-floor roles. |

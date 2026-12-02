@@ -9,10 +9,10 @@ Feature IDs are stable references for planning, user stories and testing (IDs FE
 | FEAT-001 | Identity | Individual login per employee, sessions, login history | Authenticated users |
 | FEAT-002 | RBAC | **Six** fixed roles (Admin, PM, Designer, Operator, QC, Management), one role per user, action permissions, user overrides | Controlled access |
 | FEAT-003 | Admin | Employee activation/deactivation, scheduling and reassignment alerts | Managed workforce |
-| FEAT-004 | PO/SC | SC intake from RM sync; also manual entry and Excel import (see FEAT-042, FEAT-043) | Production record created from RM or direct entry |
+| FEAT-004 | PO/SC | SC intake from RM sync and permanent manual entry (see FEAT-042; SC/PO/Product Excel import in FEAT-043 superseded by Dynamic Interval Values Excel import) | Production record created from RM or manual entry |
 | FEAT-005 | Integration | RM sync log, refresh now, retry, failed-sync alerts; ECR outbox status | Reliable sync |
 | FEAT-006 | Hierarchy | PO → SC → product → piece | Correct business structure |
-| FEAT-007 | Set tracking | [REMOVED from baseline — OPEN — BUSINESS DECISION REQUIRED: O-03] Per-set records (keep only if set concept is confirmed) | Evaluated under O-03 |
+| FEAT-007 | Set tracking | *[CLOSED 2026-12-02 under O-03]* Set products split into `<name> hm` and `<name> lm` (`SetProductSplitter`, `total NOS / 2`); no separate set-completion records | `hm`/`lm` product tracking |
 | FEAT-008 | Piece tracking | Unique piece serial with link to product; replacement pieces linked to the scrapped piece | Complete piece traceability |
 | FEAT-009 | Search | [REMOVED: QR labels and scanning deferred under O-08] Search by PO, SC, product and piece serial | Fast identification |
 | FEAT-010 | Master data | Product, component, operation, department, unit, vendor, reason masters | Standard data |
@@ -48,7 +48,7 @@ Feature IDs are stable references for planning, user stories and testing (IDs FE
 | FEAT-040 | Dispatch | [REMOVED: Replaced by automatic completion in FEAT-045 (D-10)] | Handled via FEAT-045 |
 | FEAT-041 | Cancellation | Admin-only cancellation/deletion workflow with audit | Controlled record closure |
 | FEAT-042 | Manual SC entry | Manual SC entry (SC, PO, customer, products, quantities, optional due date) *(updated 2026-12-02, Po decision: additive `set` flag splits into `hm`/`lm`, max `16` products per SC, max `150` per product/half)* | Direct production intake |
-| FEAT-043 | Excel SC import | Excel SC import with validation, preview and audit trail *(updated 2026-12-02, Po decision: `.xlsx`, 2 MB, 1,000 rows, optional `Set` Y/N, per-SC all-or-nothing, no R2 storage)* | Bulk SC creation |
+| FEAT-043 | Dynamic interval values Excel import *(SUPERSEDED 2026-12-02)* | **SUPERSEDED 2026-12-02 by Dynamic Interval Values Excel import** (SC/PO/Product Excel import dropped). Replacement: 6-column `.xlsx` Dynamic Interval Values import (`Product Code`, `Operation Code`, `Parameters Name`, `Min`, `Max`, `Target`, 2 MB, 1,000 rows, SC/PO scope, preview/cleanup, batched commit, history/CSV error export, no R2 storage). | Bulk dynamic interval tolerance import |
 | FEAT-044 | PM QC decision | PM QC decision: CONTINUE (reason), EXTRA PROCESS, RETURN TO EARLIER OPERATION, REJECT AND RESTART | Binding exception resolution |
 | FEAT-045 | Automatic completion | Automatic completion: Packed (all operations passed), product complete, SC Delivered | Automatic delivery transition |
 | FEAT-046 | Bulk entry grid | Bulk entry grid with paste from Excel | High-efficiency operator entry |

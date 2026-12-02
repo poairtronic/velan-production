@@ -11,7 +11,9 @@ import com.velan.production.engineering.internal.application.ProcessTemplateServ
 import com.velan.production.engineering.internal.application.TemplateApplyService;
 import com.velan.production.engineering.internal.infrastructure.JdbcProcessTemplateRepository;
 import com.velan.production.engineering.internal.infrastructure.JdbcTemplateApplyRepository;
+import com.velan.production.order.internal.application.OrderProductResolver;
 import com.velan.production.order.internal.application.ProductTemplateSelectionService;
+import com.velan.production.order.internal.application.SizeCardProductService;
 import com.velan.production.order.internal.infrastructure.JdbcOrderRepository;
 import com.velan.production.shared.audit.AuditEvent;
 import com.velan.production.shared.audit.AuditService;
@@ -21,7 +23,9 @@ import com.velan.production.shared.persistence.DatabaseTestSupport;
 import com.velan.production.shared.security.AuthenticatedUser;
 import java.sql.Statement;
 import java.time.Clock;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -36,6 +40,8 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -357,6 +363,194 @@ class ProductTemplateSelectionIntegrationTests {
                 for (int i = 0; i < orders.size(); i++) {
                     assertEquals(i + 1, orders.get(i), "step_order must be contiguous without gaps or duplicates");
                 }
+            } finally {
+                SecurityContextHolder.clearContext();
+            }
+        });
+    }
+
+    @Test
+    void templateSwitchAndProductDeleteAfterDynamicValuesImportRequireConfirmAndAuditCappedAt500OnNeon()
+            throws Exception {
+        var cfg = DatabaseTestSupport.requireDirectOrPooledUrl();
+        DatabaseTestSupport.withMigratedSchema(cfg, "velan_dyn_wipe_audit", (conn, schema) -> {
+            DataSource ds = DatabaseTestSupport.getSharedDataSource(cfg, schema);
+            JdbcTemplate jdbc = new JdbcTemplate(ds);
+            TransactionTemplate tx = new TransactionTemplate(new DataSourceTransactionManager(ds));
+            JsonMapper jsonMapper = JsonMapper.builder().build();
+
+            UUID deptId = UUID.randomUUID();
+            UUID secId = UUID.randomUUID();
+            UUID userId = UUID.randomUUID();
+            UUID paramId = UUID.randomUUID();
+            UUID op1 = UUID.randomUUID();
+            UUID op2 = UUID.randomUUID();
+            UUID poId = UUID.randomUUID();
+            UUID scId = UUID.randomUUID();
+            UUID prod1Id = UUID.randomUUID();
+            UUID prod2Id = UUID.randomUUID();
+            UUID scProd1Id = UUID.randomUUID();
+            UUID scProd2Id = UUID.randomUUID();
+
+            try (Statement st = conn.createStatement()) {
+                st.execute("INSERT INTO departments (id, code, name) VALUES ('" + deptId + "', 'DW', 'Dept Wipe')");
+                st.execute("INSERT INTO sections (id, code, name) VALUES ('" + secId + "', 'SW', 'Sec Wipe')");
+                st.execute("INSERT INTO users (id, name, login, password_hash, employee_id, department_id) "
+                        + "VALUES ('" + userId + "', 'Des Wipe', 'des_w', 'hash', 'EMP-W', '" + deptId + "')");
+                st.execute("INSERT INTO parameters (id, code, name, kind, data_type, unit, active) "
+                        + "VALUES ('" + paramId + "', 'OD_W', 'Outer Dia', 'DYNAMIC', 'NUMERIC', 'mm', TRUE)");
+                st.execute("INSERT INTO operations (id, code, name, section_id, kind, active) "
+                        + "VALUES ('" + op1 + "', 'OPW1', 'Turning', '" + secId + "', 'IN_HOUSE', TRUE)");
+                st.execute("INSERT INTO operations (id, code, name, section_id, kind, active) "
+                        + "VALUES ('" + op2 + "', 'OPW2', 'Grinding', '" + secId + "', 'IN_HOUSE', TRUE)");
+                st.execute("INSERT INTO operation_parameters (id, operation_id, parameter_id, position) "
+                        + "VALUES ('" + UUID.randomUUID() + "', '" + op1 + "', '" + paramId + "', 1)");
+                st.execute("INSERT INTO operation_parameters (id, operation_id, parameter_id, position) "
+                        + "VALUES ('" + UUID.randomUUID() + "', '" + op2 + "', '" + paramId + "', 1)");
+                st.execute("INSERT INTO products (id, name, active) VALUES ('" + prod1Id + "', 'Valve A', TRUE)");
+                st.execute("INSERT INTO products (id, name, active) VALUES ('" + prod2Id + "', 'Valve B', TRUE)");
+                st.execute("INSERT INTO purchase_orders (id, po_number, source, status, created_by) "
+                        + "VALUES ('" + poId + "', 'PO-W', 'MANUAL', 'ACTIVE', '" + userId + "')");
+                st.execute("INSERT INTO sc_headers (id, sc_number, po_id, source, status, created_by) "
+                        + "VALUES ('" + scId + "', 'SC-W', '" + poId + "', 'MANUAL', 'DRAFT_INTAKE', '" + userId + "')");
+                st.execute("INSERT INTO sc_products (id, sc_id, product_id, quantity) "
+                        + "VALUES ('" + scProd1Id + "', '" + scId + "', '" + prod1Id + "', 10)");
+                st.execute("INSERT INTO sc_products (id, sc_id, product_id, quantity) "
+                        + "VALUES ('" + scProd2Id + "', '" + scId + "', '" + prod2Id + "', 10)");
+            }
+
+            @SuppressWarnings("unchecked")
+            ObjectProvider<JdbcTemplate> jdbcProvider = mock(ObjectProvider.class);
+            when(jdbcProvider.getIfAvailable()).thenReturn(jdbc);
+            @SuppressWarnings("unchecked")
+            ObjectProvider<Clock> clockProvider = mock(ObjectProvider.class);
+            when(clockProvider.getIfAvailable(any())).thenReturn(Clock.systemUTC());
+
+            AuditService auditService = mock(AuditService.class);
+            doAnswer(inv -> {
+                AuditEvent ev = inv.getArgument(0);
+                Map<String, Object> detailsMap = new LinkedHashMap<>();
+                if (ev.oldValue() != null) {
+                    detailsMap.put("oldValue", ev.oldValue());
+                }
+                if (ev.newValue() != null) {
+                    detailsMap.put("newValue", ev.newValue());
+                }
+                if (ev.reason() != null) {
+                    detailsMap.put("reason", ev.reason());
+                }
+                String detailsJson = jsonMapper.writeValueAsString(detailsMap);
+                jdbc.update(
+                        "INSERT INTO audit_logs (id, sc_id, action, entity_type, entity_id, details) "
+                                + "VALUES (?, ?, ?, ?, ?, ?::jsonb)",
+                        UUID.randomUUID(), ev.scId(), ev.action().name(), ev.entityType(), ev.entityId(), detailsJson);
+                return null;
+            }).when(auditService).record(any(AuditEvent.class));
+
+            JdbcProcessTemplateRepository tplRepo = new JdbcProcessTemplateRepository(jdbcProvider);
+            ProcessTemplateService tplService = new ProcessTemplateService(tplRepo, auditService, clockProvider);
+            JdbcOrderRepository orderRepo = new JdbcOrderRepository(jdbcProvider);
+            ProductTemplateSelectionService selectionService = new ProductTemplateSelectionService(
+                    orderRepo, tplService, tplService, auditService, clockProvider);
+            SizeCardProductService productService = new SizeCardProductService(
+                    orderRepo, new OrderProductResolver(orderRepo, auditService), auditService, clockProvider);
+
+            setAuthenticatedUser(userId, "PM");
+            try {
+                ProcessTemplateDetailResponse tpl1 = tplService.create(
+                        new ProcessTemplateCreateRequest("TPL-W1", "Wipe 1", null, List.of(op1)));
+                tpl1 = tplService.activate(tpl1.id(), new ProcessTemplateVersionRequest(tpl1.version()));
+                ProcessTemplateDetailResponse tpl2 = tplService.create(
+                        new ProcessTemplateCreateRequest("TPL-W2", "Wipe 2", null, List.of(op2)));
+                tpl2 = tplService.activate(tpl2.id(), new ProcessTemplateVersionRequest(tpl2.version()));
+
+                UUID tpl1Id = tpl1.id();
+                UUID tpl2Id = tpl2.id();
+
+                ProductTemplateSelectionResponse s1 = tx.execute(st -> selectionService.selectTemplate(
+                        scId, scProd1Id, new SelectProductTemplateRequest(tpl1Id, 0L)));
+                ProductTemplateSelectionResponse s2 = tx.execute(st -> selectionService.selectTemplate(
+                        scId, scProd2Id, new SelectProductTemplateRequest(tpl1Id, 0L)));
+
+                UUID opStep1 = s1.steps().stream()
+                        .filter(st -> "OPERATION".equals(st.nodeType())).findFirst().orElseThrow().id();
+                UUID opStep2 = s2.steps().stream()
+                        .filter(st -> "OPERATION".equals(st.nodeType())).findFirst().orElseThrow().id();
+
+                // Insert 2 dynamic values for scProd1 and 505 dynamic values for scProd2 (to verify 500-row cap)
+                try (Statement st = conn.createStatement()) {
+                    for (int i = 1; i <= 2; i++) {
+                        UUID spParamId = UUID.randomUUID();
+                        st.execute("INSERT INTO sc_product_step_parameters "
+                                + "(id, sc_id, sc_product_id, snapshot_step_id, code, name, kind, data_type, param_order) "
+                                + "VALUES ('" + spParamId + "', '" + scId + "', '" + scProd1Id + "', '" + opStep1
+                                + "', 'OD_" + i + "', 'Outer Dia " + i + "', 'DYNAMIC', 'NUMERIC', " + i + ")");
+                        st.execute("INSERT INTO sc_product_dynamic_values "
+                                + "(id, sc_id, sc_product_id, snapshot_step_id, step_parameter_id, min_value, max_value, target_value, updated_by) "
+                                + "VALUES ('" + UUID.randomUUID() + "', '" + scId + "', '" + scProd1Id + "', '" + opStep1
+                                + "', '" + spParamId + "', 10.0, 12.0, 11.0, '" + userId + "')");
+                    }
+                    for (int i = 1; i <= 505; i++) {
+                        UUID spParamId = UUID.randomUUID();
+                        st.execute("INSERT INTO sc_product_step_parameters "
+                                + "(id, sc_id, sc_product_id, snapshot_step_id, code, name, kind, data_type, param_order) "
+                                + "VALUES ('" + spParamId + "', '" + scId + "', '" + scProd2Id + "', '" + opStep2
+                                + "', 'CAP_" + i + "', 'Cap Param " + i + "', 'DYNAMIC', 'NUMERIC', " + i + ")");
+                        st.execute("INSERT INTO sc_product_dynamic_values "
+                                + "(id, sc_id, sc_product_id, snapshot_step_id, step_parameter_id, min_value, max_value, target_value, updated_by) "
+                                + "VALUES ('" + UUID.randomUUID() + "', '" + scId + "', '" + scProd2Id + "', '" + opStep2
+                                + "', '" + spParamId + "', 1.0, 3.0, 2.0, '" + userId + "')");
+                    }
+                }
+
+                // 1. Template switch on scProd1 without confirm flag -> 409 naming count (2)
+                ConflictException tplConflict = assertThrows(ConflictException.class, () -> tx.execute(st ->
+                        selectionService.selectTemplate(scId, scProd1Id, new SelectProductTemplateRequest(tpl2Id, 1L))));
+                assertTrue(tplConflict.getMessage().contains("2 imported dynamic value(s)"));
+
+                // 2. Template switch on scProd1 WITH confirmOverwriteDynamicValues=true -> succeeds, wipes, writes audit
+                ProductTemplateSelectionResponse switched = tx.execute(st -> selectionService.selectTemplate(
+                        scId, scProd1Id, new SelectProductTemplateRequest(tpl2Id, 1L, true)));
+                assertEquals(tpl2Id, switched.selectedTemplate().templateId());
+                assertEquals(0, jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM sc_product_dynamic_values WHERE sc_product_id = ?",
+                        Integer.class, scProd1Id));
+                assertEquals(0, jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM sc_product_step_parameters WHERE sc_product_id = ?",
+                        Integer.class, scProd1Id));
+
+                String switchAuditJson = jdbc.queryForObject(
+                        "SELECT details::text FROM audit_logs WHERE entity_type = 'sc_product_dynamic_values' AND entity_id = ?",
+                        String.class, scProd1Id.toString());
+                JsonNode switchOld = jsonMapper.readTree(switchAuditJson).get("oldValue");
+                assertEquals(2, switchOld.get("totalDeletedCount").asInt());
+                assertEquals(2, switchOld.get("storedRowCount").asInt());
+                assertEquals(false, switchOld.get("truncated").asBoolean());
+                assertEquals(2, switchOld.get("deletedValues").size());
+                assertEquals("OPW1", switchOld.get("deletedValues").get(0).get("operationCode").asString());
+                assertEquals("Outer Dia 1", switchOld.get("deletedValues").get(0).get("parameter").asString());
+
+                // 3. Delete product on scProd2 without confirm flag -> 409 naming count (505)
+                ConflictException delConflict = assertThrows(ConflictException.class, () -> tx.execute(st -> {
+                    productService.deleteProduct(scId, scProd2Id, 1L, false);
+                    return null;
+                }));
+                assertTrue(delConflict.getMessage().contains("505 imported dynamic value(s)"));
+
+                // 4. Delete product on scProd2 WITH confirmOverwriteDynamicValues=true -> wipes + audit capped at 500 with real total 505
+                tx.executeWithoutResult(st -> productService.deleteProduct(scId, scProd2Id, 1L, true));
+                assertEquals(0, jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM sc_product_dynamic_values WHERE sc_product_id = ?",
+                        Integer.class, scProd2Id));
+
+                String delAuditJson = jdbc.queryForObject(
+                        "SELECT details::text FROM audit_logs WHERE entity_type = 'sc_product_dynamic_values' AND entity_id = ?",
+                        String.class, scProd2Id.toString());
+                JsonNode delOld = jsonMapper.readTree(delAuditJson).get("oldValue");
+                assertEquals(505, delOld.get("totalDeletedCount").asInt());
+                assertEquals(500, delOld.get("storedRowCount").asInt());
+                assertEquals(true, delOld.get("truncated").asBoolean());
+                assertEquals(500, delOld.get("deletedValues").size());
             } finally {
                 SecurityContextHolder.clearContext();
             }
