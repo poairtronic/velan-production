@@ -233,7 +233,7 @@ class OrderIntakeIntegrationTests {
     }
 
     @Test
-    void concurrentRequestsRespect100SizeCardCapAnd8ProductCap() throws Exception {
+    void concurrentRequestsRespect100SizeCardCapAnd16ProductCap() throws Exception {
         var cfg = DatabaseTestSupport.requireDirectOrPooledUrl();
         DatabaseTestSupport.withMigratedSchema(cfg, "velan_order_caps", (conn, schema) -> {
             DataSource ds = DatabaseTestSupport.getSharedDataSource(cfg, schema);
@@ -259,10 +259,10 @@ class OrderIntakeIntegrationTests {
                 st.execute("INSERT INTO sc_headers (id, sc_number, po_id, source, status, cancel_reason, cancelled_by, cancelled_at, created_by) "
                         + "VALUES ('" + UUID.randomUUID() + "', 'SC-CAP-CANCELLED', '" + poId + "', 'MANUAL', 'CANCELLED', 'Cancelled earlier reason', '" + userId + "', NOW(), '" + userId + "')");
 
-                // Seed 1 SC with 7 products
+                // Seed 1 SC with 15 products
                 st.execute("INSERT INTO sc_headers (id, sc_number, po_id, source, status, created_by) "
                         + "VALUES ('" + scId + "', 'SC-PROD-CAP', '" + poId + "', 'MANUAL', 'DRAFT_INTAKE', '" + userId + "')");
-                for (int i = 1; i <= 7; i++) {
+                for (int i = 1; i <= 15; i++) {
                     UUID prodId = UUID.randomUUID();
                     st.execute("INSERT INTO products (id, name, active) VALUES ('" + prodId + "', 'Prod Cap " + i + "', TRUE)");
                     st.execute("INSERT INTO sc_products (id, sc_id, product_id, quantity) "
@@ -283,7 +283,7 @@ class OrderIntakeIntegrationTests {
                 int scWins = (f1.get() ? 1 : 0) + (f2.get() ? 1 : 0);
                 assertEquals(1, scWins, "Exactly 1 concurrent SC create should succeed at 99/100 cap");
 
-                // Race 2 threads to add the 8th product on SC-PROD-CAP
+                // Race 2 threads to add the 16th product on SC-PROD-CAP
                 CountDownLatch prodLatch = new CountDownLatch(1);
                 Future<Boolean> p1 = pool.submit(() -> runInTx(tx, userId, prodLatch,
                         () -> svc.productService().addProduct(scId, new AddSizeCardProductRequest("Race Prod A", 10, true))));
@@ -291,7 +291,7 @@ class OrderIntakeIntegrationTests {
                         () -> svc.productService().addProduct(scId, new AddSizeCardProductRequest("Race Prod B", 10, true))));
                 prodLatch.countDown();
                 int prodWins = (p1.get() ? 1 : 0) + (p2.get() ? 1 : 0);
-                assertEquals(1, prodWins, "Exactly 1 concurrent product add should succeed at 7/8 cap");
+                assertEquals(1, prodWins, "Exactly 1 concurrent product add should succeed at 15/16 cap");
             } finally {
                 pool.shutdownNow();
             }
@@ -301,7 +301,7 @@ class OrderIntakeIntegrationTests {
             assertEquals(100, nonCancelledScs);
             Integer prodCount = jdbc.queryForObject(
                     "SELECT COUNT(*) FROM sc_products WHERE sc_id = ?", Integer.class, scId);
-            assertEquals(8, prodCount);
+            assertEquals(16, prodCount);
         });
     }
 

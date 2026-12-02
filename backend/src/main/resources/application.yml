@@ -99,6 +99,10 @@ app:
       poll-interval: ${ECR_POLL_INTERVAL:PT10S}
       batch-size: ${ECR_BATCH_SIZE:5}
       stale-in-flight-after: ${ECR_STALE_IN_FLIGHT_AFTER:PT2M}
+  order:
+    excel-import:
+      preview-expiry: ${EXCEL_IMPORT_PREVIEW_EXPIRY:PT30M}
+      cleanup-cron: ${EXCEL_IMPORT_CLEANUP_CRON:0 */15 * * * *}
 
 springdoc:
   api-docs:

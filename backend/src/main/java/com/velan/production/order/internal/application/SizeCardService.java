@@ -36,6 +36,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.core.Authentication;
@@ -53,9 +54,26 @@ public class SizeCardService {
 
     private final OrderRepository repository;
     private final OrderProductResolver productResolver;
+    private final SetProductSplitter setProductSplitter;
     private final AuditService auditService;
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
+
+    @Autowired
+    public SizeCardService(
+            OrderRepository repository,
+            OrderProductResolver productResolver,
+            SetProductSplitter setProductSplitter,
+            AuditService auditService,
+            ApplicationEventPublisher eventPublisher,
+            ObjectProvider<Clock> clockProvider) {
+        this.repository = repository;
+        this.productResolver = productResolver;
+        this.setProductSplitter = setProductSplitter;
+        this.auditService = auditService;
+        this.eventPublisher = eventPublisher;
+        this.clock = clockProvider.getIfAvailable(Clock::systemUTC);
+    }
 
     public SizeCardService(
             OrderRepository repository,
@@ -63,11 +81,7 @@ public class SizeCardService {
             AuditService auditService,
             ApplicationEventPublisher eventPublisher,
             ObjectProvider<Clock> clockProvider) {
-        this.repository = repository;
-        this.productResolver = productResolver;
-        this.auditService = auditService;
-        this.eventPublisher = eventPublisher;
-        this.clock = clockProvider.getIfAvailable(Clock::systemUTC);
+        this(repository, productResolver, new SetProductSplitter(), auditService, eventPublisher, clockProvider);
     }
 
     @Transactional
@@ -94,7 +108,14 @@ public class SizeCardService {
         }
 
         List<SizeCardProductLineRequest> lines = request.products() == null ? List.of() : request.products();
-        if (lines.size() > IntakeConstraints.MAX_PRODUCTS_PER_SIZE_CARD) {
+        List<SetProductSplitter.SplitProduct> splitLines = setProductSplitter.split(
+                lines.stream()
+                        .map(line -> new SetProductSplitter.LineInput(
+                                line.productName(),
+                                line.quantity(),
+                                Boolean.TRUE.equals(line.set())))
+                        .toList());
+        if (splitLines.size() > IntakeConstraints.MAX_PRODUCTS_PER_SIZE_CARD) {
             throw MasterDataErrors.businessRule(
                     "Size Card cannot exceed " + IntakeConstraints.MAX_PRODUCTS_PER_SIZE_CARD + " products");
         }
@@ -122,12 +143,12 @@ public class SizeCardService {
                 scDiff.newValue(),
                 null));
 
-        if (!lines.isEmpty()) {
+        if (!splitLines.isEmpty()) {
             boolean confirmCreateNew = Boolean.TRUE.equals(request.confirmCreateNew());
-            List<String> rawNames = lines.stream().map(line -> line.productName()).toList();
+            List<String> rawNames = splitLines.stream().map(SetProductSplitter.SplitProduct::productName).toList();
             List<UUID> productIds = productResolver.resolveAllForBatch(rawNames, confirmCreateNew, sc.id(), now);
-            for (int i = 0; i < lines.size(); i++) {
-                SizeCardProductLineRequest line = lines.get(i);
+            for (int i = 0; i < splitLines.size(); i++) {
+                SetProductSplitter.SplitProduct line = splitLines.get(i);
                 UUID productId = productIds.get(i);
                 SizeCardProduct item = new SizeCardProduct(
                         UUID.randomUUID(),

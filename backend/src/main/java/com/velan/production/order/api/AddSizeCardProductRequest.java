@@ -1,5 +1,6 @@
 package com.velan.production.order.api;
 
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -12,7 +13,17 @@ public record AddSizeCardProductRequest(
         String productName,
         @NotNull(message = "quantity is required")
         @Min(value = 1, message = "quantity must be at least 1")
-        @Max(value = 150, message = "quantity must be at most 150")
+        @Max(value = 300, message = "quantity must be at most 300")
         Integer quantity,
-        Boolean confirmCreateNew) {
+        Boolean confirmCreateNew,
+        Boolean set) {
+
+    public AddSizeCardProductRequest(String productName, Integer quantity, Boolean confirmCreateNew) {
+        this(productName, quantity, confirmCreateNew, null);
+    }
+
+    @AssertTrue(message = "quantity must be at most 150 for non-set products")
+    public boolean isQuantityWithinPlainLimit() {
+        return Boolean.TRUE.equals(set) || quantity == null || quantity <= 150;
+    }
 }

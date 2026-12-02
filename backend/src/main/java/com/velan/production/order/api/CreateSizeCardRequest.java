@@ -13,7 +13,7 @@ public record CreateSizeCardRequest(
         String scNumber,
         @NotNull(message = "poId is required")
         UUID poId,
-        @Size(max = 8, message = "At most 8 products allowed per Size Card")
+        @Size(max = 16, message = "At most 16 products allowed per Size Card")
         List<@Valid SizeCardProductLineRequest> products,
         Boolean confirmCreateNew) {
 }

@@ -19,10 +19,12 @@ import com.velan.production.shared.error.MasterDataErrors;
 import com.velan.production.shared.error.ValidationException;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,18 +34,30 @@ public class SizeCardProductService {
 
     private final OrderRepository repository;
     private final OrderProductResolver productResolver;
+    private final SetProductSplitter setProductSplitter;
     private final AuditService auditService;
     private final Clock clock;
+
+    @Autowired
+    public SizeCardProductService(
+            OrderRepository repository,
+            OrderProductResolver productResolver,
+            SetProductSplitter setProductSplitter,
+            AuditService auditService,
+            ObjectProvider<Clock> clockProvider) {
+        this.repository = repository;
+        this.productResolver = productResolver;
+        this.setProductSplitter = setProductSplitter;
+        this.auditService = auditService;
+        this.clock = clockProvider.getIfAvailable(Clock::systemUTC);
+    }
 
     public SizeCardProductService(
             OrderRepository repository,
             OrderProductResolver productResolver,
             AuditService auditService,
             ObjectProvider<Clock> clockProvider) {
-        this.repository = repository;
-        this.productResolver = productResolver;
-        this.auditService = auditService;
-        this.clock = clockProvider.getIfAvailable(Clock::systemUTC);
+        this(repository, productResolver, new SetProductSplitter(), auditService, clockProvider);
     }
 
     @Transactional
@@ -52,56 +66,86 @@ public class SizeCardProductService {
         repository.findScProductsOrdered(scId, true);
         SizeCardHeader sc = lockAndRequireEditable(scId);
 
+        List<SetProductSplitter.SplitProduct> splitLines = setProductSplitter.splitSingle(
+                request.productName(),
+                request.quantity(),
+                Boolean.TRUE.equals(request.set()));
+
         long currentCount = repository.countProductsByScId(scId);
-        if (currentCount >= IntakeConstraints.MAX_PRODUCTS_PER_SIZE_CARD) {
+        if (currentCount + splitLines.size() > IntakeConstraints.MAX_PRODUCTS_PER_SIZE_CARD) {
             throw MasterDataErrors.businessRule(
                     "Size Card has reached the maximum of "
                             + IntakeConstraints.MAX_PRODUCTS_PER_SIZE_CARD + " products");
         }
 
         Instant now = Instant.now(clock);
-        UUID productId = productResolver.resolveSingle(
-                request.productName(),
+        List<String> derivedNames = splitLines.stream().map(SetProductSplitter.SplitProduct::productName).toList();
+        List<UUID> productIds = productResolver.resolveAllForBatch(
+                derivedNames,
                 Boolean.TRUE.equals(request.confirmCreateNew()),
                 sc.id(),
                 now);
 
-        if (repository.existsProductOnSizeCard(scId, productId, null)) {
-            throw new ConflictException(
-                    ErrorCode.ERR_CONFLICT,
-                    "Product is already on this Size Card: " + request.productName().trim());
+        for (int i = 0; i < splitLines.size(); i++) {
+            if (repository.existsProductOnSizeCard(scId, productIds.get(i), null)) {
+                throw new ConflictException(
+                        ErrorCode.ERR_CONFLICT,
+                        "Product is already on this Size Card: " + splitLines.get(i).productName());
+            }
         }
 
-        SizeCardProduct item = new SizeCardProduct(
-                UUID.randomUUID(),
-                scId,
-                productId,
-                request.quantity(),
-                0L,
-                now,
-                now);
-        try {
-            repository.insertSizeCardProduct(item);
-        } catch (DuplicateKeyException ex) {
-            throw new ConflictException(
-                    ErrorCode.ERR_CONFLICT,
-                    "Product is already on this Size Card: " + request.productName().trim());
+        List<SizeCardProductResponse> created = new java.util.ArrayList<>(splitLines.size());
+        for (int i = 0; i < splitLines.size(); i++) {
+            SetProductSplitter.SplitProduct line = splitLines.get(i);
+            UUID productId = productIds.get(i);
+            SizeCardProduct item = new SizeCardProduct(
+                    UUID.randomUUID(),
+                    scId,
+                    productId,
+                    line.quantity(),
+                    0L,
+                    now,
+                    now);
+            try {
+                repository.insertSizeCardProduct(item);
+            } catch (DuplicateKeyException ex) {
+                throw new ConflictException(
+                        ErrorCode.ERR_CONFLICT,
+                        "Product is already on this Size Card: " + line.productName());
+            }
+
+            AuditDiff.DiffResult diff = AuditDiff.of(
+                    null,
+                    Map.of("productId", productId.toString(), "quantity", item.quantity()));
+            auditService.record(AuditEvent.of(
+                    AuditAction.CREATE,
+                    "size_card_product",
+                    item.id().toString(),
+                    scId,
+                    diff.oldValue(),
+                    diff.newValue(),
+                    null));
+
+            created.add(repository.findSizeCardProductResponse(scId, item.id())
+                    .orElseThrow(() -> MasterDataErrors.notFound("SizeCardProduct", item.id())));
         }
 
-        AuditDiff.DiffResult diff = AuditDiff.of(
-                null,
-                Map.of("productId", productId.toString(), "quantity", item.quantity()));
-        auditService.record(AuditEvent.of(
-                AuditAction.CREATE,
-                "size_card_product",
-                item.id().toString(),
-                scId,
-                diff.oldValue(),
-                diff.newValue(),
-                null));
-
-        return repository.findSizeCardProductResponse(scId, item.id())
-                .orElseThrow(() -> MasterDataErrors.notFound("SizeCardProduct", item.id()));
+        if (created.size() == 1) {
+            return created.getFirst();
+        }
+        SizeCardProductResponse hm = created.get(0);
+        SizeCardProductResponse lm = created.get(1);
+        return new SizeCardProductResponse(
+                hm.id(),
+                hm.scId(),
+                hm.productId(),
+                hm.productName(),
+                hm.quantity(),
+                hm.version(),
+                hm.selectedTemplate(),
+                hm.createdAt(),
+                hm.updatedAt(),
+                lm);
     }
 
     @Transactional

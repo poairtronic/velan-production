@@ -112,6 +112,13 @@
             <version>42.7.5</version>
         </dependency>
 
+        <!-- Apache POI OOXML for Size Card Excel import (Phase 17.2) -->
+        <dependency>
+            <groupId>org.apache.poi</groupId>
+            <artifactId>poi-ooxml</artifactId>
+            <version>5.3.0</version>
+        </dependency>
+
         <!-- ArchUnit JUnit 5 for module/layer/entity architecture tests (Phase 5.4) -->
         <dependency>
             <groupId>com.tngtech.archunit</groupId>

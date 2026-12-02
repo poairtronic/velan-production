@@ -68,7 +68,7 @@ class OrderVolumeAndLatencyTests {
                         + "VALUES ('" + op1 + "', 'OPVOL-1', 'Turn', '" + secId + "', 'IN_HOUSE', TRUE)");
                 st.execute("INSERT INTO operation_parameters (id, operation_id, parameter_id, position) "
                         + "VALUES ('" + UUID.randomUUID() + "', '" + op1 + "', '" + paramId + "', 1)");
-                for (int p = 1; p <= 8; p++) {
+                for (int p = 1; p <= 16; p++) {
                     st.execute("INSERT INTO products (id, name, active) VALUES ('" + UUID.randomUUID() + "', 'VolProd-" + p + "', TRUE)");
                 }
             }
@@ -99,12 +99,12 @@ class OrderVolumeAndLatencyTests {
                         orderRepo, tplService, tplService, auditService, clockProvider);
 
                 PurchaseOrderDetailResponse po = poService.createManual(new CreatePurchaseOrderRequest("PO-VOL-1"));
-                List<SizeCardProductLineRequest> lines = new ArrayList<>(8);
-                for (int p = 1; p <= 8; p++) {
+                List<SizeCardProductLineRequest> lines = new ArrayList<>(16);
+                for (int p = 1; p <= 16; p++) {
                     lines.add(new SizeCardProductLineRequest("VolProd-" + p, 10));
                 }
 
-                // 1. Create 100 Size Cards x 8 products each
+                // 1. Create 100 Size Cards x 16 products each
                 List<Long> createMs = new ArrayList<>(100);
                 List<UUID> scIds = new ArrayList<>(100);
                 long tStartAll = System.nanoTime();
@@ -140,9 +140,9 @@ class OrderVolumeAndLatencyTests {
                 SizeCardDetailResponse scDet = scService.getDetail(targetScId);
                 long scDetMs = (System.nanoTime() - tScDet0) / 1_000_000L;
                 int scDetSql = sqlCount.get();
-                assertEquals(8, scDet.products().size());
+                assertEquals(16, scDet.products().size());
 
-                // Select template for all 8 products on targetScId, measuring first one
+                // Select template for all 16 products on targetScId, measuring first one
                 long selectOneMs = 0L;
                 for (int i = 0; i < scDet.products().size(); i++) {
                     SizeCardProductResponse sp = scDet.products().get(i);
@@ -176,14 +176,14 @@ class OrderVolumeAndLatencyTests {
                 long createP95 = createMs.get(94);
 
                 System.out.println("=== PHASE 16.6 VOLUME REPORT ===");
-                System.out.println("100x SC(8 products) totalMs=" + totalCreateMs
+                System.out.println("100x SC(16 products) totalMs=" + totalCreateMs
                         + " p50Ms=" + createP50 + " p95Ms=" + createP95);
                 System.out.println("PO detail: ms=" + poDetailMs + " sql=" + poDetailSql);
                 System.out.println("SC list(20): ms=" + scListMs + " sql=" + scListSql);
-                System.out.println("SC detail(8 prod): ms=" + scDetMs + " sql=" + scDetSql);
-                System.out.println("Start readiness(8 prod): ms=" + readyMs + " sql=" + readySql);
+                System.out.println("SC detail(16 prod): ms=" + scDetMs + " sql=" + scDetSql);
+                System.out.println("Start readiness(16 prod): ms=" + readyMs + " sql=" + readySql);
                 System.out.println("Template select(1 prod): ms=" + selectOneMs);
-                System.out.println("Start SC(8 prod): ms=" + startMs);
+                System.out.println("Start SC(16 prod): ms=" + startMs);
                 System.out.println("Cancel SC: ms=" + cancelMs);
 
                 assertTrue(poDetailSql <= 3);
