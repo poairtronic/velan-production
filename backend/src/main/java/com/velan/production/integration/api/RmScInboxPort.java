@@ -1,0 +1,73 @@
+package com.velan.production.integration.api;
+
+import com.velan.production.integration.api.RmScContractDtos.RmScContractPayload;
+import com.velan.production.integration.api.domain.RmContractVersion;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * Public integration-module port used by the {@code order} module to consume {@code PENDING}
+ * RM Size Card inbox events, map payloads, and track baseline/retry state without crossing internal boundaries.
+ */
+public interface RmScInboxPort {
+
+    record RmIntakeConfig(
+            boolean enabled,
+            RmContractVersion contractVersion,
+            int batchSize,
+            Duration timeBudget,
+            int maxRetries) {
+    }
+
+    record RmPendingScEvent(
+            UUID id,
+            String externalId,
+            String externalRef,
+            String payloadHash,
+            String normalizedPayloadJson,
+            String rawPayloadJson,
+            int retryCount,
+            Instant firstSeenAt) {
+    }
+
+    record RmScSyncCursorState(
+            Instant lastCursor,
+            Instant lastSuccessAt,
+            Instant baselineCompletedAt,
+            boolean lastPollFullSnapshot) {
+    }
+
+    record RmScMappingResult(
+            Optional<RmScContractPayload> payload,
+            List<RmMappingIssue> issues) {
+
+        public RmScMappingResult {
+            payload = payload == null ? Optional.empty() : payload;
+            issues = issues == null ? List.of() : List.copyOf(issues);
+        }
+    }
+
+    RmIntakeConfig getIntakeConfig();
+
+    Optional<RmScSyncCursorState> getSizeCardCursorState();
+
+    void markBaselineCompletedIfPending(Instant completedAt);
+
+    List<RmPendingScEvent> loadPendingSizeCardEvents(int limit);
+
+    boolean hasMorePendingSizeCardEvents();
+
+    RmScMappingResult mapPendingSizeCardEvent(RmPendingScEvent event, RmContractVersion contractVersion);
+
+    int markEventsConsumedBatch(List<UUID> eventIds, Instant consumedAt);
+
+    void recordRetryOrFail(
+            UUID eventId,
+            int newRetryCount,
+            boolean markFailed,
+            String errorMessage,
+            Instant errorAt);
+}

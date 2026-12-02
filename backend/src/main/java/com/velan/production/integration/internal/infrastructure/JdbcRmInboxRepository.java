@@ -265,6 +265,76 @@ class JdbcRmInboxRepository implements RmInboxRepository {
         return rows.stream().findFirst();
     }
 
+    @Override
+    public List<PendingScInboxRow> findPendingByEntityType(RmEntityType entityType, int limit) {
+        if (limit <= 0) {
+            return List.of();
+        }
+        return requireJdbc().query(
+                "SELECT id, external_id, external_ref, payload_hash, "
+                        + "normalized_payload::text AS normalized_payload, raw_payload::text AS raw_payload, "
+                        + "retry_count, first_seen_at "
+                        + "FROM rm_inbox_events "
+                        + "WHERE entity_type = ? AND status = 'PENDING' "
+                        + "ORDER BY first_seen_at ASC, id ASC "
+                        + "LIMIT ?",
+                (rs, rowNum) -> new PendingScInboxRow(
+                        UUID.fromString(rs.getString("id")),
+                        rs.getString("external_id"),
+                        rs.getString("external_ref"),
+                        rs.getString("payload_hash"),
+                        rs.getString("normalized_payload"),
+                        rs.getString("raw_payload"),
+                        rs.getInt("retry_count"),
+                        rs.getTimestamp("first_seen_at").toInstant()),
+                entityType.name(),
+                limit);
+    }
+
+    @Override
+    public boolean existsPendingByEntityType(RmEntityType entityType) {
+        Boolean exists = requireJdbc().queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM rm_inbox_events WHERE entity_type = ? AND status = 'PENDING')",
+                Boolean.class,
+                entityType.name());
+        return Boolean.TRUE.equals(exists);
+    }
+
+    @Override
+    public int markConsumedBatch(List<UUID> ids, Instant consumedAt) {
+        if (ids == null || ids.isEmpty()) {
+            return 0;
+        }
+        String placeholders = String.join(",", Collections.nCopies(ids.size(), "?"));
+        List<Object> params = new ArrayList<>(1 + ids.size());
+        params.add(Timestamp.from(consumedAt));
+        params.addAll(ids);
+        return requireJdbc().update(
+                "UPDATE rm_inbox_events "
+                        + "SET status = 'CONSUMED', consumed_at = ?, error_message = NULL "
+                        + "WHERE status = 'PENDING' AND id IN (" + placeholders + ")",
+                params.toArray());
+    }
+
+    @Override
+    public void updateRetryOrFail(
+            UUID id,
+            int newRetryCount,
+            boolean markFailed,
+            String errorMessage,
+            Instant errorAt) {
+        String status = markFailed ? RmInboxEventStatus.FAILED.name() : RmInboxEventStatus.PENDING.name();
+        requireJdbc().update(
+                "UPDATE rm_inbox_events "
+                        + "SET retry_count = ?, last_error_at = ?, error_message = ?, status = ? "
+                        + "WHERE id = ? AND status = 'PENDING'",
+                newRetryCount,
+                Timestamp.from(errorAt),
+                errorMessage,
+                status,
+                id);
+    }
+
     private static RmInboxEvent mapRow(ResultSet rs) throws SQLException {
         Timestamp firstSeen = rs.getTimestamp("first_seen_at");
         Timestamp lastSeen = rs.getTimestamp("last_seen_at");

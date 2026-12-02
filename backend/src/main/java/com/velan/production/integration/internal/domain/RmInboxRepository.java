@@ -24,6 +24,17 @@ public interface RmInboxRepository {
             RmInboxEventStatus status) {
     }
 
+    record PendingScInboxRow(
+            UUID id,
+            String externalId,
+            String externalRef,
+            String payloadHash,
+            String normalizedPayloadJson,
+            String rawPayloadJson,
+            int retryCount,
+            Instant firstSeenAt) {
+    }
+
     Optional<UUID> findIdByEntityAndHash(RmEntityType entityType, String externalId, String payloadHash);
 
     List<ExistingInboxRow> findExistingByExternalIds(RmEntityType entityType, List<String> externalIds);
@@ -53,4 +64,12 @@ public interface RmInboxRepository {
             PageQuery pageQuery);
 
     Optional<RmInboxEvent> findById(UUID id);
+
+    List<PendingScInboxRow> findPendingByEntityType(RmEntityType entityType, int limit);
+
+    boolean existsPendingByEntityType(RmEntityType entityType);
+
+    int markConsumedBatch(List<UUID> ids, Instant consumedAt);
+
+    void updateRetryOrFail(UUID id, int newRetryCount, boolean markFailed, String errorMessage, Instant errorAt);
 }

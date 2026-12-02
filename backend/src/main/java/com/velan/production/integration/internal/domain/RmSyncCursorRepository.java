@@ -13,5 +13,11 @@ public interface RmSyncCursorRepository {
 
     List<RmSyncCursor> findAll();
 
-    void upsertSuccess(RmEntityType entityType, Instant lastCursor, Instant lastSuccessAt);
+    default void upsertSuccess(RmEntityType entityType, Instant lastCursor, Instant lastSuccessAt) {
+        upsertSuccess(entityType, lastCursor, lastSuccessAt, false);
+    }
+
+    void upsertSuccess(RmEntityType entityType, Instant lastCursor, Instant lastSuccessAt, boolean fullSnapshot);
+
+    void markBaselineCompletedIfPending(RmEntityType entityType, Instant completedAt);
 }

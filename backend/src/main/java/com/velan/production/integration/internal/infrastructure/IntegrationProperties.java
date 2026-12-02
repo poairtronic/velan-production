@@ -66,7 +66,8 @@ public record IntegrationProperties(
             @Min(0) @Max(10) int retryAttempts,
             @NotNull Duration retryBackoff,
             @Min(1) int rawPayloadRetentionDays,
-            RmContractVersion contract) {
+            RmContractVersion contract,
+            @NotNull @Valid RmIntakeProperties intake) {
 
         public static final Duration DEFAULT_POLL_INTERVAL = Duration.ofMinutes(5);
         public static final Duration DEFAULT_CONNECT_TIMEOUT = Duration.ofSeconds(5);
@@ -90,7 +91,25 @@ public record IntegrationProperties(
                 int rawPayloadRetentionDays) {
             this(enabled, mode, baseUrl, serviceAccountUsername, serviceAccountPassword,
                     pollInterval, connectTimeout, readTimeout, retryAttempts, retryBackoff,
-                    rawPayloadRetentionDays, DEFAULT_CONTRACT);
+                    rawPayloadRetentionDays, DEFAULT_CONTRACT, RmIntakeProperties.disabledDefaults());
+        }
+
+        public RmProperties(
+                boolean enabled,
+                RmConnectorMode mode,
+                String baseUrl,
+                String serviceAccountUsername,
+                String serviceAccountPassword,
+                Duration pollInterval,
+                Duration connectTimeout,
+                Duration readTimeout,
+                int retryAttempts,
+                Duration retryBackoff,
+                int rawPayloadRetentionDays,
+                RmContractVersion contract) {
+            this(enabled, mode, baseUrl, serviceAccountUsername, serviceAccountPassword,
+                    pollInterval, connectTimeout, readTimeout, retryAttempts, retryBackoff,
+                    rawPayloadRetentionDays, contract, RmIntakeProperties.disabledDefaults());
         }
 
         @ConstructorBinding
@@ -116,20 +135,25 @@ public record IntegrationProperties(
             if (contract == null) {
                 contract = DEFAULT_CONTRACT;
             }
+            if (intake == null) {
+                intake = RmIntakeProperties.disabledDefaults();
+            }
         }
 
         public static RmProperties disabledDefaults() {
             return new RmProperties(
                     false, RmConnectorMode.DISABLED, null, null, null,
                     DEFAULT_POLL_INTERVAL, DEFAULT_CONNECT_TIMEOUT, DEFAULT_READ_TIMEOUT,
-                    DEFAULT_RETRY_ATTEMPTS, DEFAULT_RETRY_BACKOFF, DEFAULT_RAW_PAYLOAD_RETENTION_DAYS, DEFAULT_CONTRACT);
+                    DEFAULT_RETRY_ATTEMPTS, DEFAULT_RETRY_BACKOFF, DEFAULT_RAW_PAYLOAD_RETENTION_DAYS,
+                    DEFAULT_CONTRACT, RmIntakeProperties.disabledDefaults());
         }
 
         public static RmProperties liveDefaults() {
             return new RmProperties(
                     true, RmConnectorMode.LIVE, null, null, null,
                     DEFAULT_POLL_INTERVAL, DEFAULT_CONNECT_TIMEOUT, DEFAULT_READ_TIMEOUT,
-                    DEFAULT_RETRY_ATTEMPTS, DEFAULT_RETRY_BACKOFF, DEFAULT_RAW_PAYLOAD_RETENTION_DAYS, DEFAULT_CONTRACT);
+                    DEFAULT_RETRY_ATTEMPTS, DEFAULT_RETRY_BACKOFF, DEFAULT_RAW_PAYLOAD_RETENTION_DAYS,
+                    DEFAULT_CONTRACT, RmIntakeProperties.disabledDefaults());
         }
 
         public RmConnectorMode effectiveMode() {
@@ -156,6 +180,42 @@ public record IntegrationProperties(
                 return true;
             }
             return baseUrl.startsWith("http://") || baseUrl.startsWith("https://");
+        }
+    }
+
+    public record RmIntakeProperties(
+            boolean enabled,
+            @NotNull Duration pollInterval,
+            @Min(1) @Max(200) int batchSize,
+            @NotNull Duration timeBudget,
+            @Min(0) @Max(20) int maxRetries) {
+
+        public static final Duration DEFAULT_POLL_INTERVAL = Duration.ofSeconds(30);
+        public static final int DEFAULT_BATCH_SIZE = 20;
+        public static final Duration DEFAULT_TIME_BUDGET = Duration.ofSeconds(20);
+        public static final int DEFAULT_MAX_RETRIES = 3;
+
+        @ConstructorBinding
+        public RmIntakeProperties {
+            if (pollInterval == null) {
+                pollInterval = DEFAULT_POLL_INTERVAL;
+            }
+            if (batchSize == 0) {
+                batchSize = DEFAULT_BATCH_SIZE;
+            }
+            if (timeBudget == null) {
+                timeBudget = DEFAULT_TIME_BUDGET;
+            }
+        }
+
+        public static RmIntakeProperties disabledDefaults() {
+            return new RmIntakeProperties(
+                    false, DEFAULT_POLL_INTERVAL, DEFAULT_BATCH_SIZE, DEFAULT_TIME_BUDGET, DEFAULT_MAX_RETRIES);
+        }
+
+        @AssertTrue(message = "RM intake pollInterval and timeBudget must be positive")
+        public boolean isDurationsPositive() {
+            return isPositive(pollInterval) && isPositive(timeBudget);
         }
     }
 

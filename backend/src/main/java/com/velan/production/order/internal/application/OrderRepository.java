@@ -10,13 +10,17 @@ import com.velan.production.order.internal.domain.IntakeSource;
 import com.velan.production.order.internal.domain.PurchaseOrder;
 import com.velan.production.order.internal.domain.PurchaseOrderStatus;
 import com.velan.production.order.internal.domain.ScStatus;
+import com.velan.production.order.internal.domain.SetHalf;
 import com.velan.production.order.internal.domain.SizeCardHeader;
 import com.velan.production.order.internal.domain.SizeCardProduct;
 import com.velan.production.shared.persistence.PageQuery;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 public interface OrderRepository {
@@ -64,6 +68,12 @@ public interface OrderRepository {
             UUID operationId,
             String operationCode,
             Boolean operationActive) {
+    }
+
+    record RmSizeCardProductInsert(
+            SizeCardProduct product,
+            String rmItemId,
+            SetHalf setHalf) {
     }
 
     boolean existsPurchaseOrderByNumberNormalized(String poNumber);
@@ -150,4 +160,30 @@ public interface OrderRepository {
     int cancelSizeCard(UUID scId, String reason, UUID actorId, Instant now, long expectedVersion);
 
     int cancelPurchaseOrder(UUID poId, String reason, UUID actorId, Instant now, long expectedVersion);
+
+    // --- RM intake methods (keep manual intake SQL untouched per Q10) ---
+
+    Optional<PurchaseOrder> findPurchaseOrderByNumberNormalized(String poNumber);
+
+    Optional<PurchaseOrder> lockPurchaseOrderByNumberForUpdate(String poNumber);
+
+    boolean insertPurchaseOrderIgnoreConflict(PurchaseOrder po);
+
+    int backfillPurchaseOrderRmRef(UUID poId, String rmPoRef, Instant now);
+
+    Map<String, UUID> findSizeCardIdsByRmScRefs(Collection<String> rmScRefs);
+
+    Optional<UUID> findSizeCardIdByRmScRef(String rmScRef);
+
+    void insertRmSizeCard(SizeCardHeader sc, String rmContentHash, Integer rmRevisionNo, String rmStatus);
+
+    List<ProductExtensionRow> lockProductsByNormalizedNamesForUpdate(Collection<String> normalizedNames);
+
+    Optional<ProductExtensionRow> findProductWithExtensionByNormalizedName(String normalizedName);
+
+    Set<UUID> findProductIdsWithDynamicValues(Collection<UUID> productIds);
+
+    void insertProductWithExtension(UUID id, String name, boolean isExtension, Instant now);
+
+    void insertRmSizeCardProductsBatch(List<RmSizeCardProductInsert> items);
 }

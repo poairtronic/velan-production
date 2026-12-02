@@ -5,6 +5,7 @@ import com.velan.production.iam.internal.domain.SectionRecord;
 import com.velan.production.iam.internal.domain.UserDetailRecord;
 import com.velan.production.iam.internal.domain.UserRepository;
 import com.velan.production.iam.internal.domain.UserSummaryRecord;
+import com.velan.production.shared.audit.AuditService;
 import com.velan.production.shared.persistence.PageQuery;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -46,8 +47,9 @@ public class JdbcUserRepository implements UserRepository {
             return new PageQuery.PageResult<>(List.of(), pageQuery.page(), pageQuery.size(), 0L, 0);
         }
 
-        StringBuilder where = new StringBuilder(" WHERE 1=1");
+        StringBuilder where = new StringBuilder(" WHERE u.id <> ?");
         List<Object> params = new ArrayList<>();
+        params.add(AuditService.SYSTEM_ACTOR_ID);
         if (active != null) {
             where.append(" AND u.active = ?");
             params.add(active);
@@ -156,7 +158,7 @@ public class JdbcUserRepository implements UserRepository {
                 JOIN departments d ON d.id = u.department_id
                 LEFT JOIN user_roles ur ON ur.user_id = u.id
                 LEFT JOIN roles r ON r.id = ur.role_id
-                WHERE u.id = ?
+                WHERE u.id = ? AND u.id <> ?
                 """,
                 (rs, rowNum) -> {
                     Timestamp lockedUntil = rs.getTimestamp("locked_until");
@@ -184,7 +186,8 @@ public class JdbcUserRepository implements UserRepository {
                             rs.getTimestamp("created_at").toInstant(),
                             rs.getTimestamp("updated_at").toInstant());
                 },
-                id);
+                id,
+                AuditService.SYSTEM_ACTOR_ID);
         if (rows.isEmpty()) {
             return Optional.empty();
         }
@@ -277,8 +280,8 @@ public class JdbcUserRepository implements UserRepository {
                 FROM users u
                 JOIN user_roles ur ON ur.user_id = u.id
                 JOIN roles r ON r.id = ur.role_id
-                WHERE r.name = 'ADMIN' AND u.active = TRUE
-                """, Long.class);
+                WHERE r.name = 'ADMIN' AND u.active = TRUE AND u.id <> ?
+                """, Long.class, AuditService.SYSTEM_ACTOR_ID);
         return count == null ? 0L : count;
     }
 

@@ -12,20 +12,29 @@ import com.velan.production.order.internal.domain.IntakeSource;
 import com.velan.production.order.internal.domain.PurchaseOrder;
 import com.velan.production.order.internal.domain.PurchaseOrderStatus;
 import com.velan.production.order.internal.domain.ScStatus;
+import com.velan.production.order.internal.domain.SetHalf;
 import com.velan.production.order.internal.domain.SizeCardHeader;
 import com.velan.production.order.internal.domain.SizeCardProduct;
 import com.velan.production.shared.persistence.MasterDataQuerySupport;
 import com.velan.production.shared.persistence.PageQuery;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.sql.Types;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.jdbc.core.BatchPreparedStatementSetter;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -930,5 +939,222 @@ public class JdbcOrderRepository implements OrderRepository {
     }
 
     private record SizeCardHeaderWithPo(SizeCardHeader header, String poNumber) {
+    }
+
+    // --- RM intake methods (manual intake methods above remain unchanged per Q10) ---
+
+    @Override
+    public Optional<PurchaseOrder> findPurchaseOrderByNumberNormalized(String poNumber) {
+        List<PurchaseOrder> rows = jdbcTemplate.query(
+                "SELECT id, po_number, source, rm_po_ref, status, cancel_reason, cancelled_by, cancelled_at, "
+                        + "version, created_by, created_at, updated_at "
+                        + "FROM purchase_orders WHERE LOWER(TRIM(po_number)) = LOWER(TRIM(?))",
+                (rs, rowNum) -> mapPurchaseOrder(rs),
+                poNumber);
+        return rows.stream().findFirst();
+    }
+
+    @Override
+    public Optional<PurchaseOrder> lockPurchaseOrderByNumberForUpdate(String poNumber) {
+        List<PurchaseOrder> rows = jdbcTemplate.query(
+                "SELECT id, po_number, source, rm_po_ref, status, cancel_reason, cancelled_by, cancelled_at, "
+                        + "version, created_by, created_at, updated_at "
+                        + "FROM purchase_orders WHERE LOWER(TRIM(po_number)) = LOWER(TRIM(?)) FOR UPDATE",
+                (rs, rowNum) -> mapPurchaseOrder(rs),
+                poNumber);
+        return rows.stream().findFirst();
+    }
+
+    @Override
+    public boolean insertPurchaseOrderIgnoreConflict(PurchaseOrder po) {
+        int rows = jdbcTemplate.update(
+                "INSERT INTO purchase_orders "
+                        + "(id, po_number, source, rm_po_ref, status, cancel_reason, cancelled_by, cancelled_at, "
+                        + "version, created_by, created_at, updated_at) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                        + "ON CONFLICT (LOWER(TRIM(po_number))) DO NOTHING",
+                po.id(),
+                po.poNumber(),
+                po.source().name(),
+                po.rmPoRef(),
+                po.status().name(),
+                po.cancelReason(),
+                po.cancelledBy(),
+                po.cancelledAt() == null ? null : Timestamp.from(po.cancelledAt()),
+                po.version(),
+                po.createdBy(),
+                Timestamp.from(po.createdAt()),
+                Timestamp.from(po.updatedAt()));
+        return rows > 0;
+    }
+
+    @Override
+    public int backfillPurchaseOrderRmRef(UUID poId, String rmPoRef, Instant now) {
+        return jdbcTemplate.update(
+                "UPDATE purchase_orders SET rm_po_ref = ?, updated_at = ? WHERE id = ? AND rm_po_ref IS NULL",
+                rmPoRef,
+                Timestamp.from(now),
+                poId);
+    }
+
+    @Override
+    public Map<String, UUID> findSizeCardIdsByRmScRefs(Collection<String> rmScRefs) {
+        if (rmScRefs == null || rmScRefs.isEmpty()) {
+            return Map.of();
+        }
+        List<String> refs = new ArrayList<>(rmScRefs);
+        String placeholders = String.join(",", Collections.nCopies(refs.size(), "?"));
+        Map<String, UUID> result = new LinkedHashMap<>();
+        jdbcTemplate.query(
+                "SELECT rm_sc_ref, id FROM sc_headers WHERE rm_sc_ref IN (" + placeholders + ")",
+                rs -> {
+                    String ref = rs.getString("rm_sc_ref");
+                    if (ref != null) {
+                        result.put(ref, MasterDataQuerySupport.readUuid(rs, "id"));
+                    }
+                },
+                refs.toArray());
+        return result;
+    }
+
+    @Override
+    public Optional<UUID> findSizeCardIdByRmScRef(String rmScRef) {
+        if (rmScRef == null || rmScRef.isBlank()) {
+            return Optional.empty();
+        }
+        List<UUID> rows = jdbcTemplate.query(
+                "SELECT id FROM sc_headers WHERE rm_sc_ref = ?",
+                (rs, rowNum) -> MasterDataQuerySupport.readUuid(rs, "id"),
+                rmScRef);
+        return rows.stream().findFirst();
+    }
+
+    @Override
+    public void insertRmSizeCard(
+            SizeCardHeader sc, String rmContentHash, Integer rmRevisionNo, String rmStatus) {
+        jdbcTemplate.update(
+                "INSERT INTO sc_headers "
+                        + "(id, sc_number, po_id, source, status, rm_sc_ref, rm_content_hash, rm_revision_no, rm_status, "
+                        + "cancel_reason, cancelled_by, cancelled_at, version, created_by, created_at, updated_at) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                sc.id(),
+                sc.scNumber(),
+                sc.poId(),
+                sc.source().name(),
+                sc.status().name(),
+                sc.rmScRef(),
+                rmContentHash,
+                rmRevisionNo,
+                rmStatus,
+                sc.cancelReason(),
+                sc.cancelledBy(),
+                sc.cancelledAt() == null ? null : Timestamp.from(sc.cancelledAt()),
+                sc.version(),
+                sc.createdBy(),
+                Timestamp.from(sc.createdAt()),
+                Timestamp.from(sc.updatedAt()));
+    }
+
+    @Override
+    public List<ProductExtensionRow> lockProductsByNormalizedNamesForUpdate(Collection<String> normalizedNames) {
+        if (normalizedNames == null || normalizedNames.isEmpty()) {
+            return List.of();
+        }
+        List<String> names = new ArrayList<>(normalizedNames);
+        String placeholders = String.join(",", Collections.nCopies(names.size(), "?"));
+        return jdbcTemplate.query(
+                "SELECT id, name, active, is_extension, updated_at FROM products "
+                        + "WHERE LOWER(REGEXP_REPLACE(name, '\\s+', '', 'g')) IN (" + placeholders + ") "
+                        + "ORDER BY id ASC FOR UPDATE",
+                (rs, rowNum) -> new ProductExtensionRow(
+                        MasterDataQuerySupport.readUuid(rs, "id"),
+                        rs.getString("name"),
+                        rs.getBoolean("active"),
+                        rs.getBoolean("is_extension"),
+                        rs.getTimestamp("updated_at").toInstant()),
+                names.toArray());
+    }
+
+    @Override
+    public Optional<ProductExtensionRow> findProductWithExtensionByNormalizedName(String normalizedName) {
+        List<ProductExtensionRow> rows = jdbcTemplate.query(
+                "SELECT id, name, active, is_extension, updated_at FROM products "
+                        + "WHERE LOWER(REGEXP_REPLACE(name, '\\s+', '', 'g')) = ?",
+                (rs, rowNum) -> new ProductExtensionRow(
+                        MasterDataQuerySupport.readUuid(rs, "id"),
+                        rs.getString("name"),
+                        rs.getBoolean("active"),
+                        rs.getBoolean("is_extension"),
+                        rs.getTimestamp("updated_at").toInstant()),
+                normalizedName);
+        return rows.stream().findFirst();
+    }
+
+    @Override
+    public Set<UUID> findProductIdsWithDynamicValues(Collection<UUID> productIds) {
+        if (productIds == null || productIds.isEmpty()) {
+            return Set.of();
+        }
+        List<UUID> ids = new ArrayList<>(productIds);
+        String placeholders = String.join(",", Collections.nCopies(ids.size(), "?"));
+        Set<UUID> result = new LinkedHashSet<>();
+        jdbcTemplate.query(
+                "SELECT DISTINCT sp.product_id "
+                        + "FROM sc_product_dynamic_values dv "
+                        + "JOIN sc_products sp ON sp.id = dv.sc_product_id "
+                        + "WHERE sp.product_id IN (" + placeholders + ")",
+                rs -> {
+                    result.add(MasterDataQuerySupport.readUuid(rs, "product_id"));
+                },
+                ids.toArray());
+        return result;
+    }
+
+    @Override
+    public void insertProductWithExtension(UUID id, String name, boolean isExtension, Instant now) {
+        Timestamp ts = Timestamp.from(now);
+        jdbcTemplate.update(
+                "INSERT INTO products (id, name, active, is_extension, created_at, updated_at) "
+                        + "VALUES (?, ?, TRUE, ?, ?, ?)",
+                id,
+                name,
+                isExtension,
+                ts,
+                ts);
+    }
+
+    @Override
+    public void insertRmSizeCardProductsBatch(List<RmSizeCardProductInsert> items) {
+        if (items == null || items.isEmpty()) {
+            return;
+        }
+        jdbcTemplate.batchUpdate(
+                "INSERT INTO sc_products (id, sc_id, product_id, quantity, rm_item_id, set_half, version, created_at, updated_at) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                new BatchPreparedStatementSetter() {
+                    @Override
+                    public void setValues(PreparedStatement ps, int i) throws SQLException {
+                        RmSizeCardProductInsert entry = items.get(i);
+                        SizeCardProduct p = entry.product();
+                        ps.setObject(1, p.id());
+                        ps.setObject(2, p.scId());
+                        ps.setObject(3, p.productId());
+                        ps.setInt(4, p.quantity());
+                        ps.setString(5, entry.rmItemId());
+                        if (entry.setHalf() != null) {
+                            ps.setString(6, entry.setHalf().name());
+                        } else {
+                            ps.setNull(6, Types.VARCHAR);
+                        }
+                        ps.setLong(7, p.version());
+                        ps.setTimestamp(8, Timestamp.from(p.createdAt()));
+                        ps.setTimestamp(9, Timestamp.from(p.updatedAt()));
+                    }
+
+                    @Override
+                    public int getBatchSize() {
+                        return items.size();
+                    }
+                });
     }
 }

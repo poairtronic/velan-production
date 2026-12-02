@@ -1,6 +1,7 @@
 package com.velan.production.integration.internal.application;
 
 import com.velan.production.integration.api.IntegrationResult;
+import com.velan.production.integration.api.RmScPollCompletedEvent;
 import com.velan.production.integration.api.domain.RmConnectorMode;
 import com.velan.production.integration.internal.domain.RmEntityType;
 import com.velan.production.integration.internal.domain.RmMappedItem;
@@ -28,6 +29,8 @@ import net.javacrumbs.shedlock.core.SimpleLock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 
 /**
@@ -53,6 +56,7 @@ public class RmSyncService {
     private final RmSyncHistoryRepository historyRepository;
     private final LockProvider lockProvider;
     private final Clock clock;
+    private final ApplicationEventPublisher eventPublisher;
     private final ReentrantLock localLock = new ReentrantLock();
 
     public RmSyncService(
@@ -62,12 +66,25 @@ public class RmSyncService {
             RmSyncHistoryRepository historyRepository,
             ObjectProvider<LockProvider> lockProvider,
             ObjectProvider<Clock> clockProvider) {
+        this(liveFetchPort, inboxService, cursorRepository, historyRepository, lockProvider, clockProvider, null);
+    }
+
+    @Autowired
+    public RmSyncService(
+            RmLiveFetchPort liveFetchPort,
+            RmInboxService inboxService,
+            RmSyncCursorRepository cursorRepository,
+            RmSyncHistoryRepository historyRepository,
+            ObjectProvider<LockProvider> lockProvider,
+            ObjectProvider<Clock> clockProvider,
+            ObjectProvider<ApplicationEventPublisher> eventPublisherProvider) {
         this.liveFetchPort = Objects.requireNonNull(liveFetchPort, "liveFetchPort must not be null");
         this.inboxService = Objects.requireNonNull(inboxService, "inboxService must not be null");
         this.cursorRepository = Objects.requireNonNull(cursorRepository, "cursorRepository must not be null");
         this.historyRepository = Objects.requireNonNull(historyRepository, "historyRepository must not be null");
         this.lockProvider = lockProvider.getIfAvailable(() -> cfg -> Optional.of(() -> {}));
         this.clock = clockProvider.getIfAvailable(Clock::systemUTC);
+        this.eventPublisher = eventPublisherProvider != null ? eventPublisherProvider.getIfAvailable() : null;
     }
 
     public RmSyncExecutionResult runSync(RmSyncTriggerType triggerType, UUID triggeredByUserId) {
@@ -97,6 +114,7 @@ public class RmSyncService {
         }
 
         Optional<SimpleLock> distributedLock = Optional.empty();
+        boolean scSucceeded = false;
         try {
             distributedLock = lockProvider.lock(
                     new LockConfiguration(clock.instant(), LOCK_NAME, LOCK_AT_MOST_FOR, Duration.ZERO));
@@ -111,10 +129,14 @@ public class RmSyncService {
             for (RmEntityType entityType : targets) {
                 statuses.put(entityType, syncEntity(entityType, triggerType, triggeredByUserId));
             }
+            scSucceeded = statuses.get(RmEntityType.SC) == RmSyncStatus.SUCCESS;
             return new RmSyncExecutionResult(RmSyncOutcome.COMPLETED, Map.copyOf(statuses), "RM sync completed");
         } finally {
             distributedLock.ifPresent(lock -> lock.unlock());
             localLock.unlock();
+            if (scSucceeded && eventPublisher != null) {
+                eventPublisher.publishEvent(new RmScPollCompletedEvent(clock.instant(), true));
+            }
         }
     }
 
@@ -181,7 +203,8 @@ public class RmSyncService {
 
             Instant finishedAt = clock.instant();
             long durationMs = Math.max(0L, Duration.between(startedAt, finishedAt).toMillis());
-            cursorRepository.upsertSuccess(entityType, startedAt, finishedAt);
+            boolean fullSnapshot = entityType == RmEntityType.SC;
+            cursorRepository.upsertSuccess(entityType, startedAt, finishedAt, fullSnapshot);
             historyRepository.updateFinished(
                     run.completeSuccess(finishedAt, readCount, writtenCount, startedAt, durationMs));
             return RmSyncStatus.SUCCESS;

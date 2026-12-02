@@ -64,6 +64,26 @@ public record SizeCardHeader(
                 now);
     }
 
+    public static SizeCardHeader createFromRm(
+            UUID id, String scNumber, UUID poId, String rmScRef, UUID createdBy, Instant now) {
+        String trimmed = scNumber == null ? "" : scNumber.trim();
+        String trimmedRef = (rmScRef == null || rmScRef.isBlank()) ? null : rmScRef.trim();
+        return new SizeCardHeader(
+                id,
+                trimmed,
+                poId,
+                IntakeSource.RM,
+                ScStatus.DRAFT_INTAKE,
+                trimmedRef,
+                null,
+                null,
+                null,
+                0L,
+                createdBy,
+                now,
+                now);
+    }
+
     public SizeCardHeader startProduction(Instant now) {
         if (status != ScStatus.DRAFT_INTAKE) {
             throw MasterDataErrors.businessRule("Only DRAFT_INTAKE Size Cards can start production");

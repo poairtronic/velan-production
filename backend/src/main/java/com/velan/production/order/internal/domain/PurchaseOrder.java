@@ -66,6 +66,25 @@ public record PurchaseOrder(
                 now);
     }
 
+    public static PurchaseOrder createFromRm(
+            UUID id, String poNumber, String rmPoRef, UUID createdBy, Instant now) {
+        String trimmed = poNumber == null ? "" : poNumber.trim();
+        String trimmedRef = (rmPoRef == null || rmPoRef.isBlank()) ? null : rmPoRef.trim();
+        return new PurchaseOrder(
+                id,
+                trimmed,
+                IntakeSource.RM,
+                trimmedRef,
+                PurchaseOrderStatus.ACTIVE,
+                null,
+                null,
+                null,
+                0L,
+                createdBy,
+                now,
+                now);
+    }
+
     public PurchaseOrder cancel(String reason, UUID actorId, Instant now) {
         if (status == PurchaseOrderStatus.CANCELLED) {
             throw MasterDataErrors.businessRule("Purchase order is already cancelled");

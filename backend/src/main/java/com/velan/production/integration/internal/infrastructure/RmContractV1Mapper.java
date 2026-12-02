@@ -110,6 +110,37 @@ final class RmContractV1Mapper {
                 issues);
     }
 
+    record ContractSingleOutcome(
+            RmScContractPayload payload,
+            List<RmMappingIssue> issues) {
+    }
+
+    static ContractSingleOutcome parseSingleScOrEnvelope(JsonNode root) {
+        if (root == null || root.isNull() || root.isMissingNode() || !root.isObject()) {
+            return new ContractSingleOutcome(
+                    null,
+                    List.of(new RmMappingIssue(
+                            RmMappingIssueCode.INVALID_CONTRACT_PAYLOAD,
+                            null,
+                            null,
+                            null,
+                            null,
+                            "Expected JSON object for Contract V1 SC payload",
+                            truncateRaw(root))));
+        }
+        if (root.has("items") || root.has("contractVersion")) {
+            RmContractParseResult envelopeResult = parse(root);
+            RmScContractPayload first = envelopeResult.envelope().items().isEmpty()
+                    ? null
+                    : envelopeResult.envelope().items().getFirst();
+            return new ContractSingleOutcome(first, envelopeResult.issues());
+        }
+        List<RmScContractPayload> items = new ArrayList<>(1);
+        List<RmMappingIssue> issues = new ArrayList<>();
+        parseScNode(root, items, issues);
+        return new ContractSingleOutcome(items.isEmpty() ? null : items.getFirst(), issues);
+    }
+
     private static void parseScNode(
             JsonNode scNode,
             List<RmScContractPayload> itemsOut,

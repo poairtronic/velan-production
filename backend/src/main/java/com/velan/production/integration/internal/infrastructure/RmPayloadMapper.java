@@ -4,6 +4,9 @@ import tools.jackson.databind.JsonNode;
 import com.velan.production.integration.api.EcrReplacementIssueNotice;
 import com.velan.production.integration.api.MaterialIssueNotice;
 import com.velan.production.integration.api.RmMappingIssue;
+import com.velan.production.integration.api.RmScContractDtos.RmScContractCustomer;
+import com.velan.production.integration.api.RmScContractDtos.RmScContractItem;
+import com.velan.production.integration.api.RmScContractDtos.RmScContractPayload;
 import com.velan.production.integration.api.SizeCardIntakeNotice;
 import com.velan.production.integration.api.VendorReturnNotice;
 import com.velan.production.integration.api.domain.EcrReplacementIssueStatus;
@@ -44,7 +47,34 @@ final class RmPayloadMapper {
         }
     }
 
+    record ContractMappingOutcome(
+            RmScContractPayload payload,
+            List<RmMappingIssue> issues) {
+
+        ContractMappingOutcome {
+            issues = issues == null ? List.of() : List.copyOf(issues);
+        }
+    }
+
     private RmPayloadMapper() {
+    }
+
+    static ContractMappingOutcome mapLegacyScNodeToContract(JsonNode scNode) {
+        if (scNode == null || scNode.isNull() || scNode.isMissingNode() || !scNode.isObject()) {
+            return new ContractMappingOutcome(
+                    null,
+                    List.of(new RmMappingIssue(
+                            RmMappingIssueCode.INVALID_CONTRACT_PAYLOAD,
+                            null,
+                            null,
+                            null,
+                            null,
+                            "Expected JSON object for legacy SC payload",
+                            truncateRaw(scNode))));
+        }
+        List<RmMappingIssue> issues = new ArrayList<>();
+        RmScContractPayload payload = parseLegacyScToContract(scNode, false, issues);
+        return new ContractMappingOutcome(payload, issues);
     }
 
     static MappingOutcome<SizeCardIntakeNotice> mapSizeCards(JsonNode root) {
@@ -68,78 +98,124 @@ final class RmPayloadMapper {
         List<RmMappingIssue> issues = new ArrayList<>();
 
         for (JsonNode scNode : root) {
-            String rawStatus = textOrNull(scNode, "status");
-            String rmScId = textOrNull(scNode, "id");
-            String scNumber = textOrNull(scNode, "scNumber");
-            JsonNode poNode = scNode.path("purchaseOrder");
-            String poNumber = textOrNull(poNode, "poNumber");
-            String rawRef = truncateRaw(scNode);
-
-            RmScStatus parsedStatus = RmScStatus.parseOrNull(rawStatus);
-            if (parsedStatus == null) {
-                issues.add(new RmMappingIssue(
-                        RmMappingIssueCode.UNKNOWN_STATUS,
-                        rmScId,
-                        null,
-                        scNumber,
-                        poNumber,
-                        "Unknown or missing RM SC status: " + rawStatus,
-                        rawRef));
+            RmScContractPayload contract = parseLegacyScToContract(scNode, true, issues);
+            if (contract == null) {
                 continue;
             }
-            if (parsedStatus == RmScStatus.DRAFT || parsedStatus == RmScStatus.REJECTED) {
-                continue;
-            }
+            List<SizeCardIntakeNotice.SizeCardIntakeItem> items = contract.rmItems().stream()
+                    .map(item -> new SizeCardIntakeNotice.SizeCardIntakeItem(
+                            item.rmItemId(),
+                            item.partNumber(),
+                            item.partName(),
+                            item.partName(),
+                            item.material(),
+                            item.grade(),
+                            item.size(),
+                            item.quantity().intValueExact()))
+                    .toList();
+            SizeCardIntakeNotice notice = new SizeCardIntakeNotice(
+                    contract.rmScId(),
+                    contract.poNumber(),
+                    contract.scNumber(),
+                    contract.customer() != null ? contract.customer().code() : null,
+                    contract.customer() != null ? contract.customer().name() : null,
+                    contract.drawingNumber(),
+                    contract.revisionNumber(),
+                    contract.submittedAt(),
+                    items);
+            results.add(new RmMappedItem<>(notice, scNode));
+        }
 
-            List<RmMappingIssue> scIssues = new ArrayList<>();
-            if (rmScId == null) {
-                scIssues.add(new RmMappingIssue(
-                        RmMappingIssueCode.MISSING_RM_SC_ID,
-                        null,
-                        null,
-                        scNumber,
-                        poNumber,
-                        "Missing mandatory RM SC id",
-                        rawRef));
-            }
-            if (scNumber == null) {
-                scIssues.add(new RmMappingIssue(
-                        RmMappingIssueCode.BLANK_SC_NUMBER,
-                        rmScId,
-                        null,
-                        null,
-                        poNumber,
-                        "Missing or blank scNumber",
-                        rawRef));
-            }
-            if (poNumber == null) {
-                scIssues.add(new RmMappingIssue(
-                        RmMappingIssueCode.BLANK_PO_NUMBER,
-                        rmScId,
-                        null,
-                        scNumber,
-                        null,
-                        "Missing or blank purchaseOrder.poNumber",
-                        rawRef));
-            }
+        return new MappingOutcome<>(results, issues);
+    }
 
-            JsonNode customerNode = poNode.path("customer");
-            String customerCode = textOrNull(customerNode, "code");
-            String customerName = textOrNull(customerNode, "name");
-            String drawingNumber = textOrNull(scNode, "drawingNumber");
-            JsonNode rmRequestNode = scNode.path("rmRequest");
-            Integer revisionNumber = rmRequestNode.hasNonNull("revisionNumber")
-                    ? rmRequestNode.get("revisionNumber").asInt()
-                    : null;
-            Instant submittedAt = instantOrNull(rmRequestNode, "submittedAt");
+    private static RmScContractPayload parseLegacyScToContract(
+            JsonNode scNode,
+            boolean skipDraftAndRejected,
+            List<RmMappingIssue> issuesOut) {
+        String rawStatus = textOrNull(scNode, "status");
+        String rmScId = textOrNull(scNode, "id");
+        String scNumber = textOrNull(scNode, "scNumber");
+        JsonNode poNode = scNode.path("purchaseOrder");
+        String poNumber = textOrNull(poNode, "poNumber");
+        String rawRef = truncateRaw(scNode);
 
-            JsonNode itemsArray = scNode.path("rmItems");
-            if (!itemsArray.isArray() || itemsArray.isEmpty()) {
-                itemsArray = rmRequestNode.path("items");
-            }
+        RmScStatus parsedStatus = RmScStatus.parseOrNull(rawStatus);
+        if (parsedStatus == null) {
+            issuesOut.add(new RmMappingIssue(
+                    RmMappingIssueCode.UNKNOWN_STATUS,
+                    rmScId,
+                    null,
+                    scNumber,
+                    poNumber,
+                    "Unknown or missing RM SC status: " + rawStatus,
+                    rawRef));
+            return null;
+        }
+        if (skipDraftAndRejected && (parsedStatus == RmScStatus.DRAFT || parsedStatus == RmScStatus.REJECTED)) {
+            return null;
+        }
 
-            List<SizeCardIntakeNotice.SizeCardIntakeItem> items = new ArrayList<>();
-            if (!itemsArray.isArray() || itemsArray.isEmpty()) {
+        List<RmMappingIssue> scIssues = new ArrayList<>();
+        if (rmScId == null) {
+            scIssues.add(new RmMappingIssue(
+                    RmMappingIssueCode.MISSING_RM_SC_ID,
+                    null,
+                    null,
+                    scNumber,
+                    poNumber,
+                    "Missing mandatory RM SC id",
+                    rawRef));
+        }
+        if (scNumber == null) {
+            scIssues.add(new RmMappingIssue(
+                    RmMappingIssueCode.BLANK_SC_NUMBER,
+                    rmScId,
+                    null,
+                    null,
+                    poNumber,
+                    "Missing or blank scNumber",
+                    rawRef));
+        }
+        if (poNumber == null) {
+            scIssues.add(new RmMappingIssue(
+                    RmMappingIssueCode.BLANK_PO_NUMBER,
+                    rmScId,
+                    null,
+                    scNumber,
+                    null,
+                    "Missing or blank purchaseOrder.poNumber",
+                    rawRef));
+        }
+
+        JsonNode customerNode = poNode.path("customer");
+        RmScContractCustomer customer = null;
+        if (customerNode != null && customerNode.isObject()) {
+            customer = new RmScContractCustomer(
+                    textOrNull(customerNode, "id"),
+                    textOrNull(customerNode, "code"),
+                    textOrNull(customerNode, "name"));
+        }
+        String drawingNumber = textOrNull(scNode, "drawingNumber");
+        JsonNode rmRequestNode = scNode.path("rmRequest");
+        Integer revisionNumber = null;
+        if (rmRequestNode.hasNonNull("revisionNumber")) {
+            revisionNumber = rmRequestNode.get("revisionNumber").asInt();
+        } else if (scNode.hasNonNull("revisionNumber")) {
+            revisionNumber = scNode.get("revisionNumber").asInt();
+        }
+        Instant submittedAt = firstInstant(
+                instantOrNull(rmRequestNode, "submittedAt"),
+                instantOrNull(scNode, "submittedAt"));
+
+        JsonNode itemsArray = scNode.path("rmItems");
+        if (!itemsArray.isArray() || itemsArray.isEmpty()) {
+            itemsArray = rmRequestNode.path("items");
+        }
+
+        List<RmScContractItem> items = new ArrayList<>();
+        if (!itemsArray.isArray() || itemsArray.isEmpty()) {
+            if (parsedStatus != RmScStatus.DRAFT && parsedStatus != RmScStatus.REJECTED) {
                 scIssues.add(new RmMappingIssue(
                         RmMappingIssueCode.EMPTY_ITEMS,
                         rmScId,
@@ -148,90 +224,101 @@ final class RmPayloadMapper {
                         poNumber,
                         "RM Size Card has no items",
                         rawRef));
-            } else {
-                Set<String> seenNormalizedNames = new LinkedHashSet<>();
-                for (JsonNode itemNode : itemsArray) {
-                    String rmItemId = textOrNull(itemNode, "id");
-                    String partName = textOrNull(itemNode, "partName");
-                    String material = textOrNull(itemNode, "material");
-                    String itemRawRef = truncateRaw(itemNode);
-                    boolean itemValid = true;
+            }
+        } else {
+            Set<String> seenNormalizedNames = new LinkedHashSet<>();
+            for (JsonNode itemNode : itemsArray) {
+                String rmItemId = textOrNull(itemNode, "id");
+                String partName = textOrNull(itemNode, "partName");
+                String material = textOrNull(itemNode, "material");
+                String itemRawRef = truncateRaw(itemNode);
+                boolean itemValid = true;
 
-                    if (rmItemId == null) {
+                if (rmItemId == null) {
+                    scIssues.add(new RmMappingIssue(
+                            RmMappingIssueCode.MISSING_RM_ITEM_ID,
+                            rmScId,
+                            null,
+                            scNumber,
+                            poNumber,
+                            "Missing rmItems[].id",
+                            itemRawRef));
+                    itemValid = false;
+                }
+                if (partName == null) {
+                    scIssues.add(new RmMappingIssue(
+                            RmMappingIssueCode.BLANK_PART_NAME,
+                            rmScId,
+                            rmItemId,
+                            scNumber,
+                            poNumber,
+                            "partName is null/blank (fallback to material/productName prohibited)",
+                            itemRawRef));
+                    itemValid = false;
+                } else {
+                    String normName = normalizeProductName(partName);
+                    if (!seenNormalizedNames.add(normName)) {
                         scIssues.add(new RmMappingIssue(
-                                RmMappingIssueCode.MISSING_RM_ITEM_ID,
-                                rmScId,
-                                null,
-                                scNumber,
-                                poNumber,
-                                "Missing rmItems[].id",
-                                itemRawRef));
-                        itemValid = false;
-                    }
-                    if (partName == null) {
-                        scIssues.add(new RmMappingIssue(
-                                RmMappingIssueCode.BLANK_PART_NAME,
+                                RmMappingIssueCode.DUPLICATE_PART_NAME_IN_SC,
                                 rmScId,
                                 rmItemId,
                                 scNumber,
                                 poNumber,
-                                "partName is null/blank (fallback to material/productName prohibited)",
+                                "Duplicate normalized partName in SC: " + partName,
                                 itemRawRef));
                         itemValid = false;
-                    } else {
-                        String normName = normalizeProductName(partName);
-                        if (!seenNormalizedNames.add(normName)) {
-                            scIssues.add(new RmMappingIssue(
-                                    RmMappingIssueCode.DUPLICATE_PART_NAME_IN_SC,
-                                    rmScId,
-                                    rmItemId,
-                                    scNumber,
-                                    poNumber,
-                                    "Duplicate normalized partName in SC: " + partName,
-                                    itemRawRef));
-                            itemValid = false;
-                        }
-                    }
-
-                    Integer exactQty = parseExactIntegerQuantity(
-                            itemNode, "quantity", rmScId, rmItemId, scNumber, poNumber, itemRawRef, scIssues);
-                    if (exactQty == null) {
-                        itemValid = false;
-                    }
-
-                    if (itemValid && scIssues.isEmpty()) {
-                        items.add(new SizeCardIntakeNotice.SizeCardIntakeItem(
-                                rmItemId,
-                                textOrNull(itemNode, "partNumber"),
-                                partName,
-                                partName,
-                                material,
-                                textOrNull(itemNode, "grade"),
-                                textOrNull(itemNode, "size"),
-                                exactQty));
                     }
                 }
-            }
 
-            if (!scIssues.isEmpty()) {
-                issues.addAll(scIssues);
-                continue;
-            }
+                Integer exactQty = parseExactIntegerQuantity(
+                        itemNode, "quantity", rmScId, rmItemId, scNumber, poNumber, itemRawRef, scIssues);
+                if (exactQty == null) {
+                    itemValid = false;
+                }
 
-            SizeCardIntakeNotice notice = new SizeCardIntakeNotice(
-                    rmScId,
-                    poNumber,
-                    scNumber,
-                    customerCode,
-                    customerName,
-                    drawingNumber,
-                    revisionNumber,
-                    submittedAt,
-                    items);
-            results.add(new RmMappedItem<>(notice, scNode));
+                if (itemValid && scIssues.isEmpty()) {
+                    Boolean isSet = itemNode.hasNonNull("isSet") ? itemNode.get("isSet").asBoolean() : null;
+                    boolean isExtension = itemNode.path("isExtension").asBoolean(false);
+                    BigDecimal qtyPerUnit = optionalDecimalOrNull(itemNode, "qtyPerUnit");
+                    items.add(new RmScContractItem(
+                            rmItemId,
+                            textOrNull(itemNode, "partNumber"),
+                            partName,
+                            material,
+                            textOrNull(itemNode, "grade"),
+                            textOrNull(itemNode, "size"),
+                            textOrNull(itemNode, "weightUnit"),
+                            BigDecimal.valueOf(exactQty),
+                            qtyPerUnit,
+                            isSet,
+                            isExtension,
+                            null));
+                }
+            }
         }
 
-        return new MappingOutcome<>(results, issues);
+        if (!scIssues.isEmpty()) {
+            issuesOut.addAll(scIssues);
+            return null;
+        }
+
+        Long version = scNode.hasNonNull("version") ? scNode.get("version").asLong() : null;
+        return new RmScContractPayload(
+                rmScId,
+                scNumber,
+                poNumber,
+                textOrNull(poNode, "id"),
+                parsedStatus.name(),
+                version,
+                instantOrNull(scNode, "createdAt"),
+                instantOrNull(scNode, "updatedAt"),
+                textOrNull(scNode, "productName"),
+                drawingNumber,
+                optionalDecimalOrNull(scNode, "targetQuantity"),
+                revisionNumber,
+                submittedAt,
+                customer,
+                items);
     }
 
     static List<RmMappedItem<MaterialIssueNotice>> mapMaterialIssues(JsonNode root) {
@@ -566,6 +653,29 @@ final class RmPayloadMapper {
         try {
             return Instant.parse(text);
         } catch (Exception ex) {
+            return null;
+        }
+    }
+
+    private static Instant firstInstant(Instant primary, Instant fallback) {
+        return primary != null ? primary : fallback;
+    }
+
+    private static BigDecimal optionalDecimalOrNull(JsonNode node, String field) {
+        if (node == null || node.isMissingNode() || node.isNull()) {
+            return null;
+        }
+        JsonNode val = node.get(field);
+        if (val == null || val.isNull()) {
+            return null;
+        }
+        try {
+            if (val.isNumber()) {
+                return val.decimalValue();
+            }
+            String text = val.asString("").trim();
+            return text.isEmpty() ? null : new BigDecimal(text);
+        } catch (NumberFormatException ex) {
             return null;
         }
     }
