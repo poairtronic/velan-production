@@ -4,6 +4,8 @@ import com.velan.production.integration.api.RmMappingIssue;
 import com.velan.production.integration.api.RmScInboxPort.RmScSyncCursorState;
 import com.velan.production.integration.api.domain.RmMappingIssueCode;
 import com.velan.production.integration.api.domain.RmScStatus;
+import com.velan.production.order.internal.domain.CycleMode;
+import com.velan.production.order.internal.domain.PostBaselineAction;
 import com.velan.production.order.internal.domain.RmAttentionReasonCode;
 import java.util.Objects;
 import java.util.UUID;
@@ -12,25 +14,6 @@ import java.util.UUID;
  * Pure, stateless intake planning/decision rules for Phase 18.3 (zero DB access).
  */
 public final class RmScIntakePlanner {
-
-    public enum CycleMode {
-        BASELINE,
-        AWAIT_FULL_POLL,
-        POST_BASELINE
-    }
-
-    public enum PostBaselineAction {
-        /** Already imported in Production (registry.importedScId != null or sc_headers.rm_sc_ref present): Q7 registry-only update in 18.3. */
-        ALREADY_IMPORTED_REGISTRY_ONLY,
-        /** Registered during baseline (is_baseline = true) and not yet imported: never auto-created (Q8). */
-        BASELINE_REGISTRY_ONLY,
-        /** First seen post-baseline as SUBMITTED or STORES_PENDING: validate and auto-create PO + SC + products. */
-        AUTO_CREATE,
-        /** First seen post-baseline as PARTIALLY_ISSUED..CLOSED/ACTIVE: register as AVAILABLE_FOR_IMPORT with no attention card. */
-        REGISTER_AVAILABLE_FOR_IMPORT,
-        /** DRAFT or REJECTED when not imported: never auto-create, no attention card. */
-        REGISTER_IGNORED_STATUS
-    }
 
     private RmScIntakePlanner() {
     }

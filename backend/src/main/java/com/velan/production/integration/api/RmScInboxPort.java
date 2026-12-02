@@ -1,6 +1,7 @@
 package com.velan.production.integration.api;
 
 import com.velan.production.integration.api.RmScContractDtos.RmScContractPayload;
+import com.velan.production.integration.api.domain.RequeueOutcome;
 import com.velan.production.integration.api.domain.RmContractVersion;
 import java.time.Duration;
 import java.time.Instant;
@@ -60,13 +61,6 @@ public interface RmScInboxPort {
         }
     }
 
-    enum RequeueOutcome {
-        REQUEUED,
-        NOT_FOUND,
-        ALREADY_PENDING,
-        PAYLOAD_UNUSABLE
-    }
-
     record RequeueResult(
             RequeueOutcome outcome,
             UUID eventId,
@@ -87,6 +81,10 @@ public interface RmScInboxPort {
     RmScMappingResult mapPendingSizeCardEvent(RmPendingScEvent event, RmContractVersion contractVersion);
 
     int markEventsConsumedBatch(List<UUID> eventIds, Instant consumedAt);
+
+    int markPendingSizeCardEventsConsumed(String rmScId, Instant consumedAt);
+
+    Optional<RmPendingScEvent> findLatestSizeCardEvent(String rmScId);
 
     void recordRetryOrFail(
             UUID eventId,

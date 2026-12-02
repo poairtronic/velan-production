@@ -3,6 +3,7 @@ package com.velan.production.order.internal.application;
 import com.velan.production.integration.api.RmScInboxPort;
 import com.velan.production.integration.api.RmScPollCompletedEvent;
 import com.velan.production.order.internal.application.RmScIntakeService.IntakeBatchReport;
+import com.velan.production.order.internal.domain.WorkerRunOutcome;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Objects;
@@ -27,12 +28,6 @@ public class RmScIntakeWorker {
 
     static final String LOCK_NAME = "rmScIntake";
     private static final Duration LOCK_AT_MOST_FOR = Duration.ofMinutes(5);
-
-    public enum WorkerRunOutcome {
-        COMPLETED,
-        SKIPPED_DISABLED,
-        SKIPPED_ALREADY_RUNNING
-    }
 
     public record WorkerRunResult(WorkerRunOutcome outcome, IntakeBatchReport report) {
     }

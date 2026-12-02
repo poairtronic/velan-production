@@ -1,9 +1,9 @@
 package com.velan.production.order.internal.application;
 
 import com.velan.production.integration.api.RmScInboxPort;
-import com.velan.production.integration.api.RmScInboxPort.RequeueOutcome;
 import com.velan.production.integration.api.RmScInboxPort.RequeueResult;
 import com.velan.production.integration.api.RmScPollCompletedEvent;
+import com.velan.production.integration.api.domain.RequeueOutcome;
 import com.velan.production.order.api.RmAttentionDetailResponse;
 import com.velan.production.order.api.RmAttentionQueueSummaryResponse;
 import com.velan.production.order.api.RmAttentionSummaryResponse;

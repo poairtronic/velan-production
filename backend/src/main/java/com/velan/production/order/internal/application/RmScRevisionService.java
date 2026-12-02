@@ -31,6 +31,7 @@ import com.velan.production.order.internal.application.RmRevisionPlanner.Product
 import com.velan.production.order.internal.application.RmRevisionPlanner.StoredProductGroup;
 import com.velan.production.order.internal.application.RmRevisionPlanner.StoredScProductRow;
 import com.velan.production.order.internal.domain.ProductNameNormalizer;
+import com.velan.production.order.internal.domain.RevisionOutcome;
 import com.velan.production.order.internal.domain.RmAttentionFingerprint;
 import com.velan.production.order.internal.domain.RmAttentionReasonCode;
 import com.velan.production.order.internal.domain.RmAttentionSeverity;
@@ -67,14 +68,6 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @Service
 public class RmScRevisionService {
-
-    public enum RevisionOutcome {
-        APPLIED,
-        PARTIAL_APPLIED,
-        PROPOSED,
-        HEADER_ONLY,
-        NO_OP
-    }
 
     private final RmScInboxPort inboxPort;
     private final RmIntakeRepository intakeRepository;

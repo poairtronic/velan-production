@@ -43,6 +43,14 @@ class JdbcRmIntakeRepository implements RmIntakeRepository {
             "scNumber", "a.sc_number",
             "resolvedAt", "a.resolved_at");
 
+    private static final Map<String, String> AVAILABLE_SORT_COLUMNS = Map.of(
+            "rmUpdatedAt", "r.rm_updated_at",
+            "firstSeenAt", "r.first_seen_at",
+            "lastSeenAt", "r.last_seen_at",
+            "scNumber", "r.sc_number",
+            "poNumber", "r.po_number",
+            "rmStatus", "r.rm_status");
+
     private final JdbcTemplate jdbcTemplate;
 
     JdbcRmIntakeRepository(ObjectProvider<JdbcTemplate> jdbcTemplateProvider) {
@@ -466,6 +474,145 @@ class JdbcRmIntakeRepository implements RmIntakeRepository {
             throw new IllegalStateException("JdbcTemplate is not available");
         }
         return jdbcTemplate;
+    }
+
+    @Override
+    public Optional<RmScRegistryEntry> lockRegistryByRmScIdForUpdate(String rmScId) {
+        if (rmScId == null || rmScId.isBlank()) {
+            return Optional.empty();
+        }
+        List<RmScRegistryEntry> rows = requireJdbc().query(
+                "SELECT rm_sc_id, sc_number, po_number, rm_status, rm_version, rm_updated_at, "
+                        + "is_baseline, imported_sc_id, last_payload_hash "
+                        + "FROM rm_sc_registry "
+                        + "WHERE rm_sc_id = ? FOR UPDATE",
+                (rs, rowNum) -> {
+                    Timestamp rmUpdated = rs.getTimestamp("rm_updated_at");
+                    long rawVer = rs.getLong("rm_version");
+                    Long rmVersion = rs.wasNull() ? null : rawVer;
+                    return new RmScRegistryEntry(
+                            rs.getString("rm_sc_id"),
+                            rs.getString("sc_number"),
+                            rs.getString("po_number"),
+                            rs.getString("rm_status"),
+                            rmVersion,
+                            rmUpdated != null ? rmUpdated.toInstant() : null,
+                            rs.getBoolean("is_baseline"),
+                            MasterDataQuerySupport.readUuid(rs, "imported_sc_id"),
+                            rs.getString("last_payload_hash"));
+                },
+                rmScId);
+        return rows.stream().findFirst();
+    }
+
+    @Override
+    public PageQuery.PageResult<AvailableScRow> listAvailableForImport(
+            PageQuery pageQuery, AvailableFilter filter) {
+        StringBuilder where = new StringBuilder(
+                " WHERE r.imported_sc_id IS NULL "
+                        + "AND UPPER(TRIM(r.rm_status)) NOT IN ('DRAFT', 'REJECTED')");
+        List<Object> params = new ArrayList<>();
+        if (filter != null) {
+            if (filter.q() != null && !filter.q().isBlank()) {
+                String pattern = "%" + escapeLike(filter.q().trim()) + "%";
+                where.append(" AND (r.sc_number ILIKE ? ESCAPE '\\' "
+                        + "OR r.po_number ILIKE ? ESCAPE '\\' "
+                        + "OR r.rm_sc_id ILIKE ? ESCAPE '\\')");
+                params.add(pattern);
+                params.add(pattern);
+                params.add(pattern);
+            }
+            if (filter.rmStatus() != null && !filter.rmStatus().isBlank()) {
+                where.append(" AND UPPER(TRIM(r.rm_status)) = UPPER(TRIM(?))");
+                params.add(filter.rmStatus().trim());
+            }
+            if (filter.isBaseline() != null) {
+                where.append(" AND r.is_baseline = ?");
+                params.add(filter.isBaseline());
+            }
+        }
+
+        Long totalObj = requireJdbc().queryForObject(
+                "SELECT COUNT(*) FROM rm_sc_registry r" + where,
+                Long.class,
+                params.toArray());
+        long total = totalObj == null ? 0L : totalObj;
+
+        String orderBy = resolveAvailableOrderBy(pageQuery.sort());
+        List<Object> pageParams = new ArrayList<>(params);
+        pageParams.add(pageQuery.size());
+        pageParams.add((long) pageQuery.page() * pageQuery.size());
+
+        List<AvailableScRow> items = requireJdbc().query(
+                "SELECT r.rm_sc_id, r.sc_number, r.po_number, r.rm_status, r.rm_version, "
+                        + "       r.rm_updated_at, r.first_seen_at, r.last_seen_at, r.is_baseline, "
+                        + "       COALESCE(att.open_cnt, 0) AS open_attention_count "
+                        + "FROM rm_sc_registry r "
+                        + "LEFT JOIN ("
+                        + "  SELECT rm_sc_id, COUNT(*) AS open_cnt "
+                        + "  FROM rm_intake_attention "
+                        + "  WHERE status = 'OPEN' AND rm_sc_id IS NOT NULL "
+                        + "  GROUP BY rm_sc_id"
+                        + ") att ON att.rm_sc_id = r.rm_sc_id"
+                        + where
+                        + " ORDER BY " + orderBy
+                        + " LIMIT ? OFFSET ?",
+                (rs, rowNum) -> {
+                    Timestamp rmUpdated = rs.getTimestamp("rm_updated_at");
+                    long rawVer = rs.getLong("rm_version");
+                    Long rmVersion = rs.wasNull() ? null : rawVer;
+                    return new AvailableScRow(
+                            rs.getString("rm_sc_id"),
+                            rs.getString("sc_number"),
+                            rs.getString("po_number"),
+                            rs.getString("rm_status"),
+                            rmVersion,
+                            rmUpdated != null ? rmUpdated.toInstant() : null,
+                            rs.getTimestamp("first_seen_at").toInstant(),
+                            rs.getTimestamp("last_seen_at").toInstant(),
+                            rs.getBoolean("is_baseline"),
+                            rs.getLong("open_attention_count"));
+                },
+                pageParams.toArray());
+
+        int totalPages = total == 0 ? 0 : (int) Math.ceil((double) total / pageQuery.size());
+        return new PageQuery.PageResult<>(items, pageQuery.page(), pageQuery.size(), total, totalPages);
+    }
+
+    @Override
+    public IntakeStatusCounts getIntakeStatusCounts() {
+        return requireJdbc().queryForObject(
+                "SELECT "
+                        + "  (SELECT COUNT(*) FROM rm_sc_registry "
+                        + "   WHERE imported_sc_id IS NULL AND UPPER(TRIM(rm_status)) NOT IN ('DRAFT', 'REJECTED')) "
+                        + "    AS available_count, "
+                        + "  (SELECT COUNT(*) FROM rm_sc_registry "
+                        + "   WHERE imported_sc_id IS NULL AND is_baseline = TRUE "
+                        + "     AND UPPER(TRIM(rm_status)) NOT IN ('DRAFT', 'REJECTED')) "
+                        + "    AS baseline_available_count, "
+                        + "  (SELECT COUNT(*) FROM rm_sc_registry WHERE imported_sc_id IS NOT NULL) "
+                        + "    AS imported_count, "
+                        + "  (SELECT COUNT(*) FROM rm_intake_attention WHERE status = 'OPEN') "
+                        + "    AS open_attention_count",
+                (rs, rowNum) -> new IntakeStatusCounts(
+                        rs.getLong("available_count"),
+                        rs.getLong("baseline_available_count"),
+                        rs.getLong("imported_count"),
+                        rs.getLong("open_attention_count")));
+    }
+
+    private static String resolveAvailableOrderBy(String sort) {
+        if (sort == null || sort.isBlank()) {
+            return "r.rm_updated_at DESC NULLS LAST, r.first_seen_at DESC, r.rm_sc_id ASC";
+        }
+        String[] parts = sort.split(",");
+        String field = parts[0].trim();
+        String column = AVAILABLE_SORT_COLUMNS.getOrDefault(field, "r.rm_updated_at");
+        String direction = parts.length > 1 && "asc".equalsIgnoreCase(parts[1].trim()) ? "ASC" : "DESC";
+        if ("r.rm_updated_at".equals(column) && "DESC".equals(direction)) {
+            return "r.rm_updated_at DESC NULLS LAST, r.first_seen_at DESC, r.rm_sc_id ASC";
+        }
+        return column + " " + direction + ", r.rm_sc_id ASC";
     }
 
     private static String truncate64(String s) {

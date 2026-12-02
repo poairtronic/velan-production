@@ -2,6 +2,7 @@ package com.velan.production.integration.internal.infrastructure;
 
 import com.velan.production.integration.api.RmMappingIssue;
 import com.velan.production.integration.api.RmScInboxPort;
+import com.velan.production.integration.api.domain.RequeueOutcome;
 import com.velan.production.integration.api.domain.RmContractVersion;
 import com.velan.production.integration.api.domain.RmMappingIssueCode;
 import com.velan.production.integration.internal.domain.RmEntityType;
@@ -141,6 +142,25 @@ class RmScInboxAdapter implements RmScInboxPort {
     @Override
     public int markEventsConsumedBatch(List<UUID> eventIds, Instant consumedAt) {
         return inboxRepository.markConsumedBatch(eventIds, consumedAt);
+    }
+
+    @Override
+    public int markPendingSizeCardEventsConsumed(String rmScId, Instant consumedAt) {
+        return inboxRepository.markPendingConsumedByExternalId(RmEntityType.SC, rmScId, consumedAt);
+    }
+
+    @Override
+    public Optional<RmPendingScEvent> findLatestSizeCardEvent(String rmScId) {
+        return inboxRepository.findLatestSizeCardEvent(rmScId)
+                .map(row -> new RmPendingScEvent(
+                        row.id(),
+                        row.externalId(),
+                        row.externalRef(),
+                        row.payloadHash(),
+                        row.normalizedPayloadJson(),
+                        row.rawPayloadJson(),
+                        row.retryCount(),
+                        row.firstSeenAt()));
     }
 
     @Override

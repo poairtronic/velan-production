@@ -127,6 +127,32 @@ public interface RmIntakeRepository {
             Instant lastSeenAt) {
     }
 
+    record AvailableFilter(
+            String q,
+            String rmStatus,
+            Boolean isBaseline) {
+    }
+
+    record AvailableScRow(
+            String rmScId,
+            String scNumber,
+            String poNumber,
+            String rmStatus,
+            Long rmVersion,
+            Instant rmUpdatedAt,
+            Instant firstSeenAt,
+            Instant lastSeenAt,
+            boolean isBaseline,
+            long openAttentionCount) {
+    }
+
+    record IntakeStatusCounts(
+            long availableCount,
+            long baselineAvailableCount,
+            long importedCount,
+            long openAttentionCount) {
+    }
+
     Map<String, RmScRegistryEntry> findRegistryByRmScIds(Collection<String> rmScIds);
 
     void upsertRegistryBatch(List<RmScRegistryUpsert> entries);
@@ -159,4 +185,10 @@ public interface RmIntakeRepository {
     int refreshRegistryLastSeenBatch(Collection<String> rmScIds, Instant seenAt);
 
     List<ActiveImportedRegistryRow> findActiveImportedRegistryEntries();
+
+    Optional<RmScRegistryEntry> lockRegistryByRmScIdForUpdate(String rmScId);
+
+    PageQuery.PageResult<AvailableScRow> listAvailableForImport(PageQuery pageQuery, AvailableFilter filter);
+
+    IntakeStatusCounts getIntakeStatusCounts();
 }

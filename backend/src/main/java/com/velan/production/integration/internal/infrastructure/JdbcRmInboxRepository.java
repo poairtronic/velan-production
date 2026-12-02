@@ -358,6 +358,48 @@ class JdbcRmInboxRepository implements RmInboxRepository {
     }
 
     @Override
+    public Optional<LatestScFullInboxRow> findLatestSizeCardEvent(String externalId) {
+        if (externalId == null || externalId.isBlank()) {
+            return Optional.empty();
+        }
+        List<LatestScFullInboxRow> rows = requireJdbc().query(
+                "SELECT id, external_id, external_ref, payload_hash, "
+                        + "normalized_payload::text AS normalized_payload, "
+                        + "raw_payload::text AS raw_payload, "
+                        + "status, retry_count, first_seen_at "
+                        + "FROM rm_inbox_events "
+                        + "WHERE entity_type = 'SC' AND external_id = ? "
+                        + "ORDER BY last_seen_at DESC, first_seen_at DESC, id DESC "
+                        + "LIMIT 1",
+                (rs, rowNum) -> new LatestScFullInboxRow(
+                        UUID.fromString(rs.getString("id")),
+                        rs.getString("external_id"),
+                        rs.getString("external_ref"),
+                        rs.getString("payload_hash"),
+                        rs.getString("normalized_payload"),
+                        rs.getString("raw_payload"),
+                        RmInboxEventStatus.valueOf(rs.getString("status")),
+                        rs.getInt("retry_count"),
+                        rs.getTimestamp("first_seen_at").toInstant()),
+                externalId);
+        return rows.stream().findFirst();
+    }
+
+    @Override
+    public int markPendingConsumedByExternalId(RmEntityType entityType, String externalId, Instant consumedAt) {
+        if (externalId == null || externalId.isBlank()) {
+            return 0;
+        }
+        return requireJdbc().update(
+                "UPDATE rm_inbox_events "
+                        + "SET status = 'CONSUMED', consumed_at = ?, error_message = NULL "
+                        + "WHERE entity_type = ? AND external_id = ? AND status = 'PENDING'",
+                Timestamp.from(consumedAt),
+                entityType.name(),
+                externalId);
+    }
+
+    @Override
     public int requeueEventToPending(UUID id) {
         return requireJdbc().update(
                 "UPDATE rm_inbox_events "

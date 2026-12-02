@@ -17,14 +17,16 @@ import com.velan.production.order.internal.application.RmIntakeValidator.Validat
 import com.velan.production.order.internal.application.RmIntakeValidator.ValidationResult;
 import com.velan.production.order.internal.application.RmProductResolver.PreflightCheckResult;
 import com.velan.production.order.internal.application.RmProductResolver.RmIntakeFlaggedException;
-import com.velan.production.order.internal.application.RmScIntakePlanner.CycleMode;
-import com.velan.production.order.internal.application.RmScIntakePlanner.PostBaselineAction;
+import com.velan.production.order.internal.domain.CycleMode;
 import com.velan.production.order.internal.domain.IntakeConstraints;
+import com.velan.production.order.internal.domain.PostBaselineAction;
 import com.velan.production.order.internal.domain.PurchaseOrder;
 import com.velan.production.order.internal.domain.PurchaseOrderStatus;
 import com.velan.production.order.internal.domain.RmAttentionFingerprint;
 import com.velan.production.order.internal.domain.RmAttentionReasonCode;
 import com.velan.production.order.internal.domain.RmAttentionSeverity;
+import com.velan.production.order.internal.domain.RevisionOutcome;
+import com.velan.production.order.internal.domain.SingleScOutcome;
 import com.velan.production.order.internal.domain.SizeCardHeader;
 import com.velan.production.order.internal.domain.SizeCardProduct;
 import com.velan.production.shared.audit.AuditAction;
@@ -357,7 +359,7 @@ public class RmScIntakeService {
         RmPendingScEvent event = candidate.event().event();
         RmScContractPayload payload = candidate.event().payload();
         try {
-            RmScRevisionService.RevisionOutcome outcome = revisionService.applyRevision(
+            RevisionOutcome outcome = revisionService.applyRevision(
                     event, payload, candidate.importedScId());
             return switch (outcome) {
                 case PROPOSED -> SingleScOutcome.FLAGGED;
@@ -377,7 +379,16 @@ public class RmScIntakeService {
         RmPendingScEvent event = candidate.event();
         RmScContractPayload payload = candidate.payload();
         try {
-            SingleScResult result = executeInTx(() -> createSingleScInTx(event, payload, knownImportedIds));
+            SingleScResult result = executeInTx(() -> createSingleScInTx(
+                    event,
+                    payload,
+                    knownImportedIds,
+                    false,
+                    AuditService.SYSTEM_ACTOR_ID,
+                    "SYSTEM",
+                    "Auto-created from RM SC intake",
+                    AUTO_RESOLVE_NOTE,
+                    false));
             if (result.createdScId() != null) {
                 knownImportedIds.put(payload.rmScId(), result.createdScId());
             }
@@ -385,7 +396,7 @@ public class RmScIntakeService {
         } catch (RmIntakeFlaggedException flaggedEx) {
             executeInTx(() -> {
                 Instant now = clock.instant();
-                persistFlagsAndConsume(event, payload, flaggedEx.flags(), now);
+                persistFlagsAndConsume(event, payload, flaggedEx.flags(), false, false, now);
                 return null;
             });
             return SingleScOutcome.FLAGGED;
@@ -431,10 +442,61 @@ public class RmScIntakeService {
         return decision.markFailed() ? SingleScOutcome.FAILED_TERMINAL : SingleScOutcome.RETRY_SCHEDULED;
     }
 
+    UUID createSingleScForOnDemandInCurrentTx(
+            RmPendingScEvent event,
+            RmScContractPayload payload,
+            boolean preserveBaselineFlag,
+            UUID actorId,
+            String actorRole) {
+        SingleScResult result = createSingleScInTx(
+                event,
+                payload,
+                Map.of(),
+                preserveBaselineFlag,
+                actorId,
+                actorRole,
+                "Imported on-demand from RM by " + actorRole,
+                "auto-resolved: Size Card imported on-demand",
+                true);
+        return result.createdScId();
+    }
+
+    void persistFlagsForOnDemand(
+            RmPendingScEvent event,
+            RmScContractPayload payload,
+            List<ValidationFlag> flags,
+            boolean preserveBaselineFlag) {
+        executeInTx(() -> {
+            persistFlagsAndConsume(event, payload, flags, preserveBaselineFlag, true, clock.instant());
+            return null;
+        });
+    }
+
+    void persistMappingIssuesForOnDemand(RmPendingScEvent event, List<RmMappingIssue> issues) {
+        executeInTx(() -> {
+            Instant now = clock.instant();
+            if (issues != null && !issues.isEmpty()) {
+                List<RmIntakeAttentionInsert> attentionInserts = new ArrayList<>(issues.size());
+                for (RmMappingIssue issue : issues) {
+                    attentionInserts.add(toAttentionFromMappingIssue(issue, event.payloadHash(), now));
+                }
+                intakeRepository.insertAttentionBatchIgnoreConflicts(attentionInserts);
+            }
+            inboxPort.markPendingSizeCardEventsConsumed(event.externalId(), now);
+            return null;
+        });
+    }
+
     private SingleScResult createSingleScInTx(
             RmPendingScEvent event,
             RmScContractPayload payload,
-            Map<String, UUID> knownImportedIds) {
+            Map<String, UUID> knownImportedIds,
+            boolean preserveBaselineFlag,
+            UUID actorId,
+            String actorRole,
+            String auditNote,
+            String autoResolveNote,
+            boolean onDemand) {
         Instant now = clock.instant();
 
         // Double check inside TX in case a duplicate event or concurrent worker imported it
@@ -443,6 +505,11 @@ public class RmScIntakeService {
             alreadyImported = orderRepository.findSizeCardIdByRmScRef(payload.rmScId()).orElse(null);
         }
         if (alreadyImported != null) {
+            if (onDemand) {
+                throw new com.velan.production.shared.error.ConflictException(
+                        com.velan.production.shared.error.ErrorCode.ERR_CONFLICT,
+                        "Size Card has already been imported from RM: " + payload.rmScId());
+            }
             intakeRepository.upsertRegistryBatch(List.of(new RmScRegistryUpsert(
                     payload.rmScId(),
                     payload.scNumber(),
@@ -450,7 +517,7 @@ public class RmScIntakeService {
                     payload.status(),
                     payload.version(),
                     payload.updatedAt(),
-                    false,
+                    preserveBaselineFlag,
                     alreadyImported,
                     event.payloadHash(),
                     now)));
@@ -461,7 +528,10 @@ public class RmScIntakeService {
         // 1. Pure domain validation (Q1, Q2, Q3, Q10, Q11, Q13)
         ValidationResult validation = validator.validate(payload);
         if (!validation.accepted()) {
-            persistFlagsAndConsume(event, payload, validation.flags(), now);
+            if (onDemand) {
+                throw new RmIntakeFlaggedException(validation.flags());
+            }
+            persistFlagsAndConsume(event, payload, validation.flags(), preserveBaselineFlag, false, now);
             return new SingleScResult(SingleScOutcome.FLAGGED, null);
         }
 
@@ -493,7 +563,10 @@ public class RmScIntakeService {
         }
 
         if (!dbFlags.isEmpty()) {
-            persistFlagsAndConsume(event, payload, dbFlags, now);
+            if (onDemand) {
+                throw new RmIntakeFlaggedException(dbFlags);
+            }
+            persistFlagsAndConsume(event, payload, dbFlags, preserveBaselineFlag, false, now);
             return new SingleScResult(SingleScOutcome.FLAGGED, null);
         }
 
@@ -501,7 +574,7 @@ public class RmScIntakeService {
         PurchaseOrder effectivePo = existingPo;
         if (effectivePo == null) {
             PurchaseOrder candidatePo = PurchaseOrder.createFromRm(
-                    UUID.randomUUID(), poNumber, rmPoId, AuditService.SYSTEM_ACTOR_ID, now);
+                    UUID.randomUUID(), poNumber, rmPoId, actorId, now);
             boolean inserted = orderRepository.insertPurchaseOrderIgnoreConflict(candidatePo);
             if (inserted) {
                 effectivePo = candidatePo;
@@ -519,9 +592,9 @@ public class RmScIntakeService {
                                 null,
                                 poDiff.oldValue(),
                                 poDiff.newValue(),
-                                "Auto-created from RM SC intake"),
-                        AuditService.SYSTEM_ACTOR_ID,
-                        "SYSTEM");
+                                auditNote),
+                        actorId,
+                        actorRole);
             } else {
                 effectivePo = orderRepository.lockPurchaseOrderByNumberForUpdate(poNumber)
                         .orElseThrow(() -> new IllegalStateException("PO vanished after conflict: " + poNumber));
@@ -548,8 +621,8 @@ public class RmScIntakeService {
                                 poRefDiff.oldValue(),
                                 poRefDiff.newValue(),
                                 "Backfilled rm_po_ref from RM SC intake"),
-                        AuditService.SYSTEM_ACTOR_ID,
-                        "SYSTEM");
+                        actorId,
+                        actorRole);
             }
         }
 
@@ -560,12 +633,17 @@ public class RmScIntakeService {
 
         // 5. Insert Size Card Header (DRAFT_INTAKE, source = RM, V026 metadata)
         SizeCardHeader sc = SizeCardHeader.createFromRm(
-                scId, scNumber, effectivePo.id(), rmScId, AuditService.SYSTEM_ACTOR_ID, now);
+                scId, scNumber, effectivePo.id(), rmScId, actorId, now);
         try {
             orderRepository.insertRmSizeCard(sc, event.payloadHash(), payload.revisionNumber(), payload.status());
         } catch (DuplicateKeyException dupEx) {
             UUID racedScId = orderRepository.findSizeCardIdByRmScRef(rmScId).orElse(null);
             if (racedScId != null) {
+                if (onDemand) {
+                    throw new com.velan.production.shared.error.ConflictException(
+                            com.velan.production.shared.error.ErrorCode.ERR_CONFLICT,
+                            "Size Card has already been imported from RM: " + rmScId);
+                }
                 throw new IllegalStateException("Concurrent import of rmScId=" + rmScId, dupEx);
             }
             throw new RmIntakeFlaggedException(List.of(new ValidationFlag(
@@ -592,9 +670,9 @@ public class RmScIntakeService {
                         sc.id(),
                         scDiff.oldValue(),
                         scDiff.newValue(),
-                        "Auto-created from RM SC intake"),
-                AuditService.SYSTEM_ACTOR_ID,
-                "SYSTEM");
+                        auditNote),
+                actorId,
+                actorRole);
 
         // 6. Batch-insert sc_products (with rm_item_id + set_half) and record audits
         List<OrderRepository.RmSizeCardProductInsert> productInserts =
@@ -631,9 +709,9 @@ public class RmScIntakeService {
                             sc.id(),
                             itemDiff.oldValue(),
                             itemDiff.newValue(),
-                            "Auto-created from RM SC intake"),
-                    AuditService.SYSTEM_ACTOR_ID,
-                    "SYSTEM");
+                            auditNote),
+                    actorId,
+                    actorRole);
         }
 
         // 7. Update rm_sc_registry, auto-resolve OPEN attention items (Q9), and mark inbox event CONSUMED
@@ -644,13 +722,17 @@ public class RmScIntakeService {
                 payload.status(),
                 payload.version(),
                 payload.updatedAt(),
-                false,
+                preserveBaselineFlag,
                 sc.id(),
                 event.payloadHash(),
                 now)));
         intakeRepository.autoResolveOpenAttentionForRmSc(
-                rmScId, sc.id(), AuditService.SYSTEM_ACTOR_ID, now, AUTO_RESOLVE_NOTE);
-        inboxPort.markEventsConsumedBatch(List.of(event.id()), now);
+                rmScId, sc.id(), actorId, now, autoResolveNote);
+        if (onDemand) {
+            inboxPort.markPendingSizeCardEventsConsumed(rmScId, now);
+        } else {
+            inboxPort.markEventsConsumedBatch(List.of(event.id()), now);
+        }
 
         return new SingleScResult(SingleScOutcome.CREATED, sc.id());
     }
@@ -695,6 +777,8 @@ public class RmScIntakeService {
             RmPendingScEvent event,
             RmScContractPayload payload,
             List<ValidationFlag> flags,
+            boolean preserveBaselineFlag,
+            boolean consumeAllPendingForRmSc,
             Instant now) {
         if (flags != null && !flags.isEmpty()) {
             List<RmIntakeAttentionInsert> attentionInserts = new ArrayList<>(flags.size());
@@ -725,12 +809,16 @@ public class RmScIntakeService {
                     payload.status(),
                     payload.version(),
                     payload.updatedAt(),
-                    false,
+                    preserveBaselineFlag,
                     null,
                     event.payloadHash(),
                     now)));
         }
-        inboxPort.markEventsConsumedBatch(List.of(event.id()), now);
+        if (consumeAllPendingForRmSc) {
+            inboxPort.markPendingSizeCardEventsConsumed(event.externalId(), now);
+        } else {
+            inboxPort.markEventsConsumedBatch(List.of(event.id()), now);
+        }
     }
 
     private RmIntakeAttentionInsert toAttentionFromMappingIssue(
@@ -811,14 +899,6 @@ public class RmScIntakeService {
     }
 
     private record ImportedRevisionCandidate(MappedEvent event, UUID importedScId) {
-    }
-
-    private enum SingleScOutcome {
-        CREATED,
-        ALREADY_IMPORTED,
-        FLAGGED,
-        RETRY_SCHEDULED,
-        FAILED_TERMINAL
     }
 
     private record SingleScResult(SingleScOutcome outcome, UUID createdScId) {
