@@ -100,11 +100,11 @@ Quantities are strictly derived from piece records, never edited by hand. (BR-06
 ### E Production core
 - **Phase 15:** Process templates and operation sequences.
 - **Phase 16:** SC intake manual entry.
-- **Phase 17:** SC intake Excel import *(updated 2026-12-02, Po decision: `.xlsx` 2 MB / 1,000 rows, `Set` split `hm`/`lm`, cap `8` -> `16`, no R2 storage)*.
+- **Phase 17:** SC intake Excel import *(updated 2026-12-02, Po decision: **SC/PO/Product Excel import dropped** — SCs enter only via Manual Phase 16 or RM Phase 18; Phase 17 delivered `SetProductSplitter` `hm`/`lm`, cap `8` -> `16`, additive manual `set` flag, and 6-column Dynamic Interval Values `.xlsx` import in `SC`/`PO` scope, preview/cleanup, batched commit, history/CSV export, no R2 storage)*.
 - **Phase 18:** SC intake from RM (sync worker, deduplication, `Set` split `hm`/`lm`, SC clash flag, diff-based revisions; *updated 2026-12-02, Po decision*).
 - **Phase 19:** Piece generation (unique serials, product linking).
 - **Phase 20:** Files and drawings (Cloudflare R2 attachment management).
-- **Phase 21:** Dynamic tolerance (dynamic-values Excel `Product Code`, `Operation Code`, `Parameters Name`, `Min`, `Max`, `Target` in SC/PO scope, `hm`/`lm` rows, Designer verification, PM approval; *updated 2026-12-02, Po decision*).
+- **Phase 21:** Dynamic tolerance (Designer verification `TOLERANCE_VERIFY`, PM review/approval `TOLERANCE_REVIEW`/`TOLERANCE_APPROVE`, post-start tolerance revisions `BR-027`–`BR-031`, and PDF drawing handling via Phase 20 R2; *updated 2026-12-02, Po decision — 6-column Dynamic Interval Values `.xlsx` import & `sc_product_step_parameters` snapshotting delivered in Phase 17*).
 - **Phase 22:** Material-issued gate (read RM issue status, manual override, piece blocking).
 - **Phase 23:** PM daily priority list.
 - **Phase 24:** Work assignment and worklists.

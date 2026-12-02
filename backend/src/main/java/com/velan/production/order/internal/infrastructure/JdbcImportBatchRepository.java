@@ -644,6 +644,25 @@ public class JdbcImportBatchRepository implements ImportBatchRepository {
     }
 
     @Override
+    public int batchBumpScProductVersions(Collection<UUID> scProductIds, Instant now) {
+        if (scProductIds == null || scProductIds.isEmpty()) {
+            return 0;
+        }
+        UUID[] ids = scProductIds.toArray(UUID[]::new);
+        return jdbcTemplate.update(con -> {
+            Array sqlArr = con.createArrayOf("uuid", ids);
+            var ps = con.prepareStatement("""
+                    UPDATE sc_products
+                    SET version = version + 1, updated_at = ?
+                    WHERE id = ANY(?)
+                    """);
+            ps.setTimestamp(1, Timestamp.from(now));
+            ps.setArray(2, sqlArr);
+            return ps;
+        });
+    }
+
+    @Override
     public void batchInsertImportRecords(List<ImportRecordInsert> records) {
         if (records == null || records.isEmpty()) {
             return;

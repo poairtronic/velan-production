@@ -500,6 +500,23 @@ public class JdbcOrderRepository implements OrderRepository {
         if (matched == null || matched == 0) {
             return 0;
         }
+        deleteProductSnapshotRows(scId, scProductId);
+        return jdbcTemplate.update(
+                "DELETE FROM sc_products WHERE id = ? AND sc_id = ? AND version = ?",
+                scProductId,
+                scId,
+                expectedVersion);
+    }
+
+    private void deleteProductSnapshotRows(UUID scId, UUID scProductId) {
+        jdbcTemplate.update(
+                "DELETE FROM sc_product_dynamic_values WHERE sc_id = ? AND sc_product_id = ?",
+                scId,
+                scProductId);
+        jdbcTemplate.update(
+                "DELETE FROM sc_product_step_parameters WHERE sc_id = ? AND sc_product_id = ?",
+                scId,
+                scProductId);
         jdbcTemplate.update(
                 "DELETE FROM sc_product_node_statuses WHERE sc_id = ? AND sc_product_id = ?",
                 scId,
@@ -508,11 +525,6 @@ public class JdbcOrderRepository implements OrderRepository {
                 "DELETE FROM sc_product_template_steps WHERE sc_id = ? AND sc_product_id = ?",
                 scId,
                 scProductId);
-        return jdbcTemplate.update(
-                "DELETE FROM sc_products WHERE id = ? AND sc_id = ? AND version = ?",
-                scProductId,
-                scId,
-                expectedVersion);
     }
 
     @Override
@@ -583,14 +595,7 @@ public class JdbcOrderRepository implements OrderRepository {
             List<SnapshotStepInsert> steps,
             UUID actorId,
             Instant now) {
-        jdbcTemplate.update(
-                "DELETE FROM sc_product_node_statuses WHERE sc_id = ? AND sc_product_id = ?",
-                scId,
-                scProductId);
-        jdbcTemplate.update(
-                "DELETE FROM sc_product_template_steps WHERE sc_id = ? AND sc_product_id = ?",
-                scId,
-                scProductId);
+        deleteProductSnapshotRows(scId, scProductId);
 
         if (steps.isEmpty()) {
             return;

@@ -7,6 +7,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.velan.production.engineering.internal.application.ProcessTemplateService;
+import com.velan.production.engineering.internal.infrastructure.JdbcProcessTemplateRepository;
 import com.velan.production.order.api.domain.DynamicValuesScopeType;
 import com.velan.production.order.internal.application.DynamicValuesExcelParser;
 import com.velan.production.order.internal.application.DynamicValuesExcelTemplate;
@@ -16,6 +18,7 @@ import com.velan.production.order.internal.application.DynamicValuesImportPrevie
 import com.velan.production.order.internal.application.DynamicValuesTemplateGenerator;
 import com.velan.production.order.internal.application.ExcelImportProperties;
 import com.velan.production.order.internal.application.OrderProductResolver;
+import com.velan.production.order.internal.application.ProductTemplateSelectionService;
 import com.velan.production.order.internal.application.SetProductSplitter;
 import com.velan.production.order.internal.application.SizeCardProductService;
 import com.velan.production.order.internal.application.SizeCardService;
@@ -82,8 +85,10 @@ class DynamicValuesImportHardeningAndVolumeTests {
             UUID sc1LmId = UUID.randomUUID();
             UUID sc2HmId = UUID.randomUUID();
             UUID opId = UUID.randomUUID();
+            UUID op2Id = UUID.randomUUID();
             UUID param1Id = UUID.randomUUID();
             UUID tplId = UUID.randomUUID();
+            UUID tpl2Id = UUID.randomUUID();
             UUID design1Hm = UUID.randomUUID();
             UUID design1Lm = UUID.randomUUID();
             UUID design2Hm = UUID.randomUUID();
@@ -95,12 +100,20 @@ class DynamicValuesImportHardeningAndVolumeTests {
                         + "VALUES ('" + userId + "', 'User 176', 'u176', 'hash', 'EMP-176', '" + deptId + "')");
                 st.execute("INSERT INTO operations (id, code, name, section_id, kind, active) "
                         + "VALUES ('" + opId + "', 'OP-176', 'Turn', '" + secId + "', 'IN_HOUSE', TRUE)");
+                st.execute("INSERT INTO operations (id, code, name, section_id, kind, active) "
+                        + "VALUES ('" + op2Id + "', 'OP-176-ALT', 'Grind', '" + secId + "', 'IN_HOUSE', TRUE)");
                 st.execute("INSERT INTO parameters (id, code, name, kind, data_type, active) "
                         + "VALUES ('" + param1Id + "', 'OD176', 'OD', 'DYNAMIC', 'NUMERIC', TRUE)");
                 st.execute("INSERT INTO operation_parameters (id, operation_id, parameter_id, position) "
                         + "VALUES ('" + UUID.randomUUID() + "', '" + opId + "', '" + param1Id + "', 1)");
+                st.execute("INSERT INTO operation_parameters (id, operation_id, parameter_id, position) "
+                        + "VALUES ('" + UUID.randomUUID() + "', '" + op2Id + "', '" + param1Id + "', 1)");
                 st.execute("INSERT INTO process_templates (id, code, name, status, active) "
                         + "VALUES ('" + tplId + "', 'TPL-176', 'Tpl 176', 'ACTIVE', TRUE)");
+                st.execute("INSERT INTO process_templates (id, code, name, status, active) "
+                        + "VALUES ('" + tpl2Id + "', 'TPL-176-ALT', 'Tpl 176 Alt', 'ACTIVE', TRUE)");
+                st.execute("INSERT INTO process_template_steps (id, template_id, position, node_type, operation_id) "
+                        + "VALUES ('" + UUID.randomUUID() + "', '" + tpl2Id + "', 1, 'OPERATION', '" + op2Id + "')");
                 st.execute("INSERT INTO products (id, name, is_extension, active) VALUES ('" + prodHmId + "', 'Gear hm', FALSE, TRUE)");
                 st.execute("INSERT INTO products (id, name, is_extension, active) VALUES ('" + prodLmId + "', 'Gear lm', FALSE, TRUE)");
 
@@ -144,6 +157,10 @@ class DynamicValuesImportHardeningAndVolumeTests {
                     orderRepo, resolver, splitter, auditService, mock(ApplicationEventPublisher.class), clockProvider);
             SizeCardProductService scProductService = new SizeCardProductService(
                     orderRepo, resolver, splitter, auditService, clockProvider);
+            JdbcProcessTemplateRepository tplRepo = new JdbcProcessTemplateRepository(jdbcProvider);
+            ProcessTemplateService tplService = new ProcessTemplateService(tplRepo, auditService, clockProvider);
+            ProductTemplateSelectionService selectionService = new ProductTemplateSelectionService(
+                    orderRepo, tplService, tplService, auditService, clockProvider);
 
             setUser(userId, List.of("DESIGNER", "PM", "ADMIN"));
             try {
@@ -215,6 +232,54 @@ class DynamicValuesImportHardeningAndVolumeTests {
                     pool2.shutdownNow();
                 }
                 assertEquals(ScStatus.CANCELLED, scService.getDetail(sc2Id).status());
+
+                // 3. Concurrent commit vs selectTemplate on sc1HmId serialize cleanly without deadlock
+                byte[] excelSel = buildWorkbook(List.of(
+                        List.of("Gear hm", "OP-176", "OD", "13.0", "13.5", "13.2")));
+                DynamicValuesPreviewResponse pSel = previewService.preview(DynamicValuesScopeType.SC, sc1Id,
+                        new MockMultipartFile("file", "sel.xlsx", DynamicValuesExcelTemplate.XLSX_CONTENT_TYPE, excelSel));
+
+                ExecutorService pool3 = Executors.newFixedThreadPool(2);
+                try {
+                    CountDownLatch latch = new CountDownLatch(1);
+                    Future<String> fCommitSel = pool3.submit(() -> runTx(tx, userId, List.of("DESIGNER"), latch, () -> {
+                        try {
+                            return commitService.commit(new DynamicValuesCommitRequest(pSel.importBatchId()), "conc-sel-1").status();
+                        } catch (ApiException ex) {
+                            return "REJECTED:" + ex.getErrorCode();
+                        }
+                    }));
+                    Future<String> fSelectTpl = pool3.submit(() -> runTx(tx, userId, List.of("DESIGNER"), latch, () -> {
+                        try {
+                            selectionService.selectTemplate(sc1Id, sc1HmId, new SelectProductTemplateRequest(tpl2Id, 0L));
+                            return "SELECTED";
+                        } catch (ApiException ex) {
+                            return "REJECTED:" + ex.getErrorCode();
+                        }
+                    }));
+                    latch.countDown();
+                    String commitSelOutcome = fCommitSel.get();
+                    String selectTplOutcome = fSelectTpl.get();
+                    assertTrue("COMMITTED".equals(commitSelOutcome) || "REJECTED:ERR_BUSINESS_RULE".equals(commitSelOutcome),
+                            "Unexpected commit vs selectTemplate outcome: " + commitSelOutcome);
+                    assertTrue("SELECTED".equals(selectTplOutcome) || selectTplOutcome.startsWith("REJECTED:"),
+                            "Unexpected selectTemplate outcome: " + selectTplOutcome);
+                } finally {
+                    pool3.shutdownNow();
+                }
+
+                // Explicit template switch after commit with fresh version must clean pre-start dynamic values & step params without FK violation
+                long currentVer = scService.getDetail(sc1Id).products().stream()
+                        .filter(p -> p.id().equals(sc1HmId))
+                        .findFirst()
+                        .orElseThrow()
+                        .version();
+                ProductTemplateSelectionResponse switched = selectionService.selectTemplate(
+                        sc1Id, sc1HmId, new SelectProductTemplateRequest(tpl2Id, currentVer));
+                assertEquals(tpl2Id, switched.selectedTemplate().templateId());
+                assertEquals(0L, jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM sc_product_dynamic_values WHERE sc_product_id = ?",
+                        Long.class, sc1HmId));
             } finally {
                 SecurityContextHolder.clearContext();
             }

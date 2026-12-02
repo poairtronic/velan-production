@@ -1,8 +1,10 @@
 # Phase 17 — Owner Decisions (Po)
 
-**Phase:** 17 (Size Card Excel Import & Set Products)  
+**Phase:** 17 (Set Products & Dynamic Interval Values Excel Import — *SC/PO/Product Excel import dropped 2026-12-02*)  
 **Date:** 2026-12-02  
-**Status:** Requirements 1–4 **ACCEPTED BY PO** (`2026-12-02`). One item **PENDING PO CONFIRMATION**; alignment doubts from `17.1-alignment-report.md` awaiting Po's decision before `17.2` starts.
+**Status:** Executed & Closed (`17.1`–`17.6`, `V025`, `MASTER_PHASE_LIST.md` marked `DONE`).
+
+> **Scope Update (2026-12-02):** Per Po's updated requirement (*"users won't import any SC, PO, or product via Excel; they import only dynamic interval values for that product and SC"*), SC/PO/Product Excel import was **dropped** in `17.3`. `SetProductSplitter`, `8 -> 16` cap, and additive manual `set` flag from `17.2` were kept; `17.3`–`17.6` delivered the 6-column Dynamic Interval Values `.xlsx` import; Phase 21 retains Designer verification, PM approval, revisions, and PDF/R2 drawings. See `docs/phase-17/17.6-phase-17-gate-report.md` for the full `17.3`–`17.5` decisions table.
 
 ---
 

@@ -276,6 +276,8 @@ public interface ImportBatchRepository {
 
     int batchCompleteDesignNodes(Collection<UUID> scProductIds, UUID actorId, Instant now);
 
+    int batchBumpScProductVersions(Collection<UUID> scProductIds, Instant now);
+
     void batchInsertImportRecords(List<ImportRecordInsert> records);
 
     void markImportBatchCommitted(

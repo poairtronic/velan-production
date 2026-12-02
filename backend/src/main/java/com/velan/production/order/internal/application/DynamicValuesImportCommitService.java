@@ -382,6 +382,7 @@ public class DynamicValuesImportCommitService {
             }
         }
         repository.batchCompleteDesignNodes(completedScProductIds, actor.userId(), now);
+        repository.batchBumpScProductVersions(survivingScProductIds, now);
 
         // 6. Link affected SCs in import_records
         List<ImportBatchRepository.ImportRecordInsert> importRecordInserts = new ArrayList<>(survivingScIds.size());

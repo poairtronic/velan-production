@@ -63,3 +63,13 @@
 2. Behavior when uploading inside a **PO** scope where multiple Size Cards contain the same product name (update all matching `sc_products` in that PO, or require SC-level selection?).
 3. Behavior for `Extension-type products` — how an extension-type product is identified in `products` or `process_templates` (no column exists yet).
 4. PDF tolerance upload status (whether PDF extraction remains in Phase 21 alongside the 6-column Excel, or is dropped/deferred).
+
+---
+
+## 4. Phase 17 vs Phase 21 Delivery Split (`2026-12-02`, Executed in `17.3`–`17.6`)
+
+- **Delivered in Phase 17 (`V025`, `17.3`–`17.6`):**
+  - 6-column Dynamic Interval Values `.xlsx` template download (`GET /api/v1/dynamic-values/import/template`), hardened parser, dry-run preview (`POST /preview`), ShedLock preview cleanup, batched commit (`POST /commit` with `Idempotency-Key` & `sc_product_step_parameters` auto-snapshotting + `DESIGN` node `COMPLETED` transition), and import history + formula-safe CSV error export (`GET /imports`, `GET /imports/{id}`, `GET /imports/{id}/errors.csv`).
+  - `chk_sc_pdv_min_target` & `chk_sc_pdv_target_max` (`min <= target <= max`), `products.is_extension BOOLEAN`, PO & SC scope matching (`ProductNameNormalizer`, case/space-insensitive parameter matching), and pre-start overwrite support.
+- **Retained for Phase 21 (`MASTER_PHASE_LIST.md` Phase 21):**
+  - Designer verification workflow (`TOLERANCE_VERIFY`), PM tolerance review & approval (`TOLERANCE_REVIEW`, `TOLERANCE_APPROVE`), post-start tolerance revision rules (`BR-027`–`BR-031`), and PDF tolerance sheet upload/handling via Cloudflare R2 (Phase 20).
