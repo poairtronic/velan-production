@@ -51,7 +51,7 @@
 > **SUPERSEDED 2026-12-02 (Size Card Excel import dropped):** Initial `17.1` questions below were superseded when SC Excel import was dropped in `17.3` (and `D17-1`/`D17-2` confirmed for manual `Set` splitting). See Section 4 for the final decisions.
 
 | # | Topic | Question for Po | Report Recommendation |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | **D17-1** | `Set = Yes` quantity convention | Confirm total NOS (`20` -> `10 hm` + `10 lm`, odd rejected) vs. number of sets. | Total NOS (matches RM). |
 | **D17-2** | Name already ending in `hm`/`lm` with `Set = Y` | Reject or append suffix? | Reject with `422` to prevent `"<name> hm hm"`. |
 | **D17-3** | Preview-to-commit carry-over | Stored preview token (`import_batches`, 30-min expiry + DB re-validation at commit) vs. re-uploading `.xlsx` on commit? | Stored preview token (`importBatchId`) + `Idempotency-Key`. |
