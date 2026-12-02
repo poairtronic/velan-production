@@ -840,13 +840,13 @@ The following catalogue consolidates all 70 foundational Business Rules (`BR-001
 
 ### 13.1 Size Card (SC) & Requisition Rules
 
-- **BR-001:** An approved RM Size Card creates a Production record via automated RM polling; an authorized PM or Admin can also create an SC via manual UI form or Excel bulk import.
+- **BR-001:** An approved RM Size Card creates a Production record (`DRAFT_INTAKE`) via automated RM polling (`SUBMITTED`/`STORES_PENDING` post-baseline); an authorized Designer, PM, or Admin can also create an SC via manual UI entry *(SC/PO/Product Excel import was dropped 2026-12-02)*.
 - **BR-002:** Production must preserve the original RM SC number, requisition ID (`REQ-XXXX`), and commercial source references.
-- **BR-003:** Duplicate sync, import, or entry must never create duplicate SCs, products, or pieces (enforced by `UNIQUE(sc_number)`).
+- **BR-003:** Duplicate sync, import, or entry must never create duplicate SCs, products, or pieces (`sc_headers.rm_sc_ref` unique among non-null `RM` records; global `UNIQUE(sc_number)` preserved, with any clash flagged for PM/Admin and never merged silently).
 - **BR-004:** The system must strictly preserve the unbroken hierarchy: PO $\rightarrow$ SC $\rightarrow$ Product Line Item $\rightarrow$ Piece.
-- **BR-063:** Manual, Excel, and RM-sourced SCs follow identical operational rules, state progressions, and quality gates after creation.
-- **BR-064:** Revisions from RM after intake (target quantity changes, deleted lines, schedule updates) are applied by diff calculation, logged in `sc_revisions`, and require PM review.
-- **BR-069:** In-progress active SCs from RM are imported into Velan Production only upon explicit PM request; go-live defaults to new SCs.
+- **BR-063:** Manual and RM-sourced SCs follow identical operational rules, state progressions, and quality gates after creation.
+- **BR-064:** Revisions from RM after intake are applied by diff calculation and logged in `sc_revisions` (pre-start applies safe additions/quantity edits and re-links regenerated `rm_item_id`, never wiping templates/dynamic values silently; post-start stores the proposed diff and flags PM/Admin; deletions and `REJECTED` flag PM/Admin only).
+- **BR-069:** In-progress active SCs from RM (`PARTIALLY_ISSUED`, `ISSUED`, `IN_PRODUCTION`, `ADDITIONAL_REQUEST`, `COMPLETED`, `CLOSED`, legacy `ACTIVE`) and pre-go-live baseline SCs are imported into Velan Production only upon explicit PM/Admin request (`SC_RM_IMPORT`); post-baseline auto-sync creates only newly seen `SUBMITTED`/`STORES_PENDING` SCs.
 
 ### 13.2 BOM, Piece Accounting & Set Allocation Rules
 

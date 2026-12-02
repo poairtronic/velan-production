@@ -21,6 +21,7 @@
 #### 1.3 The Four Inbound Data Flows (INT-001, INT-002, INT-009, INT-010)
 
 #### Flow 1: Size Card & Requisition Ingestion (INT-001)
+> **Phase 18.1 Alignment Note (`2026-12-02`):** Phase 13 implemented `GET /api/sc` polling into `rm_inbox_events`; Phase 18 targets the frozen `GET /api/integration/sc` contract (`docs/phase-18/18.1-rm-payload-contract.md`, tested in `FAKE` mode first). Under `18.1` Po decisions: `rmScId` is mandatory (no `scNumber` fallback); `partName` is used exclusively (null/blank flags the whole SC); `poNumber` lives on `purchaseOrder`/`purchase_orders` (not `sc_headers.po_number`); `customer` stays in DTO/inbox (`purchase_orders`/`sc_headers` have no customer columns); `isSet` (`hm`/`lm` split via `SetProductSplitter`) and `isExtension` are carried per item; `BR-069` uses a go-live baseline + auto-intake of `SUBMITTED`/`STORES_PENDING` + on-demand `SC_RM_IMPORT` for later active statuses; pre-start revisions never silently wipe templates/dynamic values (`17.7` rule) and post-start revisions/deletions/`REJECTED` flag the PM/Admin attention queue instead of mutating active work.
 * **Source Endpoints:** `GET /api/sc`, `/api/sc/:id`, `/api/sc/traceability/:poNumber`, `/api/rm`, `/api/rm/:id`.
 * **Audited RM Source Entities & Fields (`09_Integration_Specification.md:20-25`):**
   - `sales_order_components`: `id`, `sc_number`, `po_id`, `product_name`, `target_quantity`, `status`, `drawing_number`. *(Only intake when status is `SUBMITTED`, `STORES_PENDING`, or `IN_PRODUCTION`).*

@@ -6,7 +6,7 @@ Updated 2026-11-24 — decisions D-01 to D-19 (see 00_DECISION_LOG.md)
 | --- | --- |
 | BR-001 | A submitted RM SC creates a Production record through the RM sync; a Designer/PM/Admin can also create an SC by manual entry (SC/PO/Product Excel import dropped 2026-12-02). |
 | BR-002 | Preserve the original RM SC/requisition ID and source references. |
-| BR-003 | Duplicate sync, import or entry must not create duplicate SCs, products or pieces (dedupe on RM SC id and SC number). |
+| BR-003 | Duplicate sync, import or entry must not create duplicate SCs, products or pieces. *(updated 2026-12-02, Phase 18.1)* `rm_sc_id` (UUID) is the mandatory RM SC identity (`sc_headers.rm_sc_ref`); a different `rm_sc_id` colliding on `sc_number` (`MANUAL`, `EXCEL`, or another `RM` PO/SC) is flagged in the PM/Admin attention queue and never merged or overwritten silently. |
 | BR-004 | Preserve PO → SC → product → piece relationships. |
 | BR-005 | [REMOVED from baseline — OPEN — BUSINESS DECISION REQUIRED: O-03] Set quantity is the SC target quantity where RM defines it as the number of sets. |
 | BR-006 | Piece count per product is the quantity RM supplies for that product (SRG already counted in numbers); never hard-code product composition. *(updated 2026-12-02, Po decision: see BR-071 and BR-072 for set splitting into `hm`/`lm` and 16-product cap.)* |
@@ -67,12 +67,12 @@ Updated 2026-11-24 — decisions D-01 to D-19 (see 00_DECISION_LOG.md)
 | BR-061 | A replacement piece is blocked until RM shows the ECR material as issued (matched by ECR report number) or the PM releases it manually with a reason. |
 | BR-062 | Each exception is sent to ECR once; Production never waits for ECR and never auto-resends after an ambiguous timeout. |
 | BR-063 | Manual, Excel and RM-sourced SCs follow identical rules after creation. |
-| BR-064 | RM revisions after submit (quantity changes, deleted lines) are applied by diff and audited. |
+| BR-064 | RM revisions after submit (quantity changes, deleted lines) are applied by diff and audited. *(updated 2026-12-02, Phase 18.1)* Pre-start (`DRAFT_INTAKE`, zero pieces/started ops) applies safe additions/quantity edits and re-links regenerated `rm_item_id` by normalized name with audit, but never wipes a selected template or dynamic values silently (`17.7` confirmation required) and treats product swaps as delete + add; post-start stores the proposed diff and flags PM/Admin; deleted SCs/items and post-intake `REJECTED` flag PM/Admin only and never auto-cancel or auto-delete. |
 | BR-065 | A piece returned from a vendor may complete any pending operation (usually the next); in-house operations stay sequential. |
 | BR-066 | QC is required on every operation. |
 | BR-067 | Production never writes to RM; it writes to ECR only to send exceptions. |
 | BR-068 | Quantities and statuses are derived from piece records, never edited by hand. |
-| BR-069 | An in-progress SC is imported from RM only when the PM requests it. |
+| BR-069 | An in-progress SC is imported from RM only when the PM requests it. *(updated 2026-12-02, Phase 18.1)* First successful sync establishes a baseline (`available for on-demand import`, zero auto-created); post-baseline auto-sync creates only newly seen `SUBMITTED` or `STORES_PENDING` SCs in `DRAFT_INTAKE`; later active RM statuses (`PARTIALLY_ISSUED`, `ISSUED`, `IN_PRODUCTION`, `ADDITIONAL_REQUEST`, `COMPLETED`, `CLOSED`, `ACTIVE`) enter the `available for import` list for PM/Admin (`SC_RM_IMPORT`). |
 | BR-070 | An extra process creates a new operation with its own tolerance list; after QC pass the piece continues after the originally failed operation. |
 | BR-071 | *(updated 2026-12-02, Po decision; `O-03` & `D17-1` confirmed)* Set products (e.g. `SRG`, `SPG`, `SD`) split via shared `SetProductSplitter` into two individually tracked products `"<part name> hm"` and `"<part name> lm"` with even split (`total NOS / 2`); odd totals and names already ending in `hm`/`lm` with `Set = Y` (`D17-2`) are rejected (`422`). In manual entry and RM intake, `Set = Yes` quantity is total NOS (max `300` total, `150` per half). |
 | BR-072 | *(updated 2026-12-02, Po decision)* Maximum products per Size Card is `16` (`MAX_PRODUCTS_PER_SIZE_CARD = 16`); maximum quantity `150` applies per product (per half for sets). |

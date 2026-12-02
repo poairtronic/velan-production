@@ -126,7 +126,7 @@ Quantities are strictly derived from piece records, never edited by hand. (BR-06
 - **Phase 15:** Process templates and operation sequences.
 - **Phase 16:** SC intake manual entry.
 - **Phase 17:** Dynamic interval values Excel import & set product splitting *(updated 2026-12-02, Po decision: **SC/PO/Product Excel import dropped** — SCs enter only via Manual Phase 16 or RM Phase 18; Phase 17 delivered `SetProductSplitter` `hm`/`lm`, cap `8` -> `16`, additive manual `set` flag, and 6-column Dynamic Interval Values `.xlsx` import in `SC`/`PO` scope, preview/cleanup, batched commit, history/CSV export, no R2 storage)*.
-- **Phase 18:** SC intake from RM (sync worker, deduplication, `Set` split `hm`/`lm`, SC clash flag, diff-based revisions; *updated 2026-12-02, Po decision*).
+- **Phase 18:** SC intake from RM (sync worker, mandatory `rm_sc_id` deduplication, `part_name`-only mapping, `Set` split `hm`/`lm`, `is_extension` check, `BR-069` baseline & on-demand `SC_RM_IMPORT`, SC clash & PM/Admin attention queue, diff-based revisions with `17.7` wipe protection, and frozen `GET /api/integration/sc` FAKE contract; *updated 2026-12-02, Po decisions `18.1`*).
 - **Phase 19:** Piece generation (unique serials, product linking).
 - **Phase 20:** Files and drawings (Cloudflare R2 attachment management).
 - **Phase 21:** Dynamic tolerance (Designer verification `TOLERANCE_VERIFY`, PM review/approval `TOLERANCE_REVIEW`/`TOLERANCE_APPROVE`, post-start tolerance revisions `BR-027`–`BR-031`, and PDF drawing handling via Phase 20 R2; *updated 2026-12-02, Po decision — 6-column Dynamic Interval Values `.xlsx` import & `sc_product_step_parameters` snapshotting delivered in Phase 17*).
