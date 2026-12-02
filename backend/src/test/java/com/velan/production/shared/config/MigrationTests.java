@@ -34,7 +34,8 @@ class MigrationTests {
             "vendors", "vendor_dc_trackers", "user_notifications",
             "outbox_events", "rm_sync_history", "rm_inbox_events", "rm_sync_cursors",
             "template_apply_reports", "template_apply_report_items",
-            "import_batches"
+            "import_batches",
+            "rm_sc_registry", "rm_intake_attention"
     );
 
     @Test
@@ -51,7 +52,7 @@ class MigrationTests {
                     .load();
 
             MigrateResult first = flyway.migrate();
-            assertEquals(25, first.migrationsExecuted, "Expected V001 through V025 migrations executed");
+            assertEquals(26, first.migrationsExecuted, "Expected V001 through V026 migrations executed");
 
             for (String table : EXPECTED_TABLES) {
                 try (PreparedStatement ps = conn.prepareStatement(
@@ -333,7 +334,8 @@ class MigrationTests {
                     );
                     List<String> exemptScTables = List.of(
                             "audit_logs", "sc_archive_summary", "user_notifications",
-                            "outbox_events", "rm_sync_history", "template_apply_report_items"
+                            "outbox_events", "rm_sync_history", "template_apply_report_items",
+                            "rm_intake_attention"
                     );
                     try (ResultSet rsScCols = st.executeQuery(
                             "SELECT table_name FROM information_schema.columns WHERE table_schema = '" + schema + "' AND column_name = 'sc_id'")) {
@@ -386,8 +388,8 @@ class MigrationTests {
                             + "VALUES ('" + UUID.randomUUID() + "', '" + sc1Id + "', '" + qcInspId + "', '" + piece1Id + "', '" + poId + "', '" + stepId + "', '" + stepParamId + "', 7.5, 7.5, 'PASS', '" + userId + "')");
                     st.execute("INSERT INTO pm_dispositions (id, sc_id, qc_exception_id, piece_id, piece_operation_id, disposition, reason, decided_by) "
                             + "VALUES ('" + UUID.randomUUID() + "', '" + sc1Id + "', '" + excId + "', '" + piece1Id + "', '" + poId + "', 'CONTINUE', 'ok', '" + userId + "')");
-                    st.execute("INSERT INTO sc_revisions (id, sc_id, revision_no, summary, created_by) "
-                            + "VALUES ('" + UUID.randomUUID() + "', '" + sc1Id + "', 1, 'rev1', '" + userId + "')");
+                    st.execute("INSERT INTO sc_revisions (id, sc_id, revision_no, summary, created_by, source, status) "
+                            + "VALUES ('" + UUID.randomUUID() + "', '" + sc1Id + "', 1, 'rev1', '" + userId + "', 'MANUAL', 'APPLIED')");
                     st.execute("INSERT INTO import_records (id, sc_id, source, imported_by) "
                             + "VALUES ('" + UUID.randomUUID() + "', '" + sc1Id + "', 'EXCEL', '" + userId + "')");
                     st.execute("INSERT INTO sc_archive_summary (id, sc_id, sc_number, status, excel_file_id, pdf_file_id, piece_count, operation_count, value_count, approved_by, approved_at) "

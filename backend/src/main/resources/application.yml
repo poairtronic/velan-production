@@ -89,6 +89,7 @@ app:
       retry-attempts: ${RM_RETRY_ATTEMPTS:3}
       retry-backoff: ${RM_RETRY_BACKOFF:PT2S}
       raw-payload-retention-days: ${RM_RAW_PAYLOAD_RETENTION_DAYS:90}
+      contract: ${RM_CONTRACT_VERSION:LEGACY}
     ecr:
       enabled: ${ECR_SEND_ENABLED:false}
       mode: ${ECR_SEND_MODE:DISABLED}

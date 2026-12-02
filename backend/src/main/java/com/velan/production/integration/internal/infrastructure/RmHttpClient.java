@@ -91,7 +91,11 @@ class RmHttpClient {
         if (!raw.isAvailable()) {
             return IntegrationResult.failed(raw.message());
         }
-        return IntegrationResult.available(RmPayloadMapper.mapSizeCards(raw.data()));
+        RmPayloadMapper.MappingOutcome<SizeCardIntakeNotice> outcome = RmPayloadMapper.mapSizeCards(raw.data());
+        if (!outcome.issues().isEmpty()) {
+            log.warn("RM GET /api/sc returned {} unmappable SC/item issue(s)", outcome.issues().size());
+        }
+        return IntegrationResult.available(outcome.mapped());
     }
 
     IntegrationResult<List<RmMappedItem<MaterialIssueNotice>>> fetchMaterialIssues() {

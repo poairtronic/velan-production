@@ -16,5 +16,11 @@ public record UpdateSizeCardProductRequest(
         Integer quantity,
         @NotNull(message = "version is required")
         Long version,
-        Boolean confirmCreateNew) {
+        Boolean confirmCreateNew,
+        Boolean confirmOverwriteDynamicValues) {
+
+    public UpdateSizeCardProductRequest(
+            String productName, Integer quantity, Long version, Boolean confirmCreateNew) {
+        this(productName, quantity, version, confirmCreateNew, null);
+    }
 }

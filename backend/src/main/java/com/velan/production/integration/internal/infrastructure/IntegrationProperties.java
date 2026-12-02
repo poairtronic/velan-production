@@ -2,6 +2,7 @@ package com.velan.production.integration.internal.infrastructure;
 
 import com.velan.production.integration.api.domain.EcrConnectorMode;
 import com.velan.production.integration.api.domain.RmConnectorMode;
+import com.velan.production.integration.api.domain.RmContractVersion;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Max;
@@ -64,7 +65,8 @@ public record IntegrationProperties(
             @NotNull Duration readTimeout,
             @Min(0) @Max(10) int retryAttempts,
             @NotNull Duration retryBackoff,
-            @Min(1) int rawPayloadRetentionDays) {
+            @Min(1) int rawPayloadRetentionDays,
+            RmContractVersion contract) {
 
         public static final Duration DEFAULT_POLL_INTERVAL = Duration.ofMinutes(5);
         public static final Duration DEFAULT_CONNECT_TIMEOUT = Duration.ofSeconds(5);
@@ -72,7 +74,26 @@ public record IntegrationProperties(
         public static final int DEFAULT_RETRY_ATTEMPTS = 3;
         public static final Duration DEFAULT_RETRY_BACKOFF = Duration.ofSeconds(2);
         public static final int DEFAULT_RAW_PAYLOAD_RETENTION_DAYS = 90;
+        public static final RmContractVersion DEFAULT_CONTRACT = RmContractVersion.LEGACY;
 
+        public RmProperties(
+                boolean enabled,
+                RmConnectorMode mode,
+                String baseUrl,
+                String serviceAccountUsername,
+                String serviceAccountPassword,
+                Duration pollInterval,
+                Duration connectTimeout,
+                Duration readTimeout,
+                int retryAttempts,
+                Duration retryBackoff,
+                int rawPayloadRetentionDays) {
+            this(enabled, mode, baseUrl, serviceAccountUsername, serviceAccountPassword,
+                    pollInterval, connectTimeout, readTimeout, retryAttempts, retryBackoff,
+                    rawPayloadRetentionDays, DEFAULT_CONTRACT);
+        }
+
+        @ConstructorBinding
         public RmProperties {
             if (mode == null) {
                 mode = enabled ? RmConnectorMode.LIVE : RmConnectorMode.DISABLED;
@@ -92,20 +113,23 @@ public record IntegrationProperties(
             if (rawPayloadRetentionDays == 0) {
                 rawPayloadRetentionDays = DEFAULT_RAW_PAYLOAD_RETENTION_DAYS;
             }
+            if (contract == null) {
+                contract = DEFAULT_CONTRACT;
+            }
         }
 
         public static RmProperties disabledDefaults() {
             return new RmProperties(
                     false, RmConnectorMode.DISABLED, null, null, null,
                     DEFAULT_POLL_INTERVAL, DEFAULT_CONNECT_TIMEOUT, DEFAULT_READ_TIMEOUT,
-                    DEFAULT_RETRY_ATTEMPTS, DEFAULT_RETRY_BACKOFF, DEFAULT_RAW_PAYLOAD_RETENTION_DAYS);
+                    DEFAULT_RETRY_ATTEMPTS, DEFAULT_RETRY_BACKOFF, DEFAULT_RAW_PAYLOAD_RETENTION_DAYS, DEFAULT_CONTRACT);
         }
 
         public static RmProperties liveDefaults() {
             return new RmProperties(
                     true, RmConnectorMode.LIVE, null, null, null,
                     DEFAULT_POLL_INTERVAL, DEFAULT_CONNECT_TIMEOUT, DEFAULT_READ_TIMEOUT,
-                    DEFAULT_RETRY_ATTEMPTS, DEFAULT_RETRY_BACKOFF, DEFAULT_RAW_PAYLOAD_RETENTION_DAYS);
+                    DEFAULT_RETRY_ATTEMPTS, DEFAULT_RETRY_BACKOFF, DEFAULT_RAW_PAYLOAD_RETENTION_DAYS, DEFAULT_CONTRACT);
         }
 
         public RmConnectorMode effectiveMode() {

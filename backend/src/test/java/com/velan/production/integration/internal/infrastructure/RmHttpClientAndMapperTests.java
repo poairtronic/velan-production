@@ -218,21 +218,31 @@ class RmHttpClientAndMapperTests {
         server.expect(once(), requestTo(BASE_URL + "/api/auth/login"))
                 .andRespond(withSuccess("{\"accessToken\":\"" + token + "\"}", MediaType.APPLICATION_JSON));
 
-        // 1. SC payload: 1 DRAFT (skipped) + 1 SUBMITTED (mapped, including null partName fallback)
+        // 1. SC payload: 1 DRAFT (skipped), 1 SUBMITTED with valid partName (mapped), 1 SUBMITTED with null partName (not mapped; logged)
         String scJson = """
                 [
                   {"id":"sc-draft","scNumber":"SC-0","status":"DRAFT","purchaseOrder":{"poNumber":"PO-0"}},
                   {
                     "id":"rm-sc-1",
                     "scNumber":"SC-2579",
-                    "productName":"Fallback Valve",
+                    "productName":"Gate Valve",
                     "drawingNumber":"DRG-2579",
                     "status":"SUBMITTED",
                     "purchaseOrder":{"poNumber":"PO-730","customer":{"code":"C01","name":"Velan Cust"}},
                     "rmRequest":{"revisionNumber":3,"submittedAt":"2026-12-01T08:00:00Z"},
                     "rmItems":[
                       {"id":"item-1","partNumber":"SC-2579","partName":"Flange","material":"SS316","grade":"F316","size":"100mm","quantity":4},
-                      {"id":"item-2","partNumber":"SC-2579","partName":null,"material":"SS410","grade":"410","size":"25mm","quantity":8}
+                      {"id":"item-2","partNumber":"SC-2579","partName":"Spindle","material":"SS410","grade":"410","size":"25mm","quantity":8}
+                    ]
+                  },
+                  {
+                    "id":"rm-sc-bad-part",
+                    "scNumber":"SC-2580",
+                    "productName":"Fallback Valve",
+                    "status":"SUBMITTED",
+                    "purchaseOrder":{"poNumber":"PO-730"},
+                    "rmItems":[
+                      {"id":"item-3","partNumber":"SC-2580","partName":null,"material":"SS410","quantity":8}
                     ]
                   }
                 ]
@@ -317,7 +327,8 @@ class RmHttpClientAndMapperTests {
         assertEquals("C01", sc.customerCode());
         assertEquals(3, sc.revisionNumber());
         assertEquals(2, sc.items().size());
-        assertEquals("SS410", sc.items().get(1).productName()); // null partName fell back to material
+        assertEquals("Flange", sc.items().get(0).productName());
+        assertEquals("Spindle", sc.items().get(1).productName());
         assertNotNull(scRes.data().getFirst().rawPayload());
 
         var miRes = client.fetchMaterialIssues();

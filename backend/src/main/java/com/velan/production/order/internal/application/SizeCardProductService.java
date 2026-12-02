@@ -153,7 +153,7 @@ public class SizeCardProductService {
     @Transactional
     public SizeCardProductResponse updateProduct(UUID scId, UUID scProductId, UpdateSizeCardProductRequest request) {
         // Unified lock order: sc_products -> sc_headers
-        repository.lockScProductForUpdate(scId, scProductId)
+        OrderRepository.LockedScProduct lockedProduct = repository.lockScProductForUpdate(scId, scProductId)
                 .orElseThrow(() -> MasterDataErrors.notFound("SizeCardProduct", scProductId));
         lockAndRequireEditable(scId);
 
@@ -174,6 +174,30 @@ public class SizeCardProductService {
             throw new ConflictException(
                     ErrorCode.ERR_CONFLICT,
                     "Product is already on this Size Card: " + request.productName().trim());
+        }
+
+        boolean productChanged = !newProductId.equals(existing.productId());
+        Optional<UUID> oldTemplateId = Optional.empty();
+        List<OrderRepository.DeletedDynamicValueAuditRow> dynamicValuesToDelete = List.of();
+        if (productChanged) {
+            dynamicValuesToDelete = DynamicValueWipeAuditSupport.requireConfirmationIfDynamicValuesExist(
+                    repository,
+                    scId,
+                    scProductId,
+                    request.confirmOverwriteDynamicValues(),
+                    "Changing product");
+            oldTemplateId = repository.findSelectedTemplateIdForProduct(scProductId);
+            if (oldTemplateId.isPresent()
+                    && dynamicValuesToDelete.isEmpty()
+                    && !Boolean.TRUE.equals(request.confirmOverwriteDynamicValues())) {
+                throw new ConflictException(
+                        ErrorCode.ERR_CONFLICT,
+                        "Changing product will clear the selected process template; "
+                                + "pass confirmOverwriteDynamicValues=true to proceed");
+            }
+            if (oldTemplateId.isPresent() || !dynamicValuesToDelete.isEmpty()) {
+                repository.clearProductTemplateSnapshot(scId, scProductId);
+            }
         }
 
         int updated;
@@ -201,6 +225,27 @@ public class SizeCardProductService {
                     diff.oldValue(),
                     diff.newValue(),
                     null));
+        }
+
+        if (productChanged && oldTemplateId.isPresent()) {
+            auditService.record(AuditEvent.of(
+                    AuditAction.DELETE,
+                    "size_card_product_template",
+                    scProductId.toString(),
+                    scId,
+                    Map.of("productId", existing.productId().toString(), "templateId", oldTemplateId.get().toString()),
+                    null,
+                    "Product changed with confirmOverwriteDynamicValues=true"));
+        }
+        if (productChanged) {
+            DynamicValueWipeAuditSupport.recordDeletedValuesAudit(
+                    auditService,
+                    scId,
+                    scProductId,
+                    existing.productId(),
+                    lockedProduct.productName(),
+                    dynamicValuesToDelete,
+                    "Product changed with confirmOverwriteDynamicValues=true");
         }
 
         return repository.findSizeCardProductResponse(scId, scProductId)

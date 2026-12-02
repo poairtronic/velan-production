@@ -120,6 +120,8 @@ public interface OrderRepository {
 
     int updateSizeCardProduct(UUID scId, UUID scProductId, UUID productId, int quantity, long expectedVersion, Instant now);
 
+    void clearProductTemplateSnapshot(UUID scId, UUID scProductId);
+
     int deleteSizeCardProductWithTemplateSnapshot(UUID scId, UUID scProductId, long expectedVersion);
 
     Optional<LockedScProduct> lockScProductForUpdate(UUID scId, UUID scProductId);

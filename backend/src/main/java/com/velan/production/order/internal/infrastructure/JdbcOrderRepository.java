@@ -551,6 +551,11 @@ public class JdbcOrderRepository implements OrderRepository {
     }
 
     @Override
+    public void clearProductTemplateSnapshot(UUID scId, UUID scProductId) {
+        deleteProductSnapshotRows(scId, scProductId);
+    }
+
+    @Override
     public int deleteSizeCardProductWithTemplateSnapshot(UUID scId, UUID scProductId, long expectedVersion) {
         // Check version first before removing child snapshot rows
         Integer matched = jdbcTemplate.queryForObject(

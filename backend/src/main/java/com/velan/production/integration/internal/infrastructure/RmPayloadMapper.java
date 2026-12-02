@@ -3,47 +3,126 @@ package com.velan.production.integration.internal.infrastructure;
 import tools.jackson.databind.JsonNode;
 import com.velan.production.integration.api.EcrReplacementIssueNotice;
 import com.velan.production.integration.api.MaterialIssueNotice;
+import com.velan.production.integration.api.RmMappingIssue;
 import com.velan.production.integration.api.SizeCardIntakeNotice;
 import com.velan.production.integration.api.VendorReturnNotice;
 import com.velan.production.integration.api.domain.EcrReplacementIssueStatus;
+import com.velan.production.integration.api.domain.RmMappingIssueCode;
+import com.velan.production.integration.api.domain.RmScStatus;
 import com.velan.production.integration.internal.domain.RmMappedItem;
 import com.velan.production.vendor.api.domain.VendorDcStatus;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 
 /**
  * Maps raw RM JSON payloads (camelCase NestJS/TypeORM responses) into normalized Production DTOs.
+ * Never silently drops unmappable Size Cards or items: all rejections are returned as {@link RmMappingIssue}s.
  */
 final class RmPayloadMapper {
 
     private static final String DC_TYPE_PRODUCTION_OUTWARD = "PRODUCTION_PROCESS_OUTWARD";
+    private static final Pattern ALL_WHITESPACE = Pattern.compile("\\s+");
+    private static final int MAX_RAW_REF_LEN = 500;
+
+    record MappingOutcome<T>(
+            List<RmMappedItem<T>> mapped,
+            List<RmMappingIssue> issues) {
+
+        MappingOutcome {
+            mapped = mapped == null ? List.of() : List.copyOf(mapped);
+            issues = issues == null ? List.of() : List.copyOf(issues);
+        }
+    }
 
     private RmPayloadMapper() {
     }
 
-    static List<RmMappedItem<SizeCardIntakeNotice>> mapSizeCards(JsonNode root) {
-        if (root == null || !root.isArray()) {
-            return List.of();
+    static MappingOutcome<SizeCardIntakeNotice> mapSizeCards(JsonNode root) {
+        if (root == null || root.isNull() || root.isMissingNode()) {
+            return new MappingOutcome<>(List.of(), List.of());
         }
+        if (!root.isArray()) {
+            return new MappingOutcome<>(
+                    List.of(),
+                    List.of(new RmMappingIssue(
+                            RmMappingIssueCode.INVALID_CONTRACT_PAYLOAD,
+                            null,
+                            null,
+                            null,
+                            null,
+                            "Expected JSON array from /api/sc",
+                            truncateRaw(root))));
+        }
+
         List<RmMappedItem<SizeCardIntakeNotice>> results = new ArrayList<>();
+        List<RmMappingIssue> issues = new ArrayList<>();
+
         for (JsonNode scNode : root) {
-            String status = textOrNull(scNode, "status");
-            if ("DRAFT".equalsIgnoreCase(status) || "REJECTED".equalsIgnoreCase(status)) {
-                continue;
-            }
+            String rawStatus = textOrNull(scNode, "status");
             String rmScId = textOrNull(scNode, "id");
             String scNumber = textOrNull(scNode, "scNumber");
             JsonNode poNode = scNode.path("purchaseOrder");
             String poNumber = textOrNull(poNode, "poNumber");
-            if (scNumber == null || poNumber == null) {
+            String rawRef = truncateRaw(scNode);
+
+            RmScStatus parsedStatus = RmScStatus.parseOrNull(rawStatus);
+            if (parsedStatus == null) {
+                issues.add(new RmMappingIssue(
+                        RmMappingIssueCode.UNKNOWN_STATUS,
+                        rmScId,
+                        null,
+                        scNumber,
+                        poNumber,
+                        "Unknown or missing RM SC status: " + rawStatus,
+                        rawRef));
                 continue;
             }
+            if (parsedStatus == RmScStatus.DRAFT || parsedStatus == RmScStatus.REJECTED) {
+                continue;
+            }
+
+            List<RmMappingIssue> scIssues = new ArrayList<>();
+            if (rmScId == null) {
+                scIssues.add(new RmMappingIssue(
+                        RmMappingIssueCode.MISSING_RM_SC_ID,
+                        null,
+                        null,
+                        scNumber,
+                        poNumber,
+                        "Missing mandatory RM SC id",
+                        rawRef));
+            }
+            if (scNumber == null) {
+                scIssues.add(new RmMappingIssue(
+                        RmMappingIssueCode.BLANK_SC_NUMBER,
+                        rmScId,
+                        null,
+                        null,
+                        poNumber,
+                        "Missing or blank scNumber",
+                        rawRef));
+            }
+            if (poNumber == null) {
+                scIssues.add(new RmMappingIssue(
+                        RmMappingIssueCode.BLANK_PO_NUMBER,
+                        rmScId,
+                        null,
+                        scNumber,
+                        null,
+                        "Missing or blank purchaseOrder.poNumber",
+                        rawRef));
+            }
+
             JsonNode customerNode = poNode.path("customer");
             String customerCode = textOrNull(customerNode, "code");
             String customerName = textOrNull(customerNode, "name");
@@ -53,7 +132,6 @@ final class RmPayloadMapper {
                     ? rmRequestNode.get("revisionNumber").asInt()
                     : null;
             Instant submittedAt = instantOrNull(rmRequestNode, "submittedAt");
-            String scProductFallback = textOrNull(scNode, "productName");
 
             JsonNode itemsArray = scNode.path("rmItems");
             if (!itemsArray.isArray() || itemsArray.isEmpty()) {
@@ -61,28 +139,83 @@ final class RmPayloadMapper {
             }
 
             List<SizeCardIntakeNotice.SizeCardIntakeItem> items = new ArrayList<>();
-            if (itemsArray.isArray()) {
+            if (!itemsArray.isArray() || itemsArray.isEmpty()) {
+                scIssues.add(new RmMappingIssue(
+                        RmMappingIssueCode.EMPTY_ITEMS,
+                        rmScId,
+                        null,
+                        scNumber,
+                        poNumber,
+                        "RM Size Card has no items",
+                        rawRef));
+            } else {
+                Set<String> seenNormalizedNames = new LinkedHashSet<>();
                 for (JsonNode itemNode : itemsArray) {
-                    int qty = decimalOrZero(itemNode, "quantity").intValue();
-                    if (qty <= 0) {
-                        continue;
-                    }
+                    String rmItemId = textOrNull(itemNode, "id");
                     String partName = textOrNull(itemNode, "partName");
                     String material = textOrNull(itemNode, "material");
-                    String productName = firstNonBlank(partName, material, scProductFallback);
-                    if (productName == null) {
-                        continue;
+                    String itemRawRef = truncateRaw(itemNode);
+                    boolean itemValid = true;
+
+                    if (rmItemId == null) {
+                        scIssues.add(new RmMappingIssue(
+                                RmMappingIssueCode.MISSING_RM_ITEM_ID,
+                                rmScId,
+                                null,
+                                scNumber,
+                                poNumber,
+                                "Missing rmItems[].id",
+                                itemRawRef));
+                        itemValid = false;
                     }
-                    items.add(new SizeCardIntakeNotice.SizeCardIntakeItem(
-                            textOrNull(itemNode, "id"),
-                            textOrNull(itemNode, "partNumber"),
-                            partName,
-                            productName,
-                            material,
-                            textOrNull(itemNode, "grade"),
-                            textOrNull(itemNode, "size"),
-                            qty));
+                    if (partName == null) {
+                        scIssues.add(new RmMappingIssue(
+                                RmMappingIssueCode.BLANK_PART_NAME,
+                                rmScId,
+                                rmItemId,
+                                scNumber,
+                                poNumber,
+                                "partName is null/blank (fallback to material/productName prohibited)",
+                                itemRawRef));
+                        itemValid = false;
+                    } else {
+                        String normName = normalizeProductName(partName);
+                        if (!seenNormalizedNames.add(normName)) {
+                            scIssues.add(new RmMappingIssue(
+                                    RmMappingIssueCode.DUPLICATE_PART_NAME_IN_SC,
+                                    rmScId,
+                                    rmItemId,
+                                    scNumber,
+                                    poNumber,
+                                    "Duplicate normalized partName in SC: " + partName,
+                                    itemRawRef));
+                            itemValid = false;
+                        }
+                    }
+
+                    Integer exactQty = parseExactIntegerQuantity(
+                            itemNode, "quantity", rmScId, rmItemId, scNumber, poNumber, itemRawRef, scIssues);
+                    if (exactQty == null) {
+                        itemValid = false;
+                    }
+
+                    if (itemValid && scIssues.isEmpty()) {
+                        items.add(new SizeCardIntakeNotice.SizeCardIntakeItem(
+                                rmItemId,
+                                textOrNull(itemNode, "partNumber"),
+                                partName,
+                                partName,
+                                material,
+                                textOrNull(itemNode, "grade"),
+                                textOrNull(itemNode, "size"),
+                                exactQty));
+                    }
                 }
+            }
+
+            if (!scIssues.isEmpty()) {
+                issues.addAll(scIssues);
+                continue;
             }
 
             SizeCardIntakeNotice notice = new SizeCardIntakeNotice(
@@ -97,7 +230,8 @@ final class RmPayloadMapper {
                     items);
             results.add(new RmMappedItem<>(notice, scNode));
         }
-        return List.copyOf(results);
+
+        return new MappingOutcome<>(results, issues);
     }
 
     static List<RmMappedItem<MaterialIssueNotice>> mapMaterialIssues(JsonNode root) {
@@ -274,6 +408,96 @@ final class RmPayloadMapper {
         return List.copyOf(results);
     }
 
+    private static Integer parseExactIntegerQuantity(
+            JsonNode itemNode,
+            String field,
+            String rmScId,
+            String rmItemId,
+            String scNumber,
+            String poNumber,
+            String rawRef,
+            List<RmMappingIssue> issues) {
+        JsonNode val = itemNode.get(field);
+        if (val == null || val.isNull()) {
+            issues.add(new RmMappingIssue(
+                    RmMappingIssueCode.INVALID_QUANTITY_FORMAT,
+                    rmScId,
+                    rmItemId,
+                    scNumber,
+                    poNumber,
+                    "Missing quantity",
+                    rawRef));
+            return null;
+        }
+        BigDecimal bd;
+        try {
+            if (val.isNumber()) {
+                bd = val.decimalValue();
+            } else {
+                String text = val.asString("").trim();
+                if (text.isEmpty()) {
+                    issues.add(new RmMappingIssue(
+                            RmMappingIssueCode.INVALID_QUANTITY_FORMAT,
+                            rmScId,
+                            rmItemId,
+                            scNumber,
+                            poNumber,
+                            "Blank quantity",
+                            rawRef));
+                    return null;
+                }
+                bd = new BigDecimal(text);
+            }
+        } catch (NumberFormatException ex) {
+            issues.add(new RmMappingIssue(
+                    RmMappingIssueCode.INVALID_QUANTITY_FORMAT,
+                    rmScId,
+                    rmItemId,
+                    scNumber,
+                    poNumber,
+                    "Invalid numeric quantity: " + val.asString(""),
+                    rawRef));
+            return null;
+        }
+
+        if (bd.signum() <= 0) {
+            issues.add(new RmMappingIssue(
+                    RmMappingIssueCode.NON_POSITIVE_QUANTITY,
+                    rmScId,
+                    rmItemId,
+                    scNumber,
+                    poNumber,
+                    "Quantity must be > 0 (got " + bd.toPlainString() + ")",
+                    rawRef));
+            return null;
+        }
+        BigDecimal normalized = bd.stripTrailingZeros();
+        if (normalized.scale() > 0) {
+            issues.add(new RmMappingIssue(
+                    RmMappingIssueCode.FRACTIONAL_QUANTITY,
+                    rmScId,
+                    rmItemId,
+                    scNumber,
+                    poNumber,
+                    "Fractional quantity is not allowed (got " + bd.toPlainString() + ")",
+                    rawRef));
+            return null;
+        }
+        try {
+            return normalized.intValueExact();
+        } catch (ArithmeticException ex) {
+            issues.add(new RmMappingIssue(
+                    RmMappingIssueCode.INVALID_QUANTITY_FORMAT,
+                    rmScId,
+                    rmItemId,
+                    scNumber,
+                    poNumber,
+                    "Quantity overflows integer range: " + bd.toPlainString(),
+                    rawRef));
+            return null;
+        }
+    }
+
     private static boolean needsDetailForBatchNumber(JsonNode dcNode) {
         JsonNode items = dcNode.path("items");
         if (!items.isArray() || items.isEmpty()) {
@@ -289,6 +513,18 @@ final class RmPayloadMapper {
             }
         }
         return false;
+    }
+
+    private static String normalizeProductName(String name) {
+        return ALL_WHITESPACE.matcher(name).replaceAll("").toLowerCase(Locale.ROOT);
+    }
+
+    private static String truncateRaw(JsonNode node) {
+        if (node == null) {
+            return null;
+        }
+        String raw = node.toString();
+        return raw.length() <= MAX_RAW_REF_LEN ? raw : raw.substring(0, MAX_RAW_REF_LEN) + "...";
     }
 
     private static String textOrNull(JsonNode node, String field) {

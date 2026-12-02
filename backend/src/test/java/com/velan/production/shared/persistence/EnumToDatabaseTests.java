@@ -22,8 +22,13 @@ import com.velan.production.order.api.domain.ImportBatchStatus;
 import com.velan.production.order.internal.domain.ImportSource;
 import com.velan.production.order.internal.domain.IntakeSource;
 import com.velan.production.order.internal.domain.PurchaseOrderStatus;
+import com.velan.production.order.internal.domain.RmAttentionSeverity;
+import com.velan.production.order.internal.domain.RmAttentionStatus;
+import com.velan.production.order.internal.domain.RmRevisionSource;
+import com.velan.production.order.internal.domain.RmRevisionStatus;
 import com.velan.production.order.internal.domain.ScArchiveStatus;
 import com.velan.production.order.internal.domain.ScStatus;
+import com.velan.production.order.internal.domain.SetHalf;
 import com.velan.production.qcexception.internal.domain.EcrSyncStatus;
 import com.velan.production.qcexception.internal.domain.PmDispositionType;
 import com.velan.production.qcexception.internal.domain.QcExceptionStatus;
@@ -89,7 +94,12 @@ class EnumToDatabaseTests {
             new EnumCheckMapping("rm_sync_cursors", "entity_type", RmEntityType.class),
             new EnumCheckMapping("import_batches", "source", ImportSource.class),
             new EnumCheckMapping("import_batches", "scope_type", DynamicValuesScopeType.class),
-            new EnumCheckMapping("import_batches", "status", ImportBatchStatus.class)
+            new EnumCheckMapping("import_batches", "status", ImportBatchStatus.class),
+            new EnumCheckMapping("sc_products", "set_half", SetHalf.class),
+            new EnumCheckMapping("rm_intake_attention", "severity", RmAttentionSeverity.class),
+            new EnumCheckMapping("rm_intake_attention", "status", RmAttentionStatus.class),
+            new EnumCheckMapping("sc_revisions", "source", RmRevisionSource.class),
+            new EnumCheckMapping("sc_revisions", "status", RmRevisionStatus.class)
     );
 
     @Test
