@@ -3,7 +3,7 @@
 Updated 2026-11-24 — decisions D-01 to D-19 (see 00_DECISION_LOG.md)
 
 | ID | Rule |
-|---|---|
+| --- | --- |
 | BR-001 | A submitted RM SC creates a Production record through the RM sync; a Designer/PM/Admin can also create an SC by manual entry (SC/PO/Product Excel import dropped 2026-12-02). |
 | BR-002 | Preserve the original RM SC/requisition ID and source references. |
 | BR-003 | Duplicate sync, import or entry must not create duplicate SCs, products or pieces (dedupe on RM SC id and SC number). |

@@ -3,11 +3,12 @@
 Updated 2026-11-24 — decisions D-01 to D-19 (see 00_DECISION_LOG.md)
 
 ## 1. Confirmed primary roles
+
 Confirmed primary roles: **Admin, PM, Designer, Operator, QC, Management**. (D-03)
 The application uses these six fixed roles (not user-creatable) with individual login per employee and per-user permission overrides. The matrix below defines business responsibility; final action grants are configured in the application.
 
 | Module/action | Admin | PM | Designer | Operator | QC | Management |
-|---|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- | --- |
 | View application-wide data | Yes | Production scope | Design/SC scope | Assigned/permitted scope | QC scope | Dashboard/report scope |
 | User lifecycle (individual login) | Full | No by default | No | No | No | No |
 | Manage per-user permission overrides | Yes | No by default | No | No | No | No |
@@ -35,9 +36,10 @@ The application uses these six fixed roles (not user-creatable) with individual 
 | Dashboards/reports & 9 AM report | All permitted | Production/team | Design scope | Own | QC/team | Management scope |
 | View security/admin logs | Yes | No | No | No | No | No |
 
-*(Note: Rows for Override approval, Packing confirmation, and Dispatch confirmation are removed per D-07 and D-10.)*
+> Note: Rows for Override approval, Packing confirmation, and Dispatch confirmation are removed per D-07 and D-10.
 
 ## 2. RBAC evaluation rules
+
 1. Six fixed roles (`ADMIN`, `PM`, `DESIGNER`, `OPERATOR`, `QC`, `MANAGEMENT`) with default `role_permissions` grants (read-only).
 2. Each user holds one primary role.
 3. Individual Admin permission override (`DENY` then `ALLOW`) takes priority over role permissions.
@@ -48,9 +50,11 @@ The application uses these six fixed roles (not user-creatable) with individual 
 8. Sensitive approvals require reason and actor/time capture.
 
 ## 3. Employee deactivation
+
 When Admin deactivates an employee with active work: block access immediately and revoke all refresh tokens; notify PM; PM chooses return of incomplete quantity to shared worklist or reassignment; completed measurements/history remain unchanged; audit the deactivation and reassignment.
 
 ## 4. Approval authority
+
 - PM or Admin may provide final business acceptance.
 - PM is the business owner for production scheduling, QC failure disposition (CONTINUE with reason, EXTRA PROCESS, RETURN TO EARLIER OP, REJECT AND RESTART), tolerance revision approval and production exceptions, subject to configured permissions.
 - PM decides flagged pieces; a continue decision requires a mandatory reason. (D-07)
@@ -58,4 +62,5 @@ When Admin deactivates an employee with active work: block access immediately an
 - QC records inspection results independently on every operation; original measurements remain unchanged.
 
 ## 5. Role naming note
+
 Design is a primary role (Designer). Stores, Packing, Dispatch, Vendor Coordinator and Department Head are not roles; Stores actions stay in RM. (D-03)

@@ -13,7 +13,8 @@
 
 This document is the **single, comprehensive, self-contained project reference** for the **Velan Production System**. It consolidates, explains, and cross-references everything specified, analyzed, and designed across **Phase 1 (Requirements Analysis)** and **Phase 2 (System Design, Parts 2.1 through 2.6)**.
 
-### How Claude AI Must Use This Document:
+### How Claude AI Must Use This Document
+
 1. **Primary Working Context:** Use this document as your primary brain and architectural reference when assisting with Velan Production. It defines the business domain, system boundaries, technical stack, domain models, state machines, business rules, and implementation constraints.
 2. **Source of Truth Hierarchy:**
    - **Tier 1 (Supreme Controlling Authority):** `docs/phase-1/00_DECISION_LOG.md` (Decisions D-01 through D-19). Any statement in older working drafts that contradicts the Decision Log is superseded by D-01 through D-19.
@@ -53,14 +54,17 @@ This document is the **single, comprehensive, self-contained project reference**
 ## Section 1 – Project Overview
 
 ### 1.1 What Velan Production Is
+
 **Velan Production** is a specialized, web-based Manufacturing Execution System (MES) and shop-floor tracking application designed specifically for precision engineering and industrial valve manufacturing. It tracks, coordinates, and audits the transformation of raw metal castings and forgings into completed, certified valve assemblies (e.g., Gate Valves, Globe Valves, Check Valves, Cryogenic Actuator Assemblies).
 
 The system operates directly on the manufacturing shop floor, replacing paper travelers, informal whiteboards, and uncoordinated spreadsheets with an immutable, real-time digital execution platform.
 
 ### 1.2 Why the Application is Being Developed
+
 Precision valve manufacturing requires absolute metallurgical and dimensional compliance. Valve assemblies are deployed in high-consequence environments such as nuclear power stations, offshore oil & gas platforms, and subsea pipelines. A dimensional error of 0.05 mm on a valve spindle or flange face can lead to catastrophic pressure failure or toxic chemical leakage.
 
 Prior to Velan Production, the factory experienced:
+
 1. **Paper Traveler Loss and Inaccuracy:** Paper routing sheets traveling with heavy steel components became oil-stained, torn, or misplaced.
 2. **Data Falsification & "Pencil Whipping":** Operators under production pressure could write passing dimensions on paper without actually taking physical micrometer measurements.
 3. **Quarantine Blind Spots:** When a part failed quality inspection, there was no digital mechanism to prevent a machine operator from continuing downstream machining on the defective part.
@@ -68,15 +72,18 @@ Prior to Velan Production, the factory experienced:
 5. **Lack of Real-Time Progress Visibility:** Plant managers could not answer simple customer inquiries regarding order status without walking the physical shop floor to find parts.
 
 ### 1.3 Business Problems Solved
-* **Deterministic Traceability:** Every physical piece of steel receives an immutable digital identity linked to its customer Size Card (SC), parent assembly set, and Bill of Materials (BOM) slot from the moment of intake.
-* **Guaranteed Raw Material Gating:** Machine operators cannot open a job or record machining cuts until raw material issuance is confirmed by the Raw Material warehouse.
-* **Independent, Blind Quality Control:** Operators enter machining readings; QC inspectors perform independent physical measurements using calibrated tools without seeing operator numbers ("blind QC").
-* **Formal Engineering Exception Governance:** Out-of-tolerance non-conformances trigger immediate physical and digital quarantine. Only the Project Manager (PM) can authorize remediation via four strict dispositions: Continue (Concession), Extra Process, Return to Earlier Operation (Rework), or Reject and Restart (Scrap).
-* **Conserved Replacement Lineage:** Scrapped parts are permanently retired with full failure histories; replacement parts are spawned with linked genealogy without inflating customer order quantities.
-* **Separation of Quality, Packing, and Dispatch:** Prevents shipping incomplete sets. Guarantees that passing machining does not equal passing final QC, passing final QC does not equal packed, and packing does not equal delivered.
+
+- **Deterministic Traceability:** Every physical piece of steel receives an immutable digital identity linked to its customer Size Card (SC), parent assembly set, and Bill of Materials (BOM) slot from the moment of intake.
+- **Guaranteed Raw Material Gating:** Machine operators cannot open a job or record machining cuts until raw material issuance is confirmed by the Raw Material warehouse.
+- **Independent, Blind Quality Control:** Operators enter machining readings; QC inspectors perform independent physical measurements using calibrated tools without seeing operator numbers ("blind QC").
+- **Formal Engineering Exception Governance:** Out-of-tolerance non-conformances trigger immediate physical and digital quarantine. Only the Project Manager (PM) can authorize remediation via four strict dispositions: Continue (Concession), Extra Process, Return to Earlier Operation (Rework), or Reject and Restart (Scrap).
+- **Conserved Replacement Lineage:** Scrapped parts are permanently retired with full failure histories; replacement parts are spawned with linked genealogy without inflating customer order quantities.
+- **Separation of Quality, Packing, and Dispatch:** Prevents shipping incomplete sets. Guarantees that passing machining does not equal passing final QC, passing final QC does not equal packed, and packing does not equal delivered.
 
 ### 1.4 Primary User Personas
+
 The application is built for six specific, confirmed shop-floor personas:
+
 1. **Admin (`ROLE_ADMIN`):** IT and systems administrator; manages user accounts, master data, security settings, and holds exclusive authority for contract cancellations.
 2. **Project Manager (`ROLE_PM`):** Shop-floor operational commander; plans daily priorities, activates contracts, reviews tolerance sheets, decides quality non-conformances, and authorizes dock releases.
 3. **Designer (`ROLE_DESIGNER`):** Engineering design authority; uploads CAD blueprints and tolerance sheets, selects process templates, and verifies extracted dimensional parameters.
@@ -85,7 +92,9 @@ The application is built for six specific, confirmed shop-floor personas:
 6. **Management (`ROLE_MANAGEMENT`):** Plant directors and executives; views read-only dashboards, live bottleneck analytics, machine utilization metrics, and daily 9 AM progress reports.
 
 ### 1.5 Manufacturing Workflow in Simple Business Language
+
 Before introducing technical terminology, the physical life of an order proceeds as follows:
+
 1. **Order Receipt:** A customer places an order for 4 large industrial gate valves. The commercial contract enters the system as a Size Card (SC).
 2. **Explosion into Parts:** The engineering catalog specifies that each valve "set" requires 1 Flange, 2 Spindles, 1 Valve Body, and 3 Jig Feet. The system generates 28 individual serialized metal pieces (7 pieces $\times$ 4 sets) and immediately assigns each piece to its specific valve set (Set #1 through Set #4).
 3. **Material Arrival:** Raw steel bars and castings arrive at the factory stores. Stores confirms raw material has been issued. Only then are machine operators allowed to touch the parts.
@@ -142,30 +151,34 @@ flowchart LR
 ```
 
 ### 2.1 The Raw Material Application (RM – V-SMART)
-* **Identity:** Legacy enterprise inventory system governing raw steel bars, billets, castings, forgings, and warehouse stock.
-* **Responsibilities:** RM owns stock receipts, physical store bin locations, mill test certificates (MTC), raw material issuance, and the creation, dispatch, and inward receipt of external Vendor Delivery Challans (DCs).
-* **Communication Channel:** Velan Production connects to RM exclusively via **HTTP GET requests** using a dedicated, read-only service account (`ROLE_RM_CONNECTOR`).
-* **Strict Non-Negotiable Boundary (`BR-020, BR-067, D-04, D-05`):**
+
+- **Identity:** Legacy enterprise inventory system governing raw steel bars, billets, castings, forgings, and warehouse stock.
+- **Responsibilities:** RM owns stock receipts, physical store bin locations, mill test certificates (MTC), raw material issuance, and the creation, dispatch, and inward receipt of external Vendor Delivery Challans (DCs).
+- **Communication Channel:** Velan Production connects to RM exclusively via **HTTP GET requests** using a dedicated, read-only service account (`ROLE_RM_CONNECTOR`).
+- **Strict Non-Negotiable Boundary (`BR-020, BR-067, D-04, D-05`):**
   - **Velan Production never writes to RM.** It does not create inventory requisitions, update stock balances, or modify material records.
   - Velan Production reads material issuance status (yes/no per product line item), raw heat codes, and vendor DC return statuses.
   - Production never creates, modifies, dispatches, or inwards vendor Delivery Challans. All vendor logistics transactions are executed in RM.
 
 ### 2.2 The Engineering Change Request Application (ECR)
-* **Identity:** Enterprise quality and non-conformance accounting application.
-* **Responsibilities:** ECR investigates technical root causes, assesses commercial financial liability (determining whether operator error, machine fault, or vendor metallurgical defect caused scrap), and calculates scrap financial depreciation.
-* **Communication Channel:** Velan Production transmits scrap and rework exceptions to ECR via an asynchronous **Transactional Outbox (`outbox_events`)** over HTTPS POST, authenticated via an internal shared secret header (`x-internal-secret`) and an idempotency key.
-* **Strict Non-Negotiable Boundary (`BR-039, BR-062, D-09`):**
+
+- **Identity:** Enterprise quality and non-conformance accounting application.
+- **Responsibilities:** ECR investigates technical root causes, assesses commercial financial liability (determining whether operator error, machine fault, or vendor metallurgical defect caused scrap), and calculates scrap financial depreciation.
+- **Communication Channel:** Velan Production transmits scrap and rework exceptions to ECR via an asynchronous **Transactional Outbox (`outbox_events`)** over HTTPS POST, authenticated via an internal shared secret header (`x-internal-secret`) and an idempotency key.
+- **Strict Non-Negotiable Boundary (`BR-039, BR-062, D-09`):**
   - Production sends exception notifications to ECR once and only once.
   - ECR returns an immediate synchronous acknowledgment containing an **ECR Report Number** (e.g., `ECR-2026-0891`).
   - **Zero Costing Feedback:** ECR financial costing, employee blame, or vendor chargebacks **never return to Velan Production**. Production stores only the ECR ticket reference for audit linkage. Production shop-floor execution never blocks waiting for ECR.
 
 ### 2.3 Management Dashboards & MERC
-* **Identity:** Centralized enterprise business intelligence portals.
-* **Integration Boundary (`BR-057, D-12`):** Direct integration with MERC and the high-level Velan Dashboard is **strictly deferred to Phase 51**. In Phase 51, access will be read-only. Production will not depend on external analytics servers for operational execution.
+
+- **Identity:** Centralized enterprise business intelligence portals.
+- **Integration Boundary (`BR-057, D-12`):** Direct integration with MERC and the high-level Velan Dashboard is **strictly deferred to Phase 51**. In Phase 51, access will be read-only. Production will not depend on external analytics servers for operational execution.
 
 ### 2.4 Commercial Billing Boundary (`BR-056, D-10`)
-* **Rule:** Commercial invoicing, customer billing, tax calculations, and accounts receivable are **100% external** to Velan Production.
-* **Execution:** Production tracks manufacturing completion, physical packing verification, and factory gate release (`DELIVERED`). Once gate release is confirmed, external ERP/billing systems consume dispatch records to generate customer invoices.
+
+- **Rule:** Commercial invoicing, customer billing, tax calculations, and accounts receivable are **100% external** to Velan Production.
+- **Execution:** Production tracks manufacturing completion, physical packing verification, and factory gate release (`DELIVERED`). Once gate release is confirmed, external ERP/billing systems consume dispatch records to generate customer invoices.
 
 ---
 
@@ -249,9 +262,9 @@ flowchart TD
 | **3** | SC Intake into Production | System (`ROLE_RM_CONNECTOR`), PM, or Admin | Requisition approved or file uploaded | Subcontract record created in `subcontracts` (`status = 'DRAFT_INTAKE'` or `'ACTIVE'`). |
 | **4** | SC Validation & Activation | Project Manager (`ROLE_PM`) | Active BOM and routing templates exist | Sets and physical pieces generated; `status = 'ACTIVE'`. |
 | **5** | Set and Component Generation | Velan Production Backend | SC activated | Creates $N$ `assembled_sets` and pre-allocates pieces with unique serials. |
-| **6** | Tolerance Sheet Upload | Engineering Designer (`ROLE_DESIGNER`)| Active SC | Uploads Excel/PDF tolerance sheet to Cloudflare R2; extracts dimensions. |
+| **6** | Tolerance Sheet Upload | Engineering Designer (`ROLE_DESIGNER`) | Active SC | Uploads Excel/PDF tolerance sheet to Cloudflare R2; extracts dimensions. |
 | **7** | Design Sign-Off & PM Approval | Designer & Project Manager | Extraction complete | Designer verifies parameters; PM approves revision. Status becomes `PM_APPROVED`. |
-| **8** | Material Readiness Confirmation| RM Stores / PM Manual Override | Raw metal delivered to floor | `subcontract_products.material_ready = true`. Unlocks Op 10 for pieces. |
+| **8** | Material Readiness Confirmation | RM Stores / PM Manual Override | Raw metal delivered to floor | `subcontract_products.material_ready = true`. Unlocks Op 10 for pieces. |
 | **9** | Daily Priority Planning | Project Manager (`ROLE_PM`) | Material ready | Assigns pieces to operator worklists with target execution dates. |
 | **10** | Operator Job Opening | Machine Operator (`ROLE_OPERATOR`) | Op status `READY` | Operator scans/clicks job. Captures `opened_at`; status = `OPENED`. |
 | **11** | Machining & Measurement Entry | Machine Operator (`ROLE_OPERATOR`) | Machining completed | Operator enters readings in bulk grid. Captures `submitted_at`; status = `QC_PENDING`. |
@@ -259,14 +272,14 @@ flowchart TD
 | **13** | Automated QC Evaluation | Velan Production Backend | QC readings submitted | If all readings within tolerance $\rightarrow$ `PASSED`; if any out $\rightarrow$ `FAILED`. |
 | **14** | Quarantine Lockdown | Velan Production Backend | QC verdict `FAILED` | Piece status becomes `ON_HOLD_QC_FAILED`; generates `qc_exceptions` record. |
 | **15** | PM Non-Conformance Disposition | Project Manager (`ROLE_PM`) | Active exception case | PM selects 1 of 4 dispositions with mandatory engineering justification. |
-| **16A**| Concession Handling (`CONTINUE`)| Project Manager (`ROLE_PM`) | Technical deviation acceptable | Op status = `CONCESSION_ACCEPTED`. Failure kept in history. Piece continues. |
-| **16B**| Rework Handling (`RETURN` / `EXTRA`)| PM & Operator | Remediation feasible | Increments `iteration_number`. Op reopens in `READY`. Previous data immutable. |
-| **16C**| Scrap & Replacement (`RESTART`) | PM & RM Stores | Part unrecoverable | Scraps parent piece; spawns child piece with same set slot; blocks for raw stock. |
+| **16A** | Concession Handling (`CONTINUE`) | Project Manager (`ROLE_PM`) | Technical deviation acceptable | Op status = `CONCESSION_ACCEPTED`. Failure kept in history. Piece continues. |
+| **16B** | Rework Handling (`RETURN` / `EXTRA`) | PM & Operator | Remediation feasible | Increments `iteration_number`. Op reopens in `READY`. Previous data immutable. |
+| **16C** | Scrap & Replacement (`RESTART`) | PM & RM Stores | Part unrecoverable | Scraps parent piece; spawns child piece with same set slot; blocks for raw stock. |
 | **17** | Transactional Outbox Dispatch | Background Worker (`@Scheduled`) | Scrap or rework disposition | Posts payload to external ECR intake endpoint with idempotency key. |
 | **18** | Vendor DC Tracking | System / QC Inspector | Vendor route on op | Reads RM DC return status; QC inspects returned pieces; sequential routing resumes. |
 | **19** | Set Production Completeness | Velan Production Backend | 100% of pieces `COMPLETED` | Assembled set status becomes `PRODUCTION_COMPLETE` (`is_production_complete = true`). |
 | **20** | Final Assembly QC Certification | Certified QC Inspector (`ROLE_QC`) | Set `PRODUCTION_COMPLETE` | Mechanical assembly and pressure tests certified. Status = `FINAL_QC_PASSED`. |
-| **21** | Physical Packing Verification | Packaging Personnel / Authorized PM| Set `FINAL_QC_PASSED` | Physical checklist submitted, crate sealed. Status = `DISPATCH_PENDING`. |
+| **21** | Physical Packing Verification | Packaging Personnel / Authorized PM | Set `FINAL_QC_PASSED` | Physical checklist submitted, crate sealed. Status = `DISPATCH_PENDING`. |
 | **22** | Loading Dock Gate Release | Shipping Coordinator / PM | Set `DISPATCH_PENDING` | Gate pass & vehicle entered. Status = `DELIVERED`. Final commercial delivery. |
 
 ---
@@ -274,16 +287,19 @@ flowchart TD
 ## Section 4 – Product, BOM, Set, and Piece Structure
 
 ### 4.1 Configurable Products and Engineering Components
+
 Velan Production does not hardcode component part names or assembly structures. Everything is dynamically driven by relational entities:
-* **Catalog Products (`products`):** The finished industrial good (e.g., `2" Class 600 Gate Valve`, `3" Class 300 Cryogenic Globe Valve`, `Pneumatic Actuator Assembly`).
-* **BOM Lines (`bom_lines`):** The individual component specifications required to construct one complete unit of a product:
+
+- **Catalog Products (`products`):** The finished industrial good (e.g., `2" Class 600 Gate Valve`, `3" Class 300 Cryogenic Globe Valve`, `Pneumatic Actuator Assembly`).
+- **BOM Lines (`bom_lines`):** The individual component specifications required to construct one complete unit of a product:
   - `component_code`: Standard engineering abbreviation (e.g., `ARG` for Flange, `SPG` for Spindle/Stem, `VBM` for Valve Body, `JIG` for Jig Foot, `APG` for Actuator Plate, `SRG` for Spring Rod, `EXT` for Extension).
   - `quantity_per_set`: The exact integer ratio required per assembled unit ($q_k \ge 1$).
 
 ### 4.2 Supported Product Composition Examples
+
 The calculation engine dynamically evaluates diverse BOM configurations without code modification:
 
-```
+```text
 Example 1: Standard Valve Assembly
 Product: 2" Class 600 Gate Valve (Order Quantity: 4 Sets)
 ├── Component 1: Flange (ARG)       --> Ratio: 1 per Set  --> Total Demand: 4 Pieces
@@ -301,6 +317,7 @@ Total Physical Pieces Created: 8 Pieces pre-allocated across Sets #1 and #2.
 ```
 
 ### 4.3 The 10-Level Manufacturing Entity Hierarchy
+
 The data architecture is structured across ten relational levels:
 $$\text{Level 1: Purchase Order } (PO) \longrightarrow \text{Level 2: Size Card } (SC) \longrightarrow \text{Level 3: Subcontract Product Line Item}$$
 $$\longrightarrow \text{Level 4: BOM Lines} \longrightarrow \text{Level 5: Assembled Sets} \longrightarrow \text{Level 6: Physical Pieces}$$
@@ -308,18 +325,21 @@ $$\longrightarrow \text{Level 7: Routing Operations} \longrightarrow \text{Level
 $$\longrightarrow \text{Level 9: QC Inspection Records} \longrightarrow \text{Level 10: Non-Conformance Exceptions \& Dispositions}$$
 
 ### 4.4 Deterministic Pre-Allocation vs. Arbitrary Late-Stage Pairing (`BR-007, BR-008`)
-* **Strict Manufacturing Invariant:** Set membership is **deterministic and pre-allocated upon SC activation**.
-* Every physical piece instantiated in the database is immediately assigned:
+
+- **Strict Manufacturing Invariant:** Set membership is **deterministic and pre-allocated upon SC activation**.
+- Every physical piece instantiated in the database is immediately assigned:
   - `assembled_set_id`: Foreign key to its target `assembled_sets` record.
   - `set_sequence_number`: The target set number (`1, 2, 3...`).
   - `component_code`: Engineering code (e.g., `SPG`).
   - `component_sequence_in_set`: Unit index within set (e.g., `1` for the first spindle, `2` for the second spindle).
-* **Prohibition:** Pieces are **never** manufactured as anonymous, loose bulk inventory and arbitrarily paired into sets at packing based on who finished first. A piece machined for Set #1 belongs to Set #1 throughout its entire life.
+- **Prohibition:** Pieces are **never** manufactured as anonymous, loose bulk inventory and arbitrarily paired into sets at packing based on who finished first. A piece machined for Set #1 belongs to Set #1 throughout its entire life.
 
 ### 4.5 Unique Piece Identity and Serial Syntax (`BR-007, O-02`)
+
 Every physical piece possesses an immutable, system-wide unique serial number. To ensure flexibility while business discussions finalize printed syntax (see Open Question O-02), the underlying data model stores the constituent attributes as discrete, indexed columns:
-* Format Pattern: `[SC_NUMBER]-[SET_NUM] [PART_CODE]-[PART_SEQ][-REPLACEMENT]`
-* **Concrete Examples:**
+
+- Format Pattern: `[SC_NUMBER]-[SET_NUM] [PART_CODE]-[PART_SEQ][-REPLACEMENT]`
+- **Concrete Examples:**
   - `SC002-1 ARG`: Flange for Set #1 of SC002 (Original piece).
   - `SC002-1 SPG-1`: First Spindle for Set #1 of SC002.
   - `SC002-1 SPG-2`: Second Spindle for Set #1 of SC002.
@@ -327,14 +347,18 @@ Every physical piece possesses an immutable, system-wide unique serial number. T
   - `SC002-1 SPG-1-R1`: First replacement piece for Spindle #1 of Set #1 after the original was scrapped.
 
 ### 4.6 Sibling Component Independence
+
 Although set membership is pre-allocated, physical pieces progress through machine shops **in parallel and completely independently**:
-* In Set #1: The Flange (`SC002-1 ARG`) can complete all operations and wait in the assembly bay.
-* In Set #1: Spindle 1 (`SC002-1 SPG-1`) can be undergoing CNC Turning on Operation 20.
-* In Set #1: Spindle 2 (`SC002-1 SPG-2`) can be in rework undergoing a remedial grinding cut.
-* Sibling pieces never block each other during machining. Synchronization occurs strictly at the **Set Assembly Gate** (all constituent pieces must reach `COMPLETED` before Final QC assembly testing).
+
+- In Set #1: The Flange (`SC002-1 ARG`) can complete all operations and wait in the assembly bay.
+- In Set #1: Spindle 1 (`SC002-1 SPG-1`) can be undergoing CNC Turning on Operation 20.
+- In Set #1: Spindle 2 (`SC002-1 SPG-2`) can be in rework undergoing a remedial grinding cut.
+- Sibling pieces never block each other during machining. Synchronization occurs strictly at the **Set Assembly Gate** (all constituent pieces must reach `COMPLETED` before Final QC assembly testing).
 
 ### 4.7 Scrapped Piece Lineage and Replacement Neutrality (`BR-005, BR-012, BR-013`)
+
 When a non-conforming piece is scrapped via PM disposition `REJECT_AND_RESTART`:
+
 1. **Permanent History Retention:** The original piece transitions permanently to `status = 'SCRAPPED'`. Its serial number is retired, and all measurement readings and QC failure records remain permanently preserved for auditing.
 2. **1:1 Slot Inheritance:** A new replacement piece is instantiated with:
    - Identical `assembled_set_id` and `set_sequence_number`.
@@ -349,6 +373,7 @@ When a non-conforming piece is scrapped via PM disposition `REJECT_AND_RESTART`:
 ## Section 5 – Six Roles and Permission Architecture
 
 ### 5.1 Confirmed Six-Role Structure (`D-03`)
+
 The user has confirmed that Velan Production operates strictly on **six primary system roles**. Dedicated roles for "Stores", "Packing", "Dispatch", "Vendor Coordinator", or "Department Head" do not exist:
 
 | Role Name | Database Role Code | Core Shop-Floor Responsibilities | Primary Boundaries & Authority |
@@ -357,11 +382,13 @@ The user has confirmed that Velan Production operates strictly on **six primary 
 | **Project Manager** | `ROLE_PM` | Operational shop-floor commander; contract activation, daily priority lists, tolerance approvals, dispatch releases. | **Exclusive Authority:** Sole role authorized to resolve QC exceptions via the 4 dispositions (`BR-033, BR-034`) and approve tolerance revisions. |
 | **Designer** | `ROLE_DESIGNER` | Engineering drawings, CAD models, tolerance sheet uploads, process template mapping. | Selects routing templates; uploads and verifies extracted tolerance values. Cannot execute machining or approve exceptions. |
 | **Operator** | `ROLE_OPERATOR` | Machinists, lathe operators, CNC programmers, deburring and grinding technicians. | Picks jobs from worklists, views CAD blueprints, and enters operational measurements. Cannot inspect own work or override tolerances. |
-| **Quality Control**| `ROLE_QC` | Certified dimensional, mechanical, and pressure quality inspectors. | Performs independent, blind verification using calibrated instruments. Issues binary `PASSED` / `FAILED` verdicts. Cannot decide exceptions. |
+| **Quality Control** | `ROLE_QC` | Certified dimensional, mechanical, and pressure quality inspectors. | Performs independent, blind verification using calibrated instruments. Issues binary `PASSED` / `FAILED` verdicts. Cannot decide exceptions. |
 | **Management** | `ROLE_MANAGEMENT` | Plant general managers, operations directors, and executive leadership. | Read-only visibility into live production KPIs, machine utilization, bottleneck alerts, scrap trends, and daily 9 AM reports. |
 
 ### 5.2 Permission Architecture and Access Control Rules
+
 The security architecture enforces fine-grained, role-based access control (RBAC) evaluated at the Spring Security filter chain on every HTTP request:
+
 1. **Configurable Permissions:** Permissions are modeled as discrete grant strings (e.g., `PERMISSION_EXECUTE_PACKING`, `PERMISSION_CONFIRM_DISPATCH`, `PERMISSION_TOLERANCE_VERIFY`).
 2. **Multiple Roles per User:** A user may hold multiple roles (e.g., a Senior PM may hold `ROLE_PM` and `ROLE_ADMIN`).
 3. **Deny-Wins Rule (`BR-053`):** In the event of conflicting permissions across multiple assigned roles, explicit `DENY` takes precedence unless an Admin override is active.
@@ -369,9 +396,10 @@ The security architecture enforces fine-grained, role-based access control (RBAC
 5. **Shop-Floor Logistics Mapping:** Tasks such as physical packing verification and loading dock release are governed via permissions (`PERMISSION_EXECUTE_PACKING` and `PERMISSION_CONFIRM_DISPATCH`), which are assigned to authorized users holding `ROLE_PM`, `ROLE_ADMIN`, or designated senior operators without creating separate redundant roles.
 
 ### 5.3 User Account Lifecycle and Auditability
-* **Individual Logins (`D-03`):** Every shop-floor worker logs in using an individual employee account. Generic shared terminals (e.g., "LatheStation1") are prohibited.
-* **Account Statuses:** `ACTIVE`, `SUSPENDED`, `DEACTIVATED`.
-* **Tamper-Evident Audit Logging (`BR-054`):** Every administrative override, role modification, account suspension, and permission assignment is permanently recorded in `audit_logs` with actor ID, timestamp, prior state, and justification.
+
+- **Individual Logins (`D-03`):** Every shop-floor worker logs in using an individual employee account. Generic shared terminals (e.g., "LatheStation1") are prohibited.
+- **Account Statuses:** `ACTIVE`, `SUSPENDED`, `DEACTIVATED`.
+- **Tamper-Evident Audit Logging (`BR-054`):** Every administrative override, role modification, account suspension, and permission assignment is permanently recorded in `audit_logs` with actor ID, timestamp, prior state, and justification.
 
 ---
 
@@ -379,7 +407,7 @@ The security architecture enforces fine-grained, role-based access control (RBAC
 
 The backend is architected as an internal **Modular Monolith** organized into 11 cohesive domain packages:
 
-```
+```text
 src/main/java/com/velan/production/
 ├── order/         <-- Commercial Purchase Orders, Size Cards, Line Items, RM Sync Intake
 ├── engineering/   <-- Products Catalog, BOM Lines, Routing Templates, Tolerances, Drawing Files
@@ -408,10 +436,9 @@ src/main/java/com/velan/production/
 | **`integration`** | External Protocols | System Background | RM polling events, Outbox queue | Outbox HTTPS payloads to ECR | Outbox pattern; idempotency key; dual outbox resilience; no RM writes. |
 | **`audit`** | Audit & Compliance | Admin, Management | Domain events (`ApplicationEvent`) | `audit_logs` | Immutable records; capture user, timestamp, before/after JSON diffs. |
 | **`security`** | Identity & RBAC | All Users | Login credentials, JWT tokens | User principals, granted authorities | 6 confirmed roles; deny-wins; individual logins. |
-| **`reporting`** | KPIs & Forecasting | Management, PM | System transaction history | Live dashboards, Excel/PDF 9 AM reports| Real-time bottleneck alerts; scheduled 9 AM email dispatch. |
+| **`reporting`** | KPIs & Forecasting | Management, PM | System transaction history | Live dashboards, Excel/PDF 9 AM reports | Real-time bottleneck alerts; scheduled 9 AM email dispatch. |
 
 ---
-
 
 ## Section 7 – Complete State Machine Reference
 
@@ -437,87 +464,97 @@ Velan Production is governed by ten interconnected, deterministic state machines
 ### 7.2 Detailed State Machine Specifications
 
 #### 7.2.1 Physical Piece Lifecycle (`pieces.status`)
-* **`CREATED`:** Initial transient state. Pre-allocated to an assembled set; operations generated in `PENDING`.
-* **`AWAITING_MATERIAL`:** Gated state. Blocked from machining because parent product has `material_ready = false` or replacement piece is awaiting raw stock issue from RM.
-* **`IN_PRODUCTION`:** Active machining state. Raw material is confirmed; operations are progressing through sequence.
-* **`ON_HOLD_QC_FAILED`:** Suspended quarantine state. An operation failed QC inspection. Downstream routing is locked; piece is physically quarantined awaiting PM disposition.
-* **`IN_PRODUCTION_REWORK`:** Active remediation state. PM issued `RETURN_TO_EARLIER_OPERATION`. Operation iteration counter is incremented (`iteration_number = 2, 3...`).
-* **`IN_PRODUCTION_EXTRA_PROCESS`:** Active remediation state. PM issued `EXTRA_PROCESS`. An ad-hoc operation (`is_extra_operation = true`) is injected into the route.
-* **`COMPLETED`:** Terminal successful manufacturing state. 100% of routing operations are certified (`PASSED` or `CONCESSION_ACCEPTED`). Staged in assembly bay.
-* **`SCRAPPED`:** Terminal retired state. PM issued `REJECT_AND_RESTART`. Piece is permanently retired; failure history kept; spawns linked replacement child piece.
+
+- **`CREATED`:** Initial transient state. Pre-allocated to an assembled set; operations generated in `PENDING`.
+- **`AWAITING_MATERIAL`:** Gated state. Blocked from machining because parent product has `material_ready = false` or replacement piece is awaiting raw stock issue from RM.
+- **`IN_PRODUCTION`:** Active machining state. Raw material is confirmed; operations are progressing through sequence.
+- **`ON_HOLD_QC_FAILED`:** Suspended quarantine state. An operation failed QC inspection. Downstream routing is locked; piece is physically quarantined awaiting PM disposition.
+- **`IN_PRODUCTION_REWORK`:** Active remediation state. PM issued `RETURN_TO_EARLIER_OPERATION`. Operation iteration counter is incremented (`iteration_number = 2, 3...`).
+- **`IN_PRODUCTION_EXTRA_PROCESS`:** Active remediation state. PM issued `EXTRA_PROCESS`. An ad-hoc operation (`is_extra_operation = true`) is injected into the route.
+- **`COMPLETED`:** Terminal successful manufacturing state. 100% of routing operations are certified (`PASSED` or `CONCESSION_ACCEPTED`). Staged in assembly bay.
+- **`SCRAPPED`:** Terminal retired state. PM issued `REJECT_AND_RESTART`. Piece is permanently retired; failure history kept; spawns linked replacement child piece.
 
 #### 7.2.2 Operation Lifecycle (`piece_operations.status`)
-* **`PENDING`:** Initial locked state. Predecessor operation has not passed QC or material has not arrived.
-* **`READY`:** Actionable worklist state. Preceding operation passed QC; operator station is unlocked.
-* **`OPENED`:** Active workstation state. Operator scanned/clicked the job card; captures `opened_at` timestamp.
-* **`QC_PENDING`:** Inspection backlog state. Operator submitted measurements; readings are locked; captures `submitted_at`.
-* **`QC_IN_PROGRESS`:** Active inspection state. QC Inspector claimed the card; captures `qc_started_at`.
-* **`PASSED`:** Terminal success state. QC certified all readings within approved tolerance limits.
-* **`FAILED`:** Terminal non-conformance state. QC recorded an out-of-spec reading. Triggers quarantine.
-* **`CONCESSION_ACCEPTED`:** Terminal accepted state. PM authorized concession (`CONTINUE`) with written reason.
-* **`BYPASSED`:** Terminal skipped state. PM skipped operation with documented engineering justification.
-* **`CANCELLED`:** Terminal retired state. Piece scrapped or contract cancelled.
+
+- **`PENDING`:** Initial locked state. Predecessor operation has not passed QC or material has not arrived.
+- **`READY`:** Actionable worklist state. Preceding operation passed QC; operator station is unlocked.
+- **`OPENED`:** Active workstation state. Operator scanned/clicked the job card; captures `opened_at` timestamp.
+- **`QC_PENDING`:** Inspection backlog state. Operator submitted measurements; readings are locked; captures `submitted_at`.
+- **`QC_IN_PROGRESS`:** Active inspection state. QC Inspector claimed the card; captures `qc_started_at`.
+- **`PASSED`:** Terminal success state. QC certified all readings within approved tolerance limits.
+- **`FAILED`:** Terminal non-conformance state. QC recorded an out-of-spec reading. Triggers quarantine.
+- **`CONCESSION_ACCEPTED`:** Terminal accepted state. PM authorized concession (`CONTINUE`) with written reason.
+- **`BYPASSED`:** Terminal skipped state. PM skipped operation with documented engineering justification.
+- **`CANCELLED`:** Terminal retired state. Piece scrapped or contract cancelled.
 
 #### 7.2.3 Tolerance Revision Lifecycle (`tolerance_revisions.status`)
-* **`UPLOADED`:** Raw tolerance file (Excel/PDF) uploaded to Cloudflare R2 by Designer.
-* **`EXTRACTED`:** System parser/OCR extracted dimensional parameters and tolerance limits.
-* **`DESIGN_VERIFIED`:** Engineering Designer reviewed and verified 100% of extracted values against blueprints.
-* **`PM_APPROVED`:** Project Manager approved the revision. This becomes the active baseline for unentered operations.
-* **`SUPERSEDED`:** An older revision replaced by a newly approved revision. Completed operations retain historical links.
-* **`REJECTED`:** Designer or PM rejected the uploaded file due to errors or drawing mismatches.
+
+- **`UPLOADED`:** Raw tolerance file (Excel/PDF) uploaded to Cloudflare R2 by Designer.
+- **`EXTRACTED`:** System parser/OCR extracted dimensional parameters and tolerance limits.
+- **`DESIGN_VERIFIED`:** Engineering Designer reviewed and verified 100% of extracted values against blueprints.
+- **`PM_APPROVED`:** Project Manager approved the revision. This becomes the active baseline for unentered operations.
+- **`SUPERSEDED`:** An older revision replaced by a newly approved revision. Completed operations retain historical links.
+- **`REJECTED`:** Designer or PM rejected the uploaded file due to errors or drawing mismatches.
 
 #### 7.2.4 QC Inspection Session Lifecycle (`qc_inspections.status`)
-* **`SCHEDULED`:** Operation reached `QC_PENDING`. Added to certified QC Inspector inspection queue.
-* **`CLAIMED_IN_PROGRESS`:** Inspector selected piece and verified calibrated instrument ID (`CAL-XXX`).
-* **`SUBMITTED_PASSED`:** Inspector submitted readings; 100% of readings evaluated within tolerance.
-* **`SUBMITTED_FAILED`:** Inspector submitted readings; one or more readings evaluated out-of-tolerance.
-* **`CANCELLED`:** Inspection cancelled due to piece reassignment or admin override.
+
+- **`SCHEDULED`:** Operation reached `QC_PENDING`. Added to certified QC Inspector inspection queue.
+- **`CLAIMED_IN_PROGRESS`:** Inspector selected piece and verified calibrated instrument ID (`CAL-XXX`).
+- **`SUBMITTED_PASSED`:** Inspector submitted readings; 100% of readings evaluated within tolerance.
+- **`SUBMITTED_FAILED`:** Inspector submitted readings; one or more readings evaluated out-of-tolerance.
+- **`CANCELLED`:** Inspection cancelled due to piece reassignment or admin override.
 
 #### 7.2.5 QC Exception / NCR Lifecycle (`qc_exceptions.status`)
-* **`OPEN_UNDER_REVIEW`:** Quality failure occurred; piece quarantined; ticket waiting on PM decision dashboard.
-* **`DISPOSITIONED_CONCESSION`:** PM authorized `CONTINUE` with mandatory engineering rationale.
-* **`DISPOSITIONED_REWORK`:** PM authorized `RETURN_TO_EARLIER_OPERATION`. Operation rewound with iteration increment.
-* **`DISPOSITIONED_EXTRA_PROCESS`:** PM authorized `EXTRA_PROCESS`. Remedial operation injected.
-* **`DISPOSITIONED_SCRAP`:** PM authorized `REJECT_AND_RESTART`. Piece marked `SCRAPPED`; replacement spawned.
-* **`RESOLVED_CLOSED`:** Downstream remediation complete; ECR ticket reference linked; case archived.
+
+- **`OPEN_UNDER_REVIEW`:** Quality failure occurred; piece quarantined; ticket waiting on PM decision dashboard.
+- **`DISPOSITIONED_CONCESSION`:** PM authorized `CONTINUE` with mandatory engineering rationale.
+- **`DISPOSITIONED_REWORK`:** PM authorized `RETURN_TO_EARLIER_OPERATION`. Operation rewound with iteration increment.
+- **`DISPOSITIONED_EXTRA_PROCESS`:** PM authorized `EXTRA_PROCESS`. Remedial operation injected.
+- **`DISPOSITIONED_SCRAP`:** PM authorized `REJECT_AND_RESTART`. Piece marked `SCRAPPED`; replacement spawned.
+- **`RESOLVED_CLOSED`:** Downstream remediation complete; ECR ticket reference linked; case archived.
 
 #### 7.2.6 Transactional Outbox Event Lifecycle (`outbox_events.status`)
-* **`PENDING`:** Exception payload inserted into PostgreSQL outbox table in same transaction as PM disposition.
-* **`IN_FLIGHT`:** Background scheduler claimed event via `SELECT FOR UPDATE SKIP LOCKED` and initiated HTTPS POST.
-* **`PUBLISHED`:** External system returned HTTP 200/201; ECR report number recorded; event archived.
-* **`RETRY_SCHEDULED`:** HTTP timeout or 5xx error; exponential backoff applied (attempt $N \le 5$).
-* **`DEAD_LETTER`:** Exceeded 5 retries; raised high-priority system administrator alert for manual re-drive.
+
+- **`PENDING`:** Exception payload inserted into PostgreSQL outbox table in same transaction as PM disposition.
+- **`IN_FLIGHT`:** Background scheduler claimed event via `SELECT FOR UPDATE SKIP LOCKED` and initiated HTTPS POST.
+- **`PUBLISHED`:** External system returned HTTP 200/201; ECR report number recorded; event archived.
+- **`RETRY_SCHEDULED`:** HTTP timeout or 5xx error; exponential backoff applied (attempt $N \le 5$).
+- **`DEAD_LETTER`:** Exceeded 5 retries; raised high-priority system administrator alert for manual re-drive.
 
 #### 7.2.7 Size Card Header Lifecycle (`subcontracts.status`)
-* **`DRAFT_INTAKE`:** Manual SC entry staged prior to formal activation (`SC_MANUAL_EXCEL_INTAKE`).
-* **`ACTIVE`:** Activated by PM or auto-synced from RM requisition; sets, pieces, and operations created.
-* **`IN_PRODUCTION`:** Material issued for at least one line; machining actively underway on shop floor.
-* **`PRODUCTION_COMPLETE`:** 100% of sets across all product lines have reached `FINAL_QC_PASSED`.
-* **`PARTIALLY_DELIVERED`:** At least one set has been confirmed dispatched/delivered at the loading dock.
-* **`DELIVERED`:** 100% of ordered sets across all product lines have confirmed dock dispatch gate release.
-* **`CANCELLED`:** Administrative cancellation executed exclusively by `ROLE_ADMIN` (`BR-050`).
+
+- **`DRAFT_INTAKE`:** Manual SC entry staged prior to formal activation (`SC_MANUAL_EXCEL_INTAKE`).
+- **`ACTIVE`:** Activated by PM or auto-synced from RM requisition; sets, pieces, and operations created.
+- **`IN_PRODUCTION`:** Material issued for at least one line; machining actively underway on shop floor.
+- **`PRODUCTION_COMPLETE`:** 100% of sets across all product lines have reached `FINAL_QC_PASSED`.
+- **`PARTIALLY_DELIVERED`:** At least one set has been confirmed dispatched/delivered at the loading dock.
+- **`DELIVERED`:** 100% of ordered sets across all product lines have confirmed dock dispatch gate release.
+- **`CANCELLED`:** Administrative cancellation executed exclusively by `ROLE_ADMIN` (`BR-050`).
 
 #### 7.2.8 Subcontract Product Line Item Lifecycle (`subcontract_products.status`)
-* **`PLANNED`:** Target set quantity defined; awaiting raw material issuance (`material_ready = false`).
-* **`IN_PRODUCTION`:** Material issued (`material_ready = true`); constituent pieces being machined.
-* **`PRODUCTION_COMPLETE`:** 100% of target sets for this line have reached `FINAL_QC_PASSED`.
-* **`DISPATCH_PENDING`:** 100% of completed sets have been verified and sealed in packing crates.
-* **`PARTIALLY_DELIVERED`:** Subset of sets confirmed dispatched on loading dock gate passes.
-* **`DELIVERED`:** 100% of target sets for this line confirmed dispatched and delivered.
-* **`CANCELLED`:** Product line cancelled by Admin.
+
+- **`PLANNED`:** Target set quantity defined; awaiting raw material issuance (`material_ready = false`).
+- **`IN_PRODUCTION`:** Material issued (`material_ready = true`); constituent pieces being machined.
+- **`PRODUCTION_COMPLETE`:** 100% of target sets for this line have reached `FINAL_QC_PASSED`.
+- **`DISPATCH_PENDING`:** 100% of completed sets have been verified and sealed in packing crates.
+- **`PARTIALLY_DELIVERED`:** Subset of sets confirmed dispatched on loading dock gate passes.
+- **`DELIVERED`:** 100% of target sets for this line confirmed dispatched and delivered.
+- **`CANCELLED`:** Product line cancelled by Admin.
 
 #### 7.2.9 Assembled Set Lifecycle (`assembled_sets.status`)
-* **`BUILDING`:** Initial state. Constituent pieces undergoing machining, rework, or awaiting material.
-* **`PRODUCTION_COMPLETE`:** 100% of pre-allocated physical pieces completed all machining operations (`is_production_complete = true`).
-* **`FINAL_QC_PASSED`:** QC Inspector certified complete assembled valve mechanical and pressure tests (`is_final_qc_passed = true`).
-* **`PACKING_CONFIRMED`:** Packaging checklist verified, crate sealed, and packing slip generated (`is_packed = true`).
-* **`DISPATCH_PENDING`:** Sealed crate staged in warehouse shipping bay awaiting transport vehicle.
-* **`DELIVERED`:** Vehicle loaded, carrier gate pass recorded in `dispatch_confirmations`, and crate released through factory gate (`is_delivered = true`).
-* **`CANCELLED`:** Set retired due to contract cancellation or line quantity reduction.
+
+- **`BUILDING`:** Initial state. Constituent pieces undergoing machining, rework, or awaiting material.
+- **`PRODUCTION_COMPLETE`:** 100% of pre-allocated physical pieces completed all machining operations (`is_production_complete = true`).
+- **`FINAL_QC_PASSED`:** QC Inspector certified complete assembled valve mechanical and pressure tests (`is_final_qc_passed = true`).
+- **`PACKING_CONFIRMED`:** Packaging checklist verified, crate sealed, and packing slip generated (`is_packed = true`).
+- **`DISPATCH_PENDING`:** Sealed crate staged in warehouse shipping bay awaiting transport vehicle.
+- **`DELIVERED`:** Vehicle loaded, carrier gate pass recorded in `dispatch_confirmations`, and crate released through factory gate (`is_delivered = true`).
+- **`CANCELLED`:** Set retired due to contract cancellation or line quantity reduction.
 
 #### 7.2.10 Packing Record Lifecycle (`packing_records.status`)
-* **`ACTIVE`:** Valid packing record with unique `packing_slip_number` and JSONB verification checklist.
-* **`VOIDED`:** Packaging slip voided by authorized PM for audit or unboxing/repacking; rewinds set to `FINAL_QC_PASSED`.
+
+- **`ACTIVE`:** Valid packing record with unique `packing_slip_number` and JSONB verification checklist.
+- **`VOIDED`:** Packaging slip voided by authorized PM for audit or unboxing/repacking; rewinds set to `FINAL_QC_PASSED`.
 
 ---
 
@@ -525,7 +562,7 @@ Velan Production is governed by ten interconnected, deterministic state machines
 
 Completion in Velan Production is governed by a **strict, multi-tier aggregation hierarchy**. It eliminates ambiguity by ensuring that child entities roll up deterministically into parent milestones:
 
-```
+```text
 [ LEVEL 1: OPERATION COMPLETION ] (piece_operations.status IN ('PASSED', 'CONCESSION_ACCEPTED'))
                │
                ▼
@@ -558,17 +595,20 @@ Completion in Velan Production is governed by a **strict, multi-tier aggregation
 7. **SC Header Completion:** An SC reaches `PRODUCTION_COMPLETE` when 100% of product lines are complete.
 
 ### 8.2 Strict State Distinctions
+
 To prevent logistics and revenue recognition errors, the system enforces strict boundaries between five distinct conditions:
 $$\text{Production Complete} \neq \text{Final QC Passed} \neq \text{Packed} \neq \text{Dispatch Pending} \neq \text{Delivered}$$
-* **Production Complete:** Machining of all pieces is finished. Does **not** mean Final QC has approved the set.
-* **Final QC Passed:** Complete assembled set is technically certified. Does **not** mean the set is boxed or crated.
-* **Packed:** Components verified, boxed, and crated. Does **not** mean the crate has left the factory.
-* **Dispatch Pending:** Crate staged in shipping bay awaiting truck. Does **not** mean delivered.
-* **Delivered:** Gate pass issued, carrier vehicle departed. The **single final status** representing physical release.
+
+- **Production Complete:** Machining of all pieces is finished. Does **not** mean Final QC has approved the set.
+- **Final QC Passed:** Complete assembled set is technically certified. Does **not** mean the set is boxed or crated.
+- **Packed:** Components verified, boxed, and crated. Does **not** mean the crate has left the factory.
+- **Dispatch Pending:** Crate staged in shipping bay awaiting truck. Does **not** mean delivered.
+- **Delivered:** Gate pass issued, carrier vehicle departed. The **single final status** representing physical release.
 
 ### 8.3 Handling Partial Dispatch and SC Status
-* **Partial Dispatch Rule (`AC-005`):** Complete, packed sets can be dispatched independently. Incomplete sets cannot be dispatched.
-* **SC Header State Derivation:**
+
+- **Partial Dispatch Rule (`AC-005`):** Complete, packed sets can be dispatched independently. Incomplete sets cannot be dispatched.
+- **SC Header State Derivation:**
   - If $\text{dispatched\_sets} = 0 \implies \mathbf{IN\_PRODUCTION}$ (or `PRODUCTION_COMPLETE` / `DISPATCH_PENDING`).
   - If $1 \le \text{dispatched\_sets} < \text{total\_target\_sets} \implies \mathbf{PARTIALLY\_DELIVERED}$.
   - If $\text{dispatched\_sets} = \text{total\_target\_sets} \implies \mathbf{DELIVERED}$.
@@ -580,10 +620,12 @@ $$\text{Production Complete} \neq \text{Final QC Passed} \neq \text{Packed} \neq
 Quality Control is the central integrity boundary of Velan Production. Precision valve manufacturing mandates uncompromising dimensional adherence.
 
 ### 9.1 Static vs. Dynamic Tolerances
-* **Static Limits:** Standard engineering dimensions and bilateral tolerances extracted from process routing templates (e.g., Nominal: 50.00 mm, Lower Limit: -0.05 mm, Upper Limit: +0.05 mm).
-* **Dynamic Offsets:** Order-specific tolerances defined in customer engineering specifications or Design tolerance sheets (Excel/PDF) attached to the Size Card.
+
+- **Static Limits:** Standard engineering dimensions and bilateral tolerances extracted from process routing templates (e.g., Nominal: 50.00 mm, Lower Limit: -0.05 mm, Upper Limit: +0.05 mm).
+- **Dynamic Offsets:** Order-specific tolerances defined in customer engineering specifications or Design tolerance sheets (Excel/PDF) attached to the Size Card.
 
 ### 9.2 Tolerance Revision Intake and Approval (`BR-023 to BR-028`)
+
 1. **Upload:** Designer uploads tolerance sheet (Excel or PDF blueprint) to Cloudflare R2.
 2. **Extraction:** Backend parser extracts parameter codes, nominal dimensions, and tolerance bands into `tolerance_rules`.
 3. **Designer Verification:** Designer reviews 100% of extracted values against blueprints and clicks "Verify".
@@ -592,17 +634,20 @@ Quality Control is the central integrity boundary of Velan Production. Precision
 6. **Measurement Immutability Rule (`BR-029`):** Completed operations permanently retain the tolerance revision active when they were measured. Existing measurements are **never retroactively recalculated or overwritten**.
 
 ### 9.3 Operator Capture vs. Independent Blind QC Capture
-* **Operator Data Capture (`BR-023, BR-024`):**
+
+- **Operator Data Capture (`BR-023, BR-024`):**
   - Operators enter readings in a bulk grid interface.
   - Out-of-tolerance readings display **non-blocking amber warnings** (`SRS FR-010`). This encourages honest measurement entry rather than falsifying data to bypass software blocks.
-* **Independent Blind QC Capture (`BR-030 to BR-032`):**
+- **Independent Blind QC Capture (`BR-030 to BR-032`):**
   - Quality inspection is performed by a certified user holding `ROLE_QC`.
   - **Zero Pre-Filling Invariant:** QC data entry fields are **never pre-populated** with operator readings. QC inspectors must perform physical measurements using calibrated tools and enter raw numbers into completely blank fields.
   - **Calibrated Tool Check:** Inspector must select a valid instrument (`calibrated_instrument_id`) where `calibration_valid_until >= NOW()`.
   - **Blocking QC Gate:** Any out-of-tolerance reading immediately triggers a `FAILED` verdict, locking the operation and quarantining the piece.
 
 ### 9.4 Physical Quarantine and the Four PM Dispositions (`BR-033 to BR-037`)
+
 When an operation receives a `FAILED` verdict:
+
 1. Piece status transitions immediately to `ON_HOLD_QC_FAILED`.
 2. Downstream operations are locked. A red quarantine card is generated.
 3. A `qc_exceptions` record is created and appears on the Project Manager's exception queue.
@@ -631,8 +676,8 @@ flowchart TD
     class D1,D2,D3,D4 outcome;
 ```
 
-* **Monotonically Incrementing Rework Iterations (`BR-035, BR-037`):** When a piece undergoes rework (`RETURN_TO_EARLIER_OPERATION`), prior measurement sessions are permanently preserved. The operation re-opens with `iteration_number = 2, 3...`. Measurements taken during rework are stored in distinct records tagged with the new iteration number.
-* **Replacement Piece Integrity:** Under `REJECT_AND_RESTART`, the scrapped parent is retired, and a replacement piece (e.g., `SC002-1 SPG-1-R1`) is created with `replaced_piece_id`. It preserves the exact 1:1 set slot without inflating contract demand.
+- **Monotonically Incrementing Rework Iterations (`BR-035, BR-037`):** When a piece undergoes rework (`RETURN_TO_EARLIER_OPERATION`), prior measurement sessions are permanently preserved. The operation re-opens with `iteration_number = 2, 3...`. Measurements taken during rework are stored in distinct records tagged with the new iteration number.
+- **Replacement Piece Integrity:** Under `REJECT_AND_RESTART`, the scrapped parent is retired, and a replacement piece (e.g., `SC002-1 SPG-1-R1`) is created with `replaced_piece_id`. It preserves the exact 1:1 set slot without inflating contract demand.
 
 ---
 
@@ -682,10 +727,11 @@ sequenceDiagram
 ```
 
 ### 10.1 RM (V-SMART) Integration Reference
-* **Direction:** Unidirectional incoming (RM $\rightarrow$ Production). **Production never writes to RM.**
-* **Protocol:** HTTP GET requests authenticated via a read-only service account JWT.
-* **Frequency:** Background polling every 2 to 5 minutes, supplemented by a manual "Refresh Now" button on PM screens.
-* **13 Read Endpoints Handled:**
+
+- **Direction:** Unidirectional incoming (RM $\rightarrow$ Production). **Production never writes to RM.**
+- **Protocol:** HTTP GET requests authenticated via a read-only service account JWT.
+- **Frequency:** Background polling every 2 to 5 minutes, supplemented by a manual "Refresh Now" button on PM screens.
+- **13 Read Endpoints Handled:**
   1. `/api/v1/purchase_orders`: Read commercial PO headers.
   2. `/api/v1/subcontracts`: Read approved Size Cards.
   3. `/api/v1/subcontract_products`: Read product lines and target quantities.
@@ -699,21 +745,24 @@ sequenceDiagram
   11. `/api/v1/vendor_dc_items`: Read serialized parts dispatched on vendor DCs.
   12. `/api/v1/vendor_returns`: Read vendor return delivery challans.
   13. `/api/v1/vendor_return_items`: Read confirmed inward returned parts.
-* **Diff-Based Revision Ingestion (`BR-064`):** When RM changes target quantities, diffs are recorded in `sc_revisions` and flagged for PM approval.
+- **Diff-Based Revision Ingestion (`BR-064`):** When RM changes target quantities, diffs are recorded in `sc_revisions` and flagged for PM approval.
 
 ### 10.2 ECR Integration Reference (Transactional Outbox Pattern)
-* **Direction:** Unidirectional outgoing (Production $\rightarrow$ ECR).
-* **Protocol:** HTTPS POST to ECR intake endpoint authenticated via a pre-shared header (`x-internal-secret: <SECRET>`) and an `Idempotency-Key` header.
-* **Transactional Reliability (ADR-02):** Exception payloads are written to `outbox_events` within the **same local database transaction** that scraps the piece or authorizes rework. This guarantees zero lost events without an external broker.
-* **Outbox Poller:** A Spring `@Scheduled` worker selects rows using `SELECT FOR UPDATE SKIP LOCKED` to support safe horizontal scaling without race conditions.
-* **Retry & Dead-Letter Queue (DLQ):** Exponential backoff ($2^N \times 5$ seconds) up to 5 attempts. Failures transition to `DEAD_LETTER` and raise an administrative alert.
-* **Synchronous Acknowledgment:** ECR returns an HTTP 201 response containing an `ecr_report_number` (e.g., `ECR-2026-0891`), which is stored in `qc_exceptions.ecr_report_number`.
-* **Zero Costing Feedback (`BR-039`):** ECR defect costing, financial responsibility, and vendor penalty data **never return to Production**.
+
+- **Direction:** Unidirectional outgoing (Production $\rightarrow$ ECR).
+- **Protocol:** HTTPS POST to ECR intake endpoint authenticated via a pre-shared header (`x-internal-secret: <SECRET>`) and an `Idempotency-Key` header.
+- **Transactional Reliability (ADR-02):** Exception payloads are written to `outbox_events` within the **same local database transaction** that scraps the piece or authorizes rework. This guarantees zero lost events without an external broker.
+- **Outbox Poller:** A Spring `@Scheduled` worker selects rows using `SELECT FOR UPDATE SKIP LOCKED` to support safe horizontal scaling without race conditions.
+- **Retry & Dead-Letter Queue (DLQ):** Exponential backoff ($2^N \times 5$ seconds) up to 5 attempts. Failures transition to `DEAD_LETTER` and raise an administrative alert.
+- **Synchronous Acknowledgment:** ECR returns an HTTP 201 response containing an `ecr_report_number` (e.g., `ECR-2026-0891`), which is stored in `qc_exceptions.ecr_report_number`.
+- **Zero Costing Feedback (`BR-039`):** ECR defect costing, financial responsibility, and vendor penalty data **never return to Production**.
 
 ### 10.3 Dual Outbox Resilience Architecture
+
 If a scrap event generates notifications for both ECR and internal warehouse alerting:
-* The system inserts **two independent rows** in `outbox_events` (one for `target_system = 'ECR'`, one for `target_system = 'WAREHOUSE_ALERT'`).
-* **Failure Isolation:** If ECR is temporarily unreachable, its record transitions to `RETRY_SCHEDULED`, while the warehouse alert completes successfully. **Neither destination can block the other.**
+
+- The system inserts **two independent rows** in `outbox_events` (one for `target_system = 'ECR'`, one for `target_system = 'WAREHOUSE_ALERT'`).
+- **Failure Isolation:** If ECR is temporarily unreachable, its record transitions to `RETRY_SCHEDULED`, while the warehouse alert completes successfully. **Neither destination can block the other.**
 
 ---
 
@@ -721,7 +770,7 @@ If a scrap event generates notifications for both ECR and internal warehouse ale
 
 The system architecture adheres strictly to approved technical constraints:
 
-```
+```text
 +---------------------------------------------------------------------------------------------------+
 | VELAN PRODUCTION RUNTIME STACK                                                                    |
 +---------------------------------------------------+-----------------------------------------------+
@@ -745,24 +794,26 @@ The system architecture adheres strictly to approved technical constraints:
 ```
 
 ### 11.1 Approved Technology Specifications
-* **Programming Language:** Java 25 LTS (utilizing modern language features: Virtual Threads, Records, Pattern Matching, Sealed Interfaces).
-* **Backend Framework:** Spring Boot 3.x (Spring Data JPA, Spring Security, Spring Validation, Spring Mail).
-* **Build Tool:** Apache Maven.
-* **Frontend Framework:** React with TypeScript, bundled with Vite for near-instant HMR and optimized tree-shaken static assets.
-* **UI Styling:** Tailwind CSS combined with accessible primitives from `shadcn/ui`.
-* **Relational Database:** PostgreSQL hosted on Neon (Serverless Postgres with native connection pooling).
-* **Binary File Storage:** Cloudflare R2 (S3-compatible object storage; pre-signed URLs generated by backend, binary bytes transferred directly between browser and R2).
-* **Deployment Model:** Independently built and deployed on Render:
+
+- **Programming Language:** Java 25 LTS (utilizing modern language features: Virtual Threads, Records, Pattern Matching, Sealed Interfaces).
+- **Backend Framework:** Spring Boot 3.x (Spring Data JPA, Spring Security, Spring Validation, Spring Mail).
+- **Build Tool:** Apache Maven.
+- **Frontend Framework:** React with TypeScript, bundled with Vite for near-instant HMR and optimized tree-shaken static assets.
+- **UI Styling:** Tailwind CSS combined with accessible primitives from `shadcn/ui`.
+- **Relational Database:** PostgreSQL hosted on Neon (Serverless Postgres with native connection pooling).
+- **Binary File Storage:** Cloudflare R2 (S3-compatible object storage; pre-signed URLs generated by backend, binary bytes transferred directly between browser and R2).
+- **Deployment Model:** Independently built and deployed on Render:
   - Frontend: Render Static Site / CDN.
   - Backend: Docker container deployed as a Render Web Service.
-* **In-Process Caching:** **Caffeine Cache** resident in JVM heap memory (bounded LRU, TTL-based eviction).
-* **Real-Time Communication:** **Server-Sent Events (SSE)** over HTTPS (`/api/v1/notifications/stream`) with automatic reconnection and Last-Event-ID support.
+- **In-Process Caching:** **Caffeine Cache** resident in JVM heap memory (bounded LRU, TTL-based eviction).
+- **Real-Time Communication:** **Server-Sent Events (SSE)** over HTTPS (`/api/v1/notifications/stream`) with automatic reconnection and Last-Event-ID support.
 
 ### 11.2 Explicit Prohibitions and Exclusions (`D-13`)
-* **NO Redis:** Prohibited in the foundation. Distributed cache is unnecessary for single modular monolith; Caffeine in-process cache satisfies all latency requirements.
-* **NO RabbitMQ / Kafka:** Prohibited in the foundation. External message brokers introduce operational overhead and failure modes; local PostgreSQL Transactional Outbox satisfies all asynchronous messaging needs.
-* **NO Microservices:** Prohibited. The application is strictly a **Modular Monolith** deployed as a single deployable artifact.
-* **NO Direct RM Database Queries:** Direct SQL connections to RM are prohibited; REST integration via read-only service account only.
+
+- **NO Redis:** Prohibited in the foundation. Distributed cache is unnecessary for single modular monolith; Caffeine in-process cache satisfies all latency requirements.
+- **NO RabbitMQ / Kafka:** Prohibited in the foundation. External message brokers introduce operational overhead and failure modes; local PostgreSQL Transactional Outbox satisfies all asynchronous messaging needs.
+- **NO Microservices:** Prohibited. The application is strictly a **Modular Monolith** deployed as a single deployable artifact.
+- **NO Direct RM Database Queries:** Direct SQL connections to RM are prohibited; REST integration via read-only service account only.
 
 ---
 
@@ -783,105 +834,117 @@ The technical direction of Velan Production is formalized in eight approved Arch
 
 ---
 
-
 ## Section 13 – Confirmed Business Rules and Constraints
 
 The following catalogue consolidates all 70 foundational Business Rules (`BR-001` through `BR-070`) established in Phase 1 (`docs/phase-1/08_Business_Rules.md`) and refined by the controlling Decision Log (`docs/phase-1/00_DECISION_LOG.md`):
 
 ### 13.1 Size Card (SC) & Requisition Rules
-* **BR-001:** An approved RM Size Card creates a Production record via automated RM polling; an authorized PM or Admin can also create an SC via manual UI form or Excel bulk import.
-* **BR-002:** Production must preserve the original RM SC number, requisition ID (`REQ-XXXX`), and commercial source references.
-* **BR-003:** Duplicate sync, import, or entry must never create duplicate SCs, products, or pieces (enforced by `UNIQUE(sc_number)`).
-* **BR-004:** The system must strictly preserve the unbroken hierarchy: PO $\rightarrow$ SC $\rightarrow$ Product Line Item $\rightarrow$ Piece.
-* **BR-063:** Manual, Excel, and RM-sourced SCs follow identical operational rules, state progressions, and quality gates after creation.
-* **BR-064:** Revisions from RM after intake (target quantity changes, deleted lines, schedule updates) are applied by diff calculation, logged in `sc_revisions`, and require PM review.
-* **BR-069:** In-progress active SCs from RM are imported into Velan Production only upon explicit PM request; go-live defaults to new SCs.
+
+- **BR-001:** An approved RM Size Card creates a Production record via automated RM polling; an authorized PM or Admin can also create an SC via manual UI form or Excel bulk import.
+- **BR-002:** Production must preserve the original RM SC number, requisition ID (`REQ-XXXX`), and commercial source references.
+- **BR-003:** Duplicate sync, import, or entry must never create duplicate SCs, products, or pieces (enforced by `UNIQUE(sc_number)`).
+- **BR-004:** The system must strictly preserve the unbroken hierarchy: PO $\rightarrow$ SC $\rightarrow$ Product Line Item $\rightarrow$ Piece.
+- **BR-063:** Manual, Excel, and RM-sourced SCs follow identical operational rules, state progressions, and quality gates after creation.
+- **BR-064:** Revisions from RM after intake (target quantity changes, deleted lines, schedule updates) are applied by diff calculation, logged in `sc_revisions`, and require PM review.
+- **BR-069:** In-progress active SCs from RM are imported into Velan Production only upon explicit PM request; go-live defaults to new SCs.
 
 ### 13.2 BOM, Piece Accounting & Set Allocation Rules
-* **BR-005:** *[Clarified per Part 2.2 / 2.6 & O-03]* In simplified tracking, piece count equals RM supply; in assembled valve sets, target set quantity defines the required finished sets.
-* **BR-006:** Component demand is calculated dynamically by multiplying target set quantity by BOM line ratios; product compositions are never hardcoded.
-* **BR-007:** Every physical piece is assigned a system-wide unique serial number upon intake (proposed format: `[SC_NUM]-[SET_NUM] [PART_CODE]-[PART_SEQ]`).
-* **BR-008:** *[Refined per Part 2.2 / 2.6]* Set allocation is deterministic at creation time; pieces are pre-allocated 1:1 to designated set slots upon intake.
-* **BR-009:** Physical pieces progress through shop-floor machining operations independently; sibling components in a set do not cross-block during machining.
-* **BR-010:** *[Refined per Part 2.6]* Partial dispatch is permitted exclusively for 100% completed, packed sets. Incomplete sets cannot be dispatched.
-* **BR-013:** Piece statuses must strictly conserve quantity: every physical piece exists in exactly one lifecycle status at any given time.
-* **BR-014:** A piece quantity cannot be simultaneously active in two incompatible workflow states (e.g., cannot be in machining while in scrap or quarantine).
-* **BR-068:** All operational quantities, progress counts, and completion statuses are calculated dynamically from piece records; manual count overrides are prohibited.
+
+- **BR-005:** *[Clarified per Part 2.2 / 2.6 & O-03]* In simplified tracking, piece count equals RM supply; in assembled valve sets, target set quantity defines the required finished sets.
+- **BR-006:** Component demand is calculated dynamically by multiplying target set quantity by BOM line ratios; product compositions are never hardcoded.
+- **BR-007:** Every physical piece is assigned a system-wide unique serial number upon intake (proposed format: `[SC_NUM]-[SET_NUM] [PART_CODE]-[PART_SEQ]`).
+- **BR-008:** *[Refined per Part 2.2 / 2.6]* Set allocation is deterministic at creation time; pieces are pre-allocated 1:1 to designated set slots upon intake.
+- **BR-009:** Physical pieces progress through shop-floor machining operations independently; sibling components in a set do not cross-block during machining.
+- **BR-010:** *[Refined per Part 2.6]* Partial dispatch is permitted exclusively for 100% completed, packed sets. Incomplete sets cannot be dispatched.
+- **BR-013:** Piece statuses must strictly conserve quantity: every physical piece exists in exactly one lifecycle status at any given time.
+- **BR-014:** A piece quantity cannot be simultaneously active in two incompatible workflow states (e.g., cannot be in machining while in scrap or quarantine).
+- **BR-068:** All operational quantities, progress counts, and completion statuses are calculated dynamically from piece records; manual count overrides are prohibited.
 
 ### 13.3 Raw Material Readiness Gate Rules
-* **BR-019:** RM (V-SMART) is the sole system of record for inventory, physical stock, heat codes, and material issue/return transactions.
-* **BR-020:** Velan Production displays RM material data and readiness flags; Production never creates inventory or material transactions.
-* **BR-021:** Pieces belonging to a product line item cannot begin machining or receive measurement entries until the `material_ready` flag is confirmed (via RM sync or manual PM/Admin toggle).
-* **BR-022:** Production captures the RM material issue reference number and timestamp when provided by RM.
+
+- **BR-019:** RM (V-SMART) is the sole system of record for inventory, physical stock, heat codes, and material issue/return transactions.
+- **BR-020:** Velan Production displays RM material data and readiness flags; Production never creates inventory or material transactions.
+- **BR-021:** Pieces belonging to a product line item cannot begin machining or receive measurement entries until the `material_ready` flag is confirmed (via RM sync or manual PM/Admin toggle).
+- **BR-022:** Production captures the RM material issue reference number and timestamp when provided by RM.
 
 ### 13.4 Manufacturing Execution & Routing Rules
-* **BR-011:** Every piece permanently retains its own operation history, measurement readings, operator IDs, and timestamps.
-* **BR-015:** Only pieces passed by QC, or accepted on concession by the PM with written justification, are authorized to advance to downstream operations.
-* **BR-016:** The PM possesses supervisory authority to add, skip, resequence, reopen, or reassign operations, subject to permission checks and mandatory written justification.
-* **BR-017:** A bypassed/skipped operation remains in historical records with `is_bypassed = true`; no measurement readings are fabricated for skipped work.
-* **BR-018:** When an SC is approved, routing operations are generated from a frozen process template snapshot (`pieces.snapshot_id`); subsequent master template changes do not alter in-flight pieces.
+
+- **BR-011:** Every piece permanently retains its own operation history, measurement readings, operator IDs, and timestamps.
+- **BR-015:** Only pieces passed by QC, or accepted on concession by the PM with written justification, are authorized to advance to downstream operations.
+- **BR-016:** The PM possesses supervisory authority to add, skip, resequence, reopen, or reassign operations, subject to permission checks and mandatory written justification.
+- **BR-017:** A bypassed/skipped operation remains in historical records with `is_bypassed = true`; no measurement readings are fabricated for skipped work.
+- **BR-018:** When an SC is approved, routing operations are generated from a frozen process template snapshot (`pieces.snapshot_id`); subsequent master template changes do not alter in-flight pieces.
 
 ### 13.5 Measurements & Tolerance Rules
-* **BR-023:** Standard dimensional parameters originate from process templates; order-specific tolerances originate from Design's approved tolerance sheets.
-* **BR-024:** Excel (`.xlsx`) is the primary format for tolerance sheets; PDF engineering drawings are also supported.
-* **BR-025:** The Engineering Designer must verify 100% of extracted tolerance values against CAD blueprints before submitting the revision.
-* **BR-026:** Formal PM approval is mandatory before any tolerance revision becomes active on the shop floor.
-* **BR-027:** Changes to tolerances after machining has started are strictly controlled; Design cannot directly overwrite active values on running jobs.
-* **BR-028:** Newly approved tolerance values apply exclusively to future, unentered operations; completed operations retain their original historical tolerances.
-* **BR-029:** Historical measurement values are **strictly immutable**. They are never overwritten, edited, or erased.
-* **BR-030:** Completed operations permanently preserve the exact tolerance limits active at the moment of inspection.
-* **BR-031:** When a new tolerance revision is approved, unfinished quantities are evaluated against the new revision; newly failing readings are flagged for QC review.
+
+- **BR-023:** Standard dimensional parameters originate from process templates; order-specific tolerances originate from Design's approved tolerance sheets.
+- **BR-024:** Excel (`.xlsx`) is the primary format for tolerance sheets; PDF engineering drawings are also supported.
+- **BR-025:** The Engineering Designer must verify 100% of extracted tolerance values against CAD blueprints before submitting the revision.
+- **BR-026:** Formal PM approval is mandatory before any tolerance revision becomes active on the shop floor.
+- **BR-027:** Changes to tolerances after machining has started are strictly controlled; Design cannot directly overwrite active values on running jobs.
+- **BR-028:** Newly approved tolerance values apply exclusively to future, unentered operations; completed operations retain their original historical tolerances.
+- **BR-029:** Historical measurement values are **strictly immutable**. They are never overwritten, edited, or erased.
+- **BR-030:** Completed operations permanently preserve the exact tolerance limits active at the moment of inspection.
+- **BR-031:** When a new tolerance revision is approved, unfinished quantities are evaluated against the new revision; newly failing readings are flagged for QC review.
 
 ### 13.6 Quality Control & Inspection Rules
-* **BR-032:** Operator measurements and QC inspection measurements are stored in separate, distinct database records; QC must independently enter measured values.
-* **BR-066:** Independent Quality Control inspection is mandatory on every shop-floor operation sequence.
-* **D-06:** QC fields are completely unpopulated (blind QC entry); QC inspectors must verify that their calibrated instrument is valid (`calibration_valid_until >= NOW()`).
+
+- **BR-032:** Operator measurements and QC inspection measurements are stored in separate, distinct database records; QC must independently enter measured values.
+- **BR-066:** Independent Quality Control inspection is mandatory on every shop-floor operation sequence.
+- **D-06:** QC fields are completely unpopulated (blind QC entry); QC inspectors must verify that their calibrated instrument is valid (`calibration_valid_until >= NOW()`).
 
 ### 13.7 Exceptions, PM Dispositions & Rework Rules
-* **BR-033:** Out-of-tolerance QC readings immediately lock the piece in quarantine (`ON_HOLD_QC_FAILED`) and raise an exception alert for the PM.
-* **BR-034:** A PM concession (`CONTINUE`) requires mandatory engineering justification; it tags the operation `CONCESSION_ACCEPTED` and never alters the QC failure record.
-* **BR-035:** Rework may rewind routing to an earlier operation (`RETURN_TO_EARLIER_OPERATION`) or inject an ad-hoc extra operation (`EXTRA_PROCESS`).
-* **BR-036:** When a reworked piece passes QC, it rejoins normal routing sequence immediately after the originally failed step.
-* **BR-070:** An extra process creates a new operation with its own tolerance list (`is_extra_operation = true`); it requires dedicated QC inspection before proceeding.
+
+- **BR-033:** Out-of-tolerance QC readings immediately lock the piece in quarantine (`ON_HOLD_QC_FAILED`) and raise an exception alert for the PM.
+- **BR-034:** A PM concession (`CONTINUE`) requires mandatory engineering justification; it tags the operation `CONCESSION_ACCEPTED` and never alters the QC failure record.
+- **BR-035:** Rework may rewind routing to an earlier operation (`RETURN_TO_EARLIER_OPERATION`) or inject an ad-hoc extra operation (`EXTRA_PROCESS`).
+- **BR-036:** When a reworked piece passes QC, it rejoins normal routing sequence immediately after the originally failed step.
+- **BR-070:** An extra process creates a new operation with its own tolerance list (`is_extra_operation = true`); it requires dedicated QC inspection before proceeding.
 
 ### 13.8 Scrap & Replacement Piece Rules
-* **BR-012:** A replacement piece receives a new serial number linked directly to the scrapped parent via `pieces.replaced_piece_id`; serials are never reused or erased.
-* **BR-037:** A `REJECT_AND_RESTART` disposition permanently retires the piece as `SCRAPPED` and instantiates a replacement piece starting at Operation 10.
-* **BR-061:** A newly spawned replacement piece is blocked in `AWAITING_MATERIAL` until RM confirms material issuance against the scrap ECR ticket, or the PM releases it manually with written reason.
-* **Quantity Invariant:** Replacement pieces maintain 1:1 slot substitution; they never increase contract target set demand.
+
+- **BR-012:** A replacement piece receives a new serial number linked directly to the scrapped parent via `pieces.replaced_piece_id`; serials are never reused or erased.
+- **BR-037:** A `REJECT_AND_RESTART` disposition permanently retires the piece as `SCRAPPED` and instantiates a replacement piece starting at Operation 10.
+- **BR-061:** A newly spawned replacement piece is blocked in `AWAITING_MATERIAL` until RM confirms material issuance against the scrap ECR ticket, or the PM releases it manually with written reason.
+- **Quantity Invariant:** Replacement pieces maintain 1:1 slot substitution; they never increase contract target set demand.
 
 ### 13.9 External RM & ECR Integration Rules
-* **BR-039:** ECR owns technical root cause investigation and financial defect costing; Production transmits exceptions to ECR and stores the returned report number.
-* **BR-062:** Every scrap/rework exception is dispatched to ECR once and only once via the Transactional Outbox; Production never auto-resends after ambiguous timeouts.
-* **BR-067:** **Production never writes to RM.** RM is strictly read-only; Production writes to ECR exclusively to transmit non-conformance records.
+
+- **BR-039:** ECR owns technical root cause investigation and financial defect costing; Production transmits exceptions to ECR and stores the returned report number.
+- **BR-062:** Every scrap/rework exception is dispatched to ECR once and only once via the Transactional Outbox; Production never auto-resends after ambiguous timeouts.
+- **BR-067:** **Production never writes to RM.** RM is strictly read-only; Production writes to ECR exclusively to transmit non-conformance records.
 
 ### 13.10 Vendor Processing Rules
-* **BR-040:** RM owns vendor Delivery Challan creation, physical dispatch, and inward receipt; Production reads DC details and return statuses only.
-* **BR-041:** Only pieces with an RM return status of `RECEIVED` or `PARTIAL` are eligible for shop-floor QC inspection after vendor processing.
-* **BR-042:** Production users enter internal QC verification readings for parts returned from external vendors.
-* **BR-043:** A partial vendor return records returned quantities in Production; remaining pieces remain tracked in vendor status.
-* **BR-044:** External vendors have no system logins in Velan Production and never enter measurements directly.
-* **BR-065:** A piece returned from a vendor may complete any pending operation (usually the next step); in-house operations strictly preserve sequential progression.
+
+- **BR-040:** RM owns vendor Delivery Challan creation, physical dispatch, and inward receipt; Production reads DC details and return statuses only.
+- **BR-041:** Only pieces with an RM return status of `RECEIVED` or `PARTIAL` are eligible for shop-floor QC inspection after vendor processing.
+- **BR-042:** Production users enter internal QC verification readings for parts returned from external vendors.
+- **BR-043:** A partial vendor return records returned quantities in Production; remaining pieces remain tracked in vendor status.
+- **BR-044:** External vendors have no system logins in Velan Production and never enter measurements directly.
+- **BR-065:** A piece returned from a vendor may complete any pending operation (usually the next step); in-house operations strictly preserve sequential progression.
 
 ### 13.11 Packing, Dispatch & Commercial Delivery Rules
-* **BR-045–048:** *[Governed by Part 2.2 / 2.6 & D-10]* Final QC must precede packing verification; packing verification must precede dock release; dock release records delivery.
-* **BR-059:** In single-piece components, a piece becomes Packed automatically when all its operations are passed.
-* **BR-060:** A product is complete when all its pieces are Packed; the SC becomes Delivered when all products are complete. Commercial billing is outside Production.
-* **Part 2.6 Invariant:** In assembled valve sets, confirming packing creates an immutable `packing_records` row and transitions the set to `DISPATCH_PENDING`. Recording dock gate release in `dispatch_confirmations` transitions the set to `DELIVERED`.
+
+- **BR-045–048:** *[Governed by Part 2.2 / 2.6 & D-10]* Final QC must precede packing verification; packing verification must precede dock release; dock release records delivery.
+- **BR-059:** In single-piece components, a piece becomes Packed automatically when all its operations are passed.
+- **BR-060:** A product is complete when all its pieces are Packed; the SC becomes Delivered when all products are complete. Commercial billing is outside Production.
+- **Part 2.6 Invariant:** In assembled valve sets, confirming packing creates an immutable `packing_records` row and transitions the set to `DISPATCH_PENDING`. Recording dock gate release in `dispatch_confirmations` transitions the set to `DELIVERED`.
 
 ### 13.12 Roles, Permissions & Security Rules
-* **BR-049:** The System Administrator alone controls user notification preferences; ordinary users cannot disable critical operational notifications.
-* **BR-050:** The System Administrator alone possesses authority to cancel or soft-delete contracts, sets, or pieces; all cancellations preserve full audit history and reason.
-* **BR-051:** The Project Manager or Admin provides final business acceptance of manufactured orders.
-* **BR-052:** Backend APIs enforce granular role permissions; absent grant means access is denied.
-* **BR-053:** Administrator permission override takes precedence; absent override, explicit `DENY` wins among conflicting assigned roles.
-* **BR-055:** PMs view operational activity and production logs but cannot view security audit logs; Admins possess full visibility across all system logs.
+
+- **BR-049:** The System Administrator alone controls user notification preferences; ordinary users cannot disable critical operational notifications.
+- **BR-050:** The System Administrator alone possesses authority to cancel or soft-delete contracts, sets, or pieces; all cancellations preserve full audit history and reason.
+- **BR-051:** The Project Manager or Admin provides final business acceptance of manufactured orders.
+- **BR-052:** Backend APIs enforce granular role permissions; absent grant means access is denied.
+- **BR-053:** Administrator permission override takes precedence; absent override, explicit `DENY` wins among conflicting assigned roles.
+- **BR-055:** PMs view operational activity and production logs but cannot view security audit logs; Admins possess full visibility across all system logs.
 
 ### 13.13 Audit, Reporting & Exclusions Rules
-* **BR-054:** Every approval, concession, cancellation, bypass, reassignment, measurement, and material readiness change is permanently recorded in `audit_logs`.
-* **BR-056:** Commercial billing, financial invoices, freight pricing, and accounts receivable are strictly external to Velan Production.
-* **BR-057:** MERC and Velan Dashboard: zero integration during initial production; read access only in Phase 51; write access only if requested in the future.
-* **BR-058:** AI Agent / autonomous machine AI is excluded from the core manufacturing tracking scope.
+
+- **BR-054:** Every approval, concession, cancellation, bypass, reassignment, measurement, and material readiness change is permanently recorded in `audit_logs`.
+- **BR-056:** Commercial billing, financial invoices, freight pricing, and accounts receivable are strictly external to Velan Production.
+- **BR-057:** MERC and Velan Dashboard: zero integration during initial production; read access only in Phase 51; write access only if requested in the future.
+- **BR-058:** AI Agent / autonomous machine AI is excluded from the core manufacturing tracking scope.
 
 ---
 
@@ -899,7 +962,7 @@ The following matrix documents the exact status of the Velan Production project 
 | **Part 2.5** | QC & Exception State Machines | 5 documents (`01-qc-and-exception...` to `05-qc-exception-diagrams...`), blind QC entry, calibrated tools, 4 PM dispositions, Outbox. | **Completed** | **Approved** | Measurement immutability; blank QC fields; Outbox pattern for ECR; dual outbox resilience. |
 | **Part 2.6** | SC & Completion State Machine | 5 documents (`01-sc-lifecycle...` to `05-sc-completion-diagrams...`), 3 intake channels, 7 SC states, packing & dispatch state machines. | **Completed** | **Awaiting Review** | Complete state machines for SC, set, packing verification, dock dispatch release; Open Questions O-13 to O-15. |
 | **Phase 3** | Standards & Tech Specification | *Coding standards, API schemas, validation rules, ArchUnit rules.* | **Pending** | *Not Started* | **Next immediate roadmap milestone.** |
-| **Phases 4–51**| Implementation, Testing & Deployment | *Backend code, frontend SPA, Flyway migrations, Docker deployment.* | **Pending** | *Not Started* | **No application source code or database tables created yet.** |
+| **Phases 4–51** | Implementation, Testing & Deployment | *Backend code, frontend SPA, Flyway migrations, Docker deployment.* | **Pending** | *Not Started* | **No application source code or database tables created yet.** |
 
 > [!CRITICAL]
 > **Documentation Completed $\neq$ Software Implemented:**  
@@ -912,14 +975,15 @@ The following matrix documents the exact status of the Velan Production project 
 To preserve architectural honesty, all open questions from Phase 1 and Phase 2 are classified below. **Claude AI must never silently resolve an open question without explicit user confirmation.**
 
 ### 15.1 Reconciliation: Phase 1 Decision D-10 vs. Phase 2 Assembly Logistics Design
-* **The Context:**
+
+- **The Context:**
   - In Phase 1's Decision Log (`00_DECISION_LOG.md`), `D-10` stated: *"A piece is Packed when all its operations are passed; a product is complete when all its pieces are Packed; the SC becomes Delivered automatically when all products are complete. No packing/dispatch screens, statuses, roles or dispatch confirmation."*
   - In Phase 2 (Parts 2.2, 2.3, 2.6), user requirements mandated modeling physical valve sets (`assembled_sets`), independent set completion (`is_production_complete`), full assembly inspection (`is_final_qc_passed`), physical packing verification checklists (`packing_records`), staging bays (`DISPATCH_PENDING`), and loading dock vehicle gate releases (`dispatch_confirmations`).
-* **The Reconciliation:**
+- **The Reconciliation:**
   - For simple, single-piece products (or when configured in automated mode), completion cascades automatically per `D-10`.
   - For complex, multi-component assembled valve sets (e.g., Gate Valves requiring Flanges, Spindles, Bodies, and Jig Feet), physical logistics governance follows the Part 2.6 state machines (`BUILDING` $\rightarrow$ `PRODUCTION_COMPLETE` $\rightarrow$ `FINAL_QC_PASSED` $\rightarrow$ `PACKING_CONFIRMED` $\rightarrow$ `DISPATCH_PENDING` $\rightarrow$ `DELIVERED`).
   - Roles: Packing and dispatch tasks are performed by authorized personnel holding `ROLE_PM`, `ROLE_ADMIN`, or senior operators with granted permissions (`PERMISSION_EXECUTE_PACKING`, `PERMISSION_CONFIRM_DISPATCH`), preserving the 6 confirmed system roles.
-* **Status:** Fully reconciled in design; recorded in Open Question O-03.
+- **Status:** Fully reconciled in design; recorded in Open Question O-03.
 
 ### 15.2 Consolidated Open Questions Register
 
@@ -950,7 +1014,7 @@ To preserve architectural honesty, all open questions from Phase 1 and Phase 2 a
 
 The development of Velan Production is governed by the **51-Phase Master Roadmap** established in the Application Master Plan (`docs/phase-1/15_Application_Master_Plan.md`). This sequence is frozen and authoritative:
 
-```
+```text
 [ A: SPECIFICATION (Phases 1-3) ] ──► [ B: FOUNDATION (Phases 4-8) ] ──► [ C: SECURITY (Phases 9-12) ]
                                                                                    │
                                                                                    ▼
@@ -971,7 +1035,7 @@ The development of Velan Production is governed by the **51-Phase Master Roadmap
 | **5** | Folder Structure & Modular Monolith Packages | B: Foundation | *Not Started* | Establish package-private boundaries for the 11 modules. |
 | **6** | Configuration (Neon Postgres, Cloudflare R2, Render) | B: Foundation | *Not Started* | Configure `application.yml`, Dockerfile, environment bindings. |
 | **7** | Database Design & Flyway Migrations | B: Foundation | *Not Started* | First Flyway SQL scripts implementing Part 2.2 schema and constraints. |
-| **8** | Backend Foundation (Error handling, Base entities, DTOs)| B: Foundation | *Not Started* | Global exception handler, BaseEntity auditing, standard API envelope. |
+| **8** | Backend Foundation (Error handling, Base entities, DTOs) | B: Foundation | *Not Started* | Global exception handler, BaseEntity auditing, standard API envelope. |
 | **9** | Authentication (Individual logins, JWT, password policy) | C: Security & Master | *Not Started* | Spring Security filter chain, JWT generator, BCrypt hashing. |
 | **10** | Users & Employees Management | C: Security & Master | *Not Started* | User provisioning, employee codes, status management. |
 | **11** | RBAC Architecture (Six confirmed roles) | C: Security & Master | *Not Started* | Role assignment, deny-wins evaluator, method security annotations. |
@@ -1014,7 +1078,7 @@ The development of Velan Production is governed by the **51-Phase Master Roadmap
 | **48** | Documentation, Training & User Guides | H: Release Prep | *Not Started* | Role-specific training manuals, video guides, API documentation. |
 | **49** | CI/CD Pipeline & Render Deployment Automation | H: Release Prep | *Not Started* | GitHub Actions workflow, Docker build, Render deployment webhooks. |
 | **50** | Production Go-Live, Monitoring & Telemetry | H: Release Prep | *Not Started* | Shop-floor rollout, health checks, error alerting. |
-| **51** | MERC & Velan Dashboard Integration (Later Phase) | I: Enterprise Later| *Not Started* | Read-only analytics integration with enterprise data warehouse. |
+| **51** | MERC & Velan Dashboard Integration (Later Phase) | I: Enterprise Later | *Not Started* | Read-only analytics integration with enterprise data warehouse. |
 
 ---
 
@@ -1051,81 +1115,91 @@ The development of Velan Production is governed by the **51-Phase Master Roadmap
 All 47 original source documents across Phase 1 and Phase 2 are preserved in the repository:
 
 ### 18.1 Phase 1 – Requirement Analysis Documents (`docs/phase-1/`)
-* [`00_DECISION_LOG.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-1/00_DECISION_LOG.md): Supreme decision register (Decisions D-01 through D-19, Open items O-01 through O-12).
-* [`01_BRD.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-1/01_BRD.md): Business Requirement Document (Objectives, scope, product piece model, lifecycle).
-* [`02_SRS.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-1/02_SRS.md): Software Requirements Specification (Functional requirements FR-001 to FR-016, NFRs).
-* [`03_Application_Scope.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-1/03_Application_Scope.md): Module boundaries, responsibility matrix, in-scope vs out-of-scope.
-* [`04_Feature_List.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-1/04_Feature_List.md): Exhaustive feature catalogue (FEAT-001 through FEAT-050).
-* [`05_User_Stories.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-1/05_User_Stories.md): User stories organized across the six confirmed roles.
-* [`06_Role_Matrix.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-1/06_Role_Matrix.md): RBAC matrix, permission assignments, approval authorities.
-* [`07_Workflow_Diagrams.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-1/07_Workflow_Diagrams.md): 8 Mermaid diagrams illustrating core business workflows.
-* [`08_Business_Rules.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-1/08_Business_Rules.md): Master business rules catalogue (BR-001 through BR-070).
-* [`09_Integration_Specification.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-1/09_Integration_Specification.md): Integration protocols for RM (13 read endpoints) and ECR.
-* [`10_Acceptance_Criteria.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-1/10_Acceptance_Criteria.md): Verifiable acceptance test cases (AC-001 through AC-028).
-* [`11_End_to_End_Workflow.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-1/11_End_to_End_Workflow.md): Narrative walkthrough of order life from intake to delivery.
-* [`12_Requirement_Analysis.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-1/12_Requirement_Analysis.md): Conflict resolution table and source code fidelity audit notes.
-* [`13_Tech_Stack.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-1/13_Tech_Stack.md): Decided technology stack, exclusions, and architectural guardrails.
-* [`14_SKILLS.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-1/14_SKILLS.md): Engineering skills, source-of-truth hierarchy, forbidden shortcuts.
-* [`15_Application_Master_Plan.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-1/15_Application_Master_Plan.md): The authoritative 51-Phase Development Roadmap.
-* [`README.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-1/README.md): Phase 1 directory overview and document index.
+
+- [`00_DECISION_LOG.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-1/00_DECISION_LOG.md): Supreme decision register (Decisions D-01 through D-19, Open items O-01 through O-12).
+- [`01_BRD.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-1/01_BRD.md): Business Requirement Document (Objectives, scope, product piece model, lifecycle).
+- [`02_SRS.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-1/02_SRS.md): Software Requirements Specification (Functional requirements FR-001 to FR-016, NFRs).
+- [`03_Application_Scope.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-1/03_Application_Scope.md): Module boundaries, responsibility matrix, in-scope vs out-of-scope.
+- [`04_Feature_List.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-1/04_Feature_List.md): Exhaustive feature catalogue (FEAT-001 through FEAT-050).
+- [`05_User_Stories.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-1/05_User_Stories.md): User stories organized across the six confirmed roles.
+- [`06_Role_Matrix.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-1/06_Role_Matrix.md): RBAC matrix, permission assignments, approval authorities.
+- [`07_Workflow_Diagrams.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-1/07_Workflow_Diagrams.md): 8 Mermaid diagrams illustrating core business workflows.
+- [`08_Business_Rules.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-1/08_Business_Rules.md): Master business rules catalogue (BR-001 through BR-070).
+- [`09_Integration_Specification.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-1/09_Integration_Specification.md): Integration protocols for RM (13 read endpoints) and ECR.
+- [`10_Acceptance_Criteria.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-1/10_Acceptance_Criteria.md): Verifiable acceptance test cases (AC-001 through AC-028).
+- [`11_End_to_End_Workflow.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-1/11_End_to_End_Workflow.md): Narrative walkthrough of order life from intake to delivery.
+- [`12_Requirement_Analysis.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-1/12_Requirement_Analysis.md): Conflict resolution table and source code fidelity audit notes.
+- [`13_Tech_Stack.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-1/13_Tech_Stack.md): Decided technology stack, exclusions, and architectural guardrails.
+- [`14_SKILLS.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-1/14_SKILLS.md): Engineering skills, source-of-truth hierarchy, forbidden shortcuts.
+- [`15_Application_Master_Plan.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-1/15_Application_Master_Plan.md): The authoritative 51-Phase Development Roadmap.
+- [`README.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-1/README.md): Phase 1 directory overview and document index.
 
 ### 18.2 Phase 2 – System Design Documents (`docs/phase-2/`)
-* [`README.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/README.md): Phase 2 roadmap breakdown, technology stack, and subpart status.
+
+- [`README.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/README.md): Phase 2 roadmap breakdown, technology stack, and subpart status.
 
 #### Part 2.1 – System Architecture Design (`docs/phase-2/2.1-system-architecture/`)
-* [`01-system-context-and-boundaries.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.1-system-architecture/01-system-context-and-boundaries.md): C4 Context, C4 Containers, data ownership.
-* [`02-modular-monolith-architecture.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.1-system-architecture/02-modular-monolith-architecture.md): 11 internal modules, module boundaries, C4 Components.
-* [`03-frontend-and-infrastructure-architecture.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.1-system-architecture/03-frontend-and-infrastructure-architecture.md): React/Vite, Render, Neon, R2, Caffeine.
-* [`04-request-flow-and-error-handling.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.1-system-architecture/04-request-flow-and-error-handling.md): Request sequence diagrams, global error handling.
-* [`05-architecture-decision-records.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.1-system-architecture/05-architecture-decision-records.md): ADR-01 through ADR-08.
-* [`06-open-questions-and-assumptions.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.1-system-architecture/06-open-questions-and-assumptions.md): Traceability and architectural assumptions.
+
+- [`01-system-context-and-boundaries.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.1-system-architecture/01-system-context-and-boundaries.md): C4 Context, C4 Containers, data ownership.
+- [`02-modular-monolith-architecture.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.1-system-architecture/02-modular-monolith-architecture.md): 11 internal modules, module boundaries, C4 Components.
+- [`03-frontend-and-infrastructure-architecture.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.1-system-architecture/03-frontend-and-infrastructure-architecture.md): React/Vite, Render, Neon, R2, Caffeine.
+- [`04-request-flow-and-error-handling.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.1-system-architecture/04-request-flow-and-error-handling.md): Request sequence diagrams, global error handling.
+- [`05-architecture-decision-records.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.1-system-architecture/05-architecture-decision-records.md): ADR-01 through ADR-08.
+- [`06-open-questions-and-assumptions.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.1-system-architecture/06-open-questions-and-assumptions.md): Traceability and architectural assumptions.
 
 #### Part 2.2 – Domain and Data Model Design (`docs/phase-2/2.2-domain-data-model/`)
-* [`01-domain-model-and-hierarchy.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.2-domain-data-model/01-domain-model-and-hierarchy.md): 10-level hierarchy, piece identity, deterministic set allocation.
-* [`02-entity-catalogue-and-attributes.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.2-domain-data-model/02-entity-catalogue-and-attributes.md): Exhaustive entity catalogue across all modules.
-* [`03-relationships-and-cardinality.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.2-domain-data-model/03-relationships-and-cardinality.md): Cardinality specifications and sub-domain models.
-* [`04-complete-er-diagram.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.2-domain-data-model/04-complete-er-diagram.md): Complete Mermaid ER diagram.
-* [`05-integration-ownership-and-audit-model.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.2-domain-data-model/05-integration-ownership-and-audit-model.md): Integration ownership matrix, Transactional Outbox schema.
-* [`06-constraints-indexing-and-questions.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.2-domain-data-model/06-constraints-indexing-and-questions.md): Constraints, partial indexes, concurrency locks.
+
+- [`01-domain-model-and-hierarchy.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.2-domain-data-model/01-domain-model-and-hierarchy.md): 10-level hierarchy, piece identity, deterministic set allocation.
+- [`02-entity-catalogue-and-attributes.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.2-domain-data-model/02-entity-catalogue-and-attributes.md): Exhaustive entity catalogue across all modules.
+- [`03-relationships-and-cardinality.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.2-domain-data-model/03-relationships-and-cardinality.md): Cardinality specifications and sub-domain models.
+- [`04-complete-er-diagram.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.2-domain-data-model/04-complete-er-diagram.md): Complete Mermaid ER diagram.
+- [`05-integration-ownership-and-audit-model.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.2-domain-data-model/05-integration-ownership-and-audit-model.md): Integration ownership matrix, Transactional Outbox schema.
+- [`06-constraints-indexing-and-questions.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.2-domain-data-model/06-constraints-indexing-and-questions.md): Constraints, partial indexes, concurrency locks.
 
 #### Part 2.3 – Piece Lifecycle State Machine (`docs/phase-2/2.3-piece-lifecycle-state-machine/`)
-* [`01-piece-lifecycle-overview-and-states.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.3-piece-lifecycle-state-machine/01-piece-lifecycle-overview-and-states.md): 8 piece states, domain principles, classification.
-* [`02-piece-state-transitions-and-events.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.3-piece-lifecycle-state-machine/02-piece-state-transitions-and-events.md): Permissible transitions matrix, guards, and side-effects.
-* [`03-piece-state-machine-diagrams.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.3-piece-lifecycle-state-machine/03-piece-state-machine-diagrams.md): Mermaid state diagrams and flowcharts.
-* [`04-exception-handling-rework-and-replacement.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.3-piece-lifecycle-state-machine/04-exception-handling-rework-and-replacement.md): Rework iterations, scrap lineage, replacement neutrality.
-* [`05-set-coordination-and-traceability.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.3-piece-lifecycle-state-machine/05-set-coordination-and-traceability.md): Set aggregation mechanics, partial dispatch rules.
+
+- [`01-piece-lifecycle-overview-and-states.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.3-piece-lifecycle-state-machine/01-piece-lifecycle-overview-and-states.md): 8 piece states, domain principles, classification.
+- [`02-piece-state-transitions-and-events.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.3-piece-lifecycle-state-machine/02-piece-state-transitions-and-events.md): Permissible transitions matrix, guards, and side-effects.
+- [`03-piece-state-machine-diagrams.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.3-piece-lifecycle-state-machine/03-piece-state-machine-diagrams.md): Mermaid state diagrams and flowcharts.
+- [`04-exception-handling-rework-and-replacement.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.3-piece-lifecycle-state-machine/04-exception-handling-rework-and-replacement.md): Rework iterations, scrap lineage, replacement neutrality.
+- [`05-set-coordination-and-traceability.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.3-piece-lifecycle-state-machine/05-set-coordination-and-traceability.md): Set aggregation mechanics, partial dispatch rules.
 
 #### Part 2.4 – Operation Lifecycle State Machine (`docs/phase-2/2.4-operation-lifecycle-state-machine/`)
-* [`01-operation-lifecycle-overview-and-states.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.4-operation-lifecycle-state-machine/01-operation-lifecycle-overview-and-states.md): 10 operation states, architectural principles.
-* [`02-operation-state-transitions-and-events.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.4-operation-lifecycle-state-machine/02-operation-state-transitions-and-events.md): 15-transition matrix, guards, side-effects.
-* [`03-operation-state-machine-diagrams.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.4-operation-lifecycle-state-machine/03-operation-state-machine-diagrams.md): 9 Mermaid models (state, flows, QC, PM controls).
-* [`04-operator-execution-qc-and-pm-dispositions.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.4-operation-lifecycle-state-machine/04-operator-execution-qc-and-pm-dispositions.md): Bulk grid data entry, 4 PM dispositions.
-* [`05-operation-controls-timing-and-traceability.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.4-operation-lifecycle-state-machine/05-operation-controls-timing-and-traceability.md): Timing metrics, PM controls, lead time formulas.
+
+- [`01-operation-lifecycle-overview-and-states.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.4-operation-lifecycle-state-machine/01-operation-lifecycle-overview-and-states.md): 10 operation states, architectural principles.
+- [`02-operation-state-transitions-and-events.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.4-operation-lifecycle-state-machine/02-operation-state-transitions-and-events.md): 15-transition matrix, guards, side-effects.
+- [`03-operation-state-machine-diagrams.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.4-operation-lifecycle-state-machine/03-operation-state-machine-diagrams.md): 9 Mermaid models (state, flows, QC, PM controls).
+- [`04-operator-execution-qc-and-pm-dispositions.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.4-operation-lifecycle-state-machine/04-operator-execution-qc-and-pm-dispositions.md): Bulk grid data entry, 4 PM dispositions.
+- [`05-operation-controls-timing-and-traceability.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.4-operation-lifecycle-state-machine/05-operation-controls-timing-and-traceability.md): Timing metrics, PM controls, lead time formulas.
 
 #### Part 2.5 – QC and Exception State Machines (`docs/phase-2/2.5-qc-and-exception-state-machines/`)
-* [`01-qc-and-exception-overview-and-states.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.5-qc-and-exception-state-machines/01-qc-and-exception-overview-and-states.md): 4 sub-domain state catalogues and invariants.
-* [`02-qc-inspection-state-machine-and-tolerances.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.5-qc-and-exception-state-machines/02-qc-inspection-state-machine-and-tolerances.md): Tolerance lifecycle, blind QC entry, calibrated instruments.
-* [`03-exception-lifecycle-and-pm-dispositions.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.5-qc-and-exception-state-machines/03-exception-lifecycle-and-pm-dispositions.md): NCR lifecycle, 4 PM dispositions, iteration tracking.
-* [`04-ecr-outbox-integration-state-machine.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.5-qc-and-exception-state-machines/04-ecr-outbox-integration-state-machine.md): Transactional Outbox poller, retry backoff, DLQ.
-* [`05-qc-exception-diagrams-and-traceability.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.5-qc-and-exception-state-machines/05-qc-exception-diagrams-and-traceability.md): 6 Mermaid diagrams, Phase 1 matrix, open questions.
+
+- [`01-qc-and-exception-overview-and-states.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.5-qc-and-exception-state-machines/01-qc-and-exception-overview-and-states.md): 4 sub-domain state catalogues and invariants.
+- [`02-qc-inspection-state-machine-and-tolerances.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.5-qc-and-exception-state-machines/02-qc-inspection-state-machine-and-tolerances.md): Tolerance lifecycle, blind QC entry, calibrated instruments.
+- [`03-exception-lifecycle-and-pm-dispositions.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.5-qc-and-exception-state-machines/03-exception-lifecycle-and-pm-dispositions.md): NCR lifecycle, 4 PM dispositions, iteration tracking.
+- [`04-ecr-outbox-integration-state-machine.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.5-qc-and-exception-state-machines/04-ecr-outbox-integration-state-machine.md): Transactional Outbox poller, retry backoff, DLQ.
+- [`05-qc-exception-diagrams-and-traceability.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.5-qc-and-exception-state-machines/05-qc-exception-diagrams-and-traceability.md): 6 Mermaid diagrams, Phase 1 matrix, open questions.
 
 #### Part 2.6 – SC and Completion State Machine (`docs/phase-2/2.6-sc-and-completion-state-machine/`)
-* [`01-sc-lifecycle-overview-and-states.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.6-sc-and-completion-state-machine/01-sc-lifecycle-overview-and-states.md): 3 intake channels, hierarchy, 7 SC states.
-* [`02-sc-set-and-component-completion-rules.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.6-sc-and-completion-state-machine/02-sc-set-and-component-completion-rules.md): Configurable BOM engine, piece metrics, 7-level completion.
-* [`03-packing-and-dispatch-state-machines.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.6-sc-and-completion-state-machine/03-packing-and-dispatch-state-machines.md): Set lifecycle, packing verification, dock dispatch release.
-* [`04-completion-calculation-and-transition-matrices.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.6-sc-and-completion-state-machine/04-completion-calculation-and-transition-matrices.md): Calculation algorithms, 4 transition matrices, locks.
-* [`05-sc-completion-diagrams-and-traceability.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.6-sc-and-completion-state-machine/05-sc-completion-diagrams-and-traceability.md): 6 Mermaid models, traceability matrix, open questions O-13 to O-15.
+
+- [`01-sc-lifecycle-overview-and-states.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.6-sc-and-completion-state-machine/01-sc-lifecycle-overview-and-states.md): 3 intake channels, hierarchy, 7 SC states.
+- [`02-sc-set-and-component-completion-rules.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.6-sc-and-completion-state-machine/02-sc-set-and-component-completion-rules.md): Configurable BOM engine, piece metrics, 7-level completion.
+- [`03-packing-and-dispatch-state-machines.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.6-sc-and-completion-state-machine/03-packing-and-dispatch-state-machines.md): Set lifecycle, packing verification, dock dispatch release.
+- [`04-completion-calculation-and-transition-matrices.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.6-sc-and-completion-state-machine/04-completion-calculation-and-transition-matrices.md): Calculation algorithms, 4 transition matrices, locks.
+- [`05-sc-completion-diagrams-and-traceability.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-2/2.6-sc-and-completion-state-machine/05-sc-completion-diagrams-and-traceability.md): 6 Mermaid models, traceability matrix, open questions O-13 to O-15.
 
 ### 18.3 Updates and Decisions Records (`docs/updates/`)
-* [`DOCS_UPDATE_PACK.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/updates/DOCS_UPDATE_PACK.md): Update pack applying decisions D-01 through D-19 to Phase 1.
-* [`UPDATE_REPORT.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/updates/UPDATE_REPORT.md): Row-by-row verification and consistency audit report.
+
+- [`DOCS_UPDATE_PACK.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/updates/DOCS_UPDATE_PACK.md): Update pack applying decisions D-01 through D-19 to Phase 1.
+- [`UPDATE_REPORT.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/updates/UPDATE_REPORT.md): Row-by-row verification and consistency audit report.
 
 ---
 
 ## Section 19 – Phase 10 Summary (User, Department, Section and Role Management — Backend)
 
 Phase 10 implemented the backend IAM management APIs in `com.velan.production.iam` and `com.velan.production.shared.security` on top of frozen migrations `V001`–`V018`:
-* **Decisions:** Fixed 6 roles (`ADMIN`, `PM`, `DESIGNER`, `OPERATOR`, `QC`, `MANAGEMENT`), 1 role per user, `active`-only user status (no `SUSPENDED`, no hard delete), `SYSTEM` department protection, deactivation blocking rules, fail-closed `SectionScopeResolver` for `OPERATOR` and `QC` (0 rows = sees no sections), and per-user module access (`ROLE_DEFAULT`, `ALLOW`, `DENY`, `MIXED`) via `user_permission_overrides`.
-* **Catalog & Endpoints:** 14 modules / 32 `V014` permissions in `PermissionCatalog`; 27 endpoints across `DepartmentController`, `SectionController`, `UserController`, `RoleController`, and `UserAccessController` guarded by `USER_LIFECYCLE_MANAGE` or `ROLE_PERMISSION_MANAGE`.
-* **Hardening:** Startup validation ensuring `app.security.refresh-cleanup.retention >= app.security.jwt.refresh-absolute-max`, `@Cacheable` + `CacheInvalidator.evictAfterCommit` for `DEPARTMENTS`/`SECTIONS`, constant query counts (no N+1), and full `AuditService` coverage with zero secret leakage.
-* **Gate:** See [`docs/phase-10/10.5-phase-10-gate-report.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-10/10.5-phase-10-gate-report.md) and [`docs/phase-10/10.5-carry-over.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-10/10.5-carry-over.md).
+
+- **Decisions:** Fixed 6 roles (`ADMIN`, `PM`, `DESIGNER`, `OPERATOR`, `QC`, `MANAGEMENT`), 1 role per user, `active`-only user status (no `SUSPENDED`, no hard delete), `SYSTEM` department protection, deactivation blocking rules, fail-closed `SectionScopeResolver` for `OPERATOR` and `QC` (0 rows = sees no sections), and per-user module access (`ROLE_DEFAULT`, `ALLOW`, `DENY`, `MIXED`) via `user_permission_overrides`.
+- **Catalog & Endpoints:** 14 modules / 32 `V014` permissions in `PermissionCatalog`; 27 endpoints across `DepartmentController`, `SectionController`, `UserController`, `RoleController`, and `UserAccessController` guarded by `USER_LIFECYCLE_MANAGE` or `ROLE_PERMISSION_MANAGE`.
+- **Hardening:** Startup validation ensuring `app.security.refresh-cleanup.retention >= app.security.jwt.refresh-absolute-max`, `@Cacheable` + `CacheInvalidator.evictAfterCommit` for `DEPARTMENTS`/`SECTIONS`, constant query counts (no N+1), and full `AuditService` coverage with zero secret leakage.
+- **Gate:** See [`docs/phase-10/10.5-phase-10-gate-report.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-10/10.5-phase-10-gate-report.md) and [`docs/phase-10/10.5-carry-over.md`](file:///c:/Users/Admin/OneDrive/Desktop/velan%20production/velan-production/docs/phase-10/10.5-carry-over.md).

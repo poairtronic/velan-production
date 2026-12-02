@@ -8,7 +8,7 @@ Updated 2026-11-24 — decisions D-01 to D-19 (see 00_DECISION_LOG.md)
 ## A. Confirmed decisions
 
 | ID | Decision |
-|---|---|
+| --- | --- |
 | D-01 | **Root record:** the SC created in RM (SC number). One Production SC record per RM SC. SCs can also be created in Production by **manual entry** and **Excel import**; both stay permanently, also after RM integration. |
 | D-02 | **Tracking:** individual **piece** tracking. Piece count per product = the quantity RM sends for that product (one RM line per product; SRG is a set = 2 numbers and RM already sends the number; e.g. APG 50 means 100 SRG). Proposed serial: `SC-2579-APG-001` (see O-02). *(updated 2026-12-02, Po decision: Set products — e.g. `SRG`, `SPG`, `SD` — are split by `SetProductSplitter` into two individually tracked products `"<part name> hm"` and `"<part name> lm"` with even split `total NOS / 2` and odd totals rejected; max products per Size Card raised from `8` to `16` and max `150` per product/half. Pending Po confirmation: in manual and Excel entry, `Set = Yes` quantity is total NOS.)* |
 | D-03 | **Roles (6):** Admin, PM, Designer, Operator, QC, Management (dashboard view). RBAC rules unchanged (Admin override, deny wins, no grant = deny). Packing, Dispatch, Stores, Vendor Coordinator and Department Head are **not** roles. **Individual login** per employee. |
@@ -32,7 +32,7 @@ Updated 2026-11-24 — decisions D-01 to D-19 (see 00_DECISION_LOG.md)
 ## B. Open items
 
 | ID | Open item |
-|---|---|
+| --- | --- |
 | O-01 | Source of the delivery/due date (RM `purchase_orders.reference_date` vs manual/Excel per SC). Scheduling priority depends on it. |
 | O-02 | Confirm the piece serial format. |
 | O-03 | **Set concept.** *[CLOSED 2026-12-02]* Po decided that set items split evenly (`total NOS / 2`) into `"<part name> hm"` and `"<part name> lm"` via `SetProductSplitter`, and the SC remains the automatic delivery unit (`D-10`). |

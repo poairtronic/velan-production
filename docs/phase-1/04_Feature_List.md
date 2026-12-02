@@ -5,7 +5,7 @@ Updated 2026-11-24 — decisions D-01 to D-19 (see 00_DECISION_LOG.md)
 Feature IDs are stable references for planning, user stories and testing (IDs FEAT-001 to FEAT-050).
 
 | ID | Module | Feature | Main outcome |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | FEAT-001 | Identity | Individual login per employee, sessions, login history | Authenticated users |
 | FEAT-002 | RBAC | **Six** fixed roles (Admin, PM, Designer, Operator, QC, Management), one role per user, action permissions, user overrides | Controlled access |
 | FEAT-003 | Admin | Employee activation/deactivation, scheduling and reassignment alerts | Managed workforce |
@@ -58,4 +58,5 @@ Feature IDs are stable references for planning, user stories and testing (IDs FE
 | FEAT-050 | In-progress SC import | Import of an in-progress SC on PM request | Controlled transition |
 
 ## Feature exclusions
+
 No stock issue/return/request screens, no Vendor DC transaction screens, no vendor login, no billing, no MERC/Velan Dashboard integration, no AI Agent, no QR/scanning (deferred), no packing/dispatch screens, no writes to RM.
