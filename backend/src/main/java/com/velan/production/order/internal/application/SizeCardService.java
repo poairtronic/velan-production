@@ -145,7 +145,7 @@ public class SizeCardService {
 
         if (!splitLines.isEmpty()) {
             boolean confirmCreateNew = Boolean.TRUE.equals(request.confirmCreateNew());
-            List<String> rawNames = splitLines.stream().map(SetProductSplitter.SplitProduct::productName).toList();
+            List<String> rawNames = splitLines.stream().map(line -> line.productName()).toList();
             List<UUID> productIds = productResolver.resolveAllForBatch(rawNames, confirmCreateNew, sc.id(), now);
             for (int i = 0; i < splitLines.size(); i++) {
                 SetProductSplitter.SplitProduct line = splitLines.get(i);
