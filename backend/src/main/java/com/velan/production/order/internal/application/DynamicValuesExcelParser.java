@@ -1,6 +1,5 @@
 package com.velan.production.order.internal.application;
 
-import com.velan.production.order.internal.domain.IntakeConstraints;
 import com.velan.production.order.internal.domain.ProductNameNormalizer;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -9,7 +8,6 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -27,30 +25,24 @@ import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.stereotype.Component;
 
 /**
- * Pure stateless Excel parser and validator for Size Card intake (.xlsx only, 2 MB, 1,000 rows).
+ * Pure stateless Excel parser and validator for Dynamic Interval Values (.xlsx only, 2 MB, 1,000 rows).
+ * Columns: Product Code, Operation Code, Parameters Name, Min (optional), Max (optional), Target.
  * Never evaluates formulas, never persists to DB, and enforces ZipSecureFile / OOXML security guards.
  */
 @Component
-public class ExcelSizeCardParser {
+public class DynamicValuesExcelParser {
 
     private static final Pattern CONTROL_CHARS = Pattern.compile("[\\x00-\\x1F\\x7F]");
-    private static final int MAX_ID_LENGTH = 64;
     private static final int MAX_PRODUCT_NAME_LENGTH = 150;
+    private static final int MAX_CODE_LENGTH = 64;
+    private static final int MAX_PARAM_NAME_LENGTH = 150;
+    private static final int NUMERIC_MAX_INTEGER_DIGITS = 10;
+    private static final int NUMERIC_MAX_SCALE = 4;
 
     static {
-        ZipSecureFile.setMinInflateRatio(ExcelSizeCardTemplate.MIN_INFLATE_RATIO);
-        ZipSecureFile.setMaxEntrySize(ExcelSizeCardTemplate.MAX_ZIP_ENTRY_SIZE_BYTES);
-        ZipSecureFile.setMaxTextSize(ExcelSizeCardTemplate.MAX_TEXT_SIZE_BYTES);
-    }
-
-    private final SetProductSplitter setProductSplitter;
-
-    public ExcelSizeCardParser(SetProductSplitter setProductSplitter) {
-        this.setProductSplitter = setProductSplitter;
-    }
-
-    public ExcelSizeCardParser() {
-        this(new SetProductSplitter());
+        ZipSecureFile.setMinInflateRatio(DynamicValuesExcelTemplate.MIN_INFLATE_RATIO);
+        ZipSecureFile.setMaxEntrySize(DynamicValuesExcelTemplate.MAX_ZIP_ENTRY_SIZE_BYTES);
+        ZipSecureFile.setMaxTextSize(DynamicValuesExcelTemplate.MAX_TEXT_SIZE_BYTES);
     }
 
     public record CellError(int rowNumber, String column, String code, String message) {
@@ -58,11 +50,12 @@ public class ExcelSizeCardParser {
 
     public record ParsedRow(
             int rowNumber,
-            String poNumber,
-            String scNumber,
-            String productName,
-            Integer quantity,
-            boolean set,
+            String productCode,
+            String operationCode,
+            String parameterName,
+            BigDecimal minValue,
+            BigDecimal maxValue,
+            BigDecimal targetValue,
             List<CellError> errors) {
 
         public boolean valid() {
@@ -88,7 +81,7 @@ public class ExcelSizeCardParser {
         if (bytes == null || bytes.length == 0) {
             return ParseResult.fileError("IMPORT_EMPTY_FILE", "Uploaded file is empty");
         }
-        if (bytes.length > ExcelSizeCardTemplate.MAX_FILE_SIZE_BYTES) {
+        if (bytes.length > DynamicValuesExcelTemplate.MAX_FILE_SIZE_BYTES) {
             return ParseResult.fileError(
                     "IMPORT_FILE_TOO_LARGE",
                     "Uploaded file exceeds maximum allowed size of 2 MB");
@@ -100,7 +93,7 @@ public class ExcelSizeCardParser {
                         "IMPORT_MACRO_NOT_ALLOWED",
                         "Macro-enabled workbooks (.xlsm) are not allowed");
             }
-            if (!lowerName.endsWith(ExcelSizeCardTemplate.ALLOWED_EXTENSION)) {
+            if (!lowerName.endsWith(DynamicValuesExcelTemplate.ALLOWED_EXTENSION)) {
                 return ParseResult.fileError(
                         "IMPORT_INVALID_FILE_FORMAT",
                         "Only .xlsx Excel files are supported");
@@ -132,7 +125,8 @@ public class ExcelSizeCardParser {
                         "Header row (row 1) is missing");
             }
 
-            Map<ExcelSizeCardTemplate.Column, Integer> colIndex = new EnumMap<>(ExcelSizeCardTemplate.Column.class);
+            Map<DynamicValuesExcelTemplate.Column, Integer> colIndex =
+                    new EnumMap<>(DynamicValuesExcelTemplate.Column.class);
             short lastCell = headerRow.getLastCellNum();
             for (int c = 0; c < lastCell; c++) {
                 Cell cell = headerRow.getCell(c);
@@ -148,7 +142,7 @@ public class ExcelSizeCardParser {
                 if (rawHeader == null || rawHeader.isEmpty()) {
                     continue;
                 }
-                ExcelSizeCardTemplate.Column matched = ExcelSizeCardTemplate.matchHeader(rawHeader);
+                DynamicValuesExcelTemplate.Column matched = DynamicValuesExcelTemplate.matchHeader(rawHeader);
                 if (matched == null) {
                     return ParseResult.fileError(
                             "IMPORT_UNKNOWN_COLUMN",
@@ -162,7 +156,7 @@ public class ExcelSizeCardParser {
                 colIndex.put(matched, c);
             }
 
-            for (ExcelSizeCardTemplate.Column col : ExcelSizeCardTemplate.Column.values()) {
+            for (DynamicValuesExcelTemplate.Column col : DynamicValuesExcelTemplate.Column.values()) {
                 if (col.required() && !colIndex.containsKey(col)) {
                     return ParseResult.fileError(
                             "IMPORT_MISSING_COLUMN",
@@ -180,10 +174,10 @@ public class ExcelSizeCardParser {
                 if (row == null || isRowBlank(row, mappedColumns)) {
                     continue;
                 }
-                if (parsedRows.size() >= ExcelSizeCardTemplate.MAX_DATA_ROWS) {
+                if (parsedRows.size() >= DynamicValuesExcelTemplate.MAX_DATA_ROWS) {
                     return ParseResult.fileError(
                             "IMPORT_ROW_LIMIT_EXCEEDED",
-                            "File exceeds maximum of " + ExcelSizeCardTemplate.MAX_DATA_ROWS + " data rows");
+                            "File exceeds maximum of " + DynamicValuesExcelTemplate.MAX_DATA_ROWS + " data rows");
                 }
                 parsedRows.add(parseDataRow(r + 1, row, colIndex, mergedRegions));
             }
@@ -194,7 +188,7 @@ public class ExcelSizeCardParser {
                         "Workbook contains no data rows");
             }
 
-            validateCrossRowSizeCardRules(parsedRows);
+            detectDuplicateRows(parsedRows);
 
             List<CellError> allErrors = parsedRows.stream()
                     .flatMap(pr -> pr.errors().stream())
@@ -213,105 +207,88 @@ public class ExcelSizeCardParser {
     private ParsedRow parseDataRow(
             int oneBasedRowNum,
             Row row,
-            Map<ExcelSizeCardTemplate.Column, Integer> colIndex,
+            Map<DynamicValuesExcelTemplate.Column, Integer> colIndex,
             List<CellRangeAddress> mergedRegions) {
 
         List<CellError> errors = new ArrayList<>();
         if (row.getZeroHeight()) {
-            errors.add(new CellError(oneBasedRowNum, null, "SC_HIDDEN_ROW", "Hidden rows are not allowed"));
+            errors.add(new CellError(oneBasedRowNum, null, "DYNAMIC_HIDDEN_ROW", "Hidden rows are not allowed"));
         }
 
         int zeroBasedRow = oneBasedRowNum - 1;
-        for (Map.Entry<ExcelSizeCardTemplate.Column, Integer> entry : colIndex.entrySet()) {
-            int colIdx = entry.getValue();
-            if (isCellMerged(zeroBasedRow, colIdx, mergedRegions)) {
+        for (Map.Entry<DynamicValuesExcelTemplate.Column, Integer> entry : colIndex.entrySet()) {
+            if (isCellMerged(zeroBasedRow, entry.getValue(), mergedRegions)) {
                 errors.add(new CellError(
                         oneBasedRowNum,
                         entry.getKey().header(),
-                        "SC_MERGED_CELL",
+                        "DYNAMIC_MERGED_CELL",
                         "Merged cells are not allowed"));
             }
         }
 
-        String poNumber = readTextField(oneBasedRowNum, row, colIndex.get(ExcelSizeCardTemplate.Column.PO_NUMBER),
-                ExcelSizeCardTemplate.COL_PO_NUMBER, true, MAX_ID_LENGTH, errors);
-        String scNumber = readTextField(oneBasedRowNum, row, colIndex.get(ExcelSizeCardTemplate.Column.SC_NUMBER),
-                ExcelSizeCardTemplate.COL_SC_NUMBER, true, MAX_ID_LENGTH, errors);
-        String productName = readTextField(oneBasedRowNum, row, colIndex.get(ExcelSizeCardTemplate.Column.PRODUCT_NAME),
-                ExcelSizeCardTemplate.COL_PRODUCT_NAME, true, MAX_PRODUCT_NAME_LENGTH, errors);
+        String productCode = readTextField(
+                oneBasedRowNum, row, colIndex.get(DynamicValuesExcelTemplate.Column.PRODUCT_CODE),
+                DynamicValuesExcelTemplate.COL_PRODUCT_CODE, MAX_PRODUCT_NAME_LENGTH, errors);
+        String operationCode = readTextField(
+                oneBasedRowNum, row, colIndex.get(DynamicValuesExcelTemplate.Column.OPERATION_CODE),
+                DynamicValuesExcelTemplate.COL_OPERATION_CODE, MAX_CODE_LENGTH, errors);
+        String parameterName = readTextField(
+                oneBasedRowNum, row, colIndex.get(DynamicValuesExcelTemplate.Column.PARAMETERS_NAME),
+                DynamicValuesExcelTemplate.COL_PARAMETERS_NAME, MAX_PARAM_NAME_LENGTH, errors);
 
-        boolean setFlag = readSetFlag(oneBasedRowNum, row, colIndex.get(ExcelSizeCardTemplate.Column.SET), errors);
-        Integer quantity = readWholeInteger(oneBasedRowNum, row, colIndex.get(ExcelSizeCardTemplate.Column.QUANTITY), errors);
+        BigDecimal minVal = readDecimalField(
+                oneBasedRowNum, row, colIndex.get(DynamicValuesExcelTemplate.Column.MIN),
+                DynamicValuesExcelTemplate.COL_MIN, false, errors);
+        BigDecimal maxVal = readDecimalField(
+                oneBasedRowNum, row, colIndex.get(DynamicValuesExcelTemplate.Column.MAX),
+                DynamicValuesExcelTemplate.COL_MAX, false, errors);
+        BigDecimal targetVal = readDecimalField(
+                oneBasedRowNum, row, colIndex.get(DynamicValuesExcelTemplate.Column.TARGET),
+                DynamicValuesExcelTemplate.COL_TARGET, true, errors);
 
-        if (productName != null && quantity != null) {
-            try {
-                setProductSplitter.splitSingle(productName, quantity, setFlag);
-            } catch (RuntimeException ex) {
-                errors.add(new CellError(
-                        oneBasedRowNum,
-                        ExcelSizeCardTemplate.COL_QUANTITY,
-                        "SC_SET_OR_QTY_RULE",
-                        ex.getMessage()));
-            }
+        if (minVal != null && maxVal != null && minVal.compareTo(maxVal) > 0) {
+            errors.add(new CellError(
+                    oneBasedRowNum,
+                    DynamicValuesExcelTemplate.COL_MIN,
+                    "DYNAMIC_MIN_GREATER_THAN_MAX",
+                    "Min (" + minVal.toPlainString() + ") cannot exceed Max (" + maxVal.toPlainString() + ")"));
+        }
+        if (targetVal != null && minVal != null && targetVal.compareTo(minVal) < 0) {
+            errors.add(new CellError(
+                    oneBasedRowNum,
+                    DynamicValuesExcelTemplate.COL_TARGET,
+                    "DYNAMIC_TARGET_BELOW_MIN",
+                    "Target (" + targetVal.toPlainString() + ") must be >= Min (" + minVal.toPlainString() + ")"));
+        }
+        if (targetVal != null && maxVal != null && targetVal.compareTo(maxVal) > 0) {
+            errors.add(new CellError(
+                    oneBasedRowNum,
+                    DynamicValuesExcelTemplate.COL_TARGET,
+                    "DYNAMIC_TARGET_ABOVE_MAX",
+                    "Target (" + targetVal.toPlainString() + ") must be <= Max (" + maxVal.toPlainString() + ")"));
         }
 
-        return new ParsedRow(oneBasedRowNum, poNumber, scNumber, productName, quantity, setFlag, List.copyOf(errors));
+        return new ParsedRow(
+                oneBasedRowNum, productCode, operationCode, parameterName,
+                minVal, maxVal, targetVal, List.copyOf(errors));
     }
 
-    private void validateCrossRowSizeCardRules(List<ParsedRow> parsedRows) {
-        Map<String, List<Integer>> indicesBySc = new LinkedHashMap<>();
+    private void detectDuplicateRows(List<ParsedRow> parsedRows) {
+        Map<String, Integer> seen = new HashMap<>();
         for (int i = 0; i < parsedRows.size(); i++) {
             ParsedRow row = parsedRows.get(i);
-            if (row.scNumber() == null || row.scNumber().isBlank()) {
+            if (row.productCode() == null || row.operationCode() == null || row.parameterName() == null) {
                 continue;
             }
-            String scKey = row.scNumber().trim().toLowerCase(Locale.ROOT);
-            indicesBySc.computeIfAbsent(scKey, k -> new ArrayList<>()).add(i);
-        }
-
-        for (List<Integer> rowIndices : indicesBySc.values()) {
-            Set<String> poNumbers = new HashSet<>();
-            for (int idx : rowIndices) {
-                String po = parsedRows.get(idx).poNumber();
-                if (po != null && !po.isBlank()) {
-                    poNumbers.add(po.trim().toLowerCase(Locale.ROOT));
-                }
-            }
-            if (poNumbers.size() > 1) {
-                for (int idx : rowIndices) {
-                    addRowError(parsedRows, idx, ExcelSizeCardTemplate.COL_PO_NUMBER,
-                            "SC_PO_MISMATCH_IN_SC",
-                            "Size Card number appears with conflicting PO numbers in this file");
-                }
-            }
-
-            Map<String, Integer> seenProducts = new HashMap<>();
-            int resultingProductCount = 0;
-            for (int idx : rowIndices) {
-                ParsedRow row = parsedRows.get(idx);
-                if (!row.valid() || row.productName() == null || row.quantity() == null) {
-                    continue;
-                }
-                List<SetProductSplitter.SplitProduct> splits = setProductSplitter.splitSingle(
-                        row.productName(), row.quantity(), row.set());
-                resultingProductCount += splits.size();
-                for (SetProductSplitter.SplitProduct sp : splits) {
-                    String norm = ProductNameNormalizer.normalize(sp.productName());
-                    Integer prevIdx = seenProducts.putIfAbsent(norm, idx);
-                    if (prevIdx != null) {
-                        addRowError(parsedRows, idx, ExcelSizeCardTemplate.COL_PRODUCT_NAME,
-                                "SC_DUPLICATE_PRODUCT_IN_SC",
-                                "Duplicate product in Size Card: " + sp.productName());
-                    }
-                }
-            }
-
-            if (resultingProductCount > IntakeConstraints.MAX_PRODUCTS_PER_SIZE_CARD) {
-                for (int idx : rowIndices) {
-                    addRowError(parsedRows, idx, ExcelSizeCardTemplate.COL_PRODUCT_NAME,
-                            "SC_PRODUCT_CAP_EXCEEDED",
-                            "Size Card exceeds maximum of " + IntakeConstraints.MAX_PRODUCTS_PER_SIZE_CARD + " products");
-                }
+            String key = ProductNameNormalizer.normalize(row.productCode())
+                    + "|" + row.operationCode().trim().toLowerCase(Locale.ROOT)
+                    + "|" + ProductNameNormalizer.normalize(row.parameterName());
+            Integer firstIdx = seen.putIfAbsent(key, i);
+            if (firstIdx != null) {
+                addRowError(parsedRows, i, DynamicValuesExcelTemplate.COL_PARAMETERS_NAME,
+                        "DYNAMIC_DUPLICATE_ROW",
+                        "Duplicate (Product Code, Operation Code, Parameters Name) in file (first seen at row "
+                                + parsedRows.get(firstIdx).rowNumber() + ")");
             }
         }
     }
@@ -323,11 +300,12 @@ public class ExcelSizeCardParser {
         updated.add(new CellError(existing.rowNumber(), column, code, message));
         parsedRows.set(idx, new ParsedRow(
                 existing.rowNumber(),
-                existing.poNumber(),
-                existing.scNumber(),
-                existing.productName(),
-                existing.quantity(),
-                existing.set(),
+                existing.productCode(),
+                existing.operationCode(),
+                existing.parameterName(),
+                existing.minValue(),
+                existing.maxValue(),
+                existing.targetValue(),
                 List.copyOf(updated)));
     }
 
@@ -336,7 +314,6 @@ public class ExcelSizeCardParser {
             Row row,
             Integer colIdx,
             String colName,
-            boolean required,
             int maxLen,
             List<CellError> errors) {
         if (colIdx == null) {
@@ -344,116 +321,93 @@ public class ExcelSizeCardParser {
         }
         Cell cell = row.getCell(colIdx);
         if (cell == null || cell.getCellType() == CellType.BLANK) {
-            if (required) {
-                errors.add(new CellError(rowNum, colName, "SC_REQUIRED_FIELD", colName + " is required"));
-            }
+            errors.add(new CellError(rowNum, colName, "DYNAMIC_REQUIRED_FIELD", colName + " is required"));
             return null;
         }
         if (cell.getCellType() == CellType.FORMULA) {
-            errors.add(new CellError(rowNum, colName, "SC_FORMULA_NOT_ALLOWED",
+            errors.add(new CellError(rowNum, colName, "DYNAMIC_FORMULA_NOT_ALLOWED",
                     "Formulas are not allowed in " + colName));
             return null;
         }
         String val = readCellAsTrimmedString(cell);
         if (val == null || val.isEmpty()) {
-            if (required) {
-                errors.add(new CellError(rowNum, colName, "SC_REQUIRED_FIELD", colName + " is required"));
-            }
+            errors.add(new CellError(rowNum, colName, "DYNAMIC_REQUIRED_FIELD", colName + " is required"));
             return null;
         }
         if (CONTROL_CHARS.matcher(val).find()) {
-            errors.add(new CellError(rowNum, colName, "SC_INVALID_CHARACTERS",
+            errors.add(new CellError(rowNum, colName, "DYNAMIC_INVALID_CHARACTERS",
                     colName + " contains invalid control characters"));
             return null;
         }
         if (val.length() > maxLen) {
-            errors.add(new CellError(rowNum, colName, "SC_MAX_LENGTH_EXCEEDED",
+            errors.add(new CellError(rowNum, colName, "DYNAMIC_MAX_LENGTH_EXCEEDED",
                     colName + " must be at most " + maxLen + " characters"));
             return null;
         }
         return val;
     }
 
-    private static boolean readSetFlag(int rowNum, Row row, Integer colIdx, List<CellError> errors) {
-        if (colIdx == null) {
-            return false;
-        }
-        Cell cell = row.getCell(colIdx);
-        if (cell == null || cell.getCellType() == CellType.BLANK) {
-            return false;
-        }
-        if (cell.getCellType() == CellType.FORMULA) {
-            errors.add(new CellError(rowNum, ExcelSizeCardTemplate.COL_SET, "SC_FORMULA_NOT_ALLOWED",
-                    "Formulas are not allowed in Set"));
-            return false;
-        }
-        String val = readCellAsTrimmedString(cell);
-        if (val == null || val.isEmpty()) {
-            return false;
-        }
-        String upper = val.toUpperCase(Locale.ROOT);
-        if ("Y".equals(upper) || "YES".equals(upper)) {
-            return true;
-        }
-        if ("N".equals(upper) || "NO".equals(upper)) {
-            return false;
-        }
-        errors.add(new CellError(rowNum, ExcelSizeCardTemplate.COL_SET, "SC_SET_FLAG_INVALID",
-                "Set must be Y, N, or blank (got '" + val + "')"));
-        return false;
-    }
-
-    private static Integer readWholeInteger(int rowNum, Row row, Integer colIdx, List<CellError> errors) {
+    private static BigDecimal readDecimalField(
+            int rowNum,
+            Row row,
+            Integer colIdx,
+            String colName,
+            boolean required,
+            List<CellError> errors) {
         if (colIdx == null) {
             return null;
         }
         Cell cell = row.getCell(colIdx);
         if (cell == null || cell.getCellType() == CellType.BLANK) {
-            errors.add(new CellError(rowNum, ExcelSizeCardTemplate.COL_QUANTITY, "SC_REQUIRED_FIELD",
-                    "Quantity is required"));
+            if (required) {
+                errors.add(new CellError(rowNum, colName, "DYNAMIC_REQUIRED_FIELD", colName + " is required"));
+            }
             return null;
         }
         if (cell.getCellType() == CellType.FORMULA) {
-            errors.add(new CellError(rowNum, ExcelSizeCardTemplate.COL_QUANTITY, "SC_FORMULA_NOT_ALLOWED",
-                    "Formulas are not allowed in Quantity"));
+            errors.add(new CellError(rowNum, colName, "DYNAMIC_FORMULA_NOT_ALLOWED",
+                    "Formulas are not allowed in " + colName));
             return null;
         }
         BigDecimal bd;
         try {
             if (cell.getCellType() == CellType.NUMERIC) {
-                bd = BigDecimal.valueOf(cell.getNumericCellValue());
+                double d = cell.getNumericCellValue();
+                if (!Double.isFinite(d)) {
+                    errors.add(new CellError(rowNum, colName, "DYNAMIC_NUMBER_INVALID",
+                            colName + " must be a valid decimal number"));
+                    return null;
+                }
+                bd = BigDecimal.valueOf(d);
             } else if (cell.getCellType() == CellType.STRING) {
                 String raw = cell.getStringCellValue() == null ? "" : cell.getStringCellValue().trim();
                 if (raw.isEmpty()) {
-                    errors.add(new CellError(rowNum, ExcelSizeCardTemplate.COL_QUANTITY, "SC_REQUIRED_FIELD",
-                            "Quantity is required"));
+                    if (required) {
+                        errors.add(new CellError(rowNum, colName, "DYNAMIC_REQUIRED_FIELD", colName + " is required"));
+                    }
                     return null;
                 }
                 bd = new BigDecimal(raw);
             } else {
-                errors.add(new CellError(rowNum, ExcelSizeCardTemplate.COL_QUANTITY, "SC_QUANTITY_INVALID",
-                        "Quantity must be a whole number"));
+                errors.add(new CellError(rowNum, colName, "DYNAMIC_NUMBER_INVALID",
+                        colName + " must be a valid decimal number"));
                 return null;
             }
         } catch (NumberFormatException ex) {
-            errors.add(new CellError(rowNum, ExcelSizeCardTemplate.COL_QUANTITY, "SC_QUANTITY_INVALID",
-                    "Quantity must be a whole number"));
+            errors.add(new CellError(rowNum, colName, "DYNAMIC_NUMBER_INVALID",
+                    colName + " must be a valid decimal number"));
             return null;
         }
 
-        BigDecimal normalized = bd.stripTrailingZeros();
-        if (normalized.scale() > 0) {
-            errors.add(new CellError(rowNum, ExcelSizeCardTemplate.COL_QUANTITY, "SC_QUANTITY_NOT_INTEGER",
-                    "Quantity must be a whole number (got " + normalized.toPlainString() + ")"));
+        BigDecimal stripped = bd.stripTrailingZeros();
+        int scale = Math.max(0, stripped.scale());
+        int intDigits = stripped.precision() - stripped.scale();
+        if (scale > NUMERIC_MAX_SCALE || intDigits > NUMERIC_MAX_INTEGER_DIGITS) {
+            errors.add(new CellError(rowNum, colName, "DYNAMIC_PRECISION_EXCEEDED",
+                    colName + " exceeds NUMERIC(14,4) precision/scale limits"));
             return null;
         }
-        try {
-            return normalized.intValueExact();
-        } catch (ArithmeticException ex) {
-            errors.add(new CellError(rowNum, ExcelSizeCardTemplate.COL_QUANTITY, "SC_QUANTITY_OUT_OF_RANGE",
-                    "Quantity is out of valid range"));
-            return null;
-        }
+        return stripped.scale() < 0 ? stripped.setScale(0) : stripped;
     }
 
     private static String readCellAsTrimmedString(Cell cell) {
@@ -522,7 +476,7 @@ public class ExcelSizeCardParser {
             byte[] buf = new byte[4096];
             while ((entry = zis.getNextEntry()) != null) {
                 entryCount++;
-                if (entryCount > ExcelSizeCardTemplate.MAX_ZIP_ENTRY_COUNT) {
+                if (entryCount > DynamicValuesExcelTemplate.MAX_ZIP_ENTRY_COUNT) {
                     return ParseResult.fileError("IMPORT_ZIP_BOMB_DETECTED",
                             "Archive exceeds maximum allowed ZIP entry count");
                 }
@@ -544,7 +498,7 @@ public class ExcelSizeCardParser {
                 int read;
                 while ((read = zis.read(buf)) > 0) {
                     entryBytes += read;
-                    if (entryBytes > ExcelSizeCardTemplate.MAX_ZIP_ENTRY_SIZE_BYTES) {
+                    if (entryBytes > DynamicValuesExcelTemplate.MAX_ZIP_ENTRY_SIZE_BYTES) {
                         return ParseResult.fileError("IMPORT_ZIP_BOMB_DETECTED",
                                 "Archive entry exceeds maximum uncompressed size limit");
                     }
