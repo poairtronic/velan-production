@@ -76,6 +76,17 @@ public interface OrderRepository {
             SetHalf setHalf) {
     }
 
+    record RmScProductRow(
+            UUID id,
+            UUID scId,
+            UUID productId,
+            String productName,
+            int quantity,
+            String rmItemId,
+            SetHalf setHalf,
+            long version) {
+    }
+
     boolean existsPurchaseOrderByNumberNormalized(String poNumber);
 
     Optional<PurchaseOrder> findPurchaseOrderById(UUID poId);
@@ -186,4 +197,6 @@ public interface OrderRepository {
     void insertProductWithExtension(UUID id, String name, boolean isExtension, Instant now);
 
     void insertRmSizeCardProductsBatch(List<RmSizeCardProductInsert> items);
+
+    Optional<RmScProductRow> findRmScProduct(UUID scId, UUID scProductId);
 }

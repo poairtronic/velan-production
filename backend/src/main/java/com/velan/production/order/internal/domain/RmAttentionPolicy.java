@@ -1,0 +1,170 @@
+package com.velan.production.order.internal.domain;
+
+import com.velan.production.shared.error.BusinessRuleException;
+import com.velan.production.shared.error.ConflictException;
+import com.velan.production.shared.error.ErrorCode;
+import com.velan.production.shared.error.ValidationException;
+import java.util.EnumMap;
+import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
+
+/**
+ * Pure reason-code group and state-transition policy for RM intake attention items (Phase 18.4 Q2/Q3/Q5).
+ */
+public final class RmAttentionPolicy {
+
+    public static final int MIN_NOTE_LENGTH = 10;
+    public static final String MSG_RM_ONLY_FIX_IN_RM =
+            "Fix the data in RM first; the Size Card is re-evaluated automatically when RM sends corrected data";
+    public static final String MSG_HANDLED_BY_REVISION_REVIEW = "handled by revision review";
+
+    public enum ReasonGroup {
+        RM_ONLY,
+        PRODUCTION_FIXABLE,
+        REVISION_18_5
+    }
+
+    public record AllowedActions(boolean canDismiss, boolean canResolve, boolean canReEvaluate) {
+    }
+
+    private static final Map<RmAttentionReasonCode, ReasonGroup> GROUPS = buildGroups();
+
+    private RmAttentionPolicy() {
+    }
+
+    private static Map<RmAttentionReasonCode, ReasonGroup> buildGroups() {
+        EnumMap<RmAttentionReasonCode, ReasonGroup> map = new EnumMap<>(RmAttentionReasonCode.class);
+        // RM-only causes (19)
+        map.put(RmAttentionReasonCode.MISSING_RM_SC_ID, ReasonGroup.RM_ONLY);
+        map.put(RmAttentionReasonCode.BLANK_SC_NUMBER, ReasonGroup.RM_ONLY);
+        map.put(RmAttentionReasonCode.BLANK_PO_NUMBER, ReasonGroup.RM_ONLY);
+        map.put(RmAttentionReasonCode.MISSING_RM_ITEM_ID, ReasonGroup.RM_ONLY);
+        map.put(RmAttentionReasonCode.BLANK_PART_NAME, ReasonGroup.RM_ONLY);
+        map.put(RmAttentionReasonCode.FRACTIONAL_QUANTITY, ReasonGroup.RM_ONLY);
+        map.put(RmAttentionReasonCode.NON_POSITIVE_QUANTITY, ReasonGroup.RM_ONLY);
+        map.put(RmAttentionReasonCode.INVALID_QUANTITY_FORMAT, ReasonGroup.RM_ONLY);
+        map.put(RmAttentionReasonCode.QUANTITY_EXCEEDS_MAX, ReasonGroup.RM_ONLY);
+        map.put(RmAttentionReasonCode.SET_QUANTITY_INVALID, ReasonGroup.RM_ONLY);
+        map.put(RmAttentionReasonCode.SET_NAME_ALREADY_SUFFIXED, ReasonGroup.RM_ONLY);
+        map.put(RmAttentionReasonCode.PRODUCT_NAME_TOO_LONG, ReasonGroup.RM_ONLY);
+        map.put(RmAttentionReasonCode.DUPLICATE_PRODUCT_IN_SC, ReasonGroup.RM_ONLY);
+        map.put(RmAttentionReasonCode.PRODUCT_CAP_EXCEEDED, ReasonGroup.RM_ONLY);
+        map.put(RmAttentionReasonCode.PO_NUMBER_TOO_LONG, ReasonGroup.RM_ONLY);
+        map.put(RmAttentionReasonCode.SC_NUMBER_TOO_LONG, ReasonGroup.RM_ONLY);
+        map.put(RmAttentionReasonCode.EMPTY_ITEMS, ReasonGroup.RM_ONLY);
+        map.put(RmAttentionReasonCode.UNKNOWN_RM_STATUS, ReasonGroup.RM_ONLY);
+        map.put(RmAttentionReasonCode.INVALID_CONTRACT_PAYLOAD, ReasonGroup.RM_ONLY);
+
+        // Production-fixable causes (8)
+        map.put(RmAttentionReasonCode.SC_NUMBER_CLASH, ReasonGroup.PRODUCTION_FIXABLE);
+        map.put(RmAttentionReasonCode.INACTIVE_PRODUCT_MATCH, ReasonGroup.PRODUCTION_FIXABLE);
+        map.put(RmAttentionReasonCode.EXTENSION_MISMATCH, ReasonGroup.PRODUCTION_FIXABLE);
+        map.put(RmAttentionReasonCode.EXTENSION_CONFLICT_WITH_DYNAMIC_VALUES, ReasonGroup.PRODUCTION_FIXABLE);
+        map.put(RmAttentionReasonCode.PO_CANCELLED, ReasonGroup.PRODUCTION_FIXABLE);
+        map.put(RmAttentionReasonCode.PO_SC_CAP_EXCEEDED, ReasonGroup.PRODUCTION_FIXABLE);
+        map.put(RmAttentionReasonCode.PO_RM_REF_MISMATCH, ReasonGroup.PRODUCTION_FIXABLE);
+        map.put(RmAttentionReasonCode.INTAKE_FAILED, ReasonGroup.PRODUCTION_FIXABLE);
+
+        // Phase 18.5 revision/tombstone causes (6)
+        map.put(RmAttentionReasonCode.TEMPLATE_OR_DYNAMIC_VALUES_WIPE_REQUIRED, ReasonGroup.REVISION_18_5);
+        map.put(RmAttentionReasonCode.PRODUCT_SWAP_REQUIRES_CONFIRMATION, ReasonGroup.REVISION_18_5);
+        map.put(RmAttentionReasonCode.POST_START_REVISION_PROPOSAL, ReasonGroup.REVISION_18_5);
+        map.put(RmAttentionReasonCode.RM_SC_REJECTED, ReasonGroup.REVISION_18_5);
+        map.put(RmAttentionReasonCode.RM_SC_DELETED, ReasonGroup.REVISION_18_5);
+        map.put(RmAttentionReasonCode.RM_ITEM_DELETED, ReasonGroup.REVISION_18_5);
+
+        return Map.copyOf(map);
+    }
+
+    public static ReasonGroup groupOf(RmAttentionReasonCode reasonCode) {
+        Objects.requireNonNull(reasonCode, "reasonCode must not be null");
+        ReasonGroup group = GROUPS.get(reasonCode);
+        if (group == null) {
+            throw new IllegalStateException("No RmAttentionPolicy group defined for " + reasonCode);
+        }
+        return group;
+    }
+
+    public static AllowedActions allowedActions(
+            RmAttentionReasonCode reasonCode,
+            RmAttentionStatus status,
+            String rmScId,
+            UUID importedScId) {
+        if (status != RmAttentionStatus.OPEN) {
+            return new AllowedActions(false, false, false);
+        }
+        return switch (groupOf(reasonCode)) {
+            case RM_ONLY -> new AllowedActions(true, false, false);
+            case PRODUCTION_FIXABLE -> new AllowedActions(
+                    true,
+                    true,
+                    rmScId != null && !rmScId.isBlank() && importedScId == null);
+            case REVISION_18_5 -> new AllowedActions(false, false, false);
+        };
+    }
+
+    public static String validateDismiss(
+            RmAttentionReasonCode reasonCode,
+            RmAttentionStatus currentStatus,
+            String rawNote) {
+        ReasonGroup group = groupOf(reasonCode);
+        if (group == ReasonGroup.REVISION_18_5) {
+            throw new BusinessRuleException(MSG_HANDLED_BY_REVISION_REVIEW);
+        }
+        requireOpenStatus(currentStatus);
+        return requireMinNote(rawNote);
+    }
+
+    public static String validateResolve(
+            RmAttentionReasonCode reasonCode,
+            RmAttentionStatus currentStatus,
+            String rawNote) {
+        ReasonGroup group = groupOf(reasonCode);
+        if (group == ReasonGroup.RM_ONLY) {
+            throw new BusinessRuleException(MSG_RM_ONLY_FIX_IN_RM);
+        }
+        if (group == ReasonGroup.REVISION_18_5) {
+            throw new BusinessRuleException(MSG_HANDLED_BY_REVISION_REVIEW);
+        }
+        requireOpenStatus(currentStatus);
+        return requireMinNote(rawNote);
+    }
+
+    public static void validateReEvaluate(
+            RmAttentionReasonCode reasonCode,
+            RmAttentionStatus currentStatus,
+            String rmScId,
+            UUID importedScId) {
+        ReasonGroup group = groupOf(reasonCode);
+        if (group == ReasonGroup.RM_ONLY) {
+            throw new BusinessRuleException(MSG_RM_ONLY_FIX_IN_RM);
+        }
+        if (group == ReasonGroup.REVISION_18_5) {
+            throw new BusinessRuleException(MSG_HANDLED_BY_REVISION_REVIEW);
+        }
+        requireOpenStatus(currentStatus);
+        if (rmScId == null || rmScId.isBlank()) {
+            throw new BusinessRuleException("Attention item has no rmScId to re-evaluate");
+        }
+        if (importedScId != null) {
+            throw new ConflictException(ErrorCode.ERR_CONFLICT, "Size Card is already imported");
+        }
+    }
+
+    private static void requireOpenStatus(RmAttentionStatus status) {
+        if (status != RmAttentionStatus.OPEN) {
+            throw new ConflictException(
+                    ErrorCode.ERR_CONFLICT,
+                    "Attention item is already " + status + " and cannot be transitioned");
+        }
+    }
+
+    private static String requireMinNote(String rawNote) {
+        String trimmed = rawNote == null ? "" : rawNote.trim();
+        if (trimmed.length() < MIN_NOTE_LENGTH) {
+            throw new ValidationException("Note must be at least " + MIN_NOTE_LENGTH + " characters");
+        }
+        return trimmed;
+    }
+}

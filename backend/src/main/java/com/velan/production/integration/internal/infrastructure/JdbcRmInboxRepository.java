@@ -335,6 +335,38 @@ class JdbcRmInboxRepository implements RmInboxRepository {
                 id);
     }
 
+    @Override
+    public Optional<LatestScInboxRow> lockLatestSizeCardEventForRequeue(String externalId) {
+        if (externalId == null || externalId.isBlank()) {
+            return Optional.empty();
+        }
+        List<LatestScInboxRow> rows = requireJdbc().query(
+                "SELECT id, external_ref, status, normalized_payload::text AS normalized_payload, "
+                        + "raw_payload::text AS raw_payload "
+                        + "FROM rm_inbox_events "
+                        + "WHERE entity_type = 'SC' AND external_id = ? "
+                        + "ORDER BY last_seen_at DESC, first_seen_at DESC, id DESC "
+                        + "LIMIT 1 FOR UPDATE",
+                (rs, rowNum) -> new LatestScInboxRow(
+                        UUID.fromString(rs.getString("id")),
+                        rs.getString("external_ref"),
+                        RmInboxEventStatus.valueOf(rs.getString("status")),
+                        rs.getString("normalized_payload"),
+                        rs.getString("raw_payload")),
+                externalId);
+        return rows.stream().findFirst();
+    }
+
+    @Override
+    public int requeueEventToPending(UUID id) {
+        return requireJdbc().update(
+                "UPDATE rm_inbox_events "
+                        + "SET status = 'PENDING', retry_count = 0, last_error_at = NULL, "
+                        + "error_message = NULL, consumed_at = NULL "
+                        + "WHERE id = ? AND status <> 'PENDING'",
+                id);
+    }
+
     private static RmInboxEvent mapRow(ResultSet rs) throws SQLException {
         Timestamp firstSeen = rs.getTimestamp("first_seen_at");
         Timestamp lastSeen = rs.getTimestamp("last_seen_at");

@@ -5,7 +5,9 @@ import com.velan.production.integration.api.RmScInboxPort;
 import com.velan.production.integration.api.domain.RmContractVersion;
 import com.velan.production.integration.api.domain.RmMappingIssueCode;
 import com.velan.production.integration.internal.domain.RmEntityType;
+import com.velan.production.integration.internal.domain.RmInboxEventStatus;
 import com.velan.production.integration.internal.domain.RmInboxRepository;
+import com.velan.production.integration.internal.domain.RmInboxRepository.LatestScInboxRow;
 import com.velan.production.integration.internal.domain.RmSyncCursorRepository;
 import java.time.Instant;
 import java.util.List;
@@ -148,6 +150,35 @@ class RmScInboxAdapter implements RmScInboxPort {
             String errorMessage,
             Instant errorAt) {
         inboxRepository.updateRetryOrFail(eventId, newRetryCount, markFailed, errorMessage, errorAt);
+    }
+
+    @Override
+    public RequeueResult requeueLatestSizeCardEvent(String rmScId) {
+        Optional<LatestScInboxRow> latestOpt = inboxRepository.lockLatestSizeCardEventForRequeue(rmScId);
+        if (latestOpt.isEmpty()) {
+            return new RequeueResult(RequeueOutcome.NOT_FOUND, null, null, null);
+        }
+        LatestScInboxRow row = latestOpt.get();
+        if (row.status() == RmInboxEventStatus.PENDING) {
+            return new RequeueResult(
+                    RequeueOutcome.ALREADY_PENDING, row.id(), row.externalRef(), row.status().name());
+        }
+        RmContractVersion contract = properties.rm().contract() != null
+                ? properties.rm().contract()
+                : RmContractVersion.LEGACY;
+        boolean hasRaw = row.rawPayloadJson() != null && !row.rawPayloadJson().isBlank();
+        boolean hasNorm = row.normalizedPayloadJson() != null && !row.normalizedPayloadJson().isBlank();
+        boolean usable = contract == RmContractVersion.V1 ? (hasRaw || hasNorm) : hasRaw;
+        if (!usable) {
+            return new RequeueResult(
+                    RequeueOutcome.PAYLOAD_UNUSABLE, row.id(), row.externalRef(), row.status().name());
+        }
+        int updated = inboxRepository.requeueEventToPending(row.id());
+        if (updated == 0) {
+            return new RequeueResult(
+                    RequeueOutcome.ALREADY_PENDING, row.id(), row.externalRef(), row.status().name());
+        }
+        return new RequeueResult(RequeueOutcome.REQUEUED, row.id(), row.externalRef(), row.status().name());
     }
 
     private static String truncate(String s) {

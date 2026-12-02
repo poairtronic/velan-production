@@ -1157,4 +1157,29 @@ public class JdbcOrderRepository implements OrderRepository {
                     }
                 });
     }
+
+    @Override
+    public Optional<RmScProductRow> findRmScProduct(UUID scId, UUID scProductId) {
+        List<RmScProductRow> rows = jdbcTemplate.query(
+                "SELECT sp.id, sp.sc_id, sp.product_id, pr.name AS product_name, sp.quantity, "
+                        + "       sp.rm_item_id, sp.set_half, sp.version "
+                        + "FROM sc_products sp "
+                        + "JOIN products pr ON pr.id = sp.product_id "
+                        + "WHERE sp.id = ? AND sp.sc_id = ?",
+                (rs, rowNum) -> {
+                    String rawHalf = rs.getString("set_half");
+                    return new RmScProductRow(
+                            MasterDataQuerySupport.readUuid(rs, "id"),
+                            MasterDataQuerySupport.readUuid(rs, "sc_id"),
+                            MasterDataQuerySupport.readUuid(rs, "product_id"),
+                            rs.getString("product_name"),
+                            rs.getInt("quantity"),
+                            rs.getString("rm_item_id"),
+                            rawHalf == null ? null : SetHalf.valueOf(rawHalf),
+                            rs.getLong("version"));
+                },
+                scProductId,
+                scId);
+        return rows.stream().findFirst();
+    }
 }

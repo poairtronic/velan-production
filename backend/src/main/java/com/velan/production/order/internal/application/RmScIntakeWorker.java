@@ -13,6 +13,7 @@ import net.javacrumbs.shedlock.core.LockProvider;
 import net.javacrumbs.shedlock.core.SimpleLock;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.event.EventListener;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -59,6 +60,7 @@ public class RmScIntakeWorker {
         runOnce();
     }
 
+    @Async("rmIntakeTaskExecutor")
     @EventListener
     public void onPollCompleted(RmScPollCompletedEvent event) {
         runOnce();

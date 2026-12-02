@@ -35,6 +35,14 @@ public interface RmInboxRepository {
             Instant firstSeenAt) {
     }
 
+    record LatestScInboxRow(
+            UUID id,
+            String externalRef,
+            RmInboxEventStatus status,
+            String normalizedPayloadJson,
+            String rawPayloadJson) {
+    }
+
     Optional<UUID> findIdByEntityAndHash(RmEntityType entityType, String externalId, String payloadHash);
 
     List<ExistingInboxRow> findExistingByExternalIds(RmEntityType entityType, List<String> externalIds);
@@ -72,4 +80,8 @@ public interface RmInboxRepository {
     int markConsumedBatch(List<UUID> ids, Instant consumedAt);
 
     void updateRetryOrFail(UUID id, int newRetryCount, boolean markFailed, String errorMessage, Instant errorAt);
+
+    Optional<LatestScInboxRow> lockLatestSizeCardEventForRequeue(String externalId);
+
+    int requeueEventToPending(UUID id);
 }

@@ -50,6 +50,20 @@ public interface RmScInboxPort {
         }
     }
 
+    enum RequeueOutcome {
+        REQUEUED,
+        NOT_FOUND,
+        ALREADY_PENDING,
+        PAYLOAD_UNUSABLE
+    }
+
+    record RequeueResult(
+            RequeueOutcome outcome,
+            UUID eventId,
+            String externalRef,
+            String previousStatus) {
+    }
+
     RmIntakeConfig getIntakeConfig();
 
     Optional<RmScSyncCursorState> getSizeCardCursorState();
@@ -70,4 +84,6 @@ public interface RmScInboxPort {
             boolean markFailed,
             String errorMessage,
             Instant errorAt);
+
+    RequeueResult requeueLatestSizeCardEvent(String rmScId);
 }

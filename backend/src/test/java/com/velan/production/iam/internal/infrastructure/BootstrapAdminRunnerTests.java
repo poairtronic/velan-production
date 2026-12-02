@@ -120,7 +120,8 @@ class BootstrapAdminRunnerTests {
                     jdbc, txManager);
             runner.run(new DefaultApplicationArguments());
 
-            Integer totalUsers = jdbc.queryForObject("SELECT COUNT(*) FROM users", Integer.class);
+            Integer totalUsers = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM users WHERE id <> ?", Integer.class, AuditService.SYSTEM_ACTOR_ID);
             assertEquals(1, totalUsers);
             Integer auditCount = jdbc.queryForObject("SELECT COUNT(*) FROM audit_logs", Integer.class);
             assertEquals(0, auditCount);
@@ -152,7 +153,8 @@ class BootstrapAdminRunnerTests {
             assertTrue(output.getOut().contains(PasswordPolicy.CODE_TOO_SHORT));
             assertFalse(output.getOut().contains(weakPass));
 
-            Integer totalUsers = jdbc.queryForObject("SELECT COUNT(*) FROM users", Integer.class);
+            Integer totalUsers = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM users WHERE id <> ?", Integer.class, AuditService.SYSTEM_ACTOR_ID);
             assertEquals(0, totalUsers);
         });
     }

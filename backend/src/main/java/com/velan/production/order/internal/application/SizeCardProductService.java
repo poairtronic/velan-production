@@ -1,6 +1,7 @@
 package com.velan.production.order.internal.application;
 
 import com.velan.production.order.api.AddSizeCardProductRequest;
+import com.velan.production.order.api.ConvertSizeCardProductToSetRequest;
 import com.velan.production.order.api.ProductExtensionResponse;
 import com.velan.production.order.api.ProductResolveResponse;
 import com.velan.production.order.api.SizeCardProductResponse;
@@ -9,6 +10,7 @@ import com.velan.production.order.api.UpdateSizeCardProductRequest;
 import com.velan.production.order.internal.domain.IntakeConstraints;
 import com.velan.production.order.internal.domain.ProductNameNormalizer;
 import com.velan.production.order.internal.domain.ScStatus;
+import com.velan.production.order.internal.domain.SetHalf;
 import com.velan.production.order.internal.domain.SizeCardHeader;
 import com.velan.production.order.internal.domain.SizeCardProduct;
 import com.velan.production.shared.audit.AuditAction;
@@ -304,6 +306,151 @@ public class SizeCardProductService {
                 lockedProduct.productName(),
                 dynamicValuesToDelete,
                 "Product deleted with confirmOverwriteDynamicValues=true");
+    }
+
+    @Transactional
+    public SizeCardProductResponse convertToSet(
+            UUID scId, UUID scProductId, ConvertSizeCardProductToSetRequest request) {
+        // Unified lock order: sc_products (ascending id) -> sc_headers
+        repository.findScProductsOrdered(scId, true);
+        lockAndRequireEditable(scId);
+
+        OrderRepository.RmScProductRow existing = repository.findRmScProduct(scId, scProductId)
+                .orElseThrow(() -> MasterDataErrors.notFound("SizeCardProduct", scProductId));
+        if (existing.version() != request.version()) {
+            throw MasterDataErrors.staleVersion("SizeCardProduct", scProductId);
+        }
+
+        boolean hasStartedOps = repository.hasStartedOperationOnProduct(scProductId);
+        long currentCount = repository.countProductsByScId(scId);
+        List<SetProductSplitter.SplitProduct> splitLines = ConvertToSetValidator.validateAndSplit(
+                existing.productName(),
+                existing.quantity(),
+                existing.rmItemId(),
+                existing.setHalf(),
+                hasStartedOps,
+                currentCount,
+                setProductSplitter);
+
+        Instant now = Instant.now(clock);
+        List<String> derivedNames = splitLines.stream().map(SetProductSplitter.SplitProduct::productName).toList();
+        List<UUID> productIds = productResolver.resolveAllForBatch(derivedNames, true, scId, now);
+
+        for (int i = 0; i < splitLines.size(); i++) {
+            if (repository.existsProductOnSizeCard(scId, productIds.get(i), scProductId)) {
+                throw new ConflictException(
+                        ErrorCode.ERR_CONFLICT,
+                        "Product is already on this Size Card: " + splitLines.get(i).productName());
+            }
+        }
+
+        boolean confirmOverwrite = Boolean.TRUE.equals(request.confirmOverwriteDynamicValues());
+        List<OrderRepository.DeletedDynamicValueAuditRow> dynamicValuesToDelete =
+                DynamicValueWipeAuditSupport.requireConfirmationIfDynamicValuesExist(
+                        repository,
+                        scId,
+                        scProductId,
+                        confirmOverwrite,
+                        "Converting product to set");
+        Optional<UUID> oldTemplateId = repository.findSelectedTemplateIdForProduct(scProductId);
+        if (oldTemplateId.isPresent() && dynamicValuesToDelete.isEmpty() && !confirmOverwrite) {
+            throw new ConflictException(
+                    ErrorCode.ERR_CONFLICT,
+                    "Converting product to set will clear the selected process template; "
+                            + "pass confirmOverwriteDynamicValues=true to proceed");
+        }
+
+        int deleted = repository.deleteSizeCardProductWithTemplateSnapshot(scId, scProductId, request.version());
+        if (deleted == 0) {
+            throw MasterDataErrors.staleVersion("SizeCardProduct", scProductId);
+        }
+
+        SizeCardProduct hmItem = new SizeCardProduct(
+                UUID.randomUUID(), scId, productIds.get(0), splitLines.get(0).quantity(), 0L, now, now);
+        SizeCardProduct lmItem = new SizeCardProduct(
+                UUID.randomUUID(), scId, productIds.get(1), splitLines.get(1).quantity(), 0L, now, now);
+        List<OrderRepository.RmSizeCardProductInsert> inserts = List.of(
+                new OrderRepository.RmSizeCardProductInsert(hmItem, existing.rmItemId(), SetHalf.HM),
+                new OrderRepository.RmSizeCardProductInsert(lmItem, existing.rmItemId(), SetHalf.LM));
+        try {
+            repository.insertRmSizeCardProductsBatch(inserts);
+        } catch (DuplicateKeyException ex) {
+            throw new ConflictException(
+                    ErrorCode.ERR_CONFLICT,
+                    "Set half product already exists on this Size Card");
+        }
+
+        AuditDiff.DiffResult deleteDiff = AuditDiff.of(
+                Map.of(
+                        "productId", existing.productId().toString(),
+                        "productName", existing.productName(),
+                        "quantity", existing.quantity(),
+                        "rmItemId", existing.rmItemId()),
+                null);
+        auditService.record(AuditEvent.of(
+                AuditAction.DELETE,
+                "size_card_product",
+                scProductId.toString(),
+                scId,
+                deleteDiff.oldValue(),
+                deleteDiff.newValue(),
+                "Converted RM product line to set (HM/LM)"));
+
+        if (oldTemplateId.isPresent()) {
+            auditService.record(AuditEvent.of(
+                    AuditAction.DELETE,
+                    "size_card_product_template",
+                    scProductId.toString(),
+                    scId,
+                    Map.of(
+                            "productId", existing.productId().toString(),
+                            "templateId", oldTemplateId.get().toString()),
+                    null,
+                    "Converted RM product line to set with confirmOverwriteDynamicValues=true"));
+        }
+        DynamicValueWipeAuditSupport.recordDeletedValuesAudit(
+                auditService,
+                scId,
+                scProductId,
+                existing.productId(),
+                existing.productName(),
+                dynamicValuesToDelete,
+                "Converted RM product line to set with confirmOverwriteDynamicValues=true");
+
+        for (OrderRepository.RmSizeCardProductInsert ins : inserts) {
+            AuditDiff.DiffResult addDiff = AuditDiff.of(
+                    null,
+                    Map.of(
+                            "productId", ins.product().productId().toString(),
+                            "quantity", ins.product().quantity(),
+                            "rmItemId", ins.rmItemId(),
+                            "setHalf", ins.setHalf().name(),
+                            "convertedFromScProductId", scProductId.toString()));
+            auditService.record(AuditEvent.of(
+                    AuditAction.CREATE,
+                    "size_card_product",
+                    ins.product().id().toString(),
+                    scId,
+                    addDiff.oldValue(),
+                    addDiff.newValue(),
+                    "Converted RM product line to set"));
+        }
+
+        SizeCardProductResponse hm = repository.findSizeCardProductResponse(scId, hmItem.id())
+                .orElseThrow(() -> MasterDataErrors.notFound("SizeCardProduct", hmItem.id()));
+        SizeCardProductResponse lm = repository.findSizeCardProductResponse(scId, lmItem.id())
+                .orElseThrow(() -> MasterDataErrors.notFound("SizeCardProduct", lmItem.id()));
+        return new SizeCardProductResponse(
+                hm.id(),
+                hm.scId(),
+                hm.productId(),
+                hm.productName(),
+                hm.quantity(),
+                hm.version(),
+                hm.selectedTemplate(),
+                hm.createdAt(),
+                hm.updatedAt(),
+                lm);
     }
 
     @Transactional

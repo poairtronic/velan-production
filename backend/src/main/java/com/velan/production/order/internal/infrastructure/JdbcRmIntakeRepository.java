@@ -1,8 +1,15 @@
 package com.velan.production.order.internal.infrastructure;
 
 import com.velan.production.order.internal.application.RmIntakeRepository;
+import com.velan.production.order.internal.domain.IntakeSource;
+import com.velan.production.order.internal.domain.RmAttentionReasonCode;
+import com.velan.production.order.internal.domain.RmAttentionSeverity;
+import com.velan.production.order.internal.domain.RmAttentionStatus;
+import com.velan.production.order.internal.domain.ScStatus;
 import com.velan.production.shared.persistence.MasterDataQuerySupport;
+import com.velan.production.shared.persistence.PageQuery;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Timestamp;
@@ -14,6 +21,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.BatchPreparedStatementSetter;
@@ -26,6 +34,14 @@ import org.springframework.stereotype.Repository;
  */
 @Repository
 class JdbcRmIntakeRepository implements RmIntakeRepository {
+
+    private static final Map<String, String> ATTENTION_SORT_COLUMNS = Map.of(
+            "createdAt", "a.created_at",
+            "severity", "a.severity",
+            "reasonCode", "a.reason_code",
+            "status", "a.status",
+            "scNumber", "a.sc_number",
+            "resolvedAt", "a.resolved_at");
 
     private final JdbcTemplate jdbcTemplate;
 
@@ -201,6 +217,215 @@ class JdbcRmIntakeRepository implements RmIntakeRepository {
                 Timestamp.from(resolvedAt),
                 resolutionNote,
                 rmScId);
+    }
+
+    @Override
+    public PageQuery.PageResult<AttentionListRow> listAttention(PageQuery pageQuery, AttentionFilter filter) {
+        StringBuilder where = new StringBuilder(" WHERE 1=1");
+        List<Object> params = new ArrayList<>();
+        if (filter != null) {
+            if (filter.status() != null) {
+                where.append(" AND a.status = ?");
+                params.add(filter.status().name());
+            }
+            if (filter.severity() != null) {
+                where.append(" AND a.severity = ?");
+                params.add(filter.severity().name());
+            }
+            if (filter.reasonCode() != null) {
+                where.append(" AND a.reason_code = ?");
+                params.add(filter.reasonCode().name());
+            }
+            if (filter.rmScId() != null && !filter.rmScId().isBlank()) {
+                where.append(" AND a.rm_sc_id = ?");
+                params.add(filter.rmScId().trim());
+            }
+            if (filter.scNumber() != null && !filter.scNumber().isBlank()) {
+                where.append(" AND LOWER(COALESCE(a.sc_number, '')) LIKE ? ESCAPE '\\'");
+                params.add("%" + escapeLike(filter.scNumber().trim().toLowerCase()) + "%");
+            }
+            if (filter.createdFrom() != null) {
+                where.append(" AND a.created_at >= ?");
+                params.add(Timestamp.from(filter.createdFrom()));
+            }
+            if (filter.createdTo() != null) {
+                where.append(" AND a.created_at <= ?");
+                params.add(Timestamp.from(filter.createdTo()));
+            }
+        }
+
+        Long totalObj = requireJdbc().queryForObject(
+                "SELECT COUNT(*) FROM rm_intake_attention a" + where,
+                Long.class,
+                params.toArray());
+        long total = totalObj == null ? 0L : totalObj;
+
+        String orderBy = resolveAttentionOrderBy(pageQuery.sort());
+        List<Object> pageParams = new ArrayList<>(params);
+        pageParams.add(pageQuery.size());
+        pageParams.add((long) pageQuery.page() * pageQuery.size());
+
+        List<AttentionListRow> items = requireJdbc().query(
+                "SELECT a.id, a.reason_code, a.severity, a.rm_sc_id, a.sc_id, a.rm_item_id, a.sc_number, "
+                        + "       a.status, a.created_at, a.resolved_by, u.employee_id AS resolved_by_emp_id, "
+                        + "       u.name AS resolved_by_name, a.resolved_at, a.resolution_note, "
+                        + "       reg.imported_sc_id AS reg_imported_sc_id "
+                        + "FROM rm_intake_attention a "
+                        + "LEFT JOIN users u ON u.id = a.resolved_by "
+                        + "LEFT JOIN rm_sc_registry reg ON reg.rm_sc_id = a.rm_sc_id "
+                        + where
+                        + " ORDER BY " + orderBy
+                        + " LIMIT ? OFFSET ?",
+                (rs, rowNum) -> mapAttentionListRow(rs),
+                pageParams.toArray());
+
+        int totalPages = total == 0 ? 0 : (int) Math.ceil((double) total / pageQuery.size());
+        return new PageQuery.PageResult<>(items, pageQuery.page(), pageQuery.size(), total, totalPages);
+    }
+
+    @Override
+    public Optional<AttentionDetailRow> findAttentionDetail(UUID id) {
+        List<AttentionDetailRow> rows = requireJdbc().query(
+                "SELECT a.id, a.reason_code, a.severity, a.rm_sc_id, a.sc_id, a.rm_item_id, a.sc_number, "
+                        + "       a.detail_json::text AS detail_json, a.fingerprint, a.status, a.created_at, "
+                        + "       a.resolved_by, u.employee_id AS resolved_by_emp_id, u.name AS resolved_by_name, "
+                        + "       a.resolved_at, a.resolution_note, "
+                        + "       sh.id AS linked_sc_id, sh.sc_number AS linked_sc_number, sh.status AS linked_sc_status, "
+                        + "       sh.source AS linked_sc_source, sh.po_id AS linked_po_id, po.po_number AS linked_po_number, "
+                        + "       reg.rm_sc_id AS reg_rm_sc_id, reg.sc_number AS reg_sc_number, "
+                        + "       reg.po_number AS reg_po_number, reg.rm_status AS reg_rm_status, "
+                        + "       reg.rm_version AS reg_rm_version, reg.rm_updated_at AS reg_rm_updated_at, "
+                        + "       reg.is_baseline AS reg_is_baseline, reg.imported_sc_id AS reg_imported_sc_id, "
+                        + "       reg.last_seen_at AS reg_last_seen_at "
+                        + "FROM rm_intake_attention a "
+                        + "LEFT JOIN users u ON u.id = a.resolved_by "
+                        + "LEFT JOIN sc_headers sh ON sh.id = a.sc_id "
+                        + "LEFT JOIN purchase_orders po ON po.id = sh.po_id "
+                        + "LEFT JOIN rm_sc_registry reg ON reg.rm_sc_id = a.rm_sc_id "
+                        + "WHERE a.id = ?",
+                (rs, rowNum) -> {
+                    AttentionListRow summary = mapAttentionListRow(rs);
+                    String linkedScStatusRaw = rs.getString("linked_sc_status");
+                    String linkedScSourceRaw = rs.getString("linked_sc_source");
+                    Timestamp regUpdatedAt = rs.getTimestamp("reg_rm_updated_at");
+                    Timestamp regLastSeenAt = rs.getTimestamp("reg_last_seen_at");
+                    long rawRegVer = rs.getLong("reg_rm_version");
+                    Long regVersion = rs.wasNull() ? null : rawRegVer;
+                    return new AttentionDetailRow(
+                            summary,
+                            rs.getString("detail_json"),
+                            rs.getString("fingerprint"),
+                            MasterDataQuerySupport.readUuid(rs, "linked_sc_id"),
+                            rs.getString("linked_sc_number"),
+                            linkedScStatusRaw == null ? null : ScStatus.valueOf(linkedScStatusRaw),
+                            linkedScSourceRaw == null ? null : IntakeSource.valueOf(linkedScSourceRaw),
+                            MasterDataQuerySupport.readUuid(rs, "linked_po_id"),
+                            rs.getString("linked_po_number"),
+                            rs.getString("reg_rm_sc_id"),
+                            rs.getString("reg_sc_number"),
+                            rs.getString("reg_po_number"),
+                            rs.getString("reg_rm_status"),
+                            regVersion,
+                            regUpdatedAt == null ? null : regUpdatedAt.toInstant(),
+                            rs.getBoolean("reg_is_baseline"),
+                            MasterDataQuerySupport.readUuid(rs, "reg_imported_sc_id"),
+                            regLastSeenAt == null ? null : regLastSeenAt.toInstant());
+                },
+                id);
+        return rows.stream().findFirst();
+    }
+
+    @Override
+    public List<AttentionSummaryCountRow> findOpenAttentionSummaryRows() {
+        return requireJdbc().query(
+                "SELECT severity, reason_code, COUNT(*) AS cnt "
+                        + "FROM rm_intake_attention "
+                        + "WHERE status = 'OPEN' "
+                        + "GROUP BY severity, reason_code "
+                        + "ORDER BY severity ASC, reason_code ASC",
+                (rs, rowNum) -> new AttentionSummaryCountRow(
+                        RmAttentionSeverity.valueOf(rs.getString("severity")),
+                        RmAttentionReasonCode.valueOf(rs.getString("reason_code")),
+                        rs.getLong("cnt")));
+    }
+
+    @Override
+    public Optional<AttentionActionState> findAttentionActionState(UUID id) {
+        List<AttentionActionState> rows = requireJdbc().query(
+                "SELECT a.id, a.reason_code, a.status, a.rm_sc_id, a.sc_id, reg.imported_sc_id "
+                        + "FROM rm_intake_attention a "
+                        + "LEFT JOIN rm_sc_registry reg ON reg.rm_sc_id = a.rm_sc_id "
+                        + "WHERE a.id = ?",
+                (rs, rowNum) -> new AttentionActionState(
+                        MasterDataQuerySupport.readUuid(rs, "id"),
+                        RmAttentionReasonCode.valueOf(rs.getString("reason_code")),
+                        RmAttentionStatus.valueOf(rs.getString("status")),
+                        rs.getString("rm_sc_id"),
+                        MasterDataQuerySupport.readUuid(rs, "sc_id"),
+                        MasterDataQuerySupport.readUuid(rs, "imported_sc_id")),
+                id);
+        return rows.stream().findFirst();
+    }
+
+    @Override
+    public int transitionAttentionStatus(
+            UUID id,
+            RmAttentionStatus expectedStatus,
+            RmAttentionStatus targetStatus,
+            UUID resolvedBy,
+            Instant resolvedAt,
+            String resolutionNote) {
+        return requireJdbc().update(
+                "UPDATE rm_intake_attention "
+                        + "SET status = ?, resolved_by = ?, resolved_at = ?, resolution_note = ? "
+                        + "WHERE id = ? AND status = ?",
+                targetStatus.name(),
+                resolvedBy,
+                Timestamp.from(resolvedAt),
+                resolutionNote,
+                id,
+                expectedStatus.name());
+    }
+
+    private static AttentionListRow mapAttentionListRow(ResultSet rs) throws SQLException {
+        Timestamp resolvedAt = rs.getTimestamp("resolved_at");
+        return new AttentionListRow(
+                MasterDataQuerySupport.readUuid(rs, "id"),
+                RmAttentionReasonCode.valueOf(rs.getString("reason_code")),
+                RmAttentionSeverity.valueOf(rs.getString("severity")),
+                rs.getString("rm_sc_id"),
+                MasterDataQuerySupport.readUuid(rs, "sc_id"),
+                rs.getString("rm_item_id"),
+                rs.getString("sc_number"),
+                RmAttentionStatus.valueOf(rs.getString("status")),
+                rs.getTimestamp("created_at").toInstant(),
+                MasterDataQuerySupport.readUuid(rs, "resolved_by"),
+                rs.getString("resolved_by_emp_id"),
+                rs.getString("resolved_by_name"),
+                resolvedAt == null ? null : resolvedAt.toInstant(),
+                rs.getString("resolution_note"),
+                MasterDataQuerySupport.readUuid(rs, "reg_imported_sc_id"));
+    }
+
+    private static String resolveAttentionOrderBy(String sort) {
+        if (sort == null || sort.isBlank()) {
+            return "a.created_at DESC, a.id DESC";
+        }
+        String[] parts = sort.split(",");
+        String field = parts[0].trim();
+        String column = ATTENTION_SORT_COLUMNS.getOrDefault(field, "a.created_at");
+        String direction = parts.length > 1 && "asc".equalsIgnoreCase(parts[1].trim()) ? "ASC" : "DESC";
+        if (parts.length == 1) {
+            direction = "DESC";
+        }
+        return column + " " + direction + ", a.id DESC";
+    }
+
+    private static String escapeLike(String value) {
+        return value
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
     }
 
     private JdbcTemplate requireJdbc() {

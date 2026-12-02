@@ -53,4 +53,13 @@ public class SizeCardProductController {
             @RequestParam(required = false, defaultValue = "false") boolean confirmOverwriteDynamicValues) {
         service.deleteProduct(scId, scProductId, version, confirmOverwriteDynamicValues);
     }
+
+    @PostMapping("/{scProductId}/convert-to-set")
+    @PreAuthorize("@permissions.has('SC_EDIT')")
+    public SizeCardProductResponse convertToSet(
+            @PathVariable UUID scId,
+            @PathVariable UUID scProductId,
+            @Valid @RequestBody ConvertSizeCardProductToSetRequest request) {
+        return service.convertToSet(scId, scProductId, request);
+    }
 }
