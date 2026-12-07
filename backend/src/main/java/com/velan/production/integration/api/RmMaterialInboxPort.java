@@ -23,6 +23,12 @@ public interface RmMaterialInboxPort {
 
     void markConsumed(UUID eventId, Instant consumedAt);
 
+    default void markConsumedBatch(List<UUID> eventIds, Instant consumedAt) {
+        for (UUID id : eventIds) {
+            markConsumed(id, consumedAt);
+        }
+    }
+
     void markIgnored(UUID eventId, String reason, Instant ignoredAt);
 
     void markFailedOrRetry(UUID eventId, int currentRetryCount, String errorMessage, int maxRetries, Instant failedAt);

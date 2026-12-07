@@ -330,7 +330,7 @@ class MigrationTests {
                             "sc_product_dynamic_values", "sc_product_step_parameters",
                             "sc_product_node_statuses", "sc_product_template_steps",
                             "drawing_documents", "vendor_dc_trackers", "sc_revisions",
-                            "import_records", "sc_products", "files"
+                            "import_records", "sc_product_material", "sc_products", "files"
                     );
                     List<String> exemptScTables = List.of(
                             "audit_logs", "sc_archive_summary", "user_notifications",

@@ -38,6 +38,13 @@ class RmMaterialInboxAdapter implements RmMaterialInboxPort {
     }
 
     @Override
+    public void markConsumedBatch(List<UUID> eventIds, Instant consumedAt) {
+        if (eventIds != null && !eventIds.isEmpty()) {
+            inboxRepository.markConsumedBatch(eventIds, consumedAt);
+        }
+    }
+
+    @Override
     public void markIgnored(UUID eventId, String reason, Instant ignoredAt) {
         inboxRepository.markConsumedBatch(List.of(eventId), ignoredAt);
     }

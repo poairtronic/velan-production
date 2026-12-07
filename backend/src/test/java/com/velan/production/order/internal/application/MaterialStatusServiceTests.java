@@ -89,7 +89,7 @@ class MaterialStatusServiceTests {
                 "rm-sc-1", "SC-1", "RM-1", "SRG", true,
                 new BigDecimal("40"), new BigDecimal("100"), "ISS-1", NOW);
 
-        when(unblockService.unblockForIssuedProducts(eq(scId), eq(List.of(spHm)), any(), eq(NOW), anyString()))
+        when(unblockService.unblockAlreadyLocked(eq(scId), eq(List.of(spHm)), any(), eq(NOW), anyString()))
                 .thenReturn(50);
 
         var res = service().applyRmSnapshot(scId, List.of(notice));

@@ -18,13 +18,16 @@ public record MaterialSyncProperties(
         boolean enabled,
         @NotNull Duration pollInterval,
         @NotNull @Min(1) Integer maxSizeCardsPerTick,
+        @NotNull Duration tickTimeBudget,
         @NotNull @Min(1) Integer schedulerPoolSize,
         @NotNull Duration lockAtMostFor) {
 
     public static final Duration DEFAULT_POLL_INTERVAL = Duration.ofSeconds(30);
-    public static final int DEFAULT_MAX_SIZE_CARDS_PER_TICK = 50;
+    public static final int DEFAULT_MAX_SIZE_CARDS_PER_TICK = 20;
+    public static final Duration DEFAULT_TICK_TIME_BUDGET = Duration.ofSeconds(60);
     public static final int DEFAULT_SCHEDULER_POOL_SIZE = 1;
     public static final Duration DEFAULT_LOCK_AT_MOST_FOR = Duration.ofMinutes(4);
+    public static final Duration LOCK_SAFETY_MARGIN = Duration.ofSeconds(120);
 
     @ConstructorBinding
     public MaterialSyncProperties {
@@ -33,6 +36,9 @@ public record MaterialSyncProperties(
         }
         if (maxSizeCardsPerTick == null) {
             maxSizeCardsPerTick = DEFAULT_MAX_SIZE_CARDS_PER_TICK;
+        }
+        if (tickTimeBudget == null) {
+            tickTimeBudget = DEFAULT_TICK_TIME_BUDGET;
         }
         if (schedulerPoolSize == null) {
             schedulerPoolSize = DEFAULT_SCHEDULER_POOL_SIZE;
@@ -47,6 +53,7 @@ public record MaterialSyncProperties(
                 false,
                 DEFAULT_POLL_INTERVAL,
                 DEFAULT_MAX_SIZE_CARDS_PER_TICK,
+                DEFAULT_TICK_TIME_BUDGET,
                 DEFAULT_SCHEDULER_POOL_SIZE,
                 DEFAULT_LOCK_AT_MOST_FOR);
     }
@@ -56,13 +63,18 @@ public record MaterialSyncProperties(
         return pollInterval != null && !pollInterval.isNegative() && !pollInterval.isZero();
     }
 
-    @AssertTrue(message = "app.material.sync.lock-at-most-for must be greater than poll-interval")
+    @AssertTrue(message = "app.material.sync.tick-time-budget must be positive")
+    public boolean isPositiveTickTimeBudget() {
+        return tickTimeBudget != null && !tickTimeBudget.isNegative() && !tickTimeBudget.isZero();
+    }
+
+    @AssertTrue(message = "app.material.sync.lock-at-most-for must be at least tick-time-budget + 120s")
     public boolean isLockAtMostForValid() {
         return lockAtMostFor != null
-                && pollInterval != null
+                && tickTimeBudget != null
                 && !lockAtMostFor.isNegative()
                 && !lockAtMostFor.isZero()
-                && lockAtMostFor.compareTo(pollInterval) > 0;
+                && lockAtMostFor.compareTo(tickTimeBudget.plus(LOCK_SAFETY_MARGIN)) >= 0;
     }
 
     @AssertTrue(message = "app.material.sync.scheduler-pool-size must be 1 (dedicated single-thread scheduler)")

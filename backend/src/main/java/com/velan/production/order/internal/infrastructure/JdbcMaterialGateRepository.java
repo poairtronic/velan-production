@@ -55,6 +55,43 @@ public class JdbcMaterialGateRepository implements MaterialGateRepository {
     }
 
     @Override
+    public Map<String, UUID> findSizeCardIdsByRmRefs(Collection<String> rmScIds) {
+        if (rmScIds == null || rmScIds.isEmpty()) {
+            return Map.of();
+        }
+        List<String> refs = new ArrayList<>(rmScIds);
+        String placeholders = String.join(",", Collections.nCopies(refs.size(), "?"));
+        Map<String, UUID> result = new LinkedHashMap<>();
+        jdbcTemplate.query(
+                "SELECT rm_sc_ref, id FROM sc_headers WHERE rm_sc_ref IN (" + placeholders + ")",
+                rs -> {
+                    String ref = rs.getString("rm_sc_ref");
+                    if (ref != null) {
+                        result.put(ref, MasterDataQuerySupport.readUuid(rs, "id"));
+                    }
+                },
+                refs.toArray());
+        return result;
+    }
+
+    @Override
+    public Map<String, UUID> findSizeCardIdsByNumbers(Collection<String> scNumbers) {
+        if (scNumbers == null || scNumbers.isEmpty()) {
+            return Map.of();
+        }
+        List<String> nums = scNumbers.stream().map(s -> s.trim().toLowerCase()).distinct().toList();
+        String placeholders = String.join(",", Collections.nCopies(nums.size(), "?"));
+        Map<String, UUID> result = new LinkedHashMap<>();
+        jdbcTemplate.query(
+                "SELECT LOWER(TRIM(sc_number)) AS norm_num, id FROM sc_headers WHERE LOWER(TRIM(sc_number)) IN (" + placeholders + ")",
+                rs -> {
+                    result.put(rs.getString("norm_num"), MasterDataQuerySupport.readUuid(rs, "id"));
+                },
+                nums.toArray());
+        return result;
+    }
+
+    @Override
     public List<LockedProductRow> lockScProductsByIdOrder(UUID scId) {
         return jdbcTemplate.query(
                 "SELECT sp.id AS sc_product_id, sp.sc_id, sp.product_id, pr.name AS product_name, "
@@ -144,56 +181,57 @@ public class JdbcMaterialGateRepository implements MaterialGateRepository {
         if (rows == null || rows.isEmpty()) {
             return;
         }
-        jdbcTemplate.batchUpdate(
-                "INSERT INTO sc_product_material "
-                        + "(id, sc_product_id, sc_id, status, source, rm_issue_ref, issued_qty, requested_qty, "
-                        + " issued_at, last_checked_at, override_by, override_reason, "
-                        + " revoked_by, revoked_reason, revoked_at, version, created_at, updated_at) "
-                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?) "
-                        + "ON CONFLICT (sc_product_id) DO UPDATE SET "
-                        + " status = EXCLUDED.status, "
-                        + " source = EXCLUDED.source, "
-                        + " rm_issue_ref = EXCLUDED.rm_issue_ref, "
-                        + " issued_qty = EXCLUDED.issued_qty, "
-                        + " requested_qty = EXCLUDED.requested_qty, "
-                        + " issued_at = EXCLUDED.issued_at, "
-                        + " last_checked_at = EXCLUDED.last_checked_at, "
-                        + " override_by = EXCLUDED.override_by, "
-                        + " override_reason = EXCLUDED.override_reason, "
-                        + " revoked_by = EXCLUDED.revoked_by, "
-                        + " revoked_reason = EXCLUDED.revoked_reason, "
-                        + " revoked_at = EXCLUDED.revoked_at, "
-                        + " version = sc_product_material.version + 1, "
-                        + " updated_at = EXCLUDED.updated_at",
-                new BatchPreparedStatementSetter() {
-                    @Override
-                    public void setValues(PreparedStatement ps, int i) throws SQLException {
-                        MaterialUpsertRow r = rows.get(i);
-                        Timestamp ts = Timestamp.from(r.now());
-                        ps.setObject(1, r.id());
-                        ps.setObject(2, r.scProductId());
-                        ps.setObject(3, r.scId());
-                        ps.setString(4, r.status().name());
-                        ps.setString(5, r.source().name());
-                        ps.setString(6, r.rmIssueRef());
-                        ps.setBigDecimal(7, r.issuedQty());
-                        ps.setBigDecimal(8, r.requestedQty());
-                        setTimestampOrNull(ps, 9, r.issuedAt());
-                        setTimestampOrNull(ps, 10, r.lastCheckedAt());
-                        ps.setObject(11, r.overrideBy());
-                        ps.setString(12, r.overrideReason());
-                        ps.setObject(13, r.revokedBy());
-                        ps.setString(14, r.revokedReason());
-                        setTimestampOrNull(ps, 15, r.revokedAt());
-                        ps.setTimestamp(16, ts);
-                        ps.setTimestamp(17, ts);
-                    }
-
-                    @Override
-                    public int getBatchSize() {
-                        return rows.size();
-                    }
-                });
+        for (int offset = 0; offset < rows.size(); offset += 200) {
+            int end = Math.min(offset + 200, rows.size());
+            StringBuilder sql = new StringBuilder(
+                    "INSERT INTO sc_product_material "
+                            + "(id, sc_product_id, sc_id, status, source, rm_issue_ref, issued_qty, requested_qty, "
+                            + " issued_at, last_checked_at, override_by, override_reason, "
+                            + " revoked_by, revoked_reason, revoked_at, version, created_at, updated_at) "
+                            + "VALUES ");
+            List<Object> args = new ArrayList<>((end - offset) * 17);
+            for (int i = offset; i < end; i++) {
+                if (i > offset) {
+                    sql.append(", ");
+                }
+                sql.append("(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)");
+                MaterialUpsertRow r = rows.get(i);
+                Timestamp ts = Timestamp.from(r.now());
+                args.add(r.id());
+                args.add(r.scProductId());
+                args.add(r.scId());
+                args.add(r.status().name());
+                args.add(r.source().name());
+                args.add(r.rmIssueRef());
+                args.add(r.issuedQty());
+                args.add(r.requestedQty());
+                args.add(r.issuedAt() == null ? null : Timestamp.from(r.issuedAt()));
+                args.add(r.lastCheckedAt() == null ? null : Timestamp.from(r.lastCheckedAt()));
+                args.add(r.overrideBy());
+                args.add(r.overrideReason());
+                args.add(r.revokedBy());
+                args.add(r.revokedReason());
+                args.add(r.revokedAt() == null ? null : Timestamp.from(r.revokedAt()));
+                args.add(ts);
+                args.add(ts);
+            }
+            sql.append(" ON CONFLICT (sc_product_id) DO UPDATE SET "
+                    + " status = EXCLUDED.status, "
+                    + " source = EXCLUDED.source, "
+                    + " rm_issue_ref = EXCLUDED.rm_issue_ref, "
+                    + " issued_qty = EXCLUDED.issued_qty, "
+                    + " requested_qty = EXCLUDED.requested_qty, "
+                    + " issued_at = EXCLUDED.issued_at, "
+                    + " last_checked_at = EXCLUDED.last_checked_at, "
+                    + " override_by = EXCLUDED.override_by, "
+                    + " override_reason = EXCLUDED.override_reason, "
+                    + " revoked_by = EXCLUDED.revoked_by, "
+                    + " revoked_reason = EXCLUDED.revoked_reason, "
+                    + " revoked_at = EXCLUDED.revoked_at, "
+                    + " version = sc_product_material.version + 1, "
+                    + " updated_at = EXCLUDED.updated_at");
+            jdbcTemplate.update(sql.toString(), args.toArray());
+        }
     }
 
     @Override
@@ -379,7 +417,7 @@ public class JdbcMaterialGateRepository implements MaterialGateRepository {
                 "INSERT INTO rm_intake_attention "
                         + "(id, reason_code, severity, rm_sc_id, sc_id, rm_item_id, sc_number, detail_json, fingerprint, status, created_at) "
                         + "VALUES (?, ?, 'WARN', ?, ?, ?, ?, ?::jsonb, ?, 'OPEN', ?) "
-                        + "ON CONFLICT (fingerprint) WHERE status = 'OPEN' DO NOTHING",
+                        + "ON CONFLICT (COALESCE(rm_sc_id, ''), reason_code, fingerprint) WHERE status IN ('OPEN', 'DISMISSED') DO NOTHING",
                 UUID.randomUUID(),
                 reasonCode.name(),
                 rmScId,

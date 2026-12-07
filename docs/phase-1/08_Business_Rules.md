@@ -22,10 +22,10 @@ Updated 2026-11-24 — decisions D-01 to D-19 (see 00_DECISION_LOG.md)
 | BR-016 | PM may add, skip, resequence, reopen or reassign operations only with permission and a reason. |
 | BR-017 | A skipped operation remains in history and has no measurement entry for the skipped work. |
 | BR-018 | The process flow is snapshotted per product; template revisions never alter existing work. |
-| BR-019 | RM is the system of record for stock and material issue/return/additional requests. |
-| BR-020 | Production displays RM material data and does not create inventory transactions. |
-| BR-021 | Pieces of a product cannot start or take data entry until the material-issued flag is set (RM sync or manual by PM/Admin). |
-| BR-022 | Record the RM issue reference and time when RM supplies them. |
+| BR-019 | RM is the system of record for stock and material issue/return/additional requests. *(Satisfied in Phases 13 & 22.)* |
+| BR-020 | Production displays RM material data and does not create inventory transactions. *(Satisfied in Phase 22 `GET /material-status`.)* |
+| BR-021 | Pieces of a product cannot start or take data entry until the material-issued flag is set (RM sync or manual by PM/Admin). *(Satisfied in Phases 19 & 22 `T03`/`T03R`.)* |
+| BR-022 | Record the RM issue reference and time when RM supplies them. *(Satisfied in Phase 22 `sc_product_material.rm_issue_ref` & `issued_at`.)* |
 | BR-023 | Standard/static parameters come from process templates; SC-specific dynamic tolerance comes from Design's approved sheet. *(Satisfied in Phases 17 & 21.)* |
 | BR-024 | Excel is the primary tolerance upload format; PDF is also supported. *(Phase 20: CAD/drawing attachments support PDF, PNG, and JPEG <= 20 MB via `DrawingController`; Excel remains primary for dynamic tolerances in Phases 17/21. Satisfied in Phases 17, 20, & 21.)* |
 | BR-025 | Designer verifies extracted values before submission. *(Satisfied via Phase 17 `POST /preview` + `POST /commit` per Q21-4.)* |

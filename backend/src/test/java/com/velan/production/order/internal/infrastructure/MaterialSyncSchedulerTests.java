@@ -39,7 +39,7 @@ class MaterialSyncSchedulerTests {
         });
 
         MaterialSyncProperties enabledProps = new MaterialSyncProperties(
-                true, Duration.ofMillis(20), 50, 1, Duration.ofMinutes(4));
+                true, Duration.ofMillis(20), 20, Duration.ofSeconds(60), 1, Duration.ofMinutes(4));
         MaterialSyncScheduler enabledScheduler = new MaterialSyncScheduler(
                 worker, enabledProps, providerOf(cfg -> Optional.of(() -> {})), providerOf(Clock.systemUTC()), true);
 

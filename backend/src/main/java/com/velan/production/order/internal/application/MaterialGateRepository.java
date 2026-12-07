@@ -95,6 +95,14 @@ public interface MaterialGateRepository {
 
     Optional<UUID> findSizeCardIdByRmRefOrNumber(String rmScId, String scNumber);
 
+    default Map<String, UUID> findSizeCardIdsByRmRefs(Collection<String> rmScIds) {
+        return Map.of();
+    }
+
+    default Map<String, UUID> findSizeCardIdsByNumbers(Collection<String> scNumbers) {
+        return Map.of();
+    }
+
     List<LockedProductRow> lockScProductsByIdOrder(UUID scId);
 
     Optional<LockedSizeCardRow> lockSizeCardHeader(UUID scId);

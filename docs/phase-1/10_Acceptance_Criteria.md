@@ -19,7 +19,7 @@ Use Given–When–Then. Each test should be automated where practical and linke
 ## AC-005 — [REMOVED from baseline]
 [REMOVED: Partial dispatch of sets eliminated per D-10; see OPEN — BUSINESS DECISION REQUIRED: O-03]
 
-## AC-006 — Material readiness gate
+## AC-006 — Material readiness gate *(Satisfied in Phase 22)*
 **Given** Stores has not marked material issued in RM, **when** an operator attempts to start or enter data, **then** pieces of that product cannot start or take data entry. When RM shows issued (or PM/Admin sets the flag manually) they become ready.
 
 ## AC-007 — Quantity conservation and piece status

@@ -223,7 +223,7 @@ public class MaterialStatusService {
             }
 
             if (!toUnblock.isEmpty()) {
-                int unblocked = unblockService.unblockForIssuedProducts(
+                int unblocked = unblockService.unblockAlreadyLocked(
                         scId, toUnblock, AuditService.SYSTEM_ACTOR_ID, now, "RM material issued");
                 totalUnblocked += unblocked;
                 if (unblocked > 0) {

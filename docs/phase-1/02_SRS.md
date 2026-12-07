@@ -94,12 +94,12 @@ Confirmed primary roles: **Admin, PM, Designer, Operator, QC, Management**. (D-0
 - Support split quantity outcomes without loss, duplication or overlap.
 - PM can add, skip, resequence, reopen or adjust operations with permission and mandatory reason.
 
-### FR-009 Material readiness gate
+### FR-009 Material readiness gate *(Satisfied in Phase 22)*
 
-- Stores marks material issued in RM; Production sync reads issued yes/no per product. (D-04)
-- Until the RM sync is live or if sync is delayed, PM/Admin sets the flag manually.
-- Pieces of a product are blocked at the material gate; operators cannot start or enter data until the flag is set.
-- Production is read/track only; no stock issue, return, adjustment or additional material request transaction. Remove material shortage/timing analytics.
+- Stores marks material issued in RM; Production sync reads issued yes/no per product. (D-04) *(Phase 22: `MaterialSyncWorker` + `MaterialSyncScheduler` + `POST /material-status/refresh`.)*
+- Until the RM sync is live or if sync is delayed, PM/Admin sets the flag manually. *(Phase 22: `POST /material-issued` & `POST /material-issued/revoke` `T03R` via `MATERIAL_ISSUED_SET_MANUAL`.)*
+- Pieces of a product are blocked at the material gate; operators cannot start or enter data until the flag is set. *(Phase 19 `AWAITING_MATERIAL` + Phase 22 `T03` unblocking.)*
+- Production is read/track only; no stock issue, return, adjustment or additional material request transaction. Remove material shortage/timing analytics. *(Satisfied in Phase 22 `GET /material-status`.)*
 
 ### FR-010 Operator measurements
 

@@ -45,7 +45,14 @@ public class MaterialUnblockService {
             return 0;
         }
         repository.lockMaterialRowsByProductIds(scProductIds);
+        return unblockAlreadyLocked(scId, scProductIds, actorId, now, note);
+    }
 
+    int unblockAlreadyLocked(
+            UUID scId, List<UUID> scProductIds, UUID actorId, Instant now, String note) {
+        if (scProductIds == null || scProductIds.isEmpty()) {
+            return 0;
+        }
         List<UUID> unblockedPieceIds = repository.unblockAwaitingMaterialPieces(scId, scProductIds, now);
         if (unblockedPieceIds.isEmpty()) {
             return 0;
