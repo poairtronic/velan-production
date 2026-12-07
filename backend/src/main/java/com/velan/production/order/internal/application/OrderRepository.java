@@ -1,5 +1,6 @@
 package com.velan.production.order.internal.application;
 
+import com.velan.production.order.api.PieceDetailResponse;
 import com.velan.production.order.api.ProductSnapshotStepResponse;
 import com.velan.production.order.api.PurchaseOrderDetailResponse;
 import com.velan.production.order.api.PurchaseOrderSummaryResponse;
@@ -309,4 +310,63 @@ public interface OrderRepository {
     void insertPieceOperationsBatch(List<PieceGenerationPlanner.PieceOperationInsert> operations);
 
     void cascadeCancelPiecesAndOperations(UUID scId, UUID actorId, Instant now, String reason);
+
+    // --- Phase 19.5 piece read methods ---
+
+    record PieceListCheck(boolean productExists, long totalElements) {
+    }
+
+    record PieceListRow(
+            UUID pieceId,
+            int serialNo,
+            String serialNumber,
+            String status,
+            boolean isReplacement) {
+    }
+
+    record PieceOperationSummaryRow(
+            UUID pieceId,
+            int stepOrder,
+            String operationCode,
+            String operationName,
+            String status) {
+    }
+
+    record PieceHeaderRow(
+            UUID pieceId,
+            int serialNo,
+            String serialNumber,
+            String status,
+            boolean isReplacement,
+            long version,
+            UUID scId,
+            String scNumber,
+            UUID scProductId,
+            String productName,
+            Instant createdAt,
+            Instant updatedAt) {
+    }
+
+    record SummaryProductRow(UUID scProductId, String productName, int quantity) {
+    }
+
+    record GroupedStatusCountRow(UUID scProductId, String status, int count) {
+    }
+
+    PieceListCheck checkProductAndCountPieces(UUID scId, UUID scProductId, String status, Integer serialNo);
+
+    List<PieceListRow> findProductPiecesPage(
+            UUID scId, UUID scProductId, String status, Integer serialNo, int limit, int offset);
+
+    List<PieceOperationSummaryRow> findPieceOperationsForPieceIds(Collection<UUID> pieceIds);
+
+    Optional<PieceHeaderRow> findPieceHeader(UUID pieceId);
+
+    List<PieceDetailResponse.PieceOperationDetail> findPieceOperationsDetail(UUID pieceId);
+
+    Optional<List<SummaryProductRow>> findSummaryProductsForSizeCard(UUID scId);
+
+    List<GroupedStatusCountRow> countPiecesByProductAndStatus(UUID scId);
+
+    List<GroupedStatusCountRow> countOperationsByProductAndStatus(UUID scId);
 }

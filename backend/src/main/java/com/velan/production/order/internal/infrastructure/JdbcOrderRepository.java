@@ -1,5 +1,6 @@
 package com.velan.production.order.internal.infrastructure;
 
+import com.velan.production.order.api.PieceDetailResponse;
 import com.velan.production.order.api.ProductSnapshotStepResponse;
 import com.velan.production.order.api.PurchaseOrderDetailResponse;
 import com.velan.production.order.api.PurchaseOrderSummaryResponse;
@@ -1604,6 +1605,200 @@ public class JdbcOrderRepository implements OrderRepository {
                         + "WHERE sc_id = ? "
                         + "  AND status NOT IN ('COMPLETED', 'SCRAPPED', 'CANCELLED')",
                 ts,
+                scId);
+    }
+
+    @Override
+    public PieceListCheck checkProductAndCountPieces(
+            UUID scId, UUID scProductId, String status, Integer serialNo) {
+        StringBuilder where = new StringBuilder("p.sc_id = ? AND p.sc_product_id = ?");
+        List<Object> args = new ArrayList<>();
+        args.add(scId);
+        args.add(scProductId);
+        args.add(scId);
+        args.add(scProductId);
+        if (status != null) {
+            where.append(" AND p.status = ?");
+            args.add(status);
+        }
+        if (serialNo != null) {
+            where.append(" AND p.serial_no = ?");
+            args.add(serialNo);
+        }
+        return jdbcTemplate.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM sc_products WHERE id = ? AND sc_id = ?) AS product_exists, "
+                        + "       (SELECT COUNT(*) FROM pieces p WHERE " + where + ") AS total_count",
+                (rs, rowNum) -> new PieceListCheck(
+                        rs.getBoolean("product_exists"),
+                        rs.getLong("total_count")),
+                args.toArray());
+    }
+
+    @Override
+    public List<PieceListRow> findProductPiecesPage(
+            UUID scId, UUID scProductId, String status, Integer serialNo, int limit, int offset) {
+        StringBuilder sql = new StringBuilder(
+                "SELECT id, serial_no, serial_number, status, is_replacement "
+                        + "FROM pieces "
+                        + "WHERE sc_id = ? AND sc_product_id = ?");
+        List<Object> args = new ArrayList<>();
+        args.add(scId);
+        args.add(scProductId);
+        if (status != null) {
+            sql.append(" AND status = ?");
+            args.add(status);
+        }
+        if (serialNo != null) {
+            sql.append(" AND serial_no = ?");
+            args.add(serialNo);
+        }
+        sql.append(" ORDER BY serial_no ASC LIMIT ? OFFSET ?");
+        args.add(limit);
+        args.add(offset);
+        return jdbcTemplate.query(
+                sql.toString(),
+                (rs, rowNum) -> new PieceListRow(
+                        MasterDataQuerySupport.readUuid(rs, "id"),
+                        rs.getInt("serial_no"),
+                        rs.getString("serial_number"),
+                        rs.getString("status"),
+                        rs.getBoolean("is_replacement")),
+                args.toArray());
+    }
+
+    @Override
+    public List<PieceOperationSummaryRow> findPieceOperationsForPieceIds(Collection<UUID> pieceIds) {
+        if (pieceIds == null || pieceIds.isEmpty()) {
+            return List.of();
+        }
+        String placeholders = String.join(", ", Collections.nCopies(pieceIds.size(), "?"));
+        return jdbcTemplate.query(
+                "SELECT po.piece_id, s.step_order, o.code AS operation_code, o.name AS operation_name, po.status "
+                        + "FROM piece_operations po "
+                        + "JOIN sc_product_template_steps s ON s.id = po.snapshot_step_id "
+                        + "LEFT JOIN operations o ON o.id = s.operation_id "
+                        + "WHERE po.piece_id IN (" + placeholders + ") "
+                        + "ORDER BY po.piece_id ASC, s.step_order ASC, po.attempt_no ASC",
+                (rs, rowNum) -> new PieceOperationSummaryRow(
+                        MasterDataQuerySupport.readUuid(rs, "piece_id"),
+                        rs.getInt("step_order"),
+                        rs.getString("operation_code"),
+                        rs.getString("operation_name"),
+                        rs.getString("status")),
+                pieceIds.toArray());
+    }
+
+    @Override
+    public Optional<PieceHeaderRow> findPieceHeader(UUID pieceId) {
+        List<PieceHeaderRow> rows = jdbcTemplate.query(
+                "SELECT p.id AS piece_id, p.serial_no, p.serial_number, p.status, p.is_replacement, p.version, "
+                        + "       p.sc_id, sh.sc_number, p.sc_product_id, pr.name AS product_name, "
+                        + "       p.created_at, p.updated_at "
+                        + "FROM pieces p "
+                        + "JOIN sc_headers sh ON sh.id = p.sc_id "
+                        + "JOIN sc_products sp ON sp.id = p.sc_product_id "
+                        + "JOIN products pr ON pr.id = sp.product_id "
+                        + "WHERE p.id = ?",
+                (rs, rowNum) -> new PieceHeaderRow(
+                        MasterDataQuerySupport.readUuid(rs, "piece_id"),
+                        rs.getInt("serial_no"),
+                        rs.getString("serial_number"),
+                        rs.getString("status"),
+                        rs.getBoolean("is_replacement"),
+                        rs.getLong("version"),
+                        MasterDataQuerySupport.readUuid(rs, "sc_id"),
+                        rs.getString("sc_number"),
+                        MasterDataQuerySupport.readUuid(rs, "sc_product_id"),
+                        rs.getString("product_name"),
+                        rs.getTimestamp("created_at").toInstant(),
+                        rs.getTimestamp("updated_at").toInstant()),
+                pieceId);
+        return rows.stream().findFirst();
+    }
+
+    @Override
+    public List<PieceDetailResponse.PieceOperationDetail> findPieceOperationsDetail(UUID pieceId) {
+        return jdbcTemplate.query(
+                "SELECT po.id AS operation_id, s.step_order, s.node_type, "
+                        + "       o.code AS operation_code, o.name AS operation_name, "
+                        + "       po.status, po.attempt_no, po.started_at, po.completed_at, "
+                        + "       po.started_by, po.completed_by, po.version "
+                        + "FROM piece_operations po "
+                        + "JOIN sc_product_template_steps s ON s.id = po.snapshot_step_id "
+                        + "LEFT JOIN operations o ON o.id = s.operation_id "
+                        + "WHERE po.piece_id = ? "
+                        + "ORDER BY s.step_order ASC, po.attempt_no ASC",
+                (rs, rowNum) -> {
+                    Timestamp startedAt = rs.getTimestamp("started_at");
+                    Timestamp completedAt = rs.getTimestamp("completed_at");
+                    return new PieceDetailResponse.PieceOperationDetail(
+                            MasterDataQuerySupport.readUuid(rs, "operation_id"),
+                            rs.getInt("step_order"),
+                            rs.getString("node_type"),
+                            rs.getString("operation_code"),
+                            rs.getString("operation_name"),
+                            rs.getString("status"),
+                            rs.getInt("attempt_no"),
+                            startedAt == null ? null : startedAt.toInstant(),
+                            completedAt == null ? null : completedAt.toInstant(),
+                            MasterDataQuerySupport.readUuid(rs, "started_by"),
+                            MasterDataQuerySupport.readUuid(rs, "completed_by"),
+                            rs.getLong("version"));
+                },
+                pieceId);
+    }
+
+    @Override
+    public Optional<List<SummaryProductRow>> findSummaryProductsForSizeCard(UUID scId) {
+        List<SummaryProductRow> rows = new ArrayList<>();
+        boolean[] scExists = {false};
+        jdbcTemplate.query(
+                "SELECT sp.id AS sc_product_id, pr.name AS product_name, sp.quantity "
+                        + "FROM sc_headers sh "
+                        + "LEFT JOIN sc_products sp ON sp.sc_id = sh.id "
+                        + "LEFT JOIN products pr ON pr.id = sp.product_id "
+                        + "WHERE sh.id = ? "
+                        + "ORDER BY sp.id ASC",
+                rs -> {
+                    scExists[0] = true;
+                    UUID scProductId = MasterDataQuerySupport.readUuid(rs, "sc_product_id");
+                    if (scProductId != null) {
+                        rows.add(new SummaryProductRow(
+                                scProductId,
+                                rs.getString("product_name"),
+                                rs.getInt("quantity")));
+                    }
+                },
+                scId);
+        return scExists[0] ? Optional.of(rows) : Optional.empty();
+    }
+
+    @Override
+    public List<GroupedStatusCountRow> countPiecesByProductAndStatus(UUID scId) {
+        return jdbcTemplate.query(
+                "SELECT sc_product_id, status, COUNT(*) AS cnt "
+                        + "FROM pieces "
+                        + "WHERE sc_id = ? "
+                        + "GROUP BY sc_product_id, status",
+                (rs, rowNum) -> new GroupedStatusCountRow(
+                        MasterDataQuerySupport.readUuid(rs, "sc_product_id"),
+                        rs.getString("status"),
+                        rs.getInt("cnt")),
+                scId);
+    }
+
+    @Override
+    public List<GroupedStatusCountRow> countOperationsByProductAndStatus(UUID scId) {
+        return jdbcTemplate.query(
+                "SELECT p.sc_product_id, po.status, COUNT(*) AS cnt "
+                        + "FROM piece_operations po "
+                        + "JOIN pieces p ON p.id = po.piece_id "
+                        + "WHERE po.sc_id = ? "
+                        + "GROUP BY p.sc_product_id, po.status",
+                (rs, rowNum) -> new GroupedStatusCountRow(
+                        MasterDataQuerySupport.readUuid(rs, "sc_product_id"),
+                        rs.getString("status"),
+                        rs.getInt("cnt")),
                 scId);
     }
 }
