@@ -1861,7 +1861,8 @@ public class JdbcOrderRepository implements OrderRepository {
     public List<ToleranceParameterRow> findToleranceParametersForProduct(UUID scId, UUID scProductId) {
         return jdbcTemplate.query(
                 "SELECT p.id AS parameter_id, p.snapshot_step_id, p.code, p.name, p.kind, p.data_type, p.unit, "
-                        + "       p.expected_numeric, p.expected_bool, p.expected_option_code, "
+                        + "       p.param_order, p.options_json::text AS options_json, "
+                        + "       p.expected_numeric, p.expected_bool, p.expected_option_code, p.expected_option_label, "
                         + "       dv.id AS dv_id, dv.min_value, dv.target_value, dv.max_value "
                         + "FROM sc_product_step_parameters p "
                         + "JOIN sc_product_template_steps s ON s.id = p.snapshot_step_id "
@@ -1902,7 +1903,8 @@ public class JdbcOrderRepository implements OrderRepository {
     public List<ToleranceParameterRow> findToleranceParametersForStep(UUID snapshotStepId) {
         return jdbcTemplate.query(
                 "SELECT p.id AS parameter_id, p.snapshot_step_id, p.code, p.name, p.kind, p.data_type, p.unit, "
-                        + "       p.expected_numeric, p.expected_bool, p.expected_option_code, "
+                        + "       p.param_order, p.options_json::text AS options_json, "
+                        + "       p.expected_numeric, p.expected_bool, p.expected_option_code, p.expected_option_label, "
                         + "       dv.id AS dv_id, dv.min_value, dv.target_value, dv.max_value "
                         + "FROM sc_product_step_parameters p "
                         + "LEFT JOIN sc_product_dynamic_values dv "
@@ -1922,9 +1924,12 @@ public class JdbcOrderRepository implements OrderRepository {
                 rs.getString("kind"),
                 rs.getString("data_type"),
                 rs.getString("unit"),
+                rs.getInt("param_order"),
+                rs.getString("options_json"),
                 rs.getBigDecimal("expected_numeric"),
                 rs.getObject("expected_bool", Boolean.class),
                 rs.getString("expected_option_code"),
+                rs.getString("expected_option_label"),
                 rs.getBigDecimal("min_value"),
                 rs.getBigDecimal("target_value"),
                 rs.getBigDecimal("max_value"),

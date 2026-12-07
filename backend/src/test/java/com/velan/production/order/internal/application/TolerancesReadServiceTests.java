@@ -63,7 +63,7 @@ class TolerancesReadServiceTests {
         when(repository.findToleranceParametersForProduct(scId, scProductId))
                 .thenReturn(List.of(new OrderRepository.ToleranceParameterRow(
                         UUID.randomUUID(), stepId, "DIA", "Diameter", "DYNAMIC", "NUMERIC", "mm",
-                        null, null, null,
+                        1, null, null, null, null, null,
                         new BigDecimal("19.9000"), new BigDecimal("20.0000"), new BigDecimal("20.1000"), true)));
 
         ProductTolerancesResponse prodResp = service.getProductTolerances(scId, scProductId);
@@ -77,7 +77,7 @@ class TolerancesReadServiceTests {
         when(repository.findToleranceParametersForStep(stepId))
                 .thenReturn(List.of(new OrderRepository.ToleranceParameterRow(
                         UUID.randomUUID(), stepId, "DIA", "Diameter", "DYNAMIC", "NUMERIC", "mm",
-                        null, null, null,
+                        1, null, null, null, null, null,
                         new BigDecimal("19.9000"), new BigDecimal("20.0000"), new BigDecimal("20.1000"), true)));
 
         PieceOperationTolerancesResponse poResp = service.getPieceOperationTolerances(pieceOpId);

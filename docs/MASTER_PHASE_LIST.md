@@ -43,7 +43,7 @@
 | 18 | SC intake from RM | RM sync worker, deduplication, `Set` split `hm`/`lm`, SC clash flag, diff-based revisions, attention queue, pre-start convert-to-set, and PM on-demand import. | E Production core | DONE | 13, 16 | `docs/phase-18/`, `V026`–`V027`, `order` & `integration` (`18.1`–`18.6`) | `15_Application_Master_Plan.md:104` |
 | 19 | Piece generation | Generate individual pieces with unique serials linked to products. | E Production core | DONE | 16 | `docs/phase-19/`, `V028`, `PieceGeneration*`, `PieceRead*` (`19.1`–`19.6`) | `15_Application_Master_Plan.md:105` |
 | 20 | Files and drawings | Cloudflare R2 attachment management for drawings and documents. | E Production core | DONE (20.7 live R2 smoke test pending) | 8, 16 | `docs/phase-20/`, `V029` (unapplied to `public`), `R2FileStoragePort`, `DrawingController`/`DrawingService`, `StorageDeleteDispatcher`/`StorageCleanupAdminController` (`20.1`–`20.6`) | `15_Application_Master_Plan.md:106` |
-| 21 | Dynamic tolerance | Designer verification (`TOLERANCE_VERIFY`), PM tolerance review & approval (`TOLERANCE_REVIEW`, `TOLERANCE_APPROVE`), tolerance revisions, and PDF drawing handling via R2 from Phase 20 (6-column Dynamic Interval Values `.xlsx` import, `sc_product_step_parameters` snapshotting, `products.is_extension`, and `min <= target <= max` DB constraints delivered in Phase 17 `V025`; updated 2026-12-02, Po decision). | E Production core | IN PROGRESS | 15, 17, 20 | `docs/phase-21/21-requirements-input.md`, `21.1-alignment-report.md`, `21-owner-decisions.md` (`21.1`) | `15_Application_Master_Plan.md:107` |
+| 21 | Dynamic tolerance | Re-scoped to Tolerance Read API only (`Q21-1`–`Q21-5` `CONFIRMED`): `GET /api/v1/size-cards/{scId}/products/{scProductId}/tolerances` and `GET /api/v1/piece-operations/{pieceOperationId}/tolerances` (`SC_STATUS_VIEW`); 6-column `.xlsx` import & `sc_product_step_parameters` delivered in Phase 17 `V025`, reference PDF in Phase 20; post-start revisions deferred until after Phase 27. | E Production core | DONE | 15, 17, 20 | `docs/phase-21/21-owner-decisions.md`, `21.2-notes.md`, `21.3-phase-21-gate-report.md` | `15_Application_Master_Plan.md:107` |
 | 22 | Material-issued gate | Read RM issue status, manual override, and piece blocking. | E Production core | NOT STARTED | 13, 19 | — | `15_Application_Master_Plan.md:108` |
 | 23 | PM daily priority list | PM daily priority list per operator. | E Production core | NOT STARTED | 19 | — | `15_Application_Master_Plan.md:109` |
 | 24 | Work assignment and worklists | Assign/reassign work and build operator/QC worklists. | E Production core | NOT STARTED | 23 | — | `15_Application_Master_Plan.md:110` |
@@ -95,6 +95,12 @@
 
 ---
 
+## Deferred scope
+
+- **Post-start tolerance revisions (`BR-026`–`BR-031`, `AC-010`):** Deferred until execution and QC exist (after Phase 27) per `Q21-3` (`CONFIRMED`). Tolerances remain blocked after production start until then.
+
+---
+
 ## 5. Change Log
 
 | Date | Change | Reason | Decided By |
@@ -128,3 +134,4 @@
 | 2026-12-07 | Completed Phase `21.1` read-only alignment (`docs/phase-21/21.1-alignment-report.md`, `21-owner-decisions.md` `Q21-1`–`Q21-5` `OPEN`); marked Phase 21 `IN PROGRESS` (`21.1`). | Align Phase 21 dynamic tolerance scope with Phase 17/20 deliveries and Po's Excel/reference-PDF rules before implementation. | Po |
 | 2026-12-07 | Completed backend CI triage on `main` (`docs/ci-triage-2026-12-07.md`): moved `StorageDeleteOutboxPort` into `integration` for `ModuleBoundaryTests`, preserved `SYSTEM` user in `DatabaseTestSupport`, and updated drifted Phase 16–19 test fixtures (`V028`, `chk_operations_kind`, `chk_pieces_status`, `sc_product_dynamic_values`, `PIECES_GENERATED`, `RmScStatus`). | Restore green `./mvnw -B clean verify` on `main` without altering production business logic. | Po |
 | 2026-12-07 | Completed Phase `21.2` tolerance read API (`Q21-1`–`Q21-5` `CONFIRMED`; `TolerancesReadController`, `TolerancesReadService`, `TolerancesReadMapper`, `JdbcOrderRepository`, DTOs, offline unit/security/ArchUnit tests green; `TolerancesReadIntegrationTests` written for gate; `docs/phase-21/21.2-notes.md`). | Re-scope Phase 21 to read-only tolerance endpoints (`SC_STATUS_VIEW`) per Po's `Q21-1`–`Q21-5` decisions. | Po |
+| 2026-12-07 | Marked Phase 21 (`Dynamic tolerance`) `DONE` (re-scoped to Tolerance Read API only). Completed Phase `21.3` gate (`paramOrder`, `options`, `expectedBool`, `expectedOptionCode`, `expectedOptionLabel` added; `25` targeted/regression classes `54/54` green with `0` skipped; Neon `16 × 18 × 10` volume `p50=123ms/83ms`; persistent `public` verified at `017`; `docs/phase-21/21.3-phase-21-gate-report.md`; `BR-026`–`BR-031` & `AC-010` marked deferred until after Phase 27). | Complete Phase 21 verification and lock carry-overs ahead of Phase 22. | Po |

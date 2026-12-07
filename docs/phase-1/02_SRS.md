@@ -68,10 +68,10 @@ Confirmed primary roles: **Admin, PM, Designer, Operator, QC, Management**. (D-0
 - Support CAD/drawing PDF attachments against the relevant SC/product as required. *(Phase 20: PDF, PNG, and JPEG attachments <= 20 MB per SC or product-in-SC with cap 20 current drawings, versioned replace in `DRAFT_INTAKE`, Admin delete + `STORAGE_DELETE` outbox cleanup, presigned R2 `GET` / backend streaming, and `DRAWING_VIEW` for all 6 roles.)*
 - Extract and map tolerance values using SC + product + operation + parameter.
 - Show extraction confidence/errors and allow Designer to verify/correct before submission.
-- Keep template standard/static parameters separate from SC-specific dynamic tolerance values.
-- PM approval is required for tolerance revisions before the changed values become active.
-- After production starts, Designer requests changes; Designer cannot overwrite active values directly.
-- New approved revision applies to data not yet entered/unfinished quantities as approved; existing entered measurements are not rewritten. Completed history remains attached to the old revision. Notify PM and flag affected values for review.
+- Keep template standard/static parameters separate from SC-specific dynamic tolerance values. *(Satisfied in Phases 17 & 21.)*
+- PM approval is required for tolerance revisions before the changed values become active. *(Deferred until after Phase 27 per Q21-3.)*
+- After production starts, Designer requests changes; Designer cannot overwrite active values directly. *(Deferred until after Phase 27 per Q21-3; tolerances remain blocked after start.)*
+- New approved revision applies to data not yet entered/unfinished quantities as approved; existing entered measurements are not rewritten. Completed history remains attached to the old revision. Notify PM and flag affected values for review. *(Deferred until after Phase 27 per Q21-3.)*
 
 ### FR-007 Planning and scheduling
 

@@ -31,7 +31,7 @@ Use Given–When–Then. Each test should be automated where practical and linke
 ## AC-009 — QC failure to PM
 **Given** a QC value is outside tolerance, **when** QC records failure, **then** an alert is raised, the piece waits, and only the PM can choose CONTINUE (reason), EXTRA PROCESS, RETURN TO EARLIER OPERATION or REJECT AND RESTART.
 
-## AC-010 — Tolerance approval and revision
+## AC-010 — Tolerance approval and revision *(DEFERRED until after Phase 27 per Q21-3)*
 **Given** Designer uploads and verifies a tolerance revision, **when** it is submitted, **then** PM must approve before activation. On approval, not-yet-entered/eligible unfinished data uses the new revision; existing measurement values are not overwritten; completed history retains its previous revision; PM receives notification and affected newly failing quantities are flagged.
 
 ## AC-011 — Restart and rework

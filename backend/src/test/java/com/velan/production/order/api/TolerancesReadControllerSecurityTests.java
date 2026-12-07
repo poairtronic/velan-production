@@ -74,13 +74,15 @@ class TolerancesReadControllerSecurityTests {
                 .thenReturn(new PieceOperationTolerancesResponse(
                         pieceOpId, pieceId, "SC-1/Body/001", scProdId, 1, "OP-1", "Turn", List.of()));
 
-        String allowedToken = token("OPERATOR", Set.of("SC_STATUS_VIEW"));
-        mockMvc.perform(get("/api/v1/size-cards/" + scId + "/products/" + scProdId + "/tolerances")
-                        .header("Authorization", "Bearer " + allowedToken))
-                .andExpect(status().isOk());
-        mockMvc.perform(get("/api/v1/piece-operations/" + pieceOpId + "/tolerances")
-                        .header("Authorization", "Bearer " + allowedToken))
-                .andExpect(status().isOk());
+        for (String role : List.of("ADMIN", "PM", "DESIGNER", "OPERATOR", "QC", "MANAGEMENT")) {
+            String allowedToken = token(role, Set.of("SC_STATUS_VIEW"));
+            mockMvc.perform(get("/api/v1/size-cards/" + scId + "/products/" + scProdId + "/tolerances")
+                            .header("Authorization", "Bearer " + allowedToken))
+                    .andExpect(status().isOk());
+            mockMvc.perform(get("/api/v1/piece-operations/" + pieceOpId + "/tolerances")
+                            .header("Authorization", "Bearer " + allowedToken))
+                    .andExpect(status().isOk());
+        }
 
         String deniedToken = token("OPERATOR", Set.of("PLANNING_VIEW"));
         mockMvc.perform(get("/api/v1/size-cards/" + scId + "/products/" + scProdId + "/tolerances")

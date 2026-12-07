@@ -9,6 +9,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
 /**
  * Pure DTO mapping and step-grouping helpers for Phase 21.2 tolerance read endpoints.
  */
@@ -17,10 +20,13 @@ public final class TolerancesReadMapper {
     public static final String KIND_STATIC = "STATIC";
     public static final String KIND_DYNAMIC = "DYNAMIC";
 
+    private static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
+
     private TolerancesReadMapper() {
     }
 
     public static ToleranceParameterResponse toParameterResponse(OrderRepository.ToleranceParameterRow row) {
+        JsonNode options = parseOptions(row.optionsJson());
         boolean isDynamic = KIND_DYNAMIC.equals(row.kind());
         if (isDynamic) {
             boolean missing = !row.hasDynamicValue();
@@ -31,6 +37,11 @@ public final class TolerancesReadMapper {
                     row.dataType(),
                     row.unit(),
                     row.kind(),
+                    row.paramOrder(),
+                    options,
+                    null,
+                    null,
+                    null,
                     null,
                     null,
                     missing ? null : row.minValue(),
@@ -54,12 +65,24 @@ public final class TolerancesReadMapper {
                 row.dataType(),
                 row.unit(),
                 row.kind(),
+                row.paramOrder(),
+                options,
                 staticNumeric,
                 staticText,
+                row.expectedBool(),
+                row.expectedOptionCode(),
+                row.expectedOptionLabel(),
                 null,
                 null,
                 null,
                 false);
+    }
+
+    private static JsonNode parseOptions(String optionsJson) {
+        if (optionsJson == null || optionsJson.isBlank()) {
+            return null;
+        }
+        return JSON_MAPPER.readTree(optionsJson);
     }
 
     public static ProductTolerancesResponse toProductTolerancesResponse(
