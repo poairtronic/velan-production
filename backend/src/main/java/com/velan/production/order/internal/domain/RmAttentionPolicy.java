@@ -57,8 +57,9 @@ public final class RmAttentionPolicy {
         map.put(RmAttentionReasonCode.EMPTY_ITEMS, ReasonGroup.RM_ONLY);
         map.put(RmAttentionReasonCode.UNKNOWN_RM_STATUS, ReasonGroup.RM_ONLY);
         map.put(RmAttentionReasonCode.INVALID_CONTRACT_PAYLOAD, ReasonGroup.RM_ONLY);
+        map.put(RmAttentionReasonCode.MATERIAL_READY, ReasonGroup.RM_ONLY);
 
-        // Production-fixable causes (9, including RM_SC_IDENTITY_CHANGED which allows dismiss/resolve only)
+        // Production-fixable causes (10, including RM_SC_IDENTITY_CHANGED and MATERIAL_REDUCED which allow dismiss/resolve only)
         map.put(RmAttentionReasonCode.SC_NUMBER_CLASH, ReasonGroup.PRODUCTION_FIXABLE);
         map.put(RmAttentionReasonCode.INACTIVE_PRODUCT_MATCH, ReasonGroup.PRODUCTION_FIXABLE);
         map.put(RmAttentionReasonCode.EXTENSION_MISMATCH, ReasonGroup.PRODUCTION_FIXABLE);
@@ -68,6 +69,7 @@ public final class RmAttentionPolicy {
         map.put(RmAttentionReasonCode.PO_RM_REF_MISMATCH, ReasonGroup.PRODUCTION_FIXABLE);
         map.put(RmAttentionReasonCode.INTAKE_FAILED, ReasonGroup.PRODUCTION_FIXABLE);
         map.put(RmAttentionReasonCode.RM_SC_IDENTITY_CHANGED, ReasonGroup.PRODUCTION_FIXABLE);
+        map.put(RmAttentionReasonCode.MATERIAL_REDUCED, ReasonGroup.PRODUCTION_FIXABLE);
 
         // Phase 18.5 revision/tombstone causes (6)
         map.put(RmAttentionReasonCode.TEMPLATE_OR_DYNAMIC_VALUES_WIPE_REQUIRED, ReasonGroup.REVISION_18_5);
@@ -97,7 +99,8 @@ public final class RmAttentionPolicy {
         if (status != RmAttentionStatus.OPEN) {
             return new AllowedActions(false, false, false);
         }
-        if (reasonCode == RmAttentionReasonCode.RM_SC_IDENTITY_CHANGED) {
+        if (reasonCode == RmAttentionReasonCode.RM_SC_IDENTITY_CHANGED
+                || reasonCode == RmAttentionReasonCode.MATERIAL_REDUCED) {
             return new AllowedActions(true, true, false);
         }
         return switch (groupOf(reasonCode)) {

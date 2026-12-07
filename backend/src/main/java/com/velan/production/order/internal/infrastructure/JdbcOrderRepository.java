@@ -697,6 +697,14 @@ public class JdbcOrderRepository implements OrderRepository {
             return;
         }
 
+        List<String> matStatuses = jdbcTemplate.query(
+                "SELECT status FROM sc_product_material WHERE sc_product_id = ?",
+                (rs, rowNum) -> rs.getString("status"),
+                scProductId);
+        String rmInitialStatus = (!matStatuses.isEmpty() && "ISSUED".equals(matStatuses.getFirst()))
+                ? "COMPLETED"
+                : "PENDING";
+
         List<Object[]> stepBatch = new ArrayList<>(steps.size());
         List<Object[]> nodeStatusBatch = new ArrayList<>();
         Timestamp ts = Timestamp.from(now);
@@ -712,12 +720,13 @@ public class JdbcOrderRepository implements OrderRepository {
                     step.operationId()
             });
             if ("DESIGN".equals(step.nodeType()) || "RM".equals(step.nodeType())) {
+                String initialNodeStatus = "RM".equals(step.nodeType()) ? rmInitialStatus : "PENDING";
                 nodeStatusBatch.add(new Object[]{
                         UUID.randomUUID(),
                         scId,
                         scProductId,
                         step.id(),
-                        "PENDING",
+                        initialNodeStatus,
                         actorId,
                         ts
                 });

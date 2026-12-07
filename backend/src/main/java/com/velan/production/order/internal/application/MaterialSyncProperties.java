@@ -17,8 +17,8 @@ import org.springframework.validation.annotation.Validated;
 public record MaterialSyncProperties(
         boolean enabled,
         @NotNull Duration pollInterval,
-        @Min(1) int maxSizeCardsPerTick,
-        @Min(1) int schedulerPoolSize,
+        @NotNull @Min(1) Integer maxSizeCardsPerTick,
+        @NotNull @Min(1) Integer schedulerPoolSize,
         @NotNull Duration lockAtMostFor) {
 
     public static final Duration DEFAULT_POLL_INTERVAL = Duration.ofSeconds(30);
@@ -30,6 +30,12 @@ public record MaterialSyncProperties(
     public MaterialSyncProperties {
         if (pollInterval == null) {
             pollInterval = DEFAULT_POLL_INTERVAL;
+        }
+        if (maxSizeCardsPerTick == null) {
+            maxSizeCardsPerTick = DEFAULT_MAX_SIZE_CARDS_PER_TICK;
+        }
+        if (schedulerPoolSize == null) {
+            schedulerPoolSize = DEFAULT_SCHEDULER_POOL_SIZE;
         }
         if (lockAtMostFor == null) {
             lockAtMostFor = DEFAULT_LOCK_AT_MOST_FOR;
@@ -61,6 +67,6 @@ public record MaterialSyncProperties(
 
     @AssertTrue(message = "app.material.sync.scheduler-pool-size must be 1 (dedicated single-thread scheduler)")
     public boolean isSingleThreadScheduler() {
-        return schedulerPoolSize == 1;
+        return schedulerPoolSize != null && schedulerPoolSize == 1;
     }
 }

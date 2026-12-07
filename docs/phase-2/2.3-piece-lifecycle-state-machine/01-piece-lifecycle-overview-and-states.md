@@ -101,7 +101,7 @@ To ensure rigorous handling by the backend business logic, UI views, and access 
 | :--- | :---: | :---: | :---: | :---: | :--- |
 | `CREATED` | No | No | Yes (Not launched) | No | `AWAITING_MATERIAL`, `IN_PRODUCTION` |
 | `AWAITING_MATERIAL` | No | No | Yes (Material gate) | No | `IN_PRODUCTION` |
-| `IN_PRODUCTION` | **Yes** | **Yes** | No | No | `ON_HOLD_QC_FAILED`, `COMPLETED` |
+| `IN_PRODUCTION` | **Yes** | **Yes** | No | No | `ON_HOLD_QC_FAILED`, `COMPLETED`, `AWAITING_MATERIAL` *(only via `T03R` manual material-override revoke before any operation starts)* |
 | `ON_HOLD_QC_FAILED` | No | No | **Yes (QC failure hold)** | No | `IN_PRODUCTION`, `IN_PRODUCTION_REWORK`, `IN_PRODUCTION_EXTRA_PROCESS`, `SCRAPPED` |
 | `IN_PRODUCTION_REWORK` | **Yes** | **Yes** (New iteration)| No | No | `ON_HOLD_QC_FAILED`, `IN_PRODUCTION`, `COMPLETED` |
 | `IN_PRODUCTION_EXTRA_PROCESS`| **Yes** | **Yes** (Ad-hoc step)| No | No | `ON_HOLD_QC_FAILED`, `IN_PRODUCTION`, `COMPLETED` |

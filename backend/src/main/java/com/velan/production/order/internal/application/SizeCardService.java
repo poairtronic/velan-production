@@ -56,6 +56,7 @@ public class SizeCardService {
     private final OrderProductResolver productResolver;
     private final SetProductSplitter setProductSplitter;
     private final PieceGenerationService pieceGenerationService;
+    private final MaterialUnblockService materialUnblockService;
     private final AuditService auditService;
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
@@ -66,6 +67,7 @@ public class SizeCardService {
             OrderProductResolver productResolver,
             SetProductSplitter setProductSplitter,
             PieceGenerationService pieceGenerationService,
+            ObjectProvider<MaterialUnblockService> materialUnblockServiceProvider,
             AuditService auditService,
             ApplicationEventPublisher eventPublisher,
             ObjectProvider<Clock> clockProvider) {
@@ -73,9 +75,24 @@ public class SizeCardService {
         this.productResolver = productResolver;
         this.setProductSplitter = setProductSplitter;
         this.pieceGenerationService = pieceGenerationService;
+        this.materialUnblockService = materialUnblockServiceProvider != null
+                ? materialUnblockServiceProvider.getIfAvailable()
+                : null;
         this.auditService = auditService;
         this.eventPublisher = eventPublisher;
         this.clock = clockProvider.getIfAvailable(Clock::systemUTC);
+    }
+
+    public SizeCardService(
+            OrderRepository repository,
+            OrderProductResolver productResolver,
+            SetProductSplitter setProductSplitter,
+            PieceGenerationService pieceGenerationService,
+            AuditService auditService,
+            ApplicationEventPublisher eventPublisher,
+            ObjectProvider<Clock> clockProvider) {
+        this(repository, productResolver, setProductSplitter, pieceGenerationService,
+                null, auditService, eventPublisher, clockProvider);
     }
 
     public SizeCardService(
@@ -263,6 +280,9 @@ public class SizeCardService {
                 null));
 
         pieceGenerationService.generateForSizeCard(scId, actorId, now);
+        if (materialUnblockService != null) {
+            materialUnblockService.unblockIssuedProductsAtStart(scId, actorId, now);
+        }
 
         publishAfterCommit(new SizeCardStarted(sc.id(), sc.scNumber(), actorId, now));
 
