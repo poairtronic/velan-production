@@ -27,8 +27,14 @@ class StoragePropertiesTests {
         StorageProperties r2Valid = new StorageProperties(
                 "r2", 20L * 1024 * 1024, Duration.ofMinutes(5), 20,
                 new StorageProperties.LocalConfig("./.data/files"),
-                new StorageProperties.R2Config("https://example.r2.cloudflarestorage.com", "velan-prod", "auto", "ak", "sk"));
+                new StorageProperties.R2Config("https://example.r2.cloudflarestorage.com", "velan-prod", "auto", "ak-secret-123", "sk-secret-456"));
         assertTrue(r2Valid.isValidType());
         assertTrue(r2Valid.isR2ConfigValidWhenEnabled());
+
+        String text = r2Valid.toString();
+        assertFalse(text.contains("ak-secret-123"));
+        assertFalse(text.contains("sk-secret-456"));
+        assertTrue(text.contains("****"));
+        assertTrue(text.contains("velan-prod"));
     }
 }

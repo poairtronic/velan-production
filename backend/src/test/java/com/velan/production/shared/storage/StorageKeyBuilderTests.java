@@ -11,7 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class StorageKeyBuilderTests {
 
     @Test
-    void buildsUuidKeysWithPrefixAndNoUserInput() {
+    void buildsUuidKeysWithScAndProductPrefixAndNoUserInput() {
         UUID scId = UUID.randomUUID();
         String key1 = StorageKeyBuilder.forSizeCardDrawing(scId, "PDF");
         String key2 = StorageKeyBuilder.forSizeCardDrawing(scId, "pdf");
@@ -20,12 +20,15 @@ class StorageKeyBuilderTests {
         assertNotEquals(key1, key2);
         assertFalse(key1.contains(".."));
 
-        UUID productId = UUID.randomUUID();
-        String prodKey = StorageKeyBuilder.forProductDrawing(productId, ".png");
-        assertTrue(prodKey.startsWith("products/" + productId + "/drawings/"));
+        UUID scProductId = UUID.randomUUID();
+        String prodKey = StorageKeyBuilder.forProductDrawing(scId, scProductId, ".png");
+        assertTrue(prodKey.startsWith("sc/" + scId + "/products/" + scProductId + "/drawings/"));
         assertTrue(prodKey.endsWith(".png"));
+        assertFalse(prodKey.contains(".."));
 
         assertThrows(IllegalArgumentException.class, () -> StorageKeyBuilder.forSizeCardDrawing(null, "pdf"));
+        assertThrows(IllegalArgumentException.class, () -> StorageKeyBuilder.forProductDrawing(null, scProductId, "png"));
+        assertThrows(IllegalArgumentException.class, () -> StorageKeyBuilder.forProductDrawing(scId, null, "png"));
         assertThrows(IllegalArgumentException.class, () -> StorageKeyBuilder.forSizeCardDrawing(scId, "../pdf"));
     }
 }

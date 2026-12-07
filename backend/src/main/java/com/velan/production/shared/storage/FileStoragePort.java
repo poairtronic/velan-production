@@ -16,6 +16,10 @@ public interface FileStoragePort {
     boolean exists(String key);
 
     default Optional<URI> presignedGetUrl(String key, Duration ttl) {
+        return presignedGetUrl(key, ttl, null, null);
+    }
+
+    default Optional<URI> presignedGetUrl(String key, Duration ttl, String fileName, String contentType) {
         return Optional.empty();
     }
 }

@@ -18,11 +18,14 @@ public final class StorageKeyBuilder {
         return "sc/" + scId + "/drawings/" + UUID.randomUUID() + "." + normalizeExt(extension);
     }
 
-    public static String forProductDrawing(UUID productId, String extension) {
-        if (productId == null) {
-            throw new IllegalArgumentException("productId must not be null");
+    public static String forProductDrawing(UUID scId, UUID scProductId, String extension) {
+        if (scId == null) {
+            throw new IllegalArgumentException("scId must not be null");
         }
-        return "products/" + productId + "/drawings/" + UUID.randomUUID() + "." + normalizeExt(extension);
+        if (scProductId == null) {
+            throw new IllegalArgumentException("scProductId must not be null");
+        }
+        return "sc/" + scId + "/products/" + scProductId + "/drawings/" + UUID.randomUUID() + "." + normalizeExt(extension);
     }
 
     private static String normalizeExt(String extension) {

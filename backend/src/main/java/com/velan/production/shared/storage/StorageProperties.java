@@ -94,5 +94,20 @@ public record StorageProperties(
             accessKey = accessKey == null ? "" : accessKey.trim();
             secretKey = secretKey == null ? "" : secretKey.trim();
         }
+
+        @Override
+        public String toString() {
+            return "R2Config["
+                    + "endpoint=" + endpoint
+                    + ", bucket=" + bucket
+                    + ", region=" + region
+                    + ", accessKey=" + maskSecret(accessKey)
+                    + ", secretKey=" + maskSecret(secretKey)
+                    + "]";
+        }
+
+        private static String maskSecret(String value) {
+            return (value == null || value.isBlank()) ? "" : "****";
+        }
     }
 }

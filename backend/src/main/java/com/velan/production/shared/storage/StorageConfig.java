@@ -13,7 +13,7 @@ public class StorageConfig {
             case "local" -> new LocalDiskFileStorage(Path.of(properties.local().root()));
             case "memory" -> new InMemoryFileStorage();
             case "disabled" -> new DisabledFileStorage();
-            case "r2" -> throw new IllegalStateException("R2 adapter is not implemented yet");
+            case "r2" -> R2FileStoragePort.create(properties);
             default -> throw new IllegalStateException("Unsupported app.storage.type: " + properties.type());
         };
     }
