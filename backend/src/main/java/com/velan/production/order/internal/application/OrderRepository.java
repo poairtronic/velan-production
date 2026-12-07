@@ -7,6 +7,7 @@ import com.velan.production.order.api.SizeCardDetailResponse;
 import com.velan.production.order.api.SizeCardProductResponse;
 import com.velan.production.order.api.SizeCardSummaryResponse;
 import com.velan.production.order.internal.domain.IntakeSource;
+import com.velan.production.order.internal.domain.PieceGenerationPlanner;
 import com.velan.production.order.internal.domain.PurchaseOrder;
 import com.velan.production.order.internal.domain.PurchaseOrderStatus;
 import com.velan.production.order.internal.domain.RmRevisionSource;
@@ -290,4 +291,20 @@ public interface OrderRepository {
             UUID actorId,
             Instant now,
             String note);
+
+    // --- Phase 19.3 piece generation methods ---
+
+    record GenerationProductRow(UUID scProductId, String productName, int quantity) {
+    }
+
+    record GenerationStepRow(UUID snapshotStepId, UUID scProductId, int stepOrder, String nodeType) {
+    }
+
+    List<GenerationProductRow> findProductsForGeneration(UUID scId);
+
+    List<GenerationStepRow> findFrozenStepsForGeneration(UUID scId);
+
+    void insertPiecesBatch(List<PieceGenerationPlanner.PieceInsert> pieces);
+
+    void insertPieceOperationsBatch(List<PieceGenerationPlanner.PieceOperationInsert> operations);
 }

@@ -10,6 +10,8 @@ import com.velan.production.order.api.SizeCardSummaryResponse;
 import com.velan.production.order.internal.application.OrderRepository;
 import com.velan.production.order.internal.application.RmRevisionPlanner;
 import com.velan.production.order.internal.domain.IntakeSource;
+import com.velan.production.order.internal.domain.PieceGenerationConstants;
+import com.velan.production.order.internal.domain.PieceGenerationPlanner;
 import com.velan.production.order.internal.domain.PurchaseOrder;
 import com.velan.production.order.internal.domain.PurchaseOrderStatus;
 import com.velan.production.order.internal.domain.RmRevisionSource;
@@ -1476,5 +1478,97 @@ public class JdbcOrderRepository implements OrderRepository {
                 rs.getString("ab_emp"),
                 rs.getString("ab_name"),
                 appliedAt == null ? null : appliedAt.toInstant());
+    }
+
+    @Override
+    public List<GenerationProductRow> findProductsForGeneration(UUID scId) {
+        return jdbcTemplate.query(
+                "SELECT sp.id AS sc_product_id, p.name AS product_name, sp.quantity "
+                        + "FROM sc_products sp "
+                        + "JOIN products p ON p.id = sp.product_id "
+                        + "WHERE sp.sc_id = ? "
+                        + "ORDER BY sp.id ASC",
+                (rs, rowNum) -> new GenerationProductRow(
+                        MasterDataQuerySupport.readUuid(rs, "sc_product_id"),
+                        rs.getString("product_name"),
+                        rs.getInt("quantity")),
+                scId);
+    }
+
+    @Override
+    public List<GenerationStepRow> findFrozenStepsForGeneration(UUID scId) {
+        return jdbcTemplate.query(
+                "SELECT id AS snapshot_step_id, sc_product_id, step_order, node_type "
+                        + "FROM sc_product_template_steps "
+                        + "WHERE sc_id = ? "
+                        + "  AND node_type IN ('OPERATION', 'QC') "
+                        + "  AND is_extra_process = FALSE "
+                        + "  AND scoped_piece_id IS NULL "
+                        + "ORDER BY sc_product_id ASC, step_order ASC",
+                (rs, rowNum) -> new GenerationStepRow(
+                        MasterDataQuerySupport.readUuid(rs, "snapshot_step_id"),
+                        MasterDataQuerySupport.readUuid(rs, "sc_product_id"),
+                        rs.getInt("step_order"),
+                        rs.getString("node_type")),
+                scId);
+    }
+
+    @Override
+    public void insertPiecesBatch(List<PieceGenerationPlanner.PieceInsert> pieces) {
+        for (List<PieceGenerationPlanner.PieceInsert> chunk
+                : PieceGenerationPlanner.chunk(pieces, PieceGenerationConstants.PIECE_BATCH_CHUNK)) {
+            StringBuilder sql = new StringBuilder(
+                    "INSERT INTO pieces "
+                            + "(id, sc_id, sc_product_id, serial_no, serial_number, status, is_replacement, version, created_at, updated_at) "
+                            + "VALUES ");
+            Object[] args = new Object[chunk.size() * 10];
+            for (int i = 0; i < chunk.size(); i++) {
+                if (i > 0) {
+                    sql.append(", ");
+                }
+                sql.append("(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                PieceGenerationPlanner.PieceInsert p = chunk.get(i);
+                int base = i * 10;
+                args[base] = p.id();
+                args[base + 1] = p.scId();
+                args[base + 2] = p.scProductId();
+                args[base + 3] = p.serialNo();
+                args[base + 4] = p.serialNumber();
+                args[base + 5] = p.status();
+                args[base + 6] = p.isReplacement();
+                args[base + 7] = p.version();
+                args[base + 8] = Timestamp.from(p.createdAt());
+                args[base + 9] = Timestamp.from(p.updatedAt());
+            }
+            jdbcTemplate.update(sql.toString(), args);
+        }
+    }
+
+    @Override
+    public void insertPieceOperationsBatch(List<PieceGenerationPlanner.PieceOperationInsert> operations) {
+        for (List<PieceGenerationPlanner.PieceOperationInsert> chunk
+                : PieceGenerationPlanner.chunk(operations, PieceGenerationConstants.PIECE_BATCH_CHUNK)) {
+            StringBuilder sql = new StringBuilder(
+                    "INSERT INTO piece_operations "
+                            + "(id, sc_id, piece_id, snapshot_step_id, attempt_no, status, version) "
+                            + "VALUES ");
+            Object[] args = new Object[chunk.size() * 7];
+            for (int i = 0; i < chunk.size(); i++) {
+                if (i > 0) {
+                    sql.append(", ");
+                }
+                sql.append("(?, ?, ?, ?, ?, ?, ?)");
+                PieceGenerationPlanner.PieceOperationInsert op = chunk.get(i);
+                int base = i * 7;
+                args[base] = op.id();
+                args[base + 1] = op.scId();
+                args[base + 2] = op.pieceId();
+                args[base + 3] = op.snapshotStepId();
+                args[base + 4] = op.attemptNo();
+                args[base + 5] = op.status();
+                args[base + 6] = op.version();
+            }
+            jdbcTemplate.update(sql.toString(), args);
+        }
     }
 }
