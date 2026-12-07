@@ -111,6 +111,19 @@ app:
     excel-import:
       preview-expiry: ${EXCEL_IMPORT_PREVIEW_EXPIRY:PT30M}
       cleanup-cron: ${EXCEL_IMPORT_CLEANUP_CRON:0 */15 * * * *}
+  storage:
+    type: ${STORAGE_TYPE:disabled}
+    max-file-size-bytes: ${STORAGE_MAX_FILE_SIZE_BYTES:20971520}
+    presign-ttl: ${STORAGE_PRESIGN_TTL:PT5M}
+    max-files-per-product: ${STORAGE_MAX_FILES_PER_PRODUCT:20}
+    local:
+      root: ${STORAGE_LOCAL_ROOT:./.data/files}
+    r2:
+      endpoint: ${R2_ENDPOINT:}
+      bucket: ${R2_BUCKET:}
+      region: ${R2_REGION:auto}
+      access-key: ${R2_ACCESS_KEY:}
+      secret-key: ${R2_SECRET_KEY:}
 
 springdoc:
   api-docs:

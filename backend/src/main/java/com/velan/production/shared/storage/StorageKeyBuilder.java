@@ -1,0 +1,41 @@
+package com.velan.production.shared.storage;
+
+import java.util.Locale;
+import java.util.UUID;
+
+/**
+ * Pure UUID-based storage key builder with zero user input in the key (Q20-10).
+ */
+public final class StorageKeyBuilder {
+
+    private StorageKeyBuilder() {
+    }
+
+    public static String forSizeCardDrawing(UUID scId, String extension) {
+        if (scId == null) {
+            throw new IllegalArgumentException("scId must not be null");
+        }
+        return "sc/" + scId + "/drawings/" + UUID.randomUUID() + "." + normalizeExt(extension);
+    }
+
+    public static String forProductDrawing(UUID productId, String extension) {
+        if (productId == null) {
+            throw new IllegalArgumentException("productId must not be null");
+        }
+        return "products/" + productId + "/drawings/" + UUID.randomUUID() + "." + normalizeExt(extension);
+    }
+
+    private static String normalizeExt(String extension) {
+        if (extension == null || extension.isBlank()) {
+            throw new IllegalArgumentException("extension must not be blank");
+        }
+        String clean = extension.trim().toLowerCase(Locale.ROOT);
+        if (clean.startsWith(".")) {
+            clean = clean.substring(1);
+        }
+        if (!clean.matches("[a-z0-9]+")) {
+            throw new IllegalArgumentException("Invalid extension: " + extension);
+        }
+        return clean;
+    }
+}

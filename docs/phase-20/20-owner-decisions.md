@@ -2,17 +2,23 @@
 
 **Phase:** 20 (Files and drawings — Cloudflare R2 attachment management)  
 **Date:** 2026-12-07  
-**Status:** **OPEN** — awaiting Po confirmation on `Q20-1`–`Q20-6` before starting `20.2`.
+**Status:** `Q20-1`–`Q20-12` **CONFIRMED BY PO**.
 
 ---
 
-## Open Questions (`Q20-1` – `Q20-6`)
+## Confirmed Decisions (`Q20-1` – `Q20-12`)
 
-| ID | Topic | Options | Recommended | Status |
-| --- | --- | --- | --- | --- |
-| **Q20-1** | R2 client implementation | **A:** Add `software.amazon.awssdk:s3` (S3 + `S3Presigner`)<br>**B:** Hand-rolled SigV4 over `HttpClient` | **Option A** | **OPEN** |
-| **Q20-2** | Allowed file types & max size | **A:** PDF, PNG, JPEG (magic-byte validated), max `20 MB`<br>**B:** PDF only, max `10 MB` | **Option A** | **OPEN** |
-| **Q20-3** | Upload / download transport | **A:** Backend multipart upload + presigned `GET` URL (stream fallback)<br>**B:** Presigned `PUT` + `GET` URLs | **Option A** | **OPEN** |
-| **Q20-4** | `DRAWING_VIEW` for `ADMIN`/`PM`/`DESIGNER` | **A:** Allow `DRAWING_VIEW`/`DRAWING_UPLOAD`/`DRAWING_REVIEW` (or seed `DRAWING_VIEW` in `V029`)<br>**B:** Strict `V014` (`OPERATOR`/`QC`/`MANAGEMENT` only) | **Option A** | **OPEN** |
-| **Q20-5** | Drawing delete / replace authority | **A:** `RECORD_CANCEL_DELETE` (`ADMIN`, reason `> 10` chars) + `DESIGNER` pre-start replace<br>**B:** `ADMIN` only in all states | **Option A** | **OPEN** |
-| **Q20-6** | Module placement (`DrawingKind` / `DrawingController`) | **A:** `engineering` module (with `DrawingKind` accessible without ArchUnit violation)<br>**B:** `order` or `execution` | **Option A** | **OPEN** |
+| ID | Topic | Confirmed Decision | Status |
+| --- | --- | --- | --- |
+| **Q20-1** | R2 client implementation | AWS SDK v2 `software.amazon.awssdk:s3` for Cloudflare R2 (added in `20.3`). | **CONFIRMED** |
+| **Q20-2** | Allowed file types & max size | PDF, PNG, JPEG validated by magic bytes, max `20 MB` (`20,971,520` bytes). | **CONFIRMED** |
+| **Q20-3** | Upload / download transport | Backend multipart upload + presigned `GET` URL (`5 min` TTL, `PT5M`). | **CONFIRMED** |
+| **Q20-4** | `DRAWING_VIEW` role grants | Seed `DRAWING_VIEW` in `V029` for `ADMIN`, `PM`, `DESIGNER`, `OPERATOR`, `QC` (not `MANAGEMENT`, which retains its `V014` grant). | **CONFIRMED** |
+| **Q20-5** | Delete & replace authority | Delete by `ADMIN` (`RECORD_CANCEL_DELETE`) with reason `> 10` characters; replace by `DESIGNER` (`DRAWING_UPLOAD`) before production starts. | **CONFIRMED** |
+| **Q20-6** | Module placement | `engineering` module. | **CONFIRMED** |
+| **Q20-7** | Attachment scope | Drawings attach to a product in a Size Card (`sc_id`, `sc_product_id`, `product_id`) plus optional Size Card-level files (`sc_id`, `sc_product_id IS NULL`), using existing `drawing_documents` columns. | **CONFIRMED** |
+| **Q20-8** | Replace versioning | Replace keeps the old file as superseded (`is_current = FALSE`, `superseded_at`, `superseded_by`, `superseded_by_drawing_id`); latest is current (`is_current = TRUE`, `version_no`). | **CONFIRMED** |
+| **Q20-9** | Lifecycle upload gate | Uploads allowed in `DRAFT_INTAKE` and `ACTIVE`, blocked in `CANCELLED` and `ARCHIVED`. | **CONFIRMED** |
+| **Q20-10** | Limits & storage keys | Max `20` active files per product; generated UUID storage key with SC/product prefix (no user input in key); sanitized original filename kept (`<= 255` chars). | **CONFIRMED** |
+| **Q20-11** | Storage modes & gate | Modes `DISABLED`, `LOCAL`, `R2` (plus `memory` for tests) with fail-fast startup validation; live R2 smoke test at `20.5` gate. | **CONFIRMED** |
+| **Q20-12** | Audit scope | Audit upload, replace, and delete only (no download audit). | **CONFIRMED** |
