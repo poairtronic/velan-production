@@ -1613,8 +1613,8 @@ public class JdbcOrderRepository implements OrderRepository {
             UUID scId, UUID scProductId, String status, Integer serialNo) {
         StringBuilder where = new StringBuilder("p.sc_id = ? AND p.sc_product_id = ?");
         List<Object> args = new ArrayList<>();
-        args.add(scId);
         args.add(scProductId);
+        args.add(scId);
         args.add(scId);
         args.add(scProductId);
         if (status != null) {

@@ -155,7 +155,7 @@ class SizeCardLifecycleIntegrationTests {
                         h.scService().startProduction(sc.id(), new SizeCardStartRequest(0L)));
                 assertEquals(ScStatus.ACTIVE, started.status());
                 assertEquals(1L, started.version());
-                assertEquals(0, jdbc.queryForObject(
+                assertEquals(10, jdbc.queryForObject(
                         "SELECT COUNT(*) FROM pieces WHERE sc_id = ?", Integer.class, sc.id()));
                 assertEquals(1, publishedEvents.size());
                 assertTrue(publishedEvents.getFirst() instanceof SizeCardStarted ev && ev.scId().equals(sc.id()));
@@ -175,8 +175,8 @@ class SizeCardLifecycleIntegrationTests {
                         "SELECT id FROM sc_product_template_steps WHERE sc_product_id = ? AND node_type = 'OPERATION' LIMIT 1",
                         UUID.class, prod1.id());
                 try (Statement st = conn.createStatement()) {
-                    st.execute("INSERT INTO pieces (id, sc_id, sc_product_id, serial_number, status) "
-                            + "VALUES ('" + pieceId + "', '" + sc.id() + "', '" + prod1.id() + "', 'SC-165-001', 'IN_PRODUCTION')");
+                    st.execute("INSERT INTO pieces (id, sc_id, sc_product_id, serial_no, serial_number, status) "
+                            + "VALUES ('" + pieceId + "', '" + sc.id() + "', '" + prod1.id() + "', 999, 'SC-165-001', 'IN_PRODUCTION')");
                     st.execute("INSERT INTO piece_operations (id, sc_id, piece_id, snapshot_step_id, attempt_no, status) "
                             + "VALUES ('" + UUID.randomUUID() + "', '" + sc.id() + "', '" + pieceId + "', '" + stepId + "', 1, 'OPENED')");
                 }
@@ -315,6 +315,8 @@ class SizeCardLifecycleIntegrationTests {
                         try {
                             tx.executeWithoutResult(s -> h.selectionService().selectTemplate(
                                     scId, scProdId, new SelectProductTemplateRequest(tpl2Id, 1L)));
+                        } catch (BusinessRuleException expectedWhenStartWinsFirst) {
+                            // Serialized cleanly: start committed first and generated pieces, blocking selectTemplate
                         } finally {
                             SecurityContextHolder.clearContext();
                         }

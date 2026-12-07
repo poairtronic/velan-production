@@ -210,11 +210,11 @@ class MigrationTests {
 
                     // 19. Duplicate serial_number rejected
                     UUID piece1Id = UUID.randomUUID();
-                    st.execute("INSERT INTO pieces (id, sc_id, sc_product_id, serial_number, status) "
-                            + "VALUES ('" + piece1Id + "', '" + sc1Id + "', '" + scProdId + "', 'SN-001', 'CREATED')");
+                    st.execute("INSERT INTO pieces (id, sc_id, sc_product_id, serial_no, serial_number, status) "
+                            + "VALUES ('" + piece1Id + "', '" + sc1Id + "', '" + scProdId + "', 1, 'SN-001', 'CREATED')");
                     assertThrows(SQLException.class, () -> st.execute(
-                            "INSERT INTO pieces (id, sc_id, sc_product_id, serial_number, status) "
-                            + "VALUES ('" + UUID.randomUUID() + "', '" + sc1Id + "', '" + scProdId + "', 'SN-001', 'CREATED')"));
+                            "INSERT INTO pieces (id, sc_id, sc_product_id, serial_no, serial_number, status) "
+                            + "VALUES ('" + UUID.randomUUID() + "', '" + sc1Id + "', '" + scProdId + "', 2, 'SN-001', 'CREATED')"));
 
                     // 20. Child row whose sc_id differs from parent's rejected (piece_operations -> pieces)
                     UUID poId = UUID.randomUUID();
@@ -270,10 +270,10 @@ class MigrationTests {
                     // 27. Duplicate replacement piece in piece_replacement_lineage rejected
                     UUID piece2Id = UUID.randomUUID();
                     UUID piece3Id = UUID.randomUUID();
-                    st.execute("INSERT INTO pieces (id, sc_id, sc_product_id, serial_number, status) "
-                            + "VALUES ('" + piece2Id + "', '" + sc1Id + "', '" + scProdId + "', 'SN-002', 'CREATED')");
-                    st.execute("INSERT INTO pieces (id, sc_id, sc_product_id, serial_number, status) "
-                            + "VALUES ('" + piece3Id + "', '" + sc1Id + "', '" + scProdId + "', 'SN-003', 'CREATED')");
+                    st.execute("INSERT INTO pieces (id, sc_id, sc_product_id, serial_no, serial_number, status) "
+                            + "VALUES ('" + piece2Id + "', '" + sc1Id + "', '" + scProdId + "', 3, 'SN-002', 'CREATED')");
+                    st.execute("INSERT INTO pieces (id, sc_id, sc_product_id, serial_no, serial_number, status) "
+                            + "VALUES ('" + piece3Id + "', '" + sc1Id + "', '" + scProdId + "', 4, 'SN-003', 'CREATED')");
                     st.execute("INSERT INTO qc_exceptions (id, sc_id, piece_id, piece_operation_id, exception_type, reason, status, ecr_status, raised_by) "
                             + "VALUES ('" + excId + "', '" + sc1Id + "', '" + piece1Id + "', '" + poId + "', 'QC_FAIL', 'bad', 'PENDING_PM_DISPOSITION', 'PENDING', '" + userId + "')");
                     st.execute("INSERT INTO piece_replacement_lineage (id, sc_id, qc_exception_id, original_piece_id, replacement_piece_id, created_by) "
@@ -440,11 +440,11 @@ class MigrationTests {
                             "INSERT INTO sc_headers (id, sc_number, source, status, created_by) "
                             + "VALUES ('" + UUID.randomUUID() + "', 'SC-BAD-1', 'MANUAL', 'DONE', '" + userId + "')"));
                     assertThrows(SQLException.class, () -> st.execute(
-                            "INSERT INTO pieces (id, sc_id, sc_product_id, serial_number, status) "
-                            + "VALUES ('" + UUID.randomUUID() + "', '" + sc2Id + "', '" + scProd2Id + "', 'SN-BAD-1', 'UNKNOWN_STATUS')"));
+                            "INSERT INTO pieces (id, sc_id, sc_product_id, serial_no, serial_number, status) "
+                            + "VALUES ('" + UUID.randomUUID() + "', '" + sc2Id + "', '" + scProd2Id + "', 1, 'SN-BAD-1', 'UNKNOWN_STATUS')"));
                     UUID pieceSc2Id = UUID.randomUUID();
-                    st.execute("INSERT INTO pieces (id, sc_id, sc_product_id, serial_number, status) "
-                            + "VALUES ('" + pieceSc2Id + "', '" + sc2Id + "', '" + scProd2Id + "', 'SN-SC2-1', 'IN_PRODUCTION_EXTRA_PROCESS')");
+                    st.execute("INSERT INTO pieces (id, sc_id, sc_product_id, serial_no, serial_number, status) "
+                            + "VALUES ('" + pieceSc2Id + "', '" + sc2Id + "', '" + scProd2Id + "', 1, 'SN-SC2-1', 'IN_PRODUCTION_EXTRA_PROCESS')");
                     UUID stepSc2Id = UUID.randomUUID();
                     st.execute("INSERT INTO sc_product_template_steps (id, sc_id, sc_product_id, step_order, node_type) "
                             + "VALUES ('" + stepSc2Id + "', '" + sc2Id + "', '" + scProd2Id + "', 1, 'DESIGN')");
