@@ -21,6 +21,8 @@ import com.velan.production.order.api.domain.DynamicValuesScopeType;
 import com.velan.production.order.api.domain.ImportBatchStatus;
 import com.velan.production.order.internal.domain.ImportSource;
 import com.velan.production.order.internal.domain.IntakeSource;
+import com.velan.production.order.internal.domain.MaterialSource;
+import com.velan.production.order.internal.domain.MaterialStatus;
 import com.velan.production.order.internal.domain.PurchaseOrderStatus;
 import com.velan.production.order.internal.domain.RmAttentionSeverity;
 import com.velan.production.order.internal.domain.RmAttentionStatus;
@@ -99,7 +101,9 @@ class EnumToDatabaseTests {
             new EnumCheckMapping("rm_intake_attention", "severity", RmAttentionSeverity.class),
             new EnumCheckMapping("rm_intake_attention", "status", RmAttentionStatus.class),
             new EnumCheckMapping("sc_revisions", "source", RmRevisionSource.class),
-            new EnumCheckMapping("sc_revisions", "status", RmRevisionStatus.class)
+            new EnumCheckMapping("sc_revisions", "status", RmRevisionStatus.class),
+            new EnumCheckMapping("sc_product_material", "status", MaterialStatus.class),
+            new EnumCheckMapping("sc_product_material", "source", MaterialSource.class)
     );
 
     @Test
