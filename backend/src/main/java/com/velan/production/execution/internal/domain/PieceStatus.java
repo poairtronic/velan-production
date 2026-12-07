@@ -8,5 +8,6 @@ public enum PieceStatus {
     IN_PRODUCTION_EXTRA_PROCESS,
     IN_PRODUCTION_REWORK,
     COMPLETED,
-    SCRAPPED
+    SCRAPPED,
+    CANCELLED
 }
