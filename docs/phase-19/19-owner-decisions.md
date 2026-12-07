@@ -2,7 +2,7 @@
 
 **Phase:** 19 (Piece generation — unique serials, product linking, `PENDING` piece operations)  
 **Date:** 2026-12-07  
-**Status:** `D19-1`–`D19-11` and `Q19-1`–`Q19-6` **CONFIRMED BY PO**.
+**Status:** `D19-1`–`D19-11` and `Q19-1`–`Q19-7` **CONFIRMED BY PO**.
 
 ---
 
@@ -36,8 +36,9 @@
 
 ---
 
-## Confirmed Open Question (`Q19-6`)
+## Confirmed Open Questions (`Q19-6` – `Q19-7`)
 
 | ID | Topic | Confirmed Decision | Status |
 | --- | --- | --- | --- |
 | **Q19-6** | Template apply vs. products with generated pieces | **Option A:** `TemplateApplyService` **skips** every product whose Size Card has generated pieces and records reason `PIECES_GENERATED` in the apply report (both preview and apply); only `DRAFT_INTAKE` products receive template edits. | **CONFIRMED** |
+| **Q19-7** | `PATCH /api/v1/products/{productId}/extension` after pieces exist | **Option A:** Block with `422 ERR_BUSINESS_RULE` when any `sc_products` row for that `productId` belongs to a Size Card that already has generated `pieces` (`existsPiecesForProduct(productId)` checked before `409` dynamic-values check). | **CONFIRMED** |

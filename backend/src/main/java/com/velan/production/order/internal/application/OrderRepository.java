@@ -183,6 +183,8 @@ public interface OrderRepository {
 
     boolean existsDynamicValuesForProduct(UUID productId);
 
+    boolean existsPiecesForProduct(UUID productId);
+
     void updateProductExtension(UUID productId, boolean isExtension, Instant now);
 
     List<DeletedDynamicValueAuditRow> findDynamicValuesForProductAudit(UUID scId, UUID scProductId);

@@ -455,6 +455,19 @@ public class JdbcOrderRepository implements OrderRepository {
     }
 
     @Override
+    public boolean existsPiecesForProduct(UUID productId) {
+        Boolean exists = jdbcTemplate.queryForObject(
+                "SELECT EXISTS ("
+                        + "  SELECT 1 FROM pieces p "
+                        + "  JOIN sc_products sp ON sp.id = p.sc_product_id "
+                        + "  WHERE sp.product_id = ?"
+                        + ")",
+                Boolean.class,
+                productId);
+        return Boolean.TRUE.equals(exists);
+    }
+
+    @Override
     public void updateProductExtension(UUID productId, boolean isExtension, Instant now) {
         jdbcTemplate.update(
                 "UPDATE products SET is_extension = ?, updated_at = ? WHERE id = ?",

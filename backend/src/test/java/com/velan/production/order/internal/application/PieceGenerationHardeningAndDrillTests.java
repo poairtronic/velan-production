@@ -1,5 +1,7 @@
 package com.velan.production.order.internal.application;
 
+import com.velan.production.engineering.api.ProductTemplateSnapshotService;
+import com.velan.production.engineering.internal.domain.OperationKind;
 import com.velan.production.order.api.CancelRecordRequest;
 import com.velan.production.order.api.ConvertSizeCardProductToSetRequest;
 import com.velan.production.order.api.SelectProductTemplateRequest;
@@ -56,7 +58,8 @@ class PieceGenerationHardeningAndDrillTests {
             TransactionTemplate tx,
             SizeCardService scService,
             SizeCardProductService scProductService,
-            ProductTemplateSelectionService tplSelectionService) {
+            ProductTemplateSelectionService tplSelectionService,
+            ProductTemplateSnapshotService snapshotService) {
     }
 
     private Harness createHarness(DataSource ds) {
@@ -71,12 +74,13 @@ class PieceGenerationHardeningAndDrillTests {
                 auditService, mock(ApplicationEventPublisher.class), providerOf(Clock.systemUTC()));
         SizeCardProductService scProductService = new SizeCardProductService(
                 orderRepo, resolver, new SetProductSplitter(), auditService, providerOf(Clock.systemUTC()));
+        ProductTemplateSnapshotService snapshotService = mock(ProductTemplateSnapshotService.class);
         ProductTemplateSelectionService tplSelectionService = new ProductTemplateSelectionService(
-                orderRepo, null, null, auditService, providerOf(Clock.systemUTC()));
-        return new Harness(jdbc, tx, scService, scProductService, tplSelectionService);
+                orderRepo, null, snapshotService, auditService, providerOf(Clock.systemUTC()));
+        return new Harness(jdbc, tx, scService, scProductService, tplSelectionService, snapshotService);
     }
 
-    private record SeededSc(UUID userId, UUID poId, UUID scId, UUID scProdId, UUID prodId, String prodName, UUID tplId) {
+    private record SeededSc(UUID userId, UUID poId, UUID scId, UUID scProdId, UUID prodId, String prodName, UUID tplId, UUID op1Id) {
     }
 
     private SeededSc seedDraftSc(Harness h, String suffix, int qty) {
@@ -124,127 +128,154 @@ class PieceGenerationHardeningAndDrillTests {
                     UUID.randomUUID(), scId, scProdId, tplId, op1Id,
                     UUID.randomUUID(), scId, scProdId, tplId, op2Id);
         });
-        return new SeededSc(userId, poId, scId, scProdId, prodId, prodName, tplId);
+        return new SeededSc(userId, poId, scId, scProdId, prodId, prodName, tplId, op1Id);
     }
 
     @Test
-    void concurrencyGuardsRollbackAndCancelCascadeDrillsOnNeon() throws Exception {
+    void simultaneousStartRequestsAllowExactlyOneAndPreventDuplicates() throws Exception {
         var cfg = DatabaseTestSupport.requireDirectOrPooledUrl();
-        DatabaseTestSupport.withMigratedSchema(cfg, "velan_19_6_drills", (conn, schema) -> {
-            DataSource ds = DatabaseTestSupport.getSharedDataSource(cfg, schema);
-            Harness h = createHarness(ds);
-
-            // 1. Two simultaneous start requests -> 1 succeeds, 1 rejected, no duplicates
-            SeededSc s1 = seedDraftSc(h, "A1", 4);
-            ExecutorService pool1 = Executors.newFixedThreadPool(2);
-            CountDownLatch r1 = new CountDownLatch(2);
-            CountDownLatch g1 = new CountDownLatch(1);
-            List<Future<Throwable>> f1 = new ArrayList<>();
+        DatabaseTestSupport.withMigratedSchema(cfg, "velan_19_7_a", (conn, schema) -> {
+            Harness h = createHarness(DatabaseTestSupport.getSharedDataSource(cfg, schema));
+            SeededSc s = seedDraftSc(h, "A", 4);
+            ExecutorService pool = Executors.newFixedThreadPool(2);
+            CountDownLatch ready = new CountDownLatch(2);
+            CountDownLatch go = new CountDownLatch(1);
+            List<Future<Throwable>> futures = new ArrayList<>();
             for (int i = 0; i < 2; i++) {
-                f1.add(pool1.submit(() -> {
-                    r1.countDown();
-                    g1.await(5, TimeUnit.SECONDS);
+                futures.add(pool.submit(() -> {
+                    ready.countDown();
+                    go.await(5, TimeUnit.SECONDS);
                     try {
-                        h.tx().executeWithoutResult(st -> h.scService().startProduction(s1.scId(), new SizeCardStartRequest(0L)));
+                        h.tx().executeWithoutResult(st -> h.scService().startProduction(s.scId(), new SizeCardStartRequest(0L)));
                         return null;
                     } catch (Throwable t) {
                         return t;
                     }
                 }));
             }
-            assertTrue(r1.await(5, TimeUnit.SECONDS));
-            g1.countDown();
-            int ok1 = 0;
-            int rej1 = 0;
-            for (Future<Throwable> f : f1) {
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            go.countDown();
+            int ok = 0;
+            int rej = 0;
+            for (Future<Throwable> f : futures) {
                 Throwable t = f.get(15, TimeUnit.SECONDS);
                 if (t == null) {
-                    ok1++;
+                    ok++;
                 } else {
                     assertTrue(t instanceof BusinessRuleException || t instanceof ConflictException || t instanceof ConcurrencyFailureException,
-                            "Unexpected: " + t);
-                    rej1++;
+                            "Unexpected exception: " + t);
+                    rej++;
                 }
             }
-            pool1.shutdownNow();
-            assertEquals(1, ok1);
-            assertEquals(1, rej1);
-            assertEquals(4, h.jdbc().queryForObject("SELECT COUNT(*) FROM pieces WHERE sc_id = ?", Integer.class, s1.scId()));
-            assertEquals(8, h.jdbc().queryForObject("SELECT COUNT(*) FROM piece_operations WHERE sc_id = ?", Integer.class, s1.scId()));
+            pool.shutdownNow();
+            assertEquals(1, ok);
+            assertEquals(1, rej);
+            assertEquals(4, h.jdbc().queryForObject("SELECT COUNT(*) FROM pieces WHERE sc_id = ?", Integer.class, s.scId()));
+            assertEquals(8, h.jdbc().queryForObject("SELECT COUNT(*) FROM piece_operations WHERE sc_id = ?", Integer.class, s.scId()));
+        });
+    }
 
-            // 2. Concurrent start vs edit & selectTemplate -> no deadlock
-            SeededSc s2 = seedDraftSc(h, "A2", 3);
-            ExecutorService pool2 = Executors.newFixedThreadPool(3);
-            CountDownLatch r2 = new CountDownLatch(3);
-            CountDownLatch g2 = new CountDownLatch(1);
-            Future<Throwable> fStart = pool2.submit(() -> {
-                r2.countDown();
-                g2.await(5, TimeUnit.SECONDS);
+    @Test
+    void concurrentStartVsProductEditAndSelectTemplateSerializeWithoutDeadlock() throws Exception {
+        var cfg = DatabaseTestSupport.requireDirectOrPooledUrl();
+        DatabaseTestSupport.withMigratedSchema(cfg, "velan_19_7_b", (conn, schema) -> {
+            Harness h = createHarness(DatabaseTestSupport.getSharedDataSource(cfg, schema));
+            SeededSc s = seedDraftSc(h, "B", 3);
+            when(h.snapshotService().getStepsToFreezeForProduct(s.tplId())).thenReturn(List.of(
+                    new ProductTemplateSnapshotService.FrozenTemplateStep(
+                            s.tplId(), UUID.randomUUID(), 1, s.op1Id(), "OP1-B", "Op1", OperationKind.IN_HOUSE)));
+            ExecutorService pool = Executors.newFixedThreadPool(3);
+            CountDownLatch ready = new CountDownLatch(3);
+            CountDownLatch go = new CountDownLatch(1);
+
+            Future<Throwable> fStart = pool.submit(() -> {
+                ready.countDown();
+                go.await(5, TimeUnit.SECONDS);
                 try {
-                    h.tx().executeWithoutResult(st -> h.scService().startProduction(s2.scId(), new SizeCardStartRequest(0L)));
+                    h.tx().executeWithoutResult(st -> h.scService().startProduction(s.scId(), new SizeCardStartRequest(0L)));
                     return null;
                 } catch (Throwable t) {
                     return t;
                 }
             });
-            Future<Throwable> fEdit = pool2.submit(() -> {
-                r2.countDown();
-                g2.await(5, TimeUnit.SECONDS);
+            Future<Throwable> fEdit = pool.submit(() -> {
+                ready.countDown();
+                go.await(5, TimeUnit.SECONDS);
                 try {
                     h.tx().executeWithoutResult(st -> h.scProductService().updateProduct(
-                            s2.scId(), s2.scProdId(), new UpdateSizeCardProductRequest(s2.prodName(), 5, 0L, false, false)));
+                            s.scId(), s.scProdId(), new UpdateSizeCardProductRequest(s.prodName(), 5, 0L, false, false)));
                     return null;
                 } catch (Throwable t) {
                     return t;
                 }
             });
-            Future<Throwable> fSelect = pool2.submit(() -> {
-                r2.countDown();
-                g2.await(5, TimeUnit.SECONDS);
+            Future<Throwable> fSelect = pool.submit(() -> {
+                ready.countDown();
+                go.await(5, TimeUnit.SECONDS);
                 try {
                     h.tx().executeWithoutResult(st -> h.tplSelectionService().selectTemplate(
-                            s2.scId(), s2.scProdId(), new SelectProductTemplateRequest(s2.tplId(), 0L, false)));
+                            s.scId(), s.scProdId(), new SelectProductTemplateRequest(s.tplId(), 0L, false)));
                     return null;
                 } catch (Throwable t) {
                     return t;
                 }
             });
-            assertTrue(r2.await(5, TimeUnit.SECONDS));
-            g2.countDown();
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            go.countDown();
             for (Future<Throwable> f : List.of(fStart, fEdit, fSelect)) {
                 Throwable t = f.get(15, TimeUnit.SECONDS);
                 if (t != null) {
                     assertFalse(String.valueOf(t.getMessage()).contains("40P01"), "Deadlock: " + t.getMessage());
+                    assertTrue(t instanceof BusinessRuleException || t instanceof ConflictException || t instanceof ConcurrencyFailureException,
+                            "Unexpected exception: " + t);
                 }
             }
-            pool2.shutdownNow();
-            assertEquals(ScStatus.ACTIVE.name(), h.jdbc().queryForObject("SELECT status FROM sc_headers WHERE id = ?", String.class, s2.scId()));
-            Integer qty2 = h.jdbc().queryForObject("SELECT quantity FROM sc_products WHERE id = ?", Integer.class, s2.scProdId());
-            Integer pcs2 = h.jdbc().queryForObject("SELECT COUNT(*) FROM pieces WHERE sc_id = ?", Integer.class, s2.scId());
-            assertEquals(qty2, pcs2);
+            pool.shutdownNow();
+            // If edit won first and bumped sc_product version, start still succeeds because start does not depend on sc_product version
+            assertEquals(ScStatus.ACTIVE.name(), h.jdbc().queryForObject("SELECT status FROM sc_headers WHERE id = ?", String.class, s.scId()));
+            Integer qty = h.jdbc().queryForObject("SELECT quantity FROM sc_products WHERE id = ?", Integer.class, s.scProdId());
+            Integer pcs = h.jdbc().queryForObject("SELECT COUNT(*) FROM pieces WHERE sc_id = ?", Integer.class, s.scId());
+            assertEquals(qty, pcs);
+        });
+    }
 
-            // 3. Post-start guards: convertToSet rejected; check extension PATCH behavior
+    @Test
+    void convertToSetRejectedAfterPiecesExist() throws Exception {
+        var cfg = DatabaseTestSupport.requireDirectOrPooledUrl();
+        DatabaseTestSupport.withMigratedSchema(cfg, "velan_19_7_c", (conn, schema) -> {
+            Harness h = createHarness(DatabaseTestSupport.getSharedDataSource(cfg, schema));
+            SeededSc s = seedDraftSc(h, "C", 4);
+            h.tx().executeWithoutResult(st -> h.scService().startProduction(s.scId(), new SizeCardStartRequest(0L)));
             assertThrows(BusinessRuleException.class, () -> h.tx().executeWithoutResult(st ->
-                    h.scProductService().convertToSet(s1.scId(), s1.scProdId(), new ConvertSizeCardProductToSetRequest(0L))));
-            var extResp = h.tx().execute(st -> h.scProductService().updateProductExtension(
-                    s1.prodId(), new UpdateProductExtensionRequest(true)));
-            System.out.println("POST_START_EXTENSION_PATCH_RESULT isExtension=" + extResp.isExtension());
+                    h.scProductService().convertToSet(s.scId(), s.scProdId(), new ConvertSizeCardProductToSetRequest(0L))));
+        });
+    }
 
-            // 4. Rollback drill
-            SeededSc s4 = seedDraftSc(h, "A4", 3);
+    @Test
+    void rollbackDrillLeavesDraftIntakeAndZeroPiecesAndOperations() throws Exception {
+        var cfg = DatabaseTestSupport.requireDirectOrPooledUrl();
+        DatabaseTestSupport.withMigratedSchema(cfg, "velan_19_7_d", (conn, schema) -> {
+            Harness h = createHarness(DatabaseTestSupport.getSharedDataSource(cfg, schema));
+            SeededSc s = seedDraftSc(h, "D", 3);
             assertThrows(IllegalStateException.class, () -> h.tx().executeWithoutResult(st -> {
-                h.scService().startProduction(s4.scId(), new SizeCardStartRequest(0L));
+                h.scService().startProduction(s.scId(), new SizeCardStartRequest(0L));
                 throw new IllegalStateException("Forced failure inside start transaction");
             }));
-            assertEquals(ScStatus.DRAFT_INTAKE.name(), h.jdbc().queryForObject("SELECT status FROM sc_headers WHERE id = ?", String.class, s4.scId()));
-            assertEquals(0, h.jdbc().queryForObject("SELECT COUNT(*) FROM pieces WHERE sc_id = ?", Integer.class, s4.scId()));
-            assertEquals(0, h.jdbc().queryForObject("SELECT COUNT(*) FROM piece_operations WHERE sc_id = ?", Integer.class, s4.scId()));
+            assertEquals(ScStatus.DRAFT_INTAKE.name(), h.jdbc().queryForObject("SELECT status FROM sc_headers WHERE id = ?", String.class, s.scId()));
+            assertEquals(0, h.jdbc().queryForObject("SELECT COUNT(*) FROM pieces WHERE sc_id = ?", Integer.class, s.scId()));
+            assertEquals(0, h.jdbc().queryForObject("SELECT COUNT(*) FROM piece_operations WHERE sc_id = ?", Integer.class, s.scId()));
+        });
+    }
 
-            // 5. Cancel cascade drill with terminal COMPLETED / SCRAPPED pieces and PASSED / FAILED ops
-            SeededSc s5 = seedDraftSc(h, "A5", 4);
-            h.tx().executeWithoutResult(st -> h.scService().startProduction(s5.scId(), new SizeCardStartRequest(0L)));
+    @Test
+    void cancelCascadePreservesTerminalPiecesAndOperationsAndLogsPieceEvents() throws Exception {
+        var cfg = DatabaseTestSupport.requireDirectOrPooledUrl();
+        DatabaseTestSupport.withMigratedSchema(cfg, "velan_19_7_e", (conn, schema) -> {
+            Harness h = createHarness(DatabaseTestSupport.getSharedDataSource(cfg, schema));
+            SeededSc s = seedDraftSc(h, "E", 4);
+            h.tx().executeWithoutResult(st -> h.scService().startProduction(s.scId(), new SizeCardStartRequest(0L)));
             List<UUID> pieceIds = h.jdbc().queryForList(
-                    "SELECT id FROM pieces WHERE sc_id = ? ORDER BY serial_no ASC", UUID.class, s5.scId());
+                    "SELECT id FROM pieces WHERE sc_id = ? ORDER BY serial_no ASC", UUID.class, s.scId());
             h.tx().executeWithoutResult(st -> {
                 h.jdbc().update("UPDATE pieces SET status = 'COMPLETED' WHERE id = ?", pieceIds.get(0));
                 h.jdbc().update("UPDATE piece_operations SET status = 'PASSED' WHERE piece_id = ?", pieceIds.get(0));
@@ -256,14 +287,13 @@ class PieceGenerationHardeningAndDrillTests {
             });
             SecurityContextHolder.getContext().setAuthentication(
                     new UsernamePasswordAuthenticationToken(
-                            new AuthenticatedUser(s5.userId(), "EMP-A5", List.of("ADMIN"), false), null, List.of()));
+                            new AuthenticatedUser(s.userId(), "EMP-E", List.of("ADMIN"), false), null, List.of()));
             try {
                 h.tx().executeWithoutResult(st -> h.scService().cancel(
-                        s5.scId(), new CancelRecordRequest("Customer cancelled production", 1L)));
+                        s.scId(), new CancelRecordRequest("Customer cancelled production", 1L)));
             } finally {
                 SecurityContextHolder.clearContext();
             }
-
             assertEquals("COMPLETED", h.jdbc().queryForObject("SELECT status FROM pieces WHERE id = ?", String.class, pieceIds.get(0)));
             assertEquals("SCRAPPED", h.jdbc().queryForObject("SELECT status FROM pieces WHERE id = ?", String.class, pieceIds.get(1)));
             assertEquals("CANCELLED", h.jdbc().queryForObject("SELECT status FROM pieces WHERE id = ?", String.class, pieceIds.get(2)));
@@ -276,7 +306,21 @@ class PieceGenerationHardeningAndDrillTests {
                     "SELECT COUNT(*) FROM piece_operations WHERE piece_id IN (?, ?) AND status = 'CANCELLED'",
                     Integer.class, pieceIds.get(2), pieceIds.get(3)));
             assertEquals(2, h.jdbc().queryForObject(
-                    "SELECT COUNT(*) FROM piece_events WHERE sc_id = ? AND event_type = 'PIECE_CANCELLED'", Integer.class, s5.scId()));
+                    "SELECT COUNT(*) FROM piece_events WHERE sc_id = ? AND event_type = 'PIECE_CANCELLED'", Integer.class, s.scId()));
+        });
+    }
+
+    @Test
+    void extensionPatchBlockedWith422AfterPiecesExist() throws Exception {
+        var cfg = DatabaseTestSupport.requireDirectOrPooledUrl();
+        DatabaseTestSupport.withMigratedSchema(cfg, "velan_19_7_f", (conn, schema) -> {
+            Harness h = createHarness(DatabaseTestSupport.getSharedDataSource(cfg, schema));
+            SeededSc s = seedDraftSc(h, "F", 2);
+            h.tx().executeWithoutResult(st -> h.scService().startProduction(s.scId(), new SizeCardStartRequest(0L)));
+
+            BusinessRuleException ex = assertThrows(BusinessRuleException.class, () -> h.tx().executeWithoutResult(st ->
+                    h.scProductService().updateProductExtension(s.prodId(), new UpdateProductExtensionRequest(true))));
+            assertTrue(ex.getMessage().contains("pieces have been generated"));
         });
     }
 }

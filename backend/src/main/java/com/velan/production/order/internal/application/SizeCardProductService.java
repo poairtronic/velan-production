@@ -463,6 +463,11 @@ public class SizeCardProductService {
             return new ProductExtensionResponse(
                     locked.id(), locked.name(), locked.active(), locked.isExtension(), locked.updatedAt());
         }
+        if (repository.existsPiecesForProduct(productId)) {
+            throw MasterDataErrors.businessRule(
+                    "Cannot change extension flag once pieces have been generated for '"
+                            + locked.name() + "'");
+        }
         if (target && repository.existsDynamicValuesForProduct(productId)) {
             throw new ConflictException(
                     ErrorCode.ERR_CONFLICT,
