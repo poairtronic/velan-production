@@ -371,4 +371,58 @@ public interface OrderRepository {
     List<GroupedStatusCountRow> countPiecesByProductAndStatus(UUID scId);
 
     List<GroupedStatusCountRow> countOperationsByProductAndStatus(UUID scId);
+
+    // Phase 21.2 Tolerance Read API
+    record ToleranceProductHeaderRow(
+            UUID scProductId,
+            String productName,
+            int quantity,
+            String designStatus) {
+    }
+
+    record ToleranceStepRow(
+            UUID snapshotStepId,
+            int stepOrder,
+            String nodeType,
+            String operationCode,
+            String operationName) {
+    }
+
+    record ToleranceParameterRow(
+            UUID parameterId,
+            UUID snapshotStepId,
+            String code,
+            String name,
+            String kind,
+            String dataType,
+            String unit,
+            BigDecimal expectedNumeric,
+            Boolean expectedBool,
+            String expectedOptionCode,
+            BigDecimal minValue,
+            BigDecimal targetValue,
+            BigDecimal maxValue,
+            boolean hasDynamicValue) {
+    }
+
+    record PieceOperationToleranceHeaderRow(
+            UUID pieceOperationId,
+            UUID pieceId,
+            String serialNumber,
+            UUID scProductId,
+            UUID snapshotStepId,
+            int stepOrder,
+            String operationCode,
+            String operationName) {
+    }
+
+    Optional<ToleranceProductHeaderRow> findToleranceProductHeader(UUID scId, UUID scProductId);
+
+    List<ToleranceStepRow> findToleranceStepsForProduct(UUID scId, UUID scProductId);
+
+    List<ToleranceParameterRow> findToleranceParametersForProduct(UUID scId, UUID scProductId);
+
+    Optional<PieceOperationToleranceHeaderRow> findPieceOperationToleranceHeader(UUID pieceOperationId);
+
+    List<ToleranceParameterRow> findToleranceParametersForStep(UUID snapshotStepId);
 }

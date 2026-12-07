@@ -1,17 +1,17 @@
 # Phase 21 — Owner Decisions (Po)
 
-**Phase:** 21 (Dynamic Tolerance)  
+**Phase:** 21 (Dynamic Tolerance — Re-scoped to Read API only in `21.2`)  
 **Date:** 2026-12-07  
-**Status:** `Q21-1`–`Q21-5` **OPEN** (awaiting Po confirmation).
+**Status:** `Q21-1`–`Q21-5` **CONFIRMED** by Po (`2026-12-07`).
 
 ---
 
-## Open Questions (`Q21-1` – `Q21-5`)
+## Confirmed Decisions (`Q21-1` – `Q21-5`)
 
-| ID | Topic | Options | Recommended | Status |
-| --- | --- | --- | --- | --- |
-| **Q21-1** | PM review/approval step for tolerance values | **(A)** No pre-start approval; Designer's Excel import is final until start and post-start revisions need a separate controlled flow; **(B)** PM approval before production start only; **(C)** Full verify/review/approve workflow as in the Master Plan | **Option A** | **OPEN** |
-| **Q21-2** | PDF tolerance extraction | **(A)** Drop PDF tolerance extraction (PDF is reference drawing only via Phase 20; `.xlsx` is sole numeric source); **(B)** Keep PDF tolerance extraction | **Option A** | **OPEN** |
-| **Q21-3** | Post-start tolerance revisions (`BR-027`–`BR-031`) | **(A)** Controlled post-start revision request + PM approval + `REVISION_DRAWING` now, deferring `BR-031` measurement re-evaluation to Phases 25–26; **(B)** Block all post-start tolerance changes permanently; **(C)** Defer entire post-start revision workflow to Phases 26–27 | **Option A** | **OPEN** |
-| **Q21-4** | Explicit `TOLERANCE_VERIFY` step | **(A)** Phase 17 `POST /preview` + `POST /commit` counts as Designer verification; **(B)** Add explicit `TOLERANCE_VERIFY` step/status | **Option A** | **OPEN** |
-| **Q21-5** | Tolerance read API permissions | **(A)** Allow all 6 roles (`SC_STATUS_VIEW` / `DRAWING_VIEW`); **(B)** Restrict to `DESIGNER`, `PM`, `ADMIN` | **Option A** | **OPEN** |
+| ID | Topic | Confirmed Decision | Status |
+| --- | --- | --- | --- |
+| **Q21-1** | PM review/approval step for tolerance values | **Option A:** No PM approval before production start; the Designer's Excel import (Phase 17) is final. | **CONFIRMED** |
+| **Q21-2** | PDF tolerance extraction | **Option A:** PDF is reference-only (Phase 20); no value extraction. | **CONFIRMED** |
+| **Q21-3** | Post-start tolerance revisions (`BR-027`–`BR-031`) | **Option C:** Post-start tolerance revisions deferred until execution and QC exist (after Phase 27); tolerances stay blocked after start as in Phase 17. | **CONFIRMED** |
+| **Q21-4** | Explicit `TOLERANCE_VERIFY` step | **Option A:** Phase 17 `POST /preview` then `POST /commit` is the Designer verification; no new `VERIFY` state. | **CONFIRMED** |
+| **Q21-5** | Tolerance read API permissions | **Option A:** All six roles can read tolerances via `SC_STATUS_VIEW`. | **CONFIRMED** |

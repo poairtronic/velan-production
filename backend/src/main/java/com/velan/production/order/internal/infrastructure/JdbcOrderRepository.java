@@ -23,6 +23,7 @@ import com.velan.production.order.internal.domain.SizeCardHeader;
 import com.velan.production.order.internal.domain.SizeCardProduct;
 import com.velan.production.shared.persistence.MasterDataQuerySupport;
 import com.velan.production.shared.persistence.PageQuery;
+import java.math.BigDecimal;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -1813,5 +1814,120 @@ public class JdbcOrderRepository implements OrderRepository {
                         rs.getString("status"),
                         rs.getInt("cnt")),
                 scId);
+    }
+
+    @Override
+    public Optional<ToleranceProductHeaderRow> findToleranceProductHeader(UUID scId, UUID scProductId) {
+        List<ToleranceProductHeaderRow> rows = jdbcTemplate.query(
+                "SELECT sp.id AS sc_product_id, pr.name AS product_name, sp.quantity, "
+                        + "       COALESCE(pns.node_status, 'PENDING') AS design_status "
+                        + "FROM sc_products sp "
+                        + "JOIN products pr ON pr.id = sp.product_id "
+                        + "LEFT JOIN sc_product_template_steps ds "
+                        + "       ON ds.sc_id = sp.sc_id AND ds.sc_product_id = sp.id AND ds.node_type = 'DESIGN' "
+                        + "LEFT JOIN sc_product_node_statuses pns ON pns.snapshot_step_id = ds.id "
+                        + "WHERE sp.sc_id = ? AND sp.id = ?",
+                (rs, rowNum) -> new ToleranceProductHeaderRow(
+                        MasterDataQuerySupport.readUuid(rs, "sc_product_id"),
+                        rs.getString("product_name"),
+                        rs.getInt("quantity"),
+                        rs.getString("design_status")),
+                scId,
+                scProductId);
+        return rows.stream().findFirst();
+    }
+
+    @Override
+    public List<ToleranceStepRow> findToleranceStepsForProduct(UUID scId, UUID scProductId) {
+        return jdbcTemplate.query(
+                "SELECT s.id AS snapshot_step_id, s.step_order, s.node_type, "
+                        + "       o.code AS operation_code, o.name AS operation_name "
+                        + "FROM sc_product_template_steps s "
+                        + "LEFT JOIN operations o ON o.id = s.operation_id "
+                        + "WHERE s.sc_id = ? AND s.sc_product_id = ? "
+                        + "  AND s.node_type IN ('OPERATION', 'QC') "
+                        + "ORDER BY s.step_order ASC",
+                (rs, rowNum) -> new ToleranceStepRow(
+                        MasterDataQuerySupport.readUuid(rs, "snapshot_step_id"),
+                        rs.getInt("step_order"),
+                        rs.getString("node_type"),
+                        rs.getString("operation_code"),
+                        rs.getString("operation_name")),
+                scId,
+                scProductId);
+    }
+
+    @Override
+    public List<ToleranceParameterRow> findToleranceParametersForProduct(UUID scId, UUID scProductId) {
+        return jdbcTemplate.query(
+                "SELECT p.id AS parameter_id, p.snapshot_step_id, p.code, p.name, p.kind, p.data_type, p.unit, "
+                        + "       p.expected_numeric, p.expected_bool, p.expected_option_code, "
+                        + "       dv.id AS dv_id, dv.min_value, dv.target_value, dv.max_value "
+                        + "FROM sc_product_step_parameters p "
+                        + "JOIN sc_product_template_steps s ON s.id = p.snapshot_step_id "
+                        + "LEFT JOIN sc_product_dynamic_values dv "
+                        + "       ON dv.snapshot_step_id = p.snapshot_step_id AND dv.step_parameter_id = p.id "
+                        + "WHERE p.sc_id = ? AND p.sc_product_id = ? "
+                        + "  AND s.node_type IN ('OPERATION', 'QC') "
+                        + "ORDER BY s.step_order ASC, p.param_order ASC",
+                JdbcOrderRepository::mapToleranceParameterRow,
+                scId,
+                scProductId);
+    }
+
+    @Override
+    public Optional<PieceOperationToleranceHeaderRow> findPieceOperationToleranceHeader(UUID pieceOperationId) {
+        List<PieceOperationToleranceHeaderRow> rows = jdbcTemplate.query(
+                "SELECT po.id AS piece_operation_id, po.piece_id, p.serial_number, p.sc_product_id, "
+                        + "       po.snapshot_step_id, s.step_order, o.code AS operation_code, o.name AS operation_name "
+                        + "FROM piece_operations po "
+                        + "JOIN pieces p ON p.id = po.piece_id "
+                        + "JOIN sc_product_template_steps s ON s.id = po.snapshot_step_id "
+                        + "LEFT JOIN operations o ON o.id = s.operation_id "
+                        + "WHERE po.id = ?",
+                (rs, rowNum) -> new PieceOperationToleranceHeaderRow(
+                        MasterDataQuerySupport.readUuid(rs, "piece_operation_id"),
+                        MasterDataQuerySupport.readUuid(rs, "piece_id"),
+                        rs.getString("serial_number"),
+                        MasterDataQuerySupport.readUuid(rs, "sc_product_id"),
+                        MasterDataQuerySupport.readUuid(rs, "snapshot_step_id"),
+                        rs.getInt("step_order"),
+                        rs.getString("operation_code"),
+                        rs.getString("operation_name")),
+                pieceOperationId);
+        return rows.stream().findFirst();
+    }
+
+    @Override
+    public List<ToleranceParameterRow> findToleranceParametersForStep(UUID snapshotStepId) {
+        return jdbcTemplate.query(
+                "SELECT p.id AS parameter_id, p.snapshot_step_id, p.code, p.name, p.kind, p.data_type, p.unit, "
+                        + "       p.expected_numeric, p.expected_bool, p.expected_option_code, "
+                        + "       dv.id AS dv_id, dv.min_value, dv.target_value, dv.max_value "
+                        + "FROM sc_product_step_parameters p "
+                        + "LEFT JOIN sc_product_dynamic_values dv "
+                        + "       ON dv.snapshot_step_id = p.snapshot_step_id AND dv.step_parameter_id = p.id "
+                        + "WHERE p.snapshot_step_id = ? "
+                        + "ORDER BY p.param_order ASC",
+                JdbcOrderRepository::mapToleranceParameterRow,
+                snapshotStepId);
+    }
+
+    private static ToleranceParameterRow mapToleranceParameterRow(ResultSet rs, int rowNum) throws SQLException {
+        return new ToleranceParameterRow(
+                MasterDataQuerySupport.readUuid(rs, "parameter_id"),
+                MasterDataQuerySupport.readUuid(rs, "snapshot_step_id"),
+                rs.getString("code"),
+                rs.getString("name"),
+                rs.getString("kind"),
+                rs.getString("data_type"),
+                rs.getString("unit"),
+                rs.getBigDecimal("expected_numeric"),
+                rs.getObject("expected_bool", Boolean.class),
+                rs.getString("expected_option_code"),
+                rs.getBigDecimal("min_value"),
+                rs.getBigDecimal("target_value"),
+                rs.getBigDecimal("max_value"),
+                MasterDataQuerySupport.readUuid(rs, "dv_id") != null);
     }
 }
