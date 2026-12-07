@@ -21,6 +21,14 @@ ALTER TABLE drawing_documents
     ADD COLUMN superseded_by_drawing_id UUID NULL REFERENCES drawing_documents(id) ON DELETE SET NULL;
 
 ALTER TABLE drawing_documents
+    DROP CONSTRAINT chk_drawing_kind_sc,
+    ADD CONSTRAINT chk_drawing_kind_sc
+        CHECK (
+            (kind = 'PRODUCT_DRAWING' AND (sc_id IS NULL OR sc_product_id IS NOT NULL))
+            OR (kind IN ('SC_DRAWING', 'REVISION_DRAWING') AND sc_id IS NOT NULL)
+        );
+
+ALTER TABLE drawing_documents
     ADD CONSTRAINT chk_drawing_documents_superseded_state
         CHECK (
             (is_current = TRUE AND superseded_at IS NULL AND superseded_by IS NULL AND superseded_by_drawing_id IS NULL)

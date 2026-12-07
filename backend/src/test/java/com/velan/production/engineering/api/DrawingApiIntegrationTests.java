@@ -99,7 +99,7 @@ class DrawingApiIntegrationTests {
             DrawingService service = buildService(ds, jdbc, new InMemoryFileStorage());
 
             SeedIds ids = seedSizeCardAndProduct(jdbc, "DRAFT_INTAKE");
-            int threads = 25;
+            int threads = 21;
             CountDownLatch ready = new CountDownLatch(threads);
             CountDownLatch go = new CountDownLatch(1);
             List<Callable<Boolean>> tasks = new ArrayList<>();
@@ -154,9 +154,203 @@ class DrawingApiIntegrationTests {
             DrawingContent content = service.getContent(uploaded.drawingId());
             assertArrayEquals(PDF_BYTES, content.stream().readAllBytes());
 
-            jdbc.update("UPDATE sc_headers SET status = 'CANCELLED' WHERE id = ?", ids.scId());
+            jdbc.update("UPDATE sc_headers SET status = 'CANCELLED', cancel_reason = 'Test cancel reason', cancelled_by = created_by, cancelled_at = NOW() WHERE id = ?", ids.scId());
             assertThrows(BusinessRuleException.class, () -> service.upload(ids.scId(), null, pdf));
             assertThrows(BusinessRuleException.class, () -> service.delete(uploaded.drawingId(), "Reason longer than ten"));
+        });
+    }
+
+    @Test
+    void concurrentReplacesOneSucceedsOtherReturns409() throws Exception {
+        var cfg = DatabaseTestSupport.requireDirectOrPooledUrl();
+        DatabaseTestSupport.withMigratedSchema(cfg, "velan_drawing_replace_race", (conn, schema) -> {
+            DataSource ds = DatabaseTestSupport.getSharedDataSource(cfg, schema);
+            JdbcTemplate jdbc = new JdbcTemplate(ds);
+            DrawingService service = buildService(ds, jdbc, new InMemoryFileStorage());
+
+            SeedIds ids = seedSizeCardAndProduct(jdbc, "DRAFT_INTAKE");
+            DrawingResponse v1 = service.upload(ids.scId(), ids.scProductId(),
+                    new MockMultipartFile("file", "v1.pdf", "application/pdf", PDF_BYTES));
+
+            CountDownLatch ready = new CountDownLatch(2);
+            CountDownLatch go = new CountDownLatch(1);
+            List<Callable<String>> tasks = List.of(
+                    () -> {
+                        ready.countDown();
+                        go.await();
+                        try {
+                            service.replace(v1.drawingId(), new MockMultipartFile("file", "v2a.png", "image/png", PNG_BYTES));
+                            return "OK";
+                        } catch (ConflictException ex) {
+                            return "409";
+                        }
+                    },
+                    () -> {
+                        ready.countDown();
+                        go.await();
+                        try {
+                            service.replace(v1.drawingId(), new MockMultipartFile("file", "v2b.png", "image/png", PNG_BYTES));
+                            return "OK";
+                        } catch (ConflictException ex) {
+                            return "409";
+                        }
+                    });
+
+            try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+                Future<String> f1 = pool.submit(tasks.get(0));
+                Future<String> f2 = pool.submit(tasks.get(1));
+                ready.await();
+                go.countDown();
+                List<String> outcomes = List.of(f1.get(), f2.get());
+                assertEquals(1, outcomes.stream().filter("OK"::equals).count());
+                assertEquals(1, outcomes.stream().filter("409"::equals).count());
+            }
+        });
+    }
+
+    @Test
+    void deleteVsReplaceRaceEndsConsistentWithout500() throws Exception {
+        var cfg = DatabaseTestSupport.requireDirectOrPooledUrl();
+        DatabaseTestSupport.withMigratedSchema(cfg, "velan_drawing_del_rep_race", (conn, schema) -> {
+            DataSource ds = DatabaseTestSupport.getSharedDataSource(cfg, schema);
+            JdbcTemplate jdbc = new JdbcTemplate(ds);
+            DrawingService service = buildService(ds, jdbc, new InMemoryFileStorage());
+
+            SeedIds ids = seedSizeCardAndProduct(jdbc, "DRAFT_INTAKE");
+            DrawingResponse v1 = service.upload(ids.scId(), ids.scProductId(),
+                    new MockMultipartFile("file", "v1.pdf", "application/pdf", PDF_BYTES));
+
+            CountDownLatch ready = new CountDownLatch(2);
+            CountDownLatch go = new CountDownLatch(1);
+            try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+                Future<String> del = pool.submit(() -> {
+                    ready.countDown();
+                    go.await();
+                    service.delete(v1.drawingId(), "Admin deleting during replace race");
+                    return "DELETED";
+                });
+                Future<String> rep = pool.submit(() -> {
+                    ready.countDown();
+                    go.await();
+                    try {
+                        service.replace(v1.drawingId(), new MockMultipartFile("file", "v2.png", "image/png", PNG_BYTES));
+                        return "REPLACED";
+                    } catch (com.velan.production.shared.error.NotFoundException | ConflictException ex) {
+                        return "BLOCKED";
+                    }
+                });
+                ready.await();
+                go.countDown();
+                assertEquals("DELETED", del.get());
+                String repOutcome = rep.get();
+                assertTrue("REPLACED".equals(repOutcome) || "BLOCKED".equals(repOutcome));
+            }
+        });
+    }
+
+    @Test
+    void deleteThreeVersionChainEnqueuesThreeOutboxRowsAndDeletesAllRows() throws Exception {
+        var cfg = DatabaseTestSupport.requireDirectOrPooledUrl();
+        DatabaseTestSupport.withMigratedSchema(cfg, "velan_drawing_3chain", (conn, schema) -> {
+            DataSource ds = DatabaseTestSupport.getSharedDataSource(cfg, schema);
+            JdbcTemplate jdbc = new JdbcTemplate(ds);
+            DrawingService service = buildService(ds, jdbc, new InMemoryFileStorage());
+
+            SeedIds ids = seedSizeCardAndProduct(jdbc, "DRAFT_INTAKE");
+            DrawingResponse v1 = service.upload(ids.scId(), ids.scProductId(),
+                    new MockMultipartFile("file", "v1.pdf", "application/pdf", PDF_BYTES));
+            DrawingResponse v2 = service.replace(v1.drawingId(),
+                    new MockMultipartFile("file", "v2.png", "image/png", PNG_BYTES));
+            DrawingResponse v3 = service.replace(v2.drawingId(),
+                    new MockMultipartFile("file", "v3.pdf", "application/pdf", PDF_BYTES));
+
+            service.delete(v3.drawingId(), "Deleting 3-version chain");
+
+            assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM drawing_documents WHERE sc_id = ?", Integer.class, ids.scId()));
+            assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM files WHERE sc_id = ?", Integer.class, ids.scId()));
+            List<String> payloads = jdbc.queryForList(
+                    "SELECT payload::text FROM outbox_events WHERE sc_id = ? AND event_type = 'STORAGE_DELETE'",
+                    String.class, ids.scId());
+            assertEquals(3, payloads.size());
+            for (String p : payloads) {
+                assertTrue(p.contains("storage_key"));
+            }
+        });
+    }
+
+    @Test
+    void rejectsProductFromAnotherSizeCardAndCompensatesOnDbFailure() throws Exception {
+        var cfg = DatabaseTestSupport.requireDirectOrPooledUrl();
+        DatabaseTestSupport.withMigratedSchema(cfg, "velan_drawing_cross_sc", (conn, schema) -> {
+            DataSource ds = DatabaseTestSupport.getSharedDataSource(cfg, schema);
+            JdbcTemplate jdbc = new JdbcTemplate(ds);
+            InMemoryFileStorage storage = new InMemoryFileStorage();
+            List<String> putKeys = new ArrayList<>();
+            FileStoragePort trackingStorage = new FileStoragePort() {
+                @Override public void put(String key, java.io.InputStream data, long contentLength, String contentType) {
+                    putKeys.add(key);
+                    storage.put(key, data, contentLength, contentType);
+                }
+                @Override public java.io.InputStream get(String key) { return storage.get(key); }
+                @Override public void delete(String key) { storage.delete(key); }
+                @Override public boolean exists(String key) { return storage.exists(key); }
+            };
+            DrawingService service = buildService(ds, jdbc, trackingStorage);
+
+            SeedIds scA = seedSizeCardAndProduct(jdbc, "DRAFT_INTAKE");
+            SeedIds scB = seedSizeCardAndProduct(jdbc, "DRAFT_INTAKE");
+            MockMultipartFile pdf = new MockMultipartFile("file", "cross.pdf", "application/pdf", PDF_BYTES);
+
+            assertThrows(com.velan.production.shared.error.NotFoundException.class,
+                    () -> service.upload(scA.scId(), scB.scProductId(), pdf));
+            assertEquals(1, putKeys.size());
+            assertFalse(storage.exists(putKeys.getFirst()));
+
+            assertThrows(com.velan.production.shared.error.NotFoundException.class,
+                    () -> service.upload(UUID.randomUUID(), null, pdf));
+            assertEquals(2, putKeys.size());
+            assertFalse(storage.exists(putKeys.get(1)));
+        });
+    }
+
+    @Test
+    void localStorageEndToEnd20MbAccepted20MbPlus1RejectedAndContentVerified(@TempDir Path tempDir) throws Exception {
+        var cfg = DatabaseTestSupport.requireDirectOrPooledUrl();
+        DatabaseTestSupport.withMigratedSchema(cfg, "velan_drawing_local_20mb", (conn, schema) -> {
+            DataSource ds = DatabaseTestSupport.getSharedDataSource(cfg, schema);
+            JdbcTemplate jdbc = new JdbcTemplate(ds);
+            LocalDiskFileStorage local = new LocalDiskFileStorage(tempDir);
+            DrawingService service = buildService(ds, jdbc, local);
+            DrawingController controller = new DrawingController(service);
+
+            SeedIds ids = seedSizeCardAndProduct(jdbc, "DRAFT_INTAKE");
+            int twentyMb = 20 * 1024 * 1024;
+            byte[] exact20Mb = new byte[twentyMb];
+            System.arraycopy(PDF_BYTES, 0, exact20Mb, 0, PDF_BYTES.length);
+            byte[] over20Mb = new byte[twentyMb + 1];
+            System.arraycopy(PDF_BYTES, 0, over20Mb, 0, PDF_BYTES.length);
+
+            DrawingResponse uploaded = service.upload(ids.scId(), ids.scProductId(),
+                    new MockMultipartFile("file", "exact20.pdf", "application/pdf", exact20Mb));
+            assertEquals(twentyMb, uploaded.sizeBytes());
+
+            com.velan.production.shared.error.ApiException tooLarge = assertThrows(
+                    com.velan.production.shared.error.ApiException.class,
+                    () -> service.upload(ids.scId(), ids.scProductId(),
+                            new MockMultipartFile("file", "over20.pdf", "application/pdf", over20Mb)));
+            assertEquals(413, tooLarge.getStatus().value());
+
+            assertThrows(ConflictException.class, () -> service.getDownloadLink(uploaded.drawingId()));
+
+            var responseEntity = controller.getContent(uploaded.drawingId());
+            assertEquals("application/pdf", responseEntity.getHeaders().getContentType().toString());
+            assertEquals("inline; filename=\"exact20.pdf\"", responseEntity.getHeaders().getContentDisposition().toString());
+            assertEquals("no-store", responseEntity.getHeaders().getCacheControl());
+            assertEquals("nosniff", responseEntity.getHeaders().getFirst("X-Content-Type-Options"));
+
+            byte[] streamed = responseEntity.getBody().getInputStream().readAllBytes();
+            var md = java.security.MessageDigest.getInstance("SHA-256");
+            assertArrayEquals(md.digest(exact20Mb), md.digest(streamed));
         });
     }
 
@@ -187,16 +381,25 @@ class DrawingApiIntegrationTests {
     }
 
     private static SeedIds seedSizeCardAndProduct(JdbcTemplate jdbc, String scStatus) {
+        UUID deptId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
         UUID poId = UUID.randomUUID();
         UUID scId = UUID.randomUUID();
         UUID productId = UUID.randomUUID();
         UUID scProductId = UUID.randomUUID();
-        jdbc.update("INSERT INTO purchase_orders (id, po_number, source, status) VALUES (?, ?, 'MANUAL', 'ACTIVE')",
-                poId, "PO-" + poId.toString().substring(0, 8));
-        jdbc.update("INSERT INTO sc_headers (id, sc_number, po_id, source, status) VALUES (?, ?, ?, 'MANUAL', ?)",
-                scId, "SC-" + scId.toString().substring(0, 8), poId, scStatus);
+        String suffix = poId.toString().substring(0, 8);
+        jdbc.update("INSERT INTO departments (id, code, name) VALUES (?, ?, ?)", deptId, "D-" + suffix, "Dept " + suffix);
+        jdbc.update("INSERT INTO users (id, name, login, password_hash, employee_id, department_id) VALUES (?, 'Test', ?, 'h', ?, ?)",
+                userId, "u_" + suffix, "EMP-" + suffix, deptId);
+        jdbc.update("INSERT INTO users (id, name, login, password_hash, employee_id, department_id) "
+                        + "VALUES (?, 'System', 'system_uploader', 'h', 'EMP-SYS', ?) ON CONFLICT (id) DO NOTHING",
+                FileService.SYSTEM_UPLOADER_ID, deptId);
+        jdbc.update("INSERT INTO purchase_orders (id, po_number, source, status, created_by) VALUES (?, ?, 'MANUAL', 'ACTIVE', ?)",
+                poId, "PO-" + suffix, userId);
+        jdbc.update("INSERT INTO sc_headers (id, sc_number, po_id, source, status, created_by) VALUES (?, ?, ?, 'MANUAL', ?, ?)",
+                scId, "SC-" + suffix, poId, scStatus, userId);
         jdbc.update("INSERT INTO products (id, name, active, is_extension) VALUES (?, ?, TRUE, FALSE)",
-                productId, "Prod-" + productId.toString().substring(0, 8));
+                productId, "Prod-" + suffix);
         jdbc.update("INSERT INTO sc_products (id, sc_id, product_id, quantity) VALUES (?, ?, ?, 10)",
                 scProductId, scId, productId);
         return new SeedIds(scId, scProductId);

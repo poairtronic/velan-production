@@ -65,7 +65,7 @@ Confirmed primary roles: **Admin, PM, Designer, Operator, QC, Management**. (D-0
 ### FR-006 Design drawings and tolerances
 
 - Accept SC-specific tolerance sheets in Excel primarily and PDF also; tolerance sheet carries SC number, product name, and operation values (OPEN — BUSINESS DECISION REQUIRED: O-06). *(updated 2026-12-02, Po decision for Phase 21: Dynamic-values Excel has columns `Product Code`, `Operation Code`, `Parameters Name`, `Min`, `Max`, `Target` with no PO, SC, or quantity columns; uploaded inside a chosen SC or PO scope; `hm`/`lm` entered as separate rows; `min <= target <= max`, target-only allowed; static params excluded; extension products have no dynamic values; master operation codes & parameter names must exist; no auto-reuse across SCs.)*
-- Support CAD/drawing PDF attachments against the relevant SC/product as required.
+- Support CAD/drawing PDF attachments against the relevant SC/product as required. *(Phase 20: PDF, PNG, and JPEG attachments <= 20 MB per SC or product-in-SC with cap 20 current drawings, versioned replace in `DRAFT_INTAKE`, Admin delete + `STORAGE_DELETE` outbox cleanup, presigned R2 `GET` / backend streaming, and `DRAWING_VIEW` for all 6 roles.)*
 - Extract and map tolerance values using SC + product + operation + parameter.
 - Show extraction confidence/errors and allow Designer to verify/correct before submission.
 - Keep template standard/static parameters separate from SC-specific dynamic tolerance values.

@@ -173,27 +173,39 @@ public class JdbcDrawingRepository implements DrawingRepository {
     @Override
     public List<ChainEntry> findVersionChain(UUID drawingId) {
         return jdbcTemplate.query("""
-                WITH RECURSIVE chain AS (
+                WITH RECURSIVE
+                ancestors AS (
                     SELECT d.id, d.file_id, d.superseded_by_drawing_id
                     FROM drawing_documents d
                     WHERE d.id = ?
                     UNION
                     SELECT prev.id, prev.file_id, prev.superseded_by_drawing_id
                     FROM drawing_documents prev
-                    JOIN chain c ON prev.superseded_by_drawing_id = c.id
+                    JOIN ancestors a ON prev.superseded_by_drawing_id = a.id
+                ),
+                descendants AS (
+                    SELECT d.id, d.file_id, d.superseded_by_drawing_id
+                    FROM drawing_documents d
+                    WHERE d.id = ?
                     UNION
                     SELECT nxt.id, nxt.file_id, nxt.superseded_by_drawing_id
                     FROM drawing_documents nxt
-                    JOIN chain c ON c.superseded_by_drawing_id = nxt.id
+                    JOIN descendants desc_node ON desc_node.superseded_by_drawing_id = nxt.id
+                ),
+                combined AS (
+                    SELECT id, file_id FROM ancestors
+                    UNION
+                    SELECT id, file_id FROM descendants
                 )
                 SELECT c.id AS drawing_id, c.file_id, f.storage_key
-                FROM chain c
+                FROM combined c
                 JOIN files f ON f.id = c.file_id
                 """,
                 (rs, rowNum) -> new ChainEntry(
                         rs.getObject("drawing_id", UUID.class),
                         rs.getObject("file_id", UUID.class),
                         rs.getString("storage_key")),
+                drawingId,
                 drawingId);
     }
 

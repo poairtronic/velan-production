@@ -27,7 +27,7 @@ Updated 2026-11-24 — decisions D-01 to D-19 (see 00_DECISION_LOG.md)
 | BR-021 | Pieces of a product cannot start or take data entry until the material-issued flag is set (RM sync or manual by PM/Admin). |
 | BR-022 | Record the RM issue reference and time when RM supplies them. |
 | BR-023 | Standard/static parameters come from process templates; SC-specific dynamic tolerance comes from Design's approved sheet. |
-| BR-024 | Excel is the primary tolerance upload format; PDF is also supported. |
+| BR-024 | Excel is the primary tolerance upload format; PDF is also supported. *(Phase 20: CAD/drawing attachments support PDF, PNG, and JPEG <= 20 MB via `DrawingController`; Excel remains primary for dynamic tolerances in Phases 17/21.)* |
 | BR-025 | Designer verifies extracted values before submission. |
 | BR-026 | PM approval is required before a tolerance revision becomes active. |
 | BR-027 | Post-start tolerance change is a controlled request; Design cannot overwrite active values directly. |

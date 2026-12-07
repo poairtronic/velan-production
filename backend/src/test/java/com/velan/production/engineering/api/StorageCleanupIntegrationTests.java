@@ -138,6 +138,161 @@ class StorageCleanupIntegrationTests {
         });
     }
 
+    @Test
+    void twoDispatchersOn200RowsDeliverEachKeyExactlyOnce() throws Exception {
+        var cfg = DatabaseTestSupport.requireDirectOrPooledUrl();
+        DatabaseTestSupport.withMigratedSchema(cfg, "velan_cleanup_200", (conn, schema) -> {
+            DataSource ds = DatabaseTestSupport.getSharedDataSource(cfg, schema);
+            JdbcTemplate jdbc = new JdbcTemplate(ds);
+            JdbcStorageDeleteOutboxStore store = new JdbcStorageDeleteOutboxStore(providerOf(jdbc));
+
+            List<String> deletedKeys = Collections.synchronizedList(new ArrayList<>());
+            FileStoragePort trackingStorage = new InMemoryFileStorage() {
+                @Override public void delete(String key) {
+                    deletedKeys.add(key);
+                    super.delete(key);
+                }
+            };
+            for (int i = 0; i < 200; i++) {
+                String key = "sc/33333333-3333-3333-3333-333333333333/drawings/k-" + i + ".pdf";
+                trackingStorage.put(key, new ByteArrayInputStream(new byte[]{1}), 1, "application/pdf");
+                insertOutbox(jdbc, key, Instant.now().minusSeconds(10));
+            }
+
+            StorageDeleteDispatcher d1 = dispatcher(ds, store, trackingStorage);
+            StorageDeleteDispatcher d2 = dispatcher(ds, store, trackingStorage);
+
+            try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+                CountDownLatch ready = new CountDownLatch(2);
+                CountDownLatch go = new CountDownLatch(1);
+                Future<Integer> f1 = pool.submit(() -> drainAll(d1, ready, go));
+                Future<Integer> f2 = pool.submit(() -> drainAll(d2, ready, go));
+                ready.await();
+                go.countDown();
+                assertEquals(200, f1.get() + f2.get());
+            }
+
+            assertEquals(200, deletedKeys.size());
+            assertEquals(200, deletedKeys.stream().distinct().count());
+            assertEquals(200L, jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM outbox_events WHERE event_type = 'STORAGE_DELETE' AND status = 'PUBLISHED'", Long.class));
+        });
+    }
+
+    @Test
+    void retryScheduledRowsClaimedOnlyWhenDueAndStaleInFlightRecovered() throws Exception {
+        var cfg = DatabaseTestSupport.requireDirectOrPooledUrl();
+        DatabaseTestSupport.withMigratedSchema(cfg, "velan_cleanup_due_stale", (conn, schema) -> {
+            DataSource ds = DatabaseTestSupport.getSharedDataSource(cfg, schema);
+            JdbcTemplate jdbc = new JdbcTemplate(ds);
+            JdbcStorageDeleteOutboxStore store = new JdbcStorageDeleteOutboxStore(providerOf(jdbc));
+            InMemoryFileStorage storage = new InMemoryFileStorage();
+            StorageDeleteDispatcher dispatcher = dispatcher(ds, store, storage);
+
+            UUID futureId = insertOutbox(jdbc, "sc/44444444-4444-4444-4444-444444444444/drawings/future.pdf",
+                    Instant.now().plusSeconds(300));
+            jdbc.update("UPDATE outbox_events SET status = 'RETRY_SCHEDULED' WHERE id = ?", futureId);
+
+            UUID staleId = insertOutbox(jdbc, "sc/44444444-4444-4444-4444-444444444444/drawings/stale.pdf",
+                    Instant.now().minusSeconds(10));
+            jdbc.update("UPDATE outbox_events SET status = 'IN_FLIGHT', attempt_started_at = NOW() - INTERVAL '10 minutes' WHERE id = ?", staleId);
+
+            int firstRun = dispatcher.runOnce();
+            assertEquals(1, firstRun);
+            assertEquals("PUBLISHED", jdbc.queryForObject("SELECT status FROM outbox_events WHERE id = ?", String.class, staleId));
+            assertEquals("RETRY_SCHEDULED", jdbc.queryForObject("SELECT status FROM outbox_events WHERE id = ?", String.class, futureId));
+
+            jdbc.update("UPDATE outbox_events SET next_retry_at = NOW() - INTERVAL '1 second' WHERE id = ?", futureId);
+            int secondRun = dispatcher.runOnce();
+            assertEquals(1, secondRun);
+            assertEquals("PUBLISHED", jdbc.queryForObject("SELECT status FROM outbox_events WHERE id = ?", String.class, futureId));
+        });
+    }
+
+    @Test
+    void purgeScFollowedByDispatcherRemovesObjectsFromLocalStorage(@org.junit.jupiter.api.io.TempDir java.nio.file.Path tempDir) throws Exception {
+        var cfg = DatabaseTestSupport.requireDirectOrPooledUrl();
+        DatabaseTestSupport.withMigratedSchema(cfg, "velan_cleanup_purge", (conn, schema) -> {
+            DataSource ds = DatabaseTestSupport.getSharedDataSource(cfg, schema);
+            JdbcTemplate jdbc = new JdbcTemplate(ds);
+            com.velan.production.shared.storage.LocalDiskFileStorage local =
+                    new com.velan.production.shared.storage.LocalDiskFileStorage(tempDir);
+            JdbcStorageDeleteOutboxStore store = new JdbcStorageDeleteOutboxStore(providerOf(jdbc));
+            StorageDeleteDispatcher dispatcher = dispatcher(ds, store, local);
+
+            UUID deptId = UUID.randomUUID();
+            UUID userId = UUID.randomUUID();
+            UUID poId = UUID.randomUUID();
+            UUID scId = UUID.randomUUID();
+            jdbc.update("INSERT INTO departments (id, code, name) VALUES (?, 'DP', 'Dept P')", deptId);
+            jdbc.update("INSERT INTO users (id, name, login, password_hash, employee_id, department_id) VALUES (?, 'Admin', 'adminp', 'h', 'EMP-P', ?)",
+                    userId, deptId);
+            jdbc.update("INSERT INTO purchase_orders (id, po_number, source, status, created_by) VALUES (?, 'PO-P', 'MANUAL', 'ACTIVE', ?)", poId, userId);
+            jdbc.update("INSERT INTO sc_headers (id, sc_number, po_id, source, status, created_by) VALUES (?, 'SC-P', ?, 'MANUAL', 'ARCHIVED', ?)",
+                    scId, poId, userId);
+            UUID archiveFileId = UUID.randomUUID();
+            jdbc.update("INSERT INTO files (id, sc_id, storage_key, file_name, content_type, size_bytes, checksum_sha256, uploaded_by) "
+                    + "VALUES (?, NULL, ?, 'archive.pdf', 'application/pdf', 3, ?, ?)",
+                    archiveFileId, "common/archive/" + archiveFileId + ".pdf", "0".repeat(64), userId);
+            jdbc.update("INSERT INTO sc_archive_summary (id, sc_id, sc_number, status, excel_file_id, pdf_file_id, archived_at, approved_by, approved_at) "
+                    + "VALUES (?, ?, 'SC-P', 'PURGE_APPROVED', ?, ?, NOW(), ?, NOW())",
+                    UUID.randomUUID(), scId, archiveFileId, archiveFileId, userId);
+
+            List<String> keys = List.of(
+                    "sc/" + scId + "/drawings/1.pdf",
+                    "sc/" + scId + "/drawings/2.pdf",
+                    "sc/" + scId + "/drawings/3.pdf");
+            for (String key : keys) {
+                local.put(key, new ByteArrayInputStream(new byte[]{1, 2, 3}), 3, "application/pdf");
+                jdbc.update("INSERT INTO files (id, sc_id, storage_key, file_name, content_type, size_bytes, checksum_sha256, uploaded_by) "
+                        + "VALUES (?, ?, ?, 'f.pdf', 'application/pdf', 3, ?, ?)",
+                        UUID.randomUUID(), scId, key, "0".repeat(64), userId);
+            }
+
+            jdbc.query("SELECT table_name, deleted_count FROM purge_sc(?)", rs -> { }, scId);
+            for (String key : keys) {
+                assertFalse(!local.exists(key));
+            }
+
+            int processed = dispatcher.runOnce();
+            assertEquals(3, processed);
+            for (String key : keys) {
+                assertFalse(local.exists(key));
+            }
+        });
+    }
+
+    @Test
+    void keyOutsideScPrefixGoesToDeadLetterWithoutStorageCall() throws Exception {
+        var cfg = DatabaseTestSupport.requireDirectOrPooledUrl();
+        DatabaseTestSupport.withMigratedSchema(cfg, "velan_cleanup_prefix", (conn, schema) -> {
+            DataSource ds = DatabaseTestSupport.getSharedDataSource(cfg, schema);
+            JdbcTemplate jdbc = new JdbcTemplate(ds);
+            JdbcStorageDeleteOutboxStore store = new JdbcStorageDeleteOutboxStore(providerOf(jdbc));
+            FileStoragePort storage = mock(FileStoragePort.class);
+            StorageDeleteDispatcher dispatcher = dispatcher(ds, store, storage);
+
+            UUID badId = insertOutbox(jdbc, "products/999/bad.pdf", Instant.now().minusSeconds(10));
+            assertEquals(1, dispatcher.runOnce());
+            assertEquals("DEAD_LETTER", jdbc.queryForObject("SELECT status FROM outbox_events WHERE id = ?", String.class, badId));
+            org.mockito.Mockito.verifyNoInteractions(storage);
+        });
+    }
+
+    private static int drainAll(StorageDeleteDispatcher d, CountDownLatch ready, CountDownLatch go) throws Exception {
+        ready.countDown();
+        go.await();
+        int total = 0;
+        while (true) {
+            int n = d.runOnce();
+            if (n == 0) {
+                break;
+            }
+            total += n;
+        }
+        return total;
+    }
+
     private static UUID insertOutbox(JdbcTemplate jdbc, String storageKey, Instant nextRetryAt) {
         UUID id = UUID.randomUUID();
         UUID fileId = UUID.randomUUID();

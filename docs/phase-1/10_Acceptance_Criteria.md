@@ -77,7 +77,7 @@ Use Given–When–Then. Each test should be automated where practical and linke
 **Given** an RM SC where lines are modified or deleted after initial submission, **when** the next poll occurs, **then** the sync applies the changes by diff and the audit log records it; work already completed in Production is never deleted.
 
 ## AC-025 — Designer role permissions
-**Given** a user with Designer role, **when** accessing the system, **then** the user can enter SCs and select flows per product, but cannot approve tolerances, edit reusable templates, enter operator/QC values, or decide QC flags.
+**Given** a user with Designer role, **when** accessing the system, **then** the user can enter SCs and select flows per product, upload/replace drawings (`DRAWING_UPLOAD`, replace in `DRAFT_INTAKE` only), and view drawings (`DRAWING_VIEW`), but cannot approve tolerances, edit reusable templates, delete drawings (`RECORD_CANCEL_DELETE`, Admin only), enter operator/QC values, or decide QC flags.
 
 ## AC-026 — PM daily priority list
 **Given** the PM sets an operator's daily priority list, **when** the operator logs in, **then** the operator's queue orders pieces strictly by PM priority; operators see only their assigned pieces.
