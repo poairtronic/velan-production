@@ -2,7 +2,7 @@
 
 **Phase:** 19 (Piece generation — unique serials, product linking, `PENDING` piece operations)  
 **Date:** 2026-12-07  
-**Status:** `D19-1`–`D19-11` and `Q19-1`–`Q19-5` **CONFIRMED BY PO**; `Q19-6` **OPEN**.
+**Status:** `D19-1`–`D19-11` and `Q19-1`–`Q19-6` **CONFIRMED BY PO**.
 
 ---
 
@@ -36,8 +36,8 @@
 
 ---
 
-## Open Questions (`Q19-6`)
+## Confirmed Open Question (`Q19-6`)
 
-| ID | Topic | Question | Status |
+| ID | Topic | Confirmed Decision | Status |
 | --- | --- | --- | --- |
-| **Q19-6** | Template apply vs. products with generated pieces | How should `TemplateApplyService` behave when applying a template update to products that already have generated `pieces`? | **OPEN** (do not implement) |
+| **Q19-6** | Template apply vs. products with generated pieces | **Option A:** `TemplateApplyService` **skips** every product whose Size Card has generated pieces and records reason `PIECES_GENERATED` in the apply report (both preview and apply); only `DRAFT_INTAKE` products receive template edits. | **CONFIRMED** |

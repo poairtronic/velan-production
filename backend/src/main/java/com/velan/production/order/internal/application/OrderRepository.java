@@ -307,4 +307,6 @@ public interface OrderRepository {
     void insertPiecesBatch(List<PieceGenerationPlanner.PieceInsert> pieces);
 
     void insertPieceOperationsBatch(List<PieceGenerationPlanner.PieceOperationInsert> operations);
+
+    void cascadeCancelPiecesAndOperations(UUID scId, UUID actorId, Instant now, String reason);
 }

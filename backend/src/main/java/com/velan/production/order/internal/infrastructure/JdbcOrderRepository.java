@@ -1571,4 +1571,39 @@ public class JdbcOrderRepository implements OrderRepository {
             jdbcTemplate.update(sql.toString(), args);
         }
     }
+
+    @Override
+    public void cascadeCancelPiecesAndOperations(UUID scId, UUID actorId, Instant now, String reason) {
+        Timestamp ts = Timestamp.from(now);
+        // (c) Record one PIECE_CANCELLED event per non-terminal piece before mutating piece status
+        jdbcTemplate.update(
+                "INSERT INTO piece_events "
+                        + "(id, sc_id, piece_id, piece_operation_id, event_type, from_status, to_status, actor_id, occurred_at, note) "
+                        + "SELECT gen_random_uuid(), sc_id, id, NULL, 'PIECE_CANCELLED', status, 'CANCELLED', ?, ?, ? "
+                        + "FROM pieces "
+                        + "WHERE sc_id = ? "
+                        + "  AND status NOT IN ('COMPLETED', 'SCRAPPED', 'CANCELLED')",
+                actorId,
+                ts,
+                reason,
+                scId);
+        // (b) Cancel non-terminal piece_operations of those non-terminal pieces
+        jdbcTemplate.update(
+                "UPDATE piece_operations po "
+                        + "SET status = 'CANCELLED', version = po.version + 1 "
+                        + "FROM pieces p "
+                        + "WHERE po.piece_id = p.id "
+                        + "  AND p.sc_id = ? "
+                        + "  AND p.status NOT IN ('COMPLETED', 'SCRAPPED', 'CANCELLED') "
+                        + "  AND po.status NOT IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'FAILED', 'CANCELLED')",
+                scId);
+        // (a) Cancel non-terminal pieces
+        jdbcTemplate.update(
+                "UPDATE pieces "
+                        + "SET status = 'CANCELLED', version = version + 1, updated_at = ? "
+                        + "WHERE sc_id = ? "
+                        + "  AND status NOT IN ('COMPLETED', 'SCRAPPED', 'CANCELLED')",
+                ts,
+                scId);
+    }
 }

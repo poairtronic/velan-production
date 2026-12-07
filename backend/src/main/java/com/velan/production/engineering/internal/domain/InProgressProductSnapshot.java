@@ -9,7 +9,18 @@ public record InProgressProductSnapshot(
         UUID scProductId,
         UUID productId,
         String productName,
-        List<ProductOpStep> operationSteps) {
+        List<ProductOpStep> operationSteps,
+        boolean hasPieces) {
+
+    public InProgressProductSnapshot(
+            UUID scId,
+            String scNumber,
+            UUID scProductId,
+            UUID productId,
+            String productName,
+            List<ProductOpStep> operationSteps) {
+        this(scId, scNumber, scProductId, productId, productName, operationSteps, false);
+    }
 
     public record ProductOpStep(
             UUID snapshotStepId,

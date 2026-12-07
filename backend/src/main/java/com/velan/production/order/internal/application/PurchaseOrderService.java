@@ -109,7 +109,7 @@ public class PurchaseOrderService {
         }
         String trimmedReason = request.reason() == null ? "" : request.reason().trim();
         if (trimmedReason.length() < IntakeConstraints.CANCEL_REASON_MIN_LENGTH) {
-            throw new ValidationException("Cancellation reason must be longer than 10 characters");
+            throw new ValidationException("Cancellation reason must be more than 10 characters");
         }
 
         long activeSizeCards = repository.countNonCancelledSizeCardsByPoId(poId);

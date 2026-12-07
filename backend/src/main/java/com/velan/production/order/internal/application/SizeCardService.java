@@ -55,6 +55,7 @@ public class SizeCardService {
     private final OrderRepository repository;
     private final OrderProductResolver productResolver;
     private final SetProductSplitter setProductSplitter;
+    private final PieceGenerationService pieceGenerationService;
     private final AuditService auditService;
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
@@ -64,12 +65,14 @@ public class SizeCardService {
             OrderRepository repository,
             OrderProductResolver productResolver,
             SetProductSplitter setProductSplitter,
+            PieceGenerationService pieceGenerationService,
             AuditService auditService,
             ApplicationEventPublisher eventPublisher,
             ObjectProvider<Clock> clockProvider) {
         this.repository = repository;
         this.productResolver = productResolver;
         this.setProductSplitter = setProductSplitter;
+        this.pieceGenerationService = pieceGenerationService;
         this.auditService = auditService;
         this.eventPublisher = eventPublisher;
         this.clock = clockProvider.getIfAvailable(Clock::systemUTC);
@@ -78,10 +81,24 @@ public class SizeCardService {
     public SizeCardService(
             OrderRepository repository,
             OrderProductResolver productResolver,
+            SetProductSplitter setProductSplitter,
             AuditService auditService,
             ApplicationEventPublisher eventPublisher,
             ObjectProvider<Clock> clockProvider) {
-        this(repository, productResolver, new SetProductSplitter(), auditService, eventPublisher, clockProvider);
+        this(repository, productResolver, setProductSplitter,
+                new PieceGenerationService(repository, auditService),
+                auditService, eventPublisher, clockProvider);
+    }
+
+    public SizeCardService(
+            OrderRepository repository,
+            OrderProductResolver productResolver,
+            AuditService auditService,
+            ApplicationEventPublisher eventPublisher,
+            ObjectProvider<Clock> clockProvider) {
+        this(repository, productResolver, new SetProductSplitter(),
+                new PieceGenerationService(repository, auditService),
+                auditService, eventPublisher, clockProvider);
     }
 
     @Transactional
@@ -245,6 +262,8 @@ public class SizeCardService {
                 diff.newValue(),
                 null));
 
+        pieceGenerationService.generateForSizeCard(scId, actorId, now);
+
         publishAfterCommit(new SizeCardStarted(sc.id(), sc.scNumber(), actorId, now));
 
         return repository.findSizeCardDetail(scId)
@@ -267,7 +286,7 @@ public class SizeCardService {
         }
         String trimmedReason = request.reason() == null ? "" : request.reason().trim();
         if (trimmedReason.length() < IntakeConstraints.CANCEL_REASON_MIN_LENGTH) {
-            throw new ValidationException("Cancellation reason must be longer than 10 characters");
+            throw new ValidationException("Cancellation reason must be more than 10 characters");
         }
 
         UUID actorId = currentUserId();
@@ -275,6 +294,10 @@ public class SizeCardService {
         int updated = repository.cancelSizeCard(scId, trimmedReason, actorId, now, request.version());
         if (updated == 0) {
             throw MasterDataErrors.staleVersion("SizeCard", scId);
+        }
+
+        if (sc.status() == ScStatus.ACTIVE) {
+            repository.cascadeCancelPiecesAndOperations(scId, actorId, now, trimmedReason);
         }
 
         AuditDiff.DiffResult diff = AuditDiff.of(

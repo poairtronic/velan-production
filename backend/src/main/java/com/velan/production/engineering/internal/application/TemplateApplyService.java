@@ -361,7 +361,8 @@ public class TemplateApplyService {
                     eval.verdict(),
                     eval.reason()));
 
-            tokenInput.append('|').append(snap.scProductId()).append(':').append(eval.maxStartedOrdinal()).append(':');
+            tokenInput.append('|').append(snap.scProductId()).append(':').append(eval.maxStartedOrdinal())
+                    .append(':').append(snap.hasPieces()).append(':');
             for (ProductOpStep s : snap.operationSteps()) {
                 tokenInput.append(s.operationId()).append(',');
             }
@@ -379,6 +380,9 @@ public class TemplateApplyService {
     }
 
     public static Evaluation evaluateProduct(InProgressProductSnapshot snap, List<UUID> newOperationIds) {
+        if (snap.hasPieces()) {
+            return new Evaluation(0, TemplateApplyVerdict.SKIPPED, "PIECES_GENERATED");
+        }
         List<ProductOpStep> opSteps = snap.operationSteps();
         int maxStarted = 0;
         for (ProductOpStep step : opSteps) {

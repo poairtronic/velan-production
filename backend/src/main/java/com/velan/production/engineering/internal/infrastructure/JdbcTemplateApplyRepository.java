@@ -25,7 +25,8 @@ import org.springframework.stereotype.Repository;
 public class JdbcTemplateApplyRepository implements TemplateApplyRepository {
 
     private static final String IN_PROGRESS_PRODUCTS_SQL =
-            "SELECT sp.id AS sc_product_id, sp.sc_id, sh.sc_number, sp.product_id, pr.name AS product_name "
+            "SELECT sp.id AS sc_product_id, sp.sc_id, sh.sc_number, sp.product_id, pr.name AS product_name, "
+                    + "       EXISTS (SELECT 1 FROM pieces p WHERE p.sc_id = sp.sc_id) AS has_pieces "
                     + "FROM sc_products sp "
                     + "JOIN sc_headers sh ON sh.id = sp.sc_id "
                     + "JOIN products pr ON pr.id = sp.product_id "
@@ -81,7 +82,8 @@ public class JdbcTemplateApplyRepository implements TemplateApplyRepository {
                     rs.getString("sc_number"),
                     scProductId,
                     MasterDataQuerySupport.readUuid(rs, "product_id"),
-                    rs.getString("product_name")));
+                    rs.getString("product_name"),
+                    rs.getBoolean("has_pieces")));
         }, templateId);
 
         if (headers.isEmpty()) {
@@ -110,7 +112,8 @@ public class JdbcTemplateApplyRepository implements TemplateApplyRepository {
                     h.scProductId(),
                     h.productId(),
                     h.productName(),
-                    stepsByProduct.getOrDefault(h.scProductId(), List.of())));
+                    stepsByProduct.getOrDefault(h.scProductId(), List.of()),
+                    h.hasPieces()));
         }
         return result;
     }
@@ -121,7 +124,8 @@ public class JdbcTemplateApplyRepository implements TemplateApplyRepository {
             return Optional.empty();
         }
         List<ProductHeader> locked = jdbcTemplate.query(
-                "SELECT sp.id AS sc_product_id, sp.sc_id, sh.sc_number, sp.product_id, pr.name AS product_name "
+                "SELECT sp.id AS sc_product_id, sp.sc_id, sh.sc_number, sp.product_id, pr.name AS product_name, "
+                        + "       EXISTS (SELECT 1 FROM pieces p WHERE p.sc_id = sp.sc_id) AS has_pieces "
                         + "FROM sc_products sp "
                         + "JOIN sc_headers sh ON sh.id = sp.sc_id "
                         + "JOIN products pr ON pr.id = sp.product_id "
@@ -135,7 +139,8 @@ public class JdbcTemplateApplyRepository implements TemplateApplyRepository {
                         rs.getString("sc_number"),
                         MasterDataQuerySupport.readUuid(rs, "sc_product_id"),
                         MasterDataQuerySupport.readUuid(rs, "product_id"),
-                        rs.getString("product_name")),
+                        rs.getString("product_name"),
+                        rs.getBoolean("has_pieces")),
                 scProductId);
         if (locked.isEmpty()) {
             return Optional.empty();
@@ -163,7 +168,7 @@ public class JdbcTemplateApplyRepository implements TemplateApplyRepository {
                 },
                 scProductId);
         return Optional.of(new InProgressProductSnapshot(
-                h.scId(), h.scNumber(), h.scProductId(), h.productId(), h.productName(), steps));
+                h.scId(), h.scNumber(), h.scProductId(), h.productId(), h.productName(), steps, h.hasPieces()));
     }
 
     @Override
@@ -483,7 +488,13 @@ public class JdbcTemplateApplyRepository implements TemplateApplyRepository {
                 h.updatedCount(), h.skippedCount(), h.failedCount(), items);
     }
 
-    private record ProductHeader(UUID scId, String scNumber, UUID scProductId, UUID productId, String productName) {
+    private record ProductHeader(
+            UUID scId,
+            String scNumber,
+            UUID scProductId,
+            UUID productId,
+            String productName,
+            boolean hasPieces) {
     }
 
     private record AllStepRow(UUID id, int stepOrder, String nodeType, boolean isExtraProcess) {
