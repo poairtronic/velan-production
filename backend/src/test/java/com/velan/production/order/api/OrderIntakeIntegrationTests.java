@@ -178,8 +178,8 @@ class OrderIntakeIntegrationTests {
                 // 6. Once a piece row exists on ACTIVE SC, add/update/delete are all blocked
                 UUID firstScProdId = sc.products().getFirst().id();
                 try (Statement st = conn.createStatement()) {
-                    st.execute("INSERT INTO pieces (id, sc_id, sc_product_id, serial_number, status) "
-                            + "VALUES ('" + UUID.randomUUID() + "', '" + sc.id() + "', '" + firstScProdId + "', 'SC-163-01-APG-001', 'AWAITING_MATERIAL')");
+                    st.execute("INSERT INTO pieces (id, sc_id, sc_product_id, serial_no, serial_number, status) "
+                            + "VALUES ('" + UUID.randomUUID() + "', '" + sc.id() + "', '" + firstScProdId + "', 1, 'SC-163-01-APG-001', 'AWAITING_MATERIAL')");
                 }
                 assertThrows(BusinessRuleException.class, () -> svc.productService().addProduct(
                         sc.id(), new AddSizeCardProductRequest("Blocked Prod", 5, true)));

@@ -1,7 +1,7 @@
 package com.velan.production.engineering.internal.application;
 
-import com.velan.production.engineering.internal.domain.StorageDeleteOutboxStore;
-import com.velan.production.engineering.internal.domain.StorageDeleteOutboxStore.StorageDeleteOutboxEvent;
+import com.velan.production.integration.api.StorageDeleteOutboxPort;
+import com.velan.production.integration.api.StorageDeleteOutboxPort.StorageDeleteOutboxEvent;
 import com.velan.production.shared.storage.FileStoragePort;
 import com.velan.production.shared.storage.InMemoryFileStorage;
 import com.velan.production.shared.storage.StorageProperties;
@@ -40,14 +40,14 @@ class StorageDeleteDispatcherTests {
 
     private static final Instant FIXED_NOW = Instant.parse("2026-12-07T06:00:00Z");
 
-    private StorageDeleteOutboxStore store;
+    private StorageDeleteOutboxPort store;
     private InMemoryFileStorage storage;
     private ObjectMapper objectMapper;
     private TransactionTemplate txTemplate;
 
     @BeforeEach
     void setUp() {
-        store = mock(StorageDeleteOutboxStore.class);
+        store = mock(StorageDeleteOutboxPort.class);
         storage = spy(new InMemoryFileStorage());
         objectMapper = new ObjectMapper();
         txTemplate = new TransactionTemplate(new PlatformTransactionManager() {

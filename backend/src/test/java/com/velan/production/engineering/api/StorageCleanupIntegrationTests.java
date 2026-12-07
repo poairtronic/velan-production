@@ -3,8 +3,8 @@ package com.velan.production.engineering.api;
 import com.velan.production.engineering.internal.application.StorageCleanupAdminService;
 import com.velan.production.engineering.internal.application.StorageCleanupProperties;
 import com.velan.production.engineering.internal.application.StorageDeleteDispatcher;
-import com.velan.production.engineering.internal.domain.StorageDeleteOutboxStore.StorageDeleteOutboxEvent;
-import com.velan.production.engineering.internal.infrastructure.JdbcStorageDeleteOutboxStore;
+import com.velan.production.integration.api.StorageDeleteOutboxPort.StorageDeleteOutboxEvent;
+import com.velan.production.integration.internal.infrastructure.JdbcStorageDeleteOutboxStore;
 import com.velan.production.shared.audit.AuditService;
 import com.velan.production.shared.persistence.DatabaseTestSupport;
 import com.velan.production.shared.storage.FileStoragePort;
@@ -46,7 +46,7 @@ class StorageCleanupIntegrationTests {
         DatabaseTestSupport.withMigratedSchema(cfg, "velan_cleanup_concurrent", (conn, schema) -> {
             DataSource ds = DatabaseTestSupport.getSharedDataSource(cfg, schema);
             JdbcTemplate jdbc = new JdbcTemplate(ds);
-            JdbcStorageDeleteOutboxStore store = new JdbcStorageDeleteOutboxStore(providerOf(jdbc));
+            JdbcStorageDeleteOutboxStore store = new JdbcStorageDeleteOutboxStore(providerOf(jdbc), new ObjectMapper());
 
             Instant t1 = Instant.now().minusSeconds(60);
             Instant t2 = Instant.now().minusSeconds(30);
@@ -107,7 +107,7 @@ class StorageCleanupIntegrationTests {
         DatabaseTestSupport.withMigratedSchema(cfg, "velan_cleanup_retry", (conn, schema) -> {
             DataSource ds = DatabaseTestSupport.getSharedDataSource(cfg, schema);
             JdbcTemplate jdbc = new JdbcTemplate(ds);
-            JdbcStorageDeleteOutboxStore store = new JdbcStorageDeleteOutboxStore(providerOf(jdbc));
+            JdbcStorageDeleteOutboxStore store = new JdbcStorageDeleteOutboxStore(providerOf(jdbc), new ObjectMapper());
 
             FileStoragePort failing = mock(FileStoragePort.class);
             doThrow(new IllegalStateException("R2 down")).when(failing).delete(anyString());
@@ -144,7 +144,7 @@ class StorageCleanupIntegrationTests {
         DatabaseTestSupport.withMigratedSchema(cfg, "velan_cleanup_200", (conn, schema) -> {
             DataSource ds = DatabaseTestSupport.getSharedDataSource(cfg, schema);
             JdbcTemplate jdbc = new JdbcTemplate(ds);
-            JdbcStorageDeleteOutboxStore store = new JdbcStorageDeleteOutboxStore(providerOf(jdbc));
+            JdbcStorageDeleteOutboxStore store = new JdbcStorageDeleteOutboxStore(providerOf(jdbc), new ObjectMapper());
 
             List<String> deletedKeys = Collections.synchronizedList(new ArrayList<>());
             FileStoragePort trackingStorage = new InMemoryFileStorage() {
@@ -185,7 +185,7 @@ class StorageCleanupIntegrationTests {
         DatabaseTestSupport.withMigratedSchema(cfg, "velan_cleanup_due_stale", (conn, schema) -> {
             DataSource ds = DatabaseTestSupport.getSharedDataSource(cfg, schema);
             JdbcTemplate jdbc = new JdbcTemplate(ds);
-            JdbcStorageDeleteOutboxStore store = new JdbcStorageDeleteOutboxStore(providerOf(jdbc));
+            JdbcStorageDeleteOutboxStore store = new JdbcStorageDeleteOutboxStore(providerOf(jdbc), new ObjectMapper());
             InMemoryFileStorage storage = new InMemoryFileStorage();
             StorageDeleteDispatcher dispatcher = dispatcher(ds, store, storage);
 
@@ -217,7 +217,7 @@ class StorageCleanupIntegrationTests {
             JdbcTemplate jdbc = new JdbcTemplate(ds);
             com.velan.production.shared.storage.LocalDiskFileStorage local =
                     new com.velan.production.shared.storage.LocalDiskFileStorage(tempDir);
-            JdbcStorageDeleteOutboxStore store = new JdbcStorageDeleteOutboxStore(providerOf(jdbc));
+            JdbcStorageDeleteOutboxStore store = new JdbcStorageDeleteOutboxStore(providerOf(jdbc), new ObjectMapper());
             StorageDeleteDispatcher dispatcher = dispatcher(ds, store, local);
 
             UUID deptId = UUID.randomUUID();
@@ -268,7 +268,7 @@ class StorageCleanupIntegrationTests {
         DatabaseTestSupport.withMigratedSchema(cfg, "velan_cleanup_prefix", (conn, schema) -> {
             DataSource ds = DatabaseTestSupport.getSharedDataSource(cfg, schema);
             JdbcTemplate jdbc = new JdbcTemplate(ds);
-            JdbcStorageDeleteOutboxStore store = new JdbcStorageDeleteOutboxStore(providerOf(jdbc));
+            JdbcStorageDeleteOutboxStore store = new JdbcStorageDeleteOutboxStore(providerOf(jdbc), new ObjectMapper());
             FileStoragePort storage = mock(FileStoragePort.class);
             StorageDeleteDispatcher dispatcher = dispatcher(ds, store, storage);
 

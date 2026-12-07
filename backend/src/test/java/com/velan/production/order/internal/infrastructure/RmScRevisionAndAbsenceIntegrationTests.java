@@ -90,7 +90,7 @@ class RmScRevisionAndAbsenceIntegrationTests {
             UUID secId = UUID.randomUUID();
             h.jdbc.update("INSERT INTO sections (id, code, name) VALUES (?, 'SEC-185', 'Milling')", secId);
             UUID opId = UUID.randomUUID();
-            h.jdbc.update("INSERT INTO operations (id, code, name, section_id, kind) VALUES (?, 'OP-185', 'Mill', ?, 'MACHINING')",
+            h.jdbc.update("INSERT INTO operations (id, code, name, section_id, kind) VALUES (?, 'OP-185', 'Mill', ?, 'IN_HOUSE')",
                     opId, secId);
             UUID tplId = UUID.randomUUID();
             h.jdbc.update("INSERT INTO process_templates (id, code, name, active, version) VALUES (?, 'TPL-185', 'Tpl 185', TRUE, 0)",
@@ -100,7 +100,7 @@ class RmScRevisionAndAbsenceIntegrationTests {
                     paramId);
 
             // Initial import of SC-185 via intake
-            RmScContractPayload v1 = payload("rm-sc-185", "SC-185", "PO-185", "APPROVED", 1L, List.of(
+            RmScContractPayload v1 = payload("rm-sc-185", "SC-185", "PO-185", "SUBMITTED", 1L, List.of(
                     item("item-1", "Bracket", "10", false, false),
                     item("item-2", "RelinkBolt", "6", false, false),
                     item("item-3", "SwapOld", "5", false, false),
@@ -115,16 +115,23 @@ class RmScRevisionAndAbsenceIntegrationTests {
                     UUID.class, scId);
 
             // Attach frozen template step & dynamic value to item-1
+            UUID snapStepId = UUID.randomUUID();
+            UUID stepParamId = UUID.randomUUID();
             h.jdbc.update("""
                     INSERT INTO sc_product_template_steps
                         (id, sc_id, sc_product_id, step_order, node_type, operation_id, source_template_id, is_extra_process)
                     VALUES (?, ?, ?, 1, 'OPERATION', ?, ?, FALSE)
-                    """, UUID.randomUUID(), scId, bracketLineId, opId, tplId);
+                    """, snapStepId, scId, bracketLineId, opId, tplId);
+            h.jdbc.update("""
+                    INSERT INTO sc_product_step_parameters
+                        (id, sc_id, sc_product_id, snapshot_step_id, source_parameter_id, code, name, kind, data_type, param_order)
+                    VALUES (?, ?, ?, ?, ?, 'P-185', 'Width', 'DYNAMIC', 'NUMERIC', 1)
+                    """, stepParamId, scId, bracketLineId, snapStepId, paramId);
             h.jdbc.update("""
                     INSERT INTO sc_product_dynamic_values
-                        (id, sc_id, sc_product_id, operation_id, parameter_id, target_value, source)
-                    VALUES (?, ?, ?, ?, ?, 24.500, 'MANUAL')
-                    """, UUID.randomUUID(), scId, bracketLineId, opId, paramId);
+                        (id, sc_id, sc_product_id, snapshot_step_id, step_parameter_id, target_value, updated_by)
+                    VALUES (?, ?, ?, ?, ?, 24.500, ?)
+                    """, UUID.randomUUID(), scId, bracketLineId, snapStepId, stepParamId, AuditService.SYSTEM_ACTOR_ID);
 
             // Revision v2:
             // - item-1 qty 10 -> 20 (template & dynamic value must remain untouched)
@@ -132,11 +139,12 @@ class RmScRevisionAndAbsenceIntegrationTests {
             // - item-3 swapped to SwapNew (must NOT apply, must create attention + PROPOSED sc_revisions)
             // - item-4 removed (must NOT delete, must flag RM_ITEM_DELETED)
             // - item-5 added as Set "Coupler" qty 12 (splits into Coupler hm 6 + Coupler lm 6)
-            RmScContractPayload v2 = payload("rm-sc-185", "SC-185", "PO-185", "APPROVED", 2L, List.of(
+            RmScContractPayload v2 = payload("rm-sc-185", "SC-185", "PO-185", "SUBMITTED", 2L, List.of(
                     item("item-1", "Bracket", "20", false, false),
                     item("item-2b", "RelinkBolt", "8", false, false),
                     item("item-3", "SwapNew", "5", false, false),
-                    item("item-5", "Coupler", "12", true, false)));
+                    item("item-5", "Coupler", "12", true, false),
+                    item("item-6", "Washer", "4", false, false)));
             String hashV2 = enqueueScEvent(h, v2, Instant.parse("2026-12-02T10:05:00Z"));
             h.intakeService.processOneBatch();
 
@@ -201,7 +209,7 @@ class RmScRevisionAndAbsenceIntegrationTests {
             h.cursorRepo.markBaselineCompletedIfPending(RmEntityType.SC, baseline);
 
             // Seed initial SC and advance to ACTIVE with 1 piece (triggers post-start)
-            RmScContractPayload v1 = payload("rm-sc-post", "SC-POST", "PO-POST", "APPROVED", 1L, List.of(
+            RmScContractPayload v1 = payload("rm-sc-post", "SC-POST", "PO-POST", "SUBMITTED", 1L, List.of(
                     item("item-1", "Shaft", "10", false, false)));
             enqueueScEvent(h, v1, baseline.plusSeconds(10));
             h.intakeService.processOneBatch();
@@ -213,22 +221,22 @@ class RmScRevisionAndAbsenceIntegrationTests {
                     UUID.class, scId);
             h.jdbc.update("UPDATE sc_headers SET status = 'ACTIVE' WHERE id = ?", scId);
             h.jdbc.update("""
-                    INSERT INTO pieces (id, sc_id, sc_product_id, serial_number, status)
-                    VALUES (?, ?, ?, 'SN-POST-1', 'IN_PROGRESS')
+                    INSERT INTO pieces (id, sc_id, sc_product_id, serial_no, serial_number, status)
+                    VALUES (?, ?, ?, 1, 'SN-POST-1', 'IN_PRODUCTION')
                     """, UUID.randomUUID(), scId, scProductId);
 
             // Header-only v2: updates rm_status & rm_content_hash without inserting sc_revisions
-            RmScContractPayload v2HeaderOnly = payload("rm-sc-post", "SC-POST", "PO-POST", "IN_PROGRESS", 2L, List.of(
+            RmScContractPayload v2HeaderOnly = payload("rm-sc-post", "SC-POST", "PO-POST", "IN_PRODUCTION", 2L, List.of(
                     item("item-1", "Shaft", "10", false, false)));
             enqueueScEvent(h, v2HeaderOnly, Instant.parse("2026-12-02T10:01:00Z"));
             h.intakeService.processOneBatch();
             assertEquals(0L, h.jdbc.queryForObject(
                     "SELECT COUNT(*) FROM sc_revisions WHERE sc_id = ?", Long.class, scId));
-            assertEquals("IN_PROGRESS", h.jdbc.queryForObject(
+            assertEquals("IN_PRODUCTION", h.jdbc.queryForObject(
                     "SELECT rm_status FROM sc_headers WHERE id = ?", String.class, scId));
 
             // Post-start v3: qty change + new item -> creates PROPOSED revision #1, does NOT mutate sc_products
-            RmScContractPayload v3 = payload("rm-sc-post", "SC-POST", "PO-POST", "IN_PROGRESS", 3L, List.of(
+            RmScContractPayload v3 = payload("rm-sc-post", "SC-POST", "PO-POST", "IN_PRODUCTION", 3L, List.of(
                     item("item-1", "Shaft", "25", false, false),
                     item("item-2", "Collar", "5", false, false)));
             enqueueScEvent(h, v3, Instant.parse("2026-12-02T10:03:00Z"));
@@ -239,7 +247,7 @@ class RmScRevisionAndAbsenceIntegrationTests {
                     "SELECT COUNT(*) FROM sc_products WHERE sc_id = ?", Long.class, scId));
 
             // Post-start v4 supersedes v3 PROPOSED row
-            RmScContractPayload v4 = payload("rm-sc-post", "SC-POST", "PO-POST", "IN_PROGRESS", 4L, List.of(
+            RmScContractPayload v4 = payload("rm-sc-post", "SC-POST", "PO-POST", "IN_PRODUCTION", 4L, List.of(
                     item("item-1", "Shaft", "30", false, false)));
             enqueueScEvent(h, v4, Instant.parse("2026-12-02T10:05:00Z"));
             h.intakeService.processOneBatch();
@@ -260,9 +268,7 @@ class RmScRevisionAndAbsenceIntegrationTests {
             assertEquals(RmRevisionSource.RM, detail.source());
             assertNotNull(detail.diff());
 
-            UUID pmId = h.jdbc.queryForObject(
-                    "SELECT id FROM users WHERE id <> ? ORDER BY created_at ASC LIMIT 1",
-                    UUID.class, AuditService.SYSTEM_ACTOR_ID);
+            UUID pmId = ensurePmUser(h.jdbc);
             assertNotEquals(AuditService.SYSTEM_ACTOR_ID, pmId);
             AuthenticatedUser pmActor = new AuthenticatedUser(pmId, "PM-1", List.of("PM"), false);
 
@@ -287,9 +293,9 @@ class RmScRevisionAndAbsenceIntegrationTests {
             h.cursorRepo.markBaselineCompletedIfPending(RmEntityType.SC, baseline);
 
             // Import SC-ABS and SC-PRESENT
-            RmScContractPayload scAbs = payload("rm-sc-abs", "SC-ABS", "PO-ABS", "APPROVED", 1L, List.of(
+            RmScContractPayload scAbs = payload("rm-sc-abs", "SC-ABS", "PO-ABS", "SUBMITTED", 1L, List.of(
                     item("item-a", "GearA", "10", false, false)));
-            RmScContractPayload scPresent = payload("rm-sc-pres", "SC-PRES", "PO-PRES", "APPROVED", 1L, List.of(
+            RmScContractPayload scPresent = payload("rm-sc-pres", "SC-PRES", "PO-PRES", "SUBMITTED", 1L, List.of(
                     item("item-p", "GearP", "10", false, false)));
             enqueueScEvent(h, scAbs, baseline.plusSeconds(10));
             enqueueScEvent(h, scPresent, baseline.plusSeconds(20));
@@ -465,6 +471,22 @@ class RmScRevisionAndAbsenceIntegrationTests {
                     }
                     return result;
                 });
+    }
+
+    private static UUID ensurePmUser(JdbcTemplate jdbc) {
+        UUID existing = jdbc.query(
+                "SELECT id FROM users WHERE id <> ? ORDER BY created_at ASC LIMIT 1",
+                (rs, rowNum) -> rs.getObject(1, UUID.class),
+                AuditService.SYSTEM_ACTOR_ID).stream().findFirst().orElse(null);
+        if (existing != null) {
+            return existing;
+        }
+        UUID pmId = UUID.randomUUID();
+        jdbc.update("INSERT INTO users (id, name, login, password_hash, employee_id, department_id) "
+                        + "VALUES (?, 'PM Test', ?, 'hash', ?, ?)",
+                pmId, "pm_rev_" + pmId.toString().substring(0, 6), "EMP-PM-" + pmId.toString().substring(0, 6),
+                UUID.fromString("11111111-1111-4111-8111-111111111001"));
+        return pmId;
     }
 
     private static <T> ObjectProvider<T> providerOf(T instance) {

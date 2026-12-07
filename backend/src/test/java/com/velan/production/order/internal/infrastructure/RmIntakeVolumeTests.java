@@ -80,7 +80,7 @@ class RmIntakeVolumeTests {
             RmInboxRepository inboxRepo = RmIntegrationTestSupport.inboxRepository(jdbc);
             RmSyncCursorRepository cursorRepo = RmIntegrationTestSupport.cursorRepository(jdbc);
             RmScInboxPort inboxPort = RmIntegrationTestSupport.scInboxPort(
-                    jdbc, RmContractVersion.V1, SC_COUNT, Duration.ofSeconds(120), 3);
+                    jdbc, RmContractVersion.V1, SC_COUNT * 2, Duration.ofSeconds(120), 3);
             RmIntakeRepository intakeRepo = new JdbcRmIntakeRepository(providerOf(jdbc));
             OrderRepository orderRepo = new JdbcOrderRepository(providerOf(jdbc));
             AuditService auditService = new AuditService(null, new AuditProperties(null), MAPPER, providerOf(clock)) {
@@ -153,7 +153,7 @@ class RmIntakeVolumeTests {
                             new BigDecimal(p == 1 ? "25" : "10"), null, false, false, null));
                 }
                 revBatch.add(toPendingEvent(
-                        payload("rm-sub-" + i, "SC-VOL-" + i, "PO-VOL-" + ((i % 5) + 1), "APPROVED", 2L, items),
+                        payload("rm-sub-" + i, "SC-VOL-" + i, "PO-VOL-" + ((i % 5) + 1), "SUBMITTED", 2L, items),
                         fixedNow));
             }
             inboxRepo.insertBatchIgnoreConflicts(revBatch);
@@ -185,15 +185,29 @@ class RmIntakeVolumeTests {
             assertEquals(2, sqlCount.get(), "/rm-revisions list must execute 2 SQL");
 
             // 4. Single on-demand import from the 100 available SCs
-            UUID pmId = jdbc.queryForObject(
-                    "SELECT id FROM users WHERE id <> ? ORDER BY created_at ASC LIMIT 1",
-                    UUID.class, AuditService.SYSTEM_ACTOR_ID);
+            UUID pmId = ensurePmUser(jdbc);
             sqlCount.set(0);
             onDemandService.importByRmScId("rm-avail-1", new AuthenticatedUser(pmId, "PM-1", List.of("PM"), false));
             int onDemandSql = sqlCount.get();
 
             assertTrue(batch1Ms >= 0 && revMs >= 0 && batch1Sql > 0 && revSql > 0 && onDemandSql > 0);
         });
+    }
+
+    private static UUID ensurePmUser(JdbcTemplate jdbc) {
+        UUID existing = jdbc.query(
+                "SELECT id FROM users WHERE id <> ? ORDER BY created_at ASC LIMIT 1",
+                (rs, rowNum) -> rs.getObject(1, UUID.class),
+                AuditService.SYSTEM_ACTOR_ID).stream().findFirst().orElse(null);
+        if (existing != null) {
+            return existing;
+        }
+        UUID pmId = UUID.randomUUID();
+        jdbc.update("INSERT INTO users (id, name, login, password_hash, employee_id, department_id) "
+                        + "VALUES (?, 'PM Vol Test', ?, 'hash', ?, ?)",
+                pmId, "pm_vol_" + pmId.toString().substring(0, 6), "EMP-PM-" + pmId.toString().substring(0, 6),
+                UUID.fromString("11111111-1111-4111-8111-111111111001"));
+        return pmId;
     }
 
     private static RmInboxEvent toPendingEvent(RmScContractPayload payload, Instant receivedAt) {

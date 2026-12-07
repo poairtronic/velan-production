@@ -111,9 +111,7 @@ class RmOnDemandImportIntegrationTests {
             assertEquals(2L, available.totalElements());
             assertFalse(available.items().stream().anyMatch(i -> "SC-BASE-DRAFT".equals(i.scNumber())));
 
-            UUID pmId = h.jdbc.queryForObject(
-                    "SELECT id FROM users WHERE id <> ? ORDER BY created_at ASC LIMIT 1",
-                    UUID.class, AuditService.SYSTEM_ACTOR_ID);
+            UUID pmId = ensurePmUser(h.jdbc);
             AuthenticatedUser pmActor = new AuthenticatedUser(pmId, "PM-1", List.of("PM"), false);
 
             // Seed an open attention item on rm-prog-1 to verify auto-resolve upon import
@@ -171,9 +169,7 @@ class RmOnDemandImportIntegrationTests {
             h.intakeService.processOneBatch();
 
             // Create a manual clashing SC to test flagged abort + attention persistence
-            UUID pmId = h.jdbc.queryForObject(
-                    "SELECT id FROM users WHERE id <> ? ORDER BY created_at ASC LIMIT 1",
-                    UUID.class, AuditService.SYSTEM_ACTOR_ID);
+            UUID pmId = ensurePmUser(h.jdbc);
             AuthenticatedUser pmActor = new AuthenticatedUser(pmId, "PM-1", List.of("PM"), false);
 
             UUID clashPo = UUID.randomUUID();
@@ -358,6 +354,22 @@ class RmOnDemandImportIntegrationTests {
                     }
                     return result;
                 });
+    }
+
+    private static UUID ensurePmUser(JdbcTemplate jdbc) {
+        UUID existing = jdbc.query(
+                "SELECT id FROM users WHERE id <> ? ORDER BY created_at ASC LIMIT 1",
+                (rs, rowNum) -> rs.getObject(1, UUID.class),
+                AuditService.SYSTEM_ACTOR_ID).stream().findFirst().orElse(null);
+        if (existing != null) {
+            return existing;
+        }
+        UUID pmId = UUID.randomUUID();
+        jdbc.update("INSERT INTO users (id, name, login, password_hash, employee_id, department_id) "
+                        + "VALUES (?, 'PM Test', ?, 'hash', ?, ?)",
+                pmId, "pm_test_" + pmId.toString().substring(0, 6), "EMP-PM-" + pmId.toString().substring(0, 6),
+                UUID.fromString("11111111-1111-4111-8111-111111111001"));
+        return pmId;
     }
 
     private static <T> ObjectProvider<T> providerOf(T instance) {

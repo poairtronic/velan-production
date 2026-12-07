@@ -94,18 +94,19 @@ class RmAttentionAndConvertToSetIntegrationTests {
                         (id, reason_code, severity, rm_sc_id, sc_number, detail_json, fingerprint, status, created_at)
                     VALUES
                         (?, 'BLANK_PART_NAME', 'ERROR', 'rm-1', 'SC-100', '{"message":"blank"}'::jsonb, ?, 'OPEN', ?),
-                        (?, 'SC_NUMBER_CLASH', 'ERROR', 'rm-2', 'SC-200', '{"message":"clash"}'::jsonb, ?, 'OPEN', ?),
-                        (?, 'EMPTY_ITEMS', 'WARN', 'rm-3', 'SC-300', '{"message":"empty"}'::jsonb, ?, 'DISMISSED', ?)
+                        (?, 'SC_NUMBER_CLASH', 'ERROR', 'rm-2', 'SC-200', '{"message":"clash"}'::jsonb, ?, 'OPEN', ?)
                     """,
                     att1, sha256("fp1"), Timestamp.from(t1),
-                    att2, sha256("fp2"), Timestamp.from(t2),
-                    att3, sha256("fp3"), Timestamp.from(t2));
-            // Fix chk_rm_intake_attention_resolved_meta for att3
+                    att2, sha256("fp2"), Timestamp.from(t2));
             h.jdbc.update("""
-                    UPDATE rm_intake_attention
-                    SET resolved_by = ?, resolved_at = ?, resolution_note = 'dismissed earlier'
-                    WHERE id = ?
-                    """, AuditService.SYSTEM_ACTOR_ID, Timestamp.from(t2), att3);
+                    INSERT INTO rm_intake_attention
+                        (id, reason_code, severity, rm_sc_id, sc_number, detail_json, fingerprint, status,
+                         created_at, resolved_by, resolved_at, resolution_note)
+                    VALUES (?, 'EMPTY_ITEMS', 'WARN', 'rm-3', 'SC-300', '{"message":"empty"}'::jsonb, ?, 'DISMISSED',
+                            ?, ?, ?, 'dismissed earlier')
+                    """,
+                    att3, sha256("fp3"), Timestamp.from(t2),
+                    AuditService.SYSTEM_ACTOR_ID, Timestamp.from(t2));
 
             h.queryCount.set(0);
             PageQuery.PageResult<RmAttentionSummaryResponse> page = h.attentionService.list(
@@ -229,7 +230,7 @@ class RmAttentionAndConvertToSetIntegrationTests {
             UUID secId = UUID.randomUUID();
             h.jdbc.update("INSERT INTO sections (id, code, name) VALUES (?, 'SEC-1', 'Machining')", secId);
             UUID opId = UUID.randomUUID();
-            h.jdbc.update("INSERT INTO operations (id, code, name, section_id, kind) VALUES (?, 'OP-1', 'Turn', ?, 'MACHINING')",
+            h.jdbc.update("INSERT INTO operations (id, code, name, section_id, kind) VALUES (?, 'OP-1', 'Turn', ?, 'IN_HOUSE')",
                     opId, secId);
             UUID tplId = UUID.randomUUID();
             h.jdbc.update("INSERT INTO process_templates (id, code, name, active, version) VALUES (?, 'TPL-1', 'Tpl 1', TRUE, 0)",
@@ -251,16 +252,23 @@ class RmAttentionAndConvertToSetIntegrationTests {
                     rmScProductId, scId, prodId);
 
             // Seed frozen template step + dynamic value to verify 409 then 17.7 wipe + audit
+            UUID snapStepId = UUID.randomUUID();
+            UUID stepParamId = UUID.randomUUID();
             h.jdbc.update("""
                     INSERT INTO sc_product_template_steps
                         (id, sc_id, sc_product_id, step_order, node_type, operation_id, source_template_id, is_extra_process)
                     VALUES (?, ?, ?, 1, 'OPERATION', ?, ?, FALSE)
-                    """, UUID.randomUUID(), scId, rmScProductId, opId, tplId);
+                    """, snapStepId, scId, rmScProductId, opId, tplId);
+            h.jdbc.update("""
+                    INSERT INTO sc_product_step_parameters
+                        (id, sc_id, sc_product_id, snapshot_step_id, source_parameter_id, code, name, kind, data_type, param_order)
+                    VALUES (?, ?, ?, ?, ?, 'P-1', 'Width', 'DYNAMIC', 'NUMERIC', 1)
+                    """, stepParamId, scId, rmScProductId, snapStepId, paramId);
             h.jdbc.update("""
                     INSERT INTO sc_product_dynamic_values
-                        (id, sc_id, sc_product_id, operation_id, parameter_id, target_value, source)
-                    VALUES (?, ?, ?, ?, ?, 12.500, 'MANUAL')
-                    """, UUID.randomUUID(), scId, rmScProductId, opId, paramId);
+                        (id, sc_id, sc_product_id, snapshot_step_id, step_parameter_id, target_value, updated_by)
+                    VALUES (?, ?, ?, ?, ?, 12.500, ?)
+                    """, UUID.randomUUID(), scId, rmScProductId, snapStepId, stepParamId, AuditService.SYSTEM_ACTOR_ID);
 
             // 409 on stale version
             assertThrows(ConflictException.class, () -> h.scProductService.convertToSet(
@@ -365,6 +373,11 @@ class RmAttentionAndConvertToSetIntegrationTests {
             OrderRepository orderRepo = new JdbcOrderRepository(providerOf(jdbc));
             AuditService auditService = new AuditService(
                     null, new AuditProperties(null), MAPPER, providerOf(clock)) {
+                @Override
+                public void record(AuditEvent event) {
+                    record(event, AuditService.SYSTEM_ACTOR_ID, "SYSTEM");
+                }
+
                 @Override
                 public void record(AuditEvent event, UUID actorId, String actorRole) {
                     String json = MAPPER.writeValueAsString(Map.of(

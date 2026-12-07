@@ -164,7 +164,7 @@ class TemplateApplyIntegrationTests {
 
     private static UUID insertPiece(JdbcTemplate jdbc, UUID scId, UUID scProdId, String serial, String status) {
         UUID id = UUID.randomUUID();
-        jdbc.update("INSERT INTO pieces (id, sc_id, sc_product_id, serial_number, status) VALUES (?, ?, ?, ?, ?)",
+        jdbc.update("INSERT INTO pieces (id, sc_id, sc_product_id, serial_no, serial_number, status) VALUES (?, ?, ?, 1, ?, ?)",
                 id, scId, scProdId, serial, status);
         return id;
     }

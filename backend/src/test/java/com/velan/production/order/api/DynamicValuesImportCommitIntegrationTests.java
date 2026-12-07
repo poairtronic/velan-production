@@ -303,8 +303,8 @@ class DynamicValuesImportCommitIntegrationTests {
                     DynamicValuesScopeType.SC,
                     scId,
                     new MockMultipartFile("file", "dyn-blk.xlsx", DynamicValuesExcelTemplate.XLSX_CONTENT_TYPE, excelUpdate)));
-            jdbc.update("INSERT INTO pieces (id, sc_id, sc_product_id, serial_number, status, is_replacement) "
-                    + "VALUES (?, ?, ?, 'SC-COM-1-SRG-001', 'AWAITING_MATERIAL', FALSE)",
+            jdbc.update("INSERT INTO pieces (id, sc_id, sc_product_id, serial_no, serial_number, status, is_replacement) "
+                    + "VALUES (?, ?, ?, 1, 'SC-COM-1-SRG-001', 'AWAITING_MATERIAL', FALSE)",
                     UUID.randomUUID(), scId, scLmId);
             assertThrows(BusinessRuleException.class, () -> tx.execute(s ->
                     commitService.commit(new DynamicValuesCommitRequest(blockedPreview.importBatchId()), "blk-key")));

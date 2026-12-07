@@ -2,8 +2,8 @@ package com.velan.production.engineering.internal.application;
 
 import com.velan.production.engineering.api.StorageCleanupDeadLetterResponse;
 import com.velan.production.engineering.api.StorageCleanupStatusResponse;
-import com.velan.production.engineering.internal.domain.StorageDeleteOutboxStore;
-import com.velan.production.engineering.internal.domain.StorageDeleteOutboxStore.StorageDeleteOutboxEvent;
+import com.velan.production.integration.api.StorageDeleteOutboxPort;
+import com.velan.production.integration.api.StorageDeleteOutboxPort.StorageDeleteOutboxEvent;
 import com.velan.production.shared.audit.AuditAction;
 import com.velan.production.shared.audit.AuditEvent;
 import com.velan.production.shared.audit.AuditService;
@@ -33,7 +33,7 @@ public class StorageCleanupAdminService {
     private static final int MAX_PAGE_SIZE = 100;
     private static final int MIN_REASON_LENGTH = 11;
 
-    private final StorageDeleteOutboxStore store;
+    private final StorageDeleteOutboxPort store;
     private final StorageCleanupProperties cleanupProperties;
     private final StorageProperties storageProperties;
     private final Consumer<AuditEvent> auditRecorder;
@@ -41,7 +41,7 @@ public class StorageCleanupAdminService {
 
     @Autowired
     public StorageCleanupAdminService(
-            StorageDeleteOutboxStore store,
+            StorageDeleteOutboxPort store,
             StorageCleanupProperties cleanupProperties,
             StorageProperties storageProperties,
             AuditService auditService,
@@ -55,7 +55,7 @@ public class StorageCleanupAdminService {
     }
 
     StorageCleanupAdminService(
-            StorageDeleteOutboxStore store,
+            StorageDeleteOutboxPort store,
             StorageCleanupProperties cleanupProperties,
             StorageProperties storageProperties,
             Consumer<AuditEvent> auditRecorder,

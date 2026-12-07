@@ -1,4 +1,4 @@
-package com.velan.production.engineering.internal.domain;
+package com.velan.production.integration.api;
 
 import java.time.Instant;
 import java.util.List;
@@ -6,7 +6,10 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
-public interface StorageDeleteOutboxStore {
+public interface StorageDeleteOutboxPort {
+
+    record StorageDeleteItem(UUID fileId, String storageKey) {
+    }
 
     record StorageDeleteOutboxEvent(
             UUID id,
@@ -21,6 +24,8 @@ public interface StorageDeleteOutboxStore {
             String lastError,
             UUID scId) {
     }
+
+    void enqueueStorageDeletes(UUID scId, List<StorageDeleteItem> items);
 
     int recoverStaleInFlight(Instant staleBefore, Instant now, String reason);
 

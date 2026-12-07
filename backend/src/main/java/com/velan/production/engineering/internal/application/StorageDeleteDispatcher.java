@@ -1,7 +1,7 @@
 package com.velan.production.engineering.internal.application;
 
-import com.velan.production.engineering.internal.domain.StorageDeleteOutboxStore;
-import com.velan.production.engineering.internal.domain.StorageDeleteOutboxStore.StorageDeleteOutboxEvent;
+import com.velan.production.integration.api.StorageDeleteOutboxPort;
+import com.velan.production.integration.api.StorageDeleteOutboxPort.StorageDeleteOutboxEvent;
 import com.velan.production.shared.storage.FileStoragePort;
 import com.velan.production.shared.storage.StorageProperties;
 import java.time.Clock;
@@ -33,7 +33,7 @@ public class StorageDeleteDispatcher {
     private static final String REQUIRED_KEY_PREFIX = "sc/";
     private static final int MAX_ERROR_LENGTH = 500;
 
-    private final StorageDeleteOutboxStore store;
+    private final StorageDeleteOutboxPort store;
     private final FileStoragePort storage;
     private final StorageProperties storageProperties;
     private final StorageCleanupProperties properties;
@@ -43,7 +43,7 @@ public class StorageDeleteDispatcher {
 
     @Autowired
     public StorageDeleteDispatcher(
-            StorageDeleteOutboxStore store,
+            StorageDeleteOutboxPort store,
             FileStoragePort storage,
             StorageProperties storageProperties,
             StorageCleanupProperties properties,
@@ -63,7 +63,7 @@ public class StorageDeleteDispatcher {
     }
 
     StorageDeleteDispatcher(
-            StorageDeleteOutboxStore store,
+            StorageDeleteOutboxPort store,
             FileStoragePort storage,
             StorageProperties storageProperties,
             StorageCleanupProperties properties,

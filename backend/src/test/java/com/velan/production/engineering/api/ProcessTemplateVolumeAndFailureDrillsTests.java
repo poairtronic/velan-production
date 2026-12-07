@@ -110,22 +110,27 @@ class ProcessTemplateVolumeAndFailureDrillsTests {
             for (int i = 0; i < 500; i++) {
                 UUID scId = UUID.randomUUID();
                 UUID spId = UUID.randomUUID();
-                scBatch.add(new Object[]{scId, "SC-V-" + i, "MANUAL", "ACTIVE", userId});
-                scProdBatch.add(new Object[]{spId, scId, prodId, 1});
-                UUID pieceId = UUID.randomUUID();
-                pieceBatch.add(new Object[]{pieceId, scId, spId, "SER-" + i, "IN_PRODUCTION"});
-
                 boolean skippedCase = i >= 300;
+                scBatch.add(new Object[]{scId, "SC-V-" + i, "MANUAL", skippedCase ? "ACTIVE" : "DRAFT_INTAKE", userId});
+                scProdBatch.add(new Object[]{spId, scId, prodId, 1});
+                UUID pieceId = null;
+                if (skippedCase) {
+                    pieceId = UUID.randomUUID();
+                    pieceBatch.add(new Object[]{pieceId, scId, spId, 1, "SER-" + i, "IN_PRODUCTION"});
+                }
+
                 for (int s = 0; s < 18; s++) {
                     UUID snapStepId = UUID.randomUUID();
                     scStepBatch.add(new Object[]{snapStepId, scId, spId, targetTplId, s + 1, "OPERATION", ops.get(s), false});
-                    String poStatus = (skippedCase && s < 4) ? "PASSED" : "PENDING";
-                    poBatch.add(new Object[]{UUID.randomUUID(), scId, pieceId, snapStepId, 1, poStatus});
+                    if (skippedCase) {
+                        String poStatus = (s < 4) ? "PASSED" : "PENDING";
+                        poBatch.add(new Object[]{UUID.randomUUID(), scId, pieceId, snapStepId, 1, poStatus});
+                    }
                 }
             }
             jdbc.batchUpdate("INSERT INTO sc_headers (id, sc_number, source, status, created_by) VALUES (?, ?, ?, ?, ?)", scBatch);
             jdbc.batchUpdate("INSERT INTO sc_products (id, sc_id, product_id, quantity) VALUES (?, ?, ?, ?)", scProdBatch);
-            jdbc.batchUpdate("INSERT INTO pieces (id, sc_id, sc_product_id, serial_number, status) VALUES (?, ?, ?, ?, ?)", pieceBatch);
+            jdbc.batchUpdate("INSERT INTO pieces (id, sc_id, sc_product_id, serial_no, serial_number, status) VALUES (?, ?, ?, ?, ?, ?)", pieceBatch);
             jdbc.batchUpdate("INSERT INTO sc_product_template_steps (id, sc_id, sc_product_id, source_template_id, step_order, node_type, operation_id, is_extra_process) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", scStepBatch);
             jdbc.batchUpdate("INSERT INTO piece_operations (id, sc_id, piece_id, snapshot_step_id, attempt_no, status) VALUES (?, ?, ?, ?, ?, ?)", poBatch);
 
@@ -246,7 +251,7 @@ class ProcessTemplateVolumeAndFailureDrillsTests {
                 UUID opValId = UUID.randomUUID();
                 jdbc.update("INSERT INTO sc_headers (id, sc_number, source, status, created_by) VALUES (?, 'SC-DV', 'MANUAL', 'ACTIVE', ?)", scDv, userId);
                 jdbc.update("INSERT INTO sc_products (id, sc_id, product_id, quantity) VALUES (?, ?, ?, 1)", spDv, scDv, prodId);
-                jdbc.update("INSERT INTO pieces (id, sc_id, sc_product_id, serial_number, status) VALUES (?, ?, ?, 'SER-DV-1', 'IN_PRODUCTION')", pieceDv, scDv, spDv);
+                jdbc.update("INSERT INTO pieces (id, sc_id, sc_product_id, serial_no, serial_number, status) VALUES (?, ?, ?, 1, 'SER-DV-1', 'IN_PRODUCTION')", pieceDv, scDv, spDv);
                 jdbc.update("INSERT INTO sc_product_template_steps (id, sc_id, sc_product_id, source_template_id, step_order, node_type, operation_id, is_extra_process) VALUES (?, ?, ?, ?, 1, 'OPERATION', ?, FALSE)", step1Dv, scDv, spDv, tplDraftVal, ops.get(1));
                 jdbc.update("INSERT INTO sc_product_template_steps (id, sc_id, sc_product_id, source_template_id, step_order, node_type, operation_id, is_extra_process) VALUES (?, ?, ?, ?, 2, 'OPERATION', ?, FALSE)", step2Dv, scDv, spDv, tplDraftVal, ops.get(2));
                 jdbc.update("INSERT INTO sc_product_template_steps (id, sc_id, sc_product_id, source_template_id, step_order, node_type, operation_id, is_extra_process) VALUES (?, ?, ?, ?, 3, 'OPERATION', ?, FALSE)", step3Dv, scDv, spDv, tplDraftVal, ops.get(3));
@@ -258,9 +263,11 @@ class ProcessTemplateVolumeAndFailureDrillsTests {
 
                 List<UUID> dvProposed = List.of(ops.get(1), ops.get(2), ops.get(4));
                 TemplateApplyPreviewResponse dvPrev = applyService.preview(tplDraftVal, new TemplateApplyPreviewRequest(1L, dvProposed));
-                assertEquals(1, dvPrev.applicableCount());
+                assertEquals(0, dvPrev.applicableCount());
+                assertEquals(1, dvPrev.skippedCount());
                 TemplateApplyReportResponse dvApply = applyService.saveWithApply(tplDraftVal, new TemplateApplySaveRequest(1L, "DraftVal Tpl", null, dvProposed, true, dvPrev.previewToken()));
-                assertEquals(1, dvApply.updatedCount());
+                assertEquals(0, dvApply.updatedCount());
+                assertEquals(1, dvApply.skippedCount());
                 String keptDraftVal = jdbc.queryForObject("SELECT val_numeric::text FROM operator_values WHERE id = ?", String.class, opValId);
                 assertEquals("12.3400", keptDraftVal);
 

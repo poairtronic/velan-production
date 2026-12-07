@@ -1,6 +1,6 @@
-package com.velan.production.engineering.internal.infrastructure;
+package com.velan.production.integration.internal.infrastructure;
 
-import com.velan.production.engineering.internal.domain.StorageDeleteOutboxStore;
+import com.velan.production.integration.api.StorageDeleteOutboxPort;
 import java.sql.Array;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -15,16 +15,43 @@ import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import tools.jackson.databind.ObjectMapper;
 
 @Repository
-public class JdbcStorageDeleteOutboxStore implements StorageDeleteOutboxStore {
+public class JdbcStorageDeleteOutboxStore implements StorageDeleteOutboxPort {
 
     private static final String EVENT_TYPE = "STORAGE_DELETE";
 
     private final JdbcTemplate jdbcTemplate;
+    private final ObjectMapper objectMapper;
 
-    public JdbcStorageDeleteOutboxStore(ObjectProvider<JdbcTemplate> jdbcTemplateProvider) {
+    public JdbcStorageDeleteOutboxStore(
+            ObjectProvider<JdbcTemplate> jdbcTemplateProvider,
+            ObjectMapper objectMapper) {
         this.jdbcTemplate = jdbcTemplateProvider.getIfAvailable();
+        this.objectMapper = objectMapper;
+    }
+
+    @Override
+    public void enqueueStorageDeletes(UUID scId, List<StorageDeleteItem> items) {
+        if (items == null || items.isEmpty()) {
+            return;
+        }
+        jdbcTemplate.batchUpdate("""
+                INSERT INTO outbox_events (id, aggregate_type, aggregate_id, event_type, payload, status, sc_id)
+                VALUES (?, 'FILE', ?, 'STORAGE_DELETE', ?::jsonb, 'PENDING', ?)
+                """,
+                items,
+                items.size(),
+                (ps, item) -> {
+                    Map<String, Object> payload = new LinkedHashMap<>();
+                    payload.put("file_id", item.fileId().toString());
+                    payload.put("storage_key", item.storageKey());
+                    ps.setObject(1, UUID.randomUUID());
+                    ps.setString(2, item.fileId().toString());
+                    ps.setString(3, objectMapper.writeValueAsString(payload));
+                    ps.setObject(4, scId);
+                });
     }
 
     @Override

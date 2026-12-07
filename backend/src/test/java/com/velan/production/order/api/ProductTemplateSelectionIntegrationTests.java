@@ -208,8 +208,8 @@ class ProductTemplateSelectionIntegrationTests {
                 UUID pieceId = UUID.randomUUID();
                 UUID opStepId = sel3.steps().get(2).id();
                 try (Statement st = conn.createStatement()) {
-                    st.execute("INSERT INTO pieces (id, sc_id, sc_product_id, serial_number, status) "
-                            + "VALUES ('" + pieceId + "', '" + scId + "', '" + scProdId + "', 'SC-164-001', 'IN_PRODUCTION')");
+                    st.execute("INSERT INTO pieces (id, sc_id, sc_product_id, serial_no, serial_number, status) "
+                            + "VALUES ('" + pieceId + "', '" + scId + "', '" + scProdId + "', 1, 'SC-164-001', 'IN_PRODUCTION')");
                     st.execute("INSERT INTO piece_operations (id, sc_id, piece_id, snapshot_step_id, attempt_no, status) "
                             + "VALUES ('" + UUID.randomUUID() + "', '" + scId + "', '" + pieceId + "', '" + opStepId + "', 1, 'OPENED')");
                 }

@@ -2,6 +2,8 @@ package com.velan.production.engineering.internal.infrastructure;
 
 import com.velan.production.engineering.api.DrawingResponse;
 import com.velan.production.engineering.internal.domain.DrawingRepository;
+import com.velan.production.integration.api.StorageDeleteOutboxPort;
+import com.velan.production.integration.api.StorageDeleteOutboxPort.StorageDeleteItem;
 import java.sql.Array;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -9,25 +11,24 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
-import tools.jackson.databind.ObjectMapper;
 
 @Repository
 public class JdbcDrawingRepository implements DrawingRepository {
 
     private final JdbcTemplate jdbcTemplate;
-    private final ObjectMapper objectMapper;
+    private final StorageDeleteOutboxPort storageDeleteOutboxPort;
 
-    public JdbcDrawingRepository(ObjectProvider<JdbcTemplate> jdbcTemplateProvider, ObjectMapper objectMapper) {
+    public JdbcDrawingRepository(
+            ObjectProvider<JdbcTemplate> jdbcTemplateProvider,
+            StorageDeleteOutboxPort storageDeleteOutboxPort) {
         this.jdbcTemplate = jdbcTemplateProvider.getIfAvailable();
-        this.objectMapper = objectMapper;
+        this.storageDeleteOutboxPort = storageDeleteOutboxPort;
     }
 
     @Override
@@ -241,21 +242,10 @@ public class JdbcDrawingRepository implements DrawingRepository {
             return ps;
         });
 
-        jdbcTemplate.batchUpdate("""
-                INSERT INTO outbox_events (id, aggregate_type, aggregate_id, event_type, payload, status, sc_id)
-                VALUES (?, 'FILE', ?, 'STORAGE_DELETE', ?::jsonb, 'PENDING', ?)
-                """,
-                chain,
-                chain.size(),
-                (ps, entry) -> {
-                    Map<String, Object> payload = new LinkedHashMap<>();
-                    payload.put("file_id", entry.fileId().toString());
-                    payload.put("storage_key", entry.storageKey());
-                    ps.setObject(1, UUID.randomUUID());
-                    ps.setString(2, entry.fileId().toString());
-                    ps.setString(3, objectMapper.writeValueAsString(payload));
-                    ps.setObject(4, scId);
-                });
+        List<StorageDeleteItem> items = chain.stream()
+                .map(entry -> new StorageDeleteItem(entry.fileId(), entry.storageKey()))
+                .toList();
+        storageDeleteOutboxPort.enqueueStorageDeletes(scId, items);
     }
 
     @Override

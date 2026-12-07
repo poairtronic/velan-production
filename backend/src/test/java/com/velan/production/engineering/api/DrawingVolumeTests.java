@@ -4,7 +4,7 @@ import com.velan.production.engineering.internal.application.DrawingService;
 import com.velan.production.engineering.internal.application.StorageCleanupProperties;
 import com.velan.production.engineering.internal.application.StorageDeleteDispatcher;
 import com.velan.production.engineering.internal.infrastructure.JdbcDrawingRepository;
-import com.velan.production.engineering.internal.infrastructure.JdbcStorageDeleteOutboxStore;
+import com.velan.production.integration.internal.infrastructure.JdbcStorageDeleteOutboxStore;
 import com.velan.production.shared.audit.AuditService;
 import com.velan.production.shared.persistence.DatabaseTestSupport;
 import com.velan.production.shared.storage.FileService;
@@ -47,7 +47,7 @@ class DrawingVolumeTests {
             ObjectProvider<PlatformTransactionManager> txProvider = providerOf(txManager);
 
             DrawingService drawingService = new DrawingService(
-                    new JdbcDrawingRepository(jdbcProvider, mapper),
+                    new JdbcDrawingRepository(jdbcProvider, new JdbcStorageDeleteOutboxStore(jdbcProvider, mapper)),
                     storage,
                     FileService.forJdbc(storage, jdbcProvider),
                     storageProps(),
@@ -55,7 +55,7 @@ class DrawingVolumeTests {
                     txProvider);
 
             StorageDeleteDispatcher dispatcher = new StorageDeleteDispatcher(
-                    new JdbcStorageDeleteOutboxStore(jdbcProvider),
+                    new JdbcStorageDeleteOutboxStore(jdbcProvider, mapper),
                     storage,
                     storageProps(),
                     StorageCleanupProperties.defaults(),

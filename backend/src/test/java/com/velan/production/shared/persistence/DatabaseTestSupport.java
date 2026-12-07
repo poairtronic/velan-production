@@ -35,8 +35,10 @@ public final class DatabaseTestSupport {
             "flyway_schema_history",
             "roles",
             "role_permissions",
-            "departments");
+            "departments",
+            "users");
     private static final String SYSTEM_DEPARTMENT_ID = "11111111-1111-4111-8111-111111111001";
+    private static final String SYSTEM_USER_ID = "00000000-0000-0000-0000-000000000000";
     private static final ConcurrentHashMap<DbKey, SharedSchema> SHARED_SCHEMAS = new ConcurrentHashMap<>();
 
     private record DbKey(String jdbcUrl, String username) {
@@ -289,6 +291,8 @@ public final class DatabaseTestSupport {
                     .append(tables.stream().collect(Collectors.joining(", ")))
                     .append(" RESTART IDENTITY CASCADE;\n");
         }
+        sql.append("DELETE FROM ").append(schema).append(".users WHERE id <> '")
+                .append(SYSTEM_USER_ID).append("';\n");
         sql.append("DELETE FROM ").append(schema).append(".departments WHERE id <> '")
                 .append(SYSTEM_DEPARTMENT_ID).append("';");
         return sql.toString();

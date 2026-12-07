@@ -3,6 +3,7 @@ package com.velan.production.engineering.api;
 import com.velan.production.engineering.internal.application.DrawingContent;
 import com.velan.production.engineering.internal.application.DrawingService;
 import com.velan.production.engineering.internal.infrastructure.JdbcDrawingRepository;
+import com.velan.production.integration.internal.infrastructure.JdbcStorageDeleteOutboxStore;
 import com.velan.production.shared.audit.AuditService;
 import com.velan.production.shared.error.BusinessRuleException;
 import com.velan.production.shared.error.ConflictException;
@@ -361,7 +362,8 @@ class DrawingApiIntegrationTests {
             @Override public JdbcTemplate getIfAvailable() { return jdbc; }
             @Override public JdbcTemplate getIfUnique() { return jdbc; }
         };
-        JdbcDrawingRepository repo = new JdbcDrawingRepository(jdbcProvider, mapper);
+        JdbcDrawingRepository repo = new JdbcDrawingRepository(
+                jdbcProvider, new JdbcStorageDeleteOutboxStore(jdbcProvider, mapper));
         FileService fileService = FileService.forJdbc(storage, jdbcProvider);
         AuditService auditService = AuditService.forJdbc(jdbc, mapper);
         StorageProperties props = new StorageProperties(
