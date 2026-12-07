@@ -101,6 +101,8 @@ Use the exact commands in `README.md` once they exist. Until then use these defa
 
 ### 4.2 Rules
 - Never report a task as done unless the commands above pass. Include the last lines of the output in the report. If a command cannot run, say exactly why.
+- **Targeted gate architecture tests:** Always include `ModuleBoundaryTests` and any other architecture tests in every targeted gate.
+- **Step-0 regression grep scope:** The step-0 regression grep must also find tests that insert into tables the phase changes (for example `INSERT INTO pieces`), not only tests that call changed services.
 - Never disable, skip or weaken a test, lint rule, type check or constraint to make something pass.
 - Fix the cause of an error. If the same error survives **three** attempts, stop, write down what you tried and the likely root cause, and ask.
 - No compiler warnings introduced. No unused code, imports or dependencies. No `any` (TypeScript) or raw types and unchecked casts (Java) without a comment explaining why.
@@ -110,6 +112,7 @@ Use the exact commands in `README.md` once they exist. Until then use these defa
 
 ### 4.3 Definition of done
 A piece of work is done only when: the requirement IDs it covers are implemented, backend validation and permissions exist, the UI handles every state, audit entries exist for changes that need them, tests exist and pass, docs and the OpenAPI spec match the code, and the verification commands pass.
+- **Phase close-out CI rule:** A phase counts as closed only when GitHub Actions is green on its last commit. The agent reads the CI result after each push.
 
 ### 4.4 Self-review checklist (answer each in the report)
 - [ ] Does every change trace to a requirement or rule ID?
