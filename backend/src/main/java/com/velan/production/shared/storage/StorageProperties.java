@@ -9,6 +9,7 @@ import java.time.Duration;
 import java.util.Locale;
 import java.util.Set;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.ConstructorBinding;
 import org.springframework.validation.annotation.Validated;
 
 @Validated
@@ -26,6 +27,7 @@ public record StorageProperties(
     public static final int DEFAULT_MAX_FILES_PER_PRODUCT = 20;
     private static final Set<String> VALID_TYPES = Set.of("disabled", "local", "memory", "r2");
 
+    @ConstructorBinding
     public StorageProperties {
         if (type == null || type.isBlank()) {
             type = "disabled";

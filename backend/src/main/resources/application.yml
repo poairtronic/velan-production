@@ -19,8 +19,8 @@ spring:
     baseline-on-migrate: false
   servlet:
     multipart:
-      max-file-size: 50MB
-      max-request-size: 55MB
+      max-file-size: 20MB
+      max-request-size: 21MB
   lifecycle:
     timeout-per-shutdown-phase: 30s
 

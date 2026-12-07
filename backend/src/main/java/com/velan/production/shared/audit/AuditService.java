@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -44,6 +45,20 @@ public class AuditService {
         this.properties = properties;
         this.objectMapper = objectMapper;
         this.utcClock = utcClockProvider.getIfAvailable(Clock::systemUTC);
+    }
+
+    public static AuditService forJdbc(
+            org.springframework.jdbc.core.JdbcTemplate jdbcTemplate,
+            ObjectMapper objectMapper) {
+        return new AuditService(
+                new AuditLogRepository(jdbcTemplate),
+                new AuditProperties(List.of("password", "secret")),
+                objectMapper,
+                new ObjectProvider<>() {
+                    @Override public Clock getObject() { return Clock.systemUTC(); }
+                    @Override public Clock getIfAvailable() { return Clock.systemUTC(); }
+                    @Override public Clock getIfUnique() { return Clock.systemUTC(); }
+                });
     }
 
     @Transactional(propagation = Propagation.REQUIRED)

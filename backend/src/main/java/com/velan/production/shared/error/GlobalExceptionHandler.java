@@ -103,7 +103,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public ResponseEntity<ErrorResponse> handleMaxUploadSize(MaxUploadSizeExceededException ex) {
-        return build(HttpStatus.BAD_REQUEST, ErrorCode.ERR_VALIDATION, "Uploaded file exceeds maximum allowed size", List.of());
+        return build(HttpStatus.CONTENT_TOO_LARGE, ErrorCode.ERR_VALIDATION, "Uploaded file exceeds maximum allowed size", List.of());
     }
 
     @ExceptionHandler(AccessDeniedException.class)

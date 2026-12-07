@@ -115,6 +115,39 @@ public class FileService {
         return new DownloadResult(record, storage.get(record.storageKey()));
     }
 
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public void recordUploadedFile(
+            UUID fileId,
+            UUID scId,
+            String storageKey,
+            String fileName,
+            String contentType,
+            long sizeBytes,
+            String sha256Hex,
+            Instant uploadedAt) {
+        FileMetadataRepository.FileRecord record = new FileMetadataRepository.FileRecord(
+                fileId,
+                scId,
+                storageKey,
+                fileName,
+                contentType,
+                sizeBytes,
+                sha256Hex,
+                resolveUploader(),
+                uploadedAt);
+        repository.insert(record);
+    }
+
+    public UUID resolveCurrentActorId() {
+        return resolveUploader();
+    }
+
+    public static FileService forJdbc(
+            FileStoragePort storage,
+            org.springframework.beans.factory.ObjectProvider<org.springframework.jdbc.core.JdbcTemplate> jdbcProvider) {
+        return new FileService(storage, new FileMetadataRepository(jdbcProvider));
+    }
+
     @Transactional
     public void delete(UUID fileId) {
         FileMetadataRepository.FileRecord record = repository.findById(fileId)
