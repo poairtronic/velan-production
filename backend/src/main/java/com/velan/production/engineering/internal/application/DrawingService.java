@@ -59,6 +59,7 @@ public class DrawingService {
     private final FileService fileService;
     private final StorageProperties storageProperties;
     private final Consumer<AuditEvent> auditRecorder;
+    private final ObjectProvider<PlatformTransactionManager> transactionManagerProvider;
     private final TransactionTemplate transactionTemplate;
 
     @Autowired
@@ -69,15 +70,13 @@ public class DrawingService {
             StorageProperties storageProperties,
             AuditService auditService,
             ObjectProvider<PlatformTransactionManager> transactionManagerProvider) {
-        this(
-                repository,
-                storage,
-                fileService,
-                storageProperties,
-                auditService::record,
-                transactionManagerProvider != null && transactionManagerProvider.getIfAvailable() != null
-                        ? new TransactionTemplate(transactionManagerProvider.getIfAvailable())
-                        : null);
+        this.repository = repository;
+        this.storage = storage;
+        this.fileService = fileService;
+        this.storageProperties = storageProperties;
+        this.auditRecorder = auditService::record;
+        this.transactionManagerProvider = transactionManagerProvider;
+        this.transactionTemplate = null;
     }
 
     DrawingService(
@@ -92,10 +91,28 @@ public class DrawingService {
         this.fileService = fileService;
         this.storageProperties = storageProperties;
         this.auditRecorder = auditRecorder;
+        this.transactionManagerProvider = null;
         this.transactionTemplate = transactionTemplate;
     }
 
+    DrawingService(
+            DrawingRepository repository,
+            FileStoragePort storage,
+            FileService fileService,
+            StorageProperties storageProperties,
+            Consumer<AuditEvent> auditRecorder,
+            ObjectProvider<PlatformTransactionManager> transactionManagerProvider) {
+        this.repository = repository;
+        this.storage = storage;
+        this.fileService = fileService;
+        this.storageProperties = storageProperties;
+        this.auditRecorder = auditRecorder;
+        this.transactionManagerProvider = transactionManagerProvider;
+        this.transactionTemplate = null;
+    }
+
     public DrawingResponse upload(UUID scId, UUID scProductId, MultipartFile file) {
+        TransactionTemplate tx = requireTransactionTemplate();
         BufferedValidatedFile validated = validateAndBuffer(file);
         try {
             String storageKey = scProductId != null
@@ -106,7 +123,7 @@ public class DrawingService {
             putToStorage(storageKey, validated);
 
             try {
-                return transactionTemplate.execute(status -> {
+                return tx.execute(status -> {
                     UUID productId = null;
                     if (scProductId != null) {
                         ScProductRow product = repository.lockScProductForUpdate(scId, scProductId)
@@ -202,6 +219,7 @@ public class DrawingService {
     }
 
     public DrawingResponse replace(UUID drawingId, MultipartFile file) {
+        TransactionTemplate tx = requireTransactionTemplate();
         BufferedValidatedFile validated = validateAndBuffer(file);
         try {
             DrawingRow scope = repository.findDrawingScope(drawingId)
@@ -214,7 +232,7 @@ public class DrawingService {
             putToStorage(newStorageKey, validated);
 
             try {
-                return transactionTemplate.execute(status -> {
+                return tx.execute(status -> {
                     if (scope.scProductId() != null) {
                         repository.lockScProductForUpdate(scope.scId(), scope.scProductId())
                                 .orElseThrow(() -> new NotFoundException("Size card product not found"));
@@ -303,43 +321,46 @@ public class DrawingService {
 
     @Transactional
     public void delete(UUID drawingId, String reason) {
+        TransactionTemplate tx = requireTransactionTemplate();
         if (reason == null || reason.trim().length() < MIN_DELETE_REASON_LENGTH) {
             throw new ValidationException("Delete reason must be longer than 10 characters");
         }
         String trimmedReason = reason.trim();
 
-        DrawingRow scope = repository.findDrawingScope(drawingId)
-                .orElseThrow(() -> new NotFoundException("Drawing not found"));
+        tx.executeWithoutResult(status -> {
+            DrawingRow scope = repository.findDrawingScope(drawingId)
+                    .orElseThrow(() -> new NotFoundException("Drawing not found"));
 
-        if (scope.scProductId() != null) {
-            repository.lockScProductForUpdate(scope.scId(), scope.scProductId())
-                    .orElseThrow(() -> new NotFoundException("Size card product not found"));
-        }
-        SizeCardRow sc = repository.lockSizeCardForUpdate(scope.scId())
-                .orElseThrow(() -> new NotFoundException("Size card not found"));
+            if (scope.scProductId() != null) {
+                repository.lockScProductForUpdate(scope.scId(), scope.scProductId())
+                        .orElseThrow(() -> new NotFoundException("Size card product not found"));
+            }
+            SizeCardRow sc = repository.lockSizeCardForUpdate(scope.scId())
+                    .orElseThrow(() -> new NotFoundException("Size card not found"));
 
-        if (!UPLOAD_AND_DELETE_ALLOWED_SC_STATUSES.contains(sc.status())) {
-            throw new BusinessRuleException(
-                    "Drawings cannot be deleted when Size Card is in status " + sc.status());
-        }
+            if (!UPLOAD_AND_DELETE_ALLOWED_SC_STATUSES.contains(sc.status())) {
+                throw new BusinessRuleException(
+                        "Drawings cannot be deleted when Size Card is in status " + sc.status());
+            }
 
-        List<ChainEntry> chain = repository.findVersionChain(drawingId);
-        if (chain.isEmpty()) {
-            throw new NotFoundException("Drawing not found");
-        }
+            List<ChainEntry> chain = repository.findVersionChain(drawingId);
+            if (chain.isEmpty()) {
+                throw new NotFoundException("Drawing not found");
+            }
 
-        repository.deleteChainAndEnqueueOutbox(scope.scId(), chain);
+            repository.deleteChainAndEnqueueOutbox(scope.scId(), chain);
 
-        List<UUID> drawingIds = chain.stream().map(ChainEntry::drawingId).toList();
-        List<UUID> fileIds = chain.stream().map(ChainEntry::fileId).distinct().toList();
-        auditRecorder.accept(AuditEvent.of(
-                AuditAction.DELETE,
-                "drawing",
-                drawingId.toString(),
-                scope.scId(),
-                Map.of("drawingIds", drawingIds, "fileIds", fileIds),
-                null,
-                trimmedReason));
+            List<UUID> drawingIds = chain.stream().map(ChainEntry::drawingId).toList();
+            List<UUID> fileIds = chain.stream().map(ChainEntry::fileId).distinct().toList();
+            auditRecorder.accept(AuditEvent.of(
+                    AuditAction.DELETE,
+                    "drawing",
+                    drawingId.toString(),
+                    scope.scId(),
+                    Map.of("drawingIds", drawingIds, "fileIds", fileIds),
+                    null,
+                    trimmedReason));
+        });
     }
 
     @Transactional(readOnly = true)
@@ -369,6 +390,19 @@ public class DrawingService {
                 file.contentType(),
                 file.sizeBytes(),
                 storage.get(file.storageKey()));
+    }
+
+    private TransactionTemplate requireTransactionTemplate() {
+        if (transactionTemplate != null) {
+            return transactionTemplate;
+        }
+        if (transactionManagerProvider != null) {
+            PlatformTransactionManager txManager = transactionManagerProvider.getIfAvailable();
+            if (txManager != null) {
+                return new TransactionTemplate(txManager);
+            }
+        }
+        throw new IllegalStateException("PlatformTransactionManager is not available");
     }
 
     private BufferedValidatedFile validateAndBuffer(MultipartFile file) {

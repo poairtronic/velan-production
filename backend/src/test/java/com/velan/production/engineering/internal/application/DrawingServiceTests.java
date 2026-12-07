@@ -9,6 +9,7 @@ import com.velan.production.engineering.internal.domain.DrawingRepository.ScProd
 import com.velan.production.engineering.internal.domain.DrawingRepository.SizeCardRow;
 import com.velan.production.shared.audit.AuditAction;
 import com.velan.production.shared.audit.AuditEvent;
+import com.velan.production.shared.audit.AuditService;
 import com.velan.production.shared.error.BusinessRuleException;
 import com.velan.production.shared.error.ConflictException;
 import com.velan.production.shared.error.ErrorCode;
@@ -25,7 +26,9 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.mock.web.MockMultipartFile;
+import tools.jackson.databind.ObjectMapper;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.TransactionStatus;
@@ -241,5 +244,43 @@ class DrawingServiceTests {
                 .thenReturn(Optional.of(new DrawingFileRow(drawingId, scId, fileId, "k", "doc.pdf", "application/pdf", 10L)));
 
         assertThrows(ConflictException.class, () -> service.getDownloadLink(drawingId));
+    }
+
+    @Test
+    void emptyTransactionManagerProviderFailsFastBeforeStoragePutOrAudit() {
+        ObjectProvider<PlatformTransactionManager> emptyProvider = new ObjectProvider<>() {
+            @Override public PlatformTransactionManager getObject() {
+                throw new IllegalStateException("No bean");
+            }
+            @Override public PlatformTransactionManager getIfAvailable() { return null; }
+            @Override public PlatformTransactionManager getIfUnique() { return null; }
+        };
+        StorageProperties props = new StorageProperties(
+                "memory",
+                StorageProperties.DEFAULT_MAX_FILE_SIZE_BYTES,
+                Duration.ofMinutes(5),
+                20,
+                new StorageProperties.LocalConfig("./.data/files"),
+                null);
+        DrawingService unbacked = new DrawingService(repository, storage, fileService, props, recordedAudits::add, emptyProvider);
+        MockMultipartFile pdf = new MockMultipartFile("file", "fail.pdf", "application/pdf", PDF_BYTES);
+        UUID scId = UUID.randomUUID();
+        UUID drawingId = UUID.randomUUID();
+
+        IllegalStateException uploadEx = assertThrows(IllegalStateException.class, () -> unbacked.upload(scId, null, pdf));
+        assertTrue(uploadEx.getMessage().contains("PlatformTransactionManager"));
+
+        IllegalStateException replaceEx = assertThrows(IllegalStateException.class, () -> unbacked.replace(drawingId, pdf));
+        assertTrue(replaceEx.getMessage().contains("PlatformTransactionManager"));
+
+        IllegalStateException deleteEx = assertThrows(IllegalStateException.class, () -> unbacked.delete(drawingId, "Reason longer than 10 chars"));
+        assertTrue(deleteEx.getMessage().contains("PlatformTransactionManager"));
+
+        verify(storage, never()).put(anyString(), any(), anyLong(), anyString());
+        assertTrue(recordedAudits.isEmpty());
+
+        AuditService unbackedAudit = AuditService.forJdbc(null, new ObjectMapper());
+        assertThrows(IllegalStateException.class, () -> unbackedAudit.record(
+                AuditEvent.of(AuditAction.CREATE, "drawing", drawingId.toString(), scId, null, null, null)));
     }
 }

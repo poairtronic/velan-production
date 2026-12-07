@@ -51,7 +51,12 @@ public class AuditService {
             org.springframework.jdbc.core.JdbcTemplate jdbcTemplate,
             ObjectMapper objectMapper) {
         ObjectProvider<org.springframework.jdbc.core.JdbcTemplate> jdbcProvider = new ObjectProvider<>() {
-            @Override public org.springframework.jdbc.core.JdbcTemplate getObject() { return jdbcTemplate; }
+            @Override public org.springframework.jdbc.core.JdbcTemplate getObject() {
+                if (jdbcTemplate == null) {
+                    throw new IllegalStateException("JdbcTemplate is not available");
+                }
+                return jdbcTemplate;
+            }
             @Override public org.springframework.jdbc.core.JdbcTemplate getIfAvailable() { return jdbcTemplate; }
             @Override public org.springframework.jdbc.core.JdbcTemplate getIfUnique() { return jdbcTemplate; }
         };
