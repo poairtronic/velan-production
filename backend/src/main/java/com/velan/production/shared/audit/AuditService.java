@@ -50,8 +50,13 @@ public class AuditService {
     public static AuditService forJdbc(
             org.springframework.jdbc.core.JdbcTemplate jdbcTemplate,
             ObjectMapper objectMapper) {
+        ObjectProvider<org.springframework.jdbc.core.JdbcTemplate> jdbcProvider = new ObjectProvider<>() {
+            @Override public org.springframework.jdbc.core.JdbcTemplate getObject() { return jdbcTemplate; }
+            @Override public org.springframework.jdbc.core.JdbcTemplate getIfAvailable() { return jdbcTemplate; }
+            @Override public org.springframework.jdbc.core.JdbcTemplate getIfUnique() { return jdbcTemplate; }
+        };
         return new AuditService(
-                new AuditLogRepository(jdbcTemplate),
+                new AuditLogRepository(jdbcProvider),
                 new AuditProperties(List.of("password", "secret")),
                 objectMapper,
                 new ObjectProvider<>() {

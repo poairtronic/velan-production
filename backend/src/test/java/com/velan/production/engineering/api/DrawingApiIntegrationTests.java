@@ -177,7 +177,13 @@ class DrawingApiIntegrationTests {
                 20,
                 new StorageProperties.LocalConfig("./.data/files"),
                 null);
-        return new DrawingService(repo, storage, fileService, props, auditService, new DataSourceTransactionManager(ds));
+        DataSourceTransactionManager txManager = new DataSourceTransactionManager(ds);
+        ObjectProvider<org.springframework.transaction.PlatformTransactionManager> txProvider = new ObjectProvider<>() {
+            @Override public org.springframework.transaction.PlatformTransactionManager getObject() { return txManager; }
+            @Override public org.springframework.transaction.PlatformTransactionManager getIfAvailable() { return txManager; }
+            @Override public org.springframework.transaction.PlatformTransactionManager getIfUnique() { return txManager; }
+        };
+        return new DrawingService(repo, storage, fileService, props, auditService, txProvider);
     }
 
     private static SeedIds seedSizeCardAndProduct(JdbcTemplate jdbc, String scStatus) {

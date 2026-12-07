@@ -93,6 +93,7 @@ public class DrawingController {
         headers.setContentType(MediaType.parseMediaType(content.contentType()));
         headers.setContentDisposition(ContentDisposition.inline().filename(content.fileName()).build());
         headers.setCacheControl(CacheControl.noStore());
+        headers.add("X-Content-Type-Options", "nosniff");
         if (content.sizeBytes() >= 0) {
             headers.setContentLength(content.sizeBytes());
         }

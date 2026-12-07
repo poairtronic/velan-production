@@ -16,6 +16,12 @@ This guide documents the environment variables required for file storage and Clo
 | `R2_REGION` | `auto` | Optional | R2 signing region (keep `auto` unless Cloudflare specifies otherwise). |
 | `R2_ACCESS_KEY` | `""` | Yes | R2 API token Access Key ID. |
 | `R2_SECRET_KEY` | `""` | Yes | R2 API token Secret Access Key. |
+| `STORAGE_CLEANUP_ENABLED` | `true` | Optional | Enables/disables the `STORAGE_DELETE` outbox cleanup scheduler (`Q20-24`). |
+| `STORAGE_CLEANUP_BATCH_SIZE` | `50` | Optional | Max `STORAGE_DELETE` rows claimed per batch. |
+| `STORAGE_CLEANUP_POLL_INTERVAL` | `PT5S` | Optional | Fixed delay between cleanup runs on dedicated single-thread scheduler (`Q20-27`). |
+| `STORAGE_CLEANUP_BATCH_TIME_BUDGET` | `PT60S` | Optional | Per-batch time budget; remaining claimed rows are released back to `PENDING` when elapsed (`Q20-21`). |
+| `STORAGE_CLEANUP_STALE_IN_FLIGHT_AFTER` | `PT5M` | Optional | Stale `IN_FLIGHT` recovery threshold (must be `> batchTimeBudget + 130s`). |
+| `STORAGE_CLEANUP_LOCK_AT_MOST_FOR` | `PT4M` | Optional | ShedLock `lockAtMostFor` duration (must be `>= batchTimeBudget + 120s`). |
 
 ---
 

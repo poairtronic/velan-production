@@ -130,7 +130,8 @@ class DrawingControllerSecurityTests {
         mockMvc.perform(get("/api/v1/drawings/" + drawingId + "/content")
                         .header("Authorization", "Bearer " + viewOnlyToken))
                 .andExpect(status().isOk())
-                .andExpect(header().string("Cache-Control", "no-store"));
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"));
 
         mockMvc.perform(delete("/api/v1/drawings/" + drawingId)
                         .header("Authorization", "Bearer " + uploadToken)

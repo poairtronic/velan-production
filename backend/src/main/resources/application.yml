@@ -124,6 +124,18 @@ app:
       region: ${R2_REGION:auto}
       access-key: ${R2_ACCESS_KEY:}
       secret-key: ${R2_SECRET_KEY:}
+    cleanup:
+      enabled: ${STORAGE_CLEANUP_ENABLED:true}
+      batch-size: ${STORAGE_CLEANUP_BATCH_SIZE:50}
+      poll-interval: ${STORAGE_CLEANUP_POLL_INTERVAL:PT5S}
+      batch-time-budget: ${STORAGE_CLEANUP_BATCH_TIME_BUDGET:PT60S}
+      stale-in-flight-after: ${STORAGE_CLEANUP_STALE_IN_FLIGHT_AFTER:PT5M}
+      lock-at-most-for: ${STORAGE_CLEANUP_LOCK_AT_MOST_FOR:PT4M}
+      retry-delays:
+        - PT10S
+        - PT30S
+        - PT2M
+        - PT5M
 
 springdoc:
   api-docs:

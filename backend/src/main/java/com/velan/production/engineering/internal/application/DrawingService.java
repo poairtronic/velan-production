@@ -37,6 +37,7 @@ import java.util.UUID;
 import java.util.function.Consumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -67,8 +68,16 @@ public class DrawingService {
             FileService fileService,
             StorageProperties storageProperties,
             AuditService auditService,
-            PlatformTransactionManager transactionManager) {
-        this(repository, storage, fileService, storageProperties, auditService::record, new TransactionTemplate(transactionManager));
+            ObjectProvider<PlatformTransactionManager> transactionManagerProvider) {
+        this(
+                repository,
+                storage,
+                fileService,
+                storageProperties,
+                auditService::record,
+                transactionManagerProvider != null && transactionManagerProvider.getIfAvailable() != null
+                        ? new TransactionTemplate(transactionManagerProvider.getIfAvailable())
+                        : null);
     }
 
     DrawingService(
