@@ -76,6 +76,8 @@ public interface DailyPriorityRepository {
 
     DailyPriorityEntry create(DailyPriorityEntry entry);
 
+    void createBatch(List<DailyPriorityEntry> entries);
+
     Optional<DailyPriorityEntry> findById(UUID id);
 
     List<DailyPriorityEntry> findByDateAndOperator(LocalDate priorityDate, UUID operatorId);

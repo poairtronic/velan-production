@@ -35,7 +35,8 @@ class MigrationTests {
             "outbox_events", "rm_sync_history", "rm_inbox_events", "rm_sync_cursors",
             "template_apply_reports", "template_apply_report_items",
             "import_batches",
-            "rm_sc_registry", "rm_intake_attention"
+            "rm_sc_registry", "rm_intake_attention",
+            "daily_priority_entries"
     );
 
     @Test
@@ -52,7 +53,7 @@ class MigrationTests {
                     .load();
 
             MigrateResult first = flyway.migrate();
-            assertEquals(30, first.migrationsExecuted, "Expected V001 through V030 migrations executed");
+            assertEquals(31, first.migrationsExecuted, "Expected V001 through V031 migrations executed");
 
             for (String table : EXPECTED_TABLES) {
                 try (PreparedStatement ps = conn.prepareStatement(
@@ -328,7 +329,7 @@ class MigrationTests {
                             "piece_replacement_lineage", "qc_exceptions", "operator_values",
                             "piece_events", "piece_operations", "pieces",
                             "sc_product_dynamic_values", "sc_product_step_parameters",
-                            "sc_product_node_statuses", "sc_product_template_steps",
+                            "sc_product_node_statuses", "daily_priority_entries", "sc_product_template_steps",
                             "drawing_documents", "vendor_dc_trackers", "sc_revisions",
                             "import_records", "sc_product_material", "sc_products", "files"
                     );

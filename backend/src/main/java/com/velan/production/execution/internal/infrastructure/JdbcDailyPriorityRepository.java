@@ -84,6 +84,60 @@ public class JdbcDailyPriorityRepository implements DailyPriorityRepository {
     }
 
     @Override
+    public void createBatch(List<DailyPriorityEntry> entries) {
+        if (entries == null || entries.isEmpty()) {
+            return;
+        }
+        requireJdbc().batchUpdate(
+                """
+                INSERT INTO daily_priority_entries (
+                    id, sc_id, sc_product_id, snapshot_step_id, operation_id, operator_id,
+                    priority_date, priority_rank, target_quantity, pm_note, status,
+                    removal_reason, removed_by, removed_at, closed_reason, closed_at,
+                    created_by, updated_by, version, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                new BatchPreparedStatementSetter() {
+                    @Override
+                    public void setValues(PreparedStatement ps, int i) throws SQLException {
+                        DailyPriorityEntry entry = entries.get(i);
+                        ps.setObject(1, entry.id());
+                        ps.setObject(2, entry.scId());
+                        ps.setObject(3, entry.scProductId());
+                        ps.setObject(4, entry.snapshotStepId());
+                        ps.setObject(5, entry.operationId());
+                        ps.setObject(6, entry.operatorId());
+                        ps.setDate(7, Date.valueOf(entry.priorityDate()));
+                        ps.setInt(8, entry.priorityRank());
+                        if (entry.targetQuantity() != null) {
+                            ps.setInt(9, entry.targetQuantity());
+                        } else {
+                            ps.setNull(9, Types.INTEGER);
+                        }
+                        setNullableString(ps, 10, entry.pmNote());
+                        ps.setString(11, entry.status().name());
+                        setNullableString(ps, 12, entry.removalReason());
+                        setNullableUuid(ps, 13, entry.removedBy());
+                        setNullableTimestamp(ps, 14, entry.removedAt());
+                        setNullableString(ps, 15, entry.closedReason());
+                        setNullableTimestamp(ps, 16, entry.closedAt());
+                        ps.setObject(17, entry.createdBy());
+                        setNullableUuid(ps, 18, entry.updatedBy());
+                        ps.setLong(19, entry.version());
+                        Instant createdAt = entry.createdAt() != null ? entry.createdAt() : Instant.now();
+                        Instant updatedAt = entry.updatedAt() != null ? entry.updatedAt() : createdAt;
+                        ps.setTimestamp(20, Timestamp.from(createdAt));
+                        ps.setTimestamp(21, Timestamp.from(updatedAt));
+                    }
+
+                    @Override
+                    public int getBatchSize() {
+                        return entries.size();
+                    }
+                });
+    }
+
+    @Override
     public Optional<DailyPriorityEntry> findById(UUID id) {
         Objects.requireNonNull(id, "id must not be null");
         List<DailyPriorityEntry> rows = requireJdbc().query(

@@ -353,6 +353,9 @@ public class DailyPriorityService {
         List<DailyPriorityEntry> sources = repository.findActiveByDate(req.sourceDate(), req.sourceOperatorId());
         Map<UUID, List<DailyPriorityEntry>> targetLockedByOperator = new HashMap<>();
         Map<UUID, Integer> nextRankByOperator = new HashMap<>();
+        Map<String, Optional<DailyPriorityRepository.ProductStepEligibility>> stepCache = new HashMap<>();
+        Map<String, Optional<DailyPriorityRepository.OperatorEligibility>> operatorCache = new HashMap<>();
+        List<DailyPriorityEntry> toCreate = new ArrayList<>();
         List<DailyPriorityEntryResponse> createdResponses = new ArrayList<>();
         List<CopyDailyPriorityResponse.SkippedCopyItem> skipped = new ArrayList<>();
         Instant now = Instant.now(clock);
@@ -360,8 +363,9 @@ public class DailyPriorityService {
         for (DailyPriorityEntry src : sources) {
             UUID targetOperatorId = req.targetOperatorId() != null ? req.targetOperatorId() : src.operatorId();
 
-            Optional<DailyPriorityRepository.ProductStepEligibility> stepOpt =
-                    repository.findProductStepEligibility(src.scProductId(), src.snapshotStepId());
+            String stepKey = src.scProductId() + ":" + src.snapshotStepId();
+            Optional<DailyPriorityRepository.ProductStepEligibility> stepOpt = stepCache.computeIfAbsent(
+                    stepKey, k -> repository.findProductStepEligibility(src.scProductId(), src.snapshotStepId()));
             if (stepOpt.isEmpty()) {
                 skipped.add(new CopyDailyPriorityResponse.SkippedCopyItem(
                         src.id(), src.scProductId(), src.snapshotStepId(), targetOperatorId, "STEP_NOT_FOUND"));
@@ -375,8 +379,9 @@ public class DailyPriorityService {
                 continue;
             }
 
-            Optional<DailyPriorityRepository.OperatorEligibility> opOpt =
-                    repository.findOperatorEligibility(targetOperatorId, step.sectionId());
+            String opKey = targetOperatorId + ":" + step.sectionId();
+            Optional<DailyPriorityRepository.OperatorEligibility> opOpt = operatorCache.computeIfAbsent(
+                    opKey, k -> repository.findOperatorEligibility(targetOperatorId, step.sectionId()));
             if (opOpt.isEmpty() || !opOpt.get().active() || !opOpt.get().hasOperatorRole() || !opOpt.get().assignedToSection()) {
                 skipped.add(new CopyDailyPriorityResponse.SkippedCopyItem(
                         src.id(), src.scProductId(), src.snapshotStepId(), targetOperatorId, "OPERATOR_INELIGIBLE"));
@@ -401,7 +406,7 @@ public class DailyPriorityService {
                     opId -> targetExisting.stream().mapToInt(DailyPriorityEntry::priorityRank).max().orElse(0)) + 1;
             nextRankByOperator.put(targetOperatorId, nextRank);
 
-            DailyPriorityEntry created = repository.create(new DailyPriorityEntry(
+            DailyPriorityEntry created = new DailyPriorityEntry(
                     UUID.randomUUID(),
                     step.scId(),
                     step.scProductId(),
@@ -422,7 +427,8 @@ public class DailyPriorityService {
                     null,
                     0L,
                     now,
-                    now));
+                    now);
+            toCreate.add(created);
             targetExisting.add(created);
 
             createdResponses.add(toResponse(
@@ -436,6 +442,7 @@ public class DailyPriorityService {
                     step.sectionId(),
                     opOpt.get().name()));
         }
+        repository.createBatch(toCreate);
 
         auditService.record(
                 new AuditEvent(

@@ -317,6 +317,13 @@ class DailyPriorityServiceTests {
         }
 
         @Override
+        public void createBatch(List<DailyPriorityEntry> entries) {
+            for (DailyPriorityEntry entry : entries) {
+                create(entry);
+            }
+        }
+
+        @Override
         public Optional<DailyPriorityEntry> findById(UUID id) {
             return Optional.ofNullable(store.get(id));
         }

@@ -6,6 +6,7 @@ import com.velan.production.engineering.internal.domain.ParameterKind;
 import com.velan.production.engineering.internal.domain.ProcessTemplateStatus;
 import com.velan.production.engineering.internal.domain.TemplateApplyOutcome;
 import com.velan.production.engineering.internal.domain.TemplateNodeType;
+import com.velan.production.execution.internal.domain.DailyPriorityStatus;
 import com.velan.production.execution.internal.domain.DrawingKind;
 import com.velan.production.execution.internal.domain.OperatorValueResult;
 import com.velan.production.execution.internal.domain.OperatorValueStatus;
@@ -79,6 +80,7 @@ class EnumToDatabaseTests {
             new EnumCheckMapping("drawing_documents", "kind", DrawingKind.class),
             new EnumCheckMapping("pieces", "status", PieceStatus.class),
             new EnumCheckMapping("piece_operations", "status", PieceOperationStatus.class),
+            new EnumCheckMapping("daily_priority_entries", "status", DailyPriorityStatus.class),
             new EnumCheckMapping("operator_values", "status", OperatorValueStatus.class),
             new EnumCheckMapping("operator_values", "result", OperatorValueResult.class),
             new EnumCheckMapping("qc_inspections", "decision", QcInspectionDecision.class),
