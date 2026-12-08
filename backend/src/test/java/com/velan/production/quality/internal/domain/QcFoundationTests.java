@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -152,25 +151,25 @@ class QcFoundationTests {
 
         Set<String> decisionDbValues = extractInValues(v017, "chk_qc_inspections_decision\\s+CHECK\\s*\\(decision IN \\(([^)]+)\\)");
         Set<String> decisionEnumValues = Arrays.stream(QcInspectionDecision.values())
-                .map(Enum::name)
+                .map(e -> e.name())
                 .collect(Collectors.toSet());
         assertEquals(decisionDbValues, decisionEnumValues);
 
         Set<String> resultDbValues = extractInValues(v008, "result\\s+VARCHAR\\(16\\)\\s+NOT NULL\\s+CHECK\\s*\\(result IN \\(([^)]+)\\)");
         Set<String> resultEnumValues = Arrays.stream(MeasurementResult.values())
-                .map(Enum::name)
+                .map(e -> e.name())
                 .collect(Collectors.toSet());
         assertEquals(resultDbValues, resultEnumValues);
 
         Set<String> statusDbValues = extractInValues(v033, "chk_meas_status\\s+CHECK\\s*\\(status IN \\(([^)]+)\\)");
         Set<String> statusEnumValues = Arrays.stream(QcValueStatus.values())
-                .map(Enum::name)
+                .map(e -> e.name())
                 .collect(Collectors.toSet());
         assertEquals(statusDbValues, statusEnumValues);
 
         assertEquals(
                 Set.of("PASSED", "FAILED", "INCOMPLETE"),
-                Arrays.stream(QcSubmissionOutcome.values()).map(Enum::name).collect(Collectors.toSet()));
+                Arrays.stream(QcSubmissionOutcome.values()).map(e -> e.name()).collect(Collectors.toSet()));
     }
 
     @Test

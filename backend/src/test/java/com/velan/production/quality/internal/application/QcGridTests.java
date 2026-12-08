@@ -86,7 +86,6 @@ class QcGridTests {
     private UUID qc2Id;
     private UUID qcNoSecId;
     private AuthenticatedUser qc1;
-    private AuthenticatedUser qc2;
     private AuthenticatedUser qcNoSec;
 
     private UUID sec1Id;
@@ -129,7 +128,6 @@ class QcGridTests {
         qc2Id = UUID.randomUUID();
         qcNoSecId = UUID.randomUUID();
         qc1 = new AuthenticatedUser(qc1Id, "qc1", List.of("QC"), false);
-        qc2 = new AuthenticatedUser(qc2Id, "qc2", List.of("QC"), false);
         qcNoSec = new AuthenticatedUser(qcNoSecId, "qc0", List.of("QC"), false);
 
         sec1Id = UUID.randomUUID();

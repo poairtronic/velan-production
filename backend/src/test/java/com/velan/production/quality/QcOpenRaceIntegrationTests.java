@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.velan.production.execution.api.OpenPieceOperationsRequest;
-import com.velan.production.execution.api.ReviewPieceOperationsResponse;
 import com.velan.production.execution.api.SaveOperatorGridRequest;
 import com.velan.production.execution.api.SubmitPieceOperationsRequest;
 import com.velan.production.execution.internal.application.OperatorExecutionService;
@@ -25,8 +24,6 @@ import com.velan.production.shared.security.PermissionRepository;
 import com.velan.production.shared.security.SectionScopeResolver;
 import java.time.Clock;
 import java.time.Duration;
-import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;

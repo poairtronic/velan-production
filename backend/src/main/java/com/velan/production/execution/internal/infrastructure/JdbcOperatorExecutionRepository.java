@@ -688,7 +688,7 @@ public class JdbcOperatorExecutionRepository implements OperatorExecutionReposit
             results[i] = u.result();
         }
         UUID[] distinctOpIds = updates.stream()
-                .map(SubmittedValueUpdate::pieceOperationId)
+                .map(u -> u.pieceOperationId())
                 .distinct()
                 .toArray(UUID[]::new);
         Timestamp nowTs = Timestamp.from(now);

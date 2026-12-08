@@ -25,7 +25,6 @@ import com.velan.production.shared.security.SectionScopeResolver;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
