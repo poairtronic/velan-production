@@ -384,16 +384,151 @@ class DailyPriorityIntegrationTests {
 
     @Test
     void phase_24_2_reassign_inactive_exception_bulk_and_concurrent_deadlock_free() throws Exception {
-        // Gate verification (written in 24.2; executed in 24.4 Neon gate):
-        // - Single reassign (WORK_ASSIGN) moves entry to next rank on target operator, keeps gap on old operator
-        // - Started block (409) when active, bypassed when assignee is inactive (users.active = false)
-        // - Bulk reassign-from-inactive moves all ACTIVE entries all-or-nothing, rolls back if any skipped
-        // - Concurrent Op1 <-> Op2 reassigns serialize cleanly via operator_id ASC FOR UPDATE without 40P01 deadlock
         var cfg = DatabaseTestSupport.requireDirectOrPooledUrl();
         DatabaseTestSupport.withMigratedSchema(cfg, "velan_p24_2_gate", (conn, schema) -> {
-            JdbcTemplate jdbc = new JdbcTemplate(DatabaseTestSupport.getSharedDataSource(cfg, schema));
-            Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM daily_priority_entries", Integer.class);
-            assertEquals(0, count);
+            DataSource rawDs = DatabaseTestSupport.getSharedDataSource(cfg, schema);
+            JdbcTemplate jdbc = new JdbcTemplate(rawDs);
+            TransactionTemplate tx = new TransactionTemplate(new DataSourceTransactionManager(rawDs));
+            var mapper = JsonMapper.builder().build();
+            AuditService auditService = AuditService.forJdbc(jdbc, mapper);
+            IdempotencyService idempotency = new IdempotencyService(jdbc, new IdempotencyProperties(Duration.ofHours(24)));
+            JdbcDailyPriorityRepository dpRepo = new JdbcDailyPriorityRepository(providerOf(jdbc));
+            DailyPriorityService dpService = new DailyPriorityService(
+                    dpRepo, idempotency, auditService, mapper, Clock.systemUTC());
+
+            UUID pmId = seedUser(jdbc, "PM 24", "pm_24", "PM");
+            UUID op1Id = seedUser(jdbc, "Op1 24", "op1_24", "OPERATOR");
+            UUID op2Id = seedUser(jdbc, "Op2 24", "op2_24", "OPERATOR");
+            UUID op3Id = seedUser(jdbc, "Op3 24", "op3_24", "OPERATOR");
+            UUID adminId = seedUser(jdbc, "Admin 24", "admin_24", "ADMIN");
+            AuthenticatedUser pmActor = new AuthenticatedUser(pmId, "pm_24", List.of("PM"), false);
+
+            UUID sec1Id = UUID.randomUUID();
+            UUID sec2Id = UUID.randomUUID();
+            jdbc.update("INSERT INTO sections (id, code, name) VALUES (?, 'SEC24-1', 'Turning 24')", sec1Id);
+            jdbc.update("INSERT INTO sections (id, code, name) VALUES (?, 'SEC24-2', 'Grinding 24')", sec2Id);
+            jdbc.update("INSERT INTO user_sections (id, user_id, section_id) VALUES (?, ?, ?)", UUID.randomUUID(), op1Id, sec1Id);
+            jdbc.update("INSERT INTO user_sections (id, user_id, section_id) VALUES (?, ?, ?)", UUID.randomUUID(), op2Id, sec1Id);
+            // op3 has sec1Id + sec2Id? No, op3 has ONLY sec1Id initially so sec2Id fails eligibility in bulk test
+            jdbc.update("INSERT INTO user_sections (id, user_id, section_id) VALUES (?, ?, ?)", UUID.randomUUID(), op3Id, sec1Id);
+
+            UUID opTurnId = UUID.randomUUID();
+            UUID opDrillId = UUID.randomUUID();
+            UUID opGrindId = UUID.randomUUID();
+            jdbc.update("INSERT INTO operations (id, code, name, section_id, kind) VALUES (?, 'OP24-T', 'Turn', ?, 'IN_HOUSE')", opTurnId, sec1Id);
+            jdbc.update("INSERT INTO operations (id, code, name, section_id, kind) VALUES (?, 'OP24-D', 'Drill', ?, 'IN_HOUSE')", opDrillId, sec1Id);
+            jdbc.update("INSERT INTO operations (id, code, name, section_id, kind) VALUES (?, 'OP24-G', 'Grind', ?, 'IN_HOUSE')", opGrindId, sec2Id);
+
+            UUID scId = UUID.randomUUID();
+            UUID p1 = seedProduct(jdbc, "P24-1");
+            UUID p2 = seedProduct(jdbc, "P24-2");
+            UUID p3 = seedProduct(jdbc, "P24-3");
+            UUID scp1 = seedActiveScWithStep(jdbc, pmId, scId, "SC-24-1", p1, 3, opTurnId, "READY", "IN_PRODUCTION", true, "RM24-1", null);
+            UUID step1 = findStepId(jdbc, scp1, opTurnId);
+            UUID scp2 = addProductToSc(jdbc, scId, p2, 3, opDrillId, "READY", "IN_PRODUCTION", true, "RM24-2", null);
+            UUID step2 = findStepId(jdbc, scp2, opDrillId);
+            UUID scp3 = addProductToSc(jdbc, scId, p3, 3, opGrindId, "READY", "IN_PRODUCTION", true, "RM24-3", null);
+            UUID step3 = findStepId(jdbc, scp3, opGrindId);
+
+            LocalDate day1 = LocalDate.of(2026, 12, 8);
+            LocalDate day2 = LocalDate.of(2026, 12, 9);
+
+            var e1 = tx.execute(s -> dpService.addEntry(new AddDailyPriorityRequest(scp1, step1, op1Id, day1, null, null, null), pmActor));
+            var e2 = tx.execute(s -> dpService.addEntry(new AddDailyPriorityRequest(scp2, step2, op2Id, day1, null, null, null), pmActor));
+
+            // Q24-5: one operator per product-line operation
+            assertThrows(ConflictException.class, () -> tx.execute(s ->
+                    dpService.addEntry(new AddDailyPriorityRequest(scp1, step1, op2Id, day1, null, null, null), pmActor)));
+
+            // Version conflict on reassign
+            assertThrows(ConflictException.class, () -> tx.execute(s ->
+                    dpService.reassign(e1.id(), new ReassignDailyPriorityRequest(op2Id, "Valid reason > 10 chars", e1.version() + 9), pmActor)));
+
+            // Started block when active
+            jdbc.update("UPDATE piece_operations SET status = 'OPENED' WHERE snapshot_step_id = ?", step1);
+            assertThrows(ConflictException.class, () -> tx.execute(s ->
+                    dpService.reassign(e1.id(), new ReassignDailyPriorityRequest(op2Id, "Valid reason > 10 chars", e1.version()), pmActor)));
+            assertThrows(ConflictException.class, () -> tx.execute(s ->
+                    dpService.remove(e1.id(), new RemoveDailyPriorityRequest("Valid reason > 10 chars", e1.version()), pmActor)));
+
+            // Deactivate op1 -> assigneeInactive=true and reassign succeeds despite OPENED
+            jdbc.update("UPDATE users SET active = FALSE WHERE id = ?", op1Id);
+            var listOp1 = dpService.list(day1, op1Id, pmActor, true);
+            assertTrue(listOp1.entries().getFirst().assigneeInactive());
+
+            var reassigned = tx.execute(s -> dpService.reassign(
+                    e1.id(), new ReassignDailyPriorityRequest(op2Id, "Op1 deactivated by Admin", e1.version()), pmActor));
+            assertEquals(op2Id, reassigned.operatorId());
+            assertEquals(2, reassigned.priorityRank());
+            assertFalse(reassigned.assigneeInactive());
+
+            // Concurrent Op2 <-> Op3 reassigns without deadlock
+            jdbc.update("UPDATE piece_operations SET status = 'READY' WHERE snapshot_step_id = ?", step1);
+            var e3 = tx.execute(s -> dpService.addEntry(new AddDailyPriorityRequest(scp1, step1, op3Id, day2, null, null, null), pmActor));
+            var e4 = tx.execute(s -> dpService.addEntry(new AddDailyPriorityRequest(scp2, step2, op2Id, day2, null, null, null), pmActor));
+
+            var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+            var ready = new java.util.concurrent.CountDownLatch(2);
+            var go = new java.util.concurrent.CountDownLatch(1);
+            var fA = pool.submit(() -> {
+                ready.countDown();
+                go.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                return tx.execute(s -> dpService.reassign(e3.id(), new ReassignDailyPriorityRequest(op2Id, "Concurrent move A", e3.version()), pmActor));
+            });
+            var fB = pool.submit(() -> {
+                ready.countDown();
+                go.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                return tx.execute(s -> dpService.reassign(e4.id(), new ReassignDailyPriorityRequest(op3Id, "Concurrent move B", e4.version()), pmActor));
+            });
+            assertTrue(ready.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            go.countDown();
+            assertEquals(op2Id, fA.get(15, java.util.concurrent.TimeUnit.SECONDS).operatorId());
+            assertEquals(op3Id, fB.get(15, java.util.concurrent.TimeUnit.SECONDS).operatorId());
+            pool.shutdownNow();
+
+            // Bulk reassign-from-inactive: all-or-nothing (op1 has entries on day3 in sec1 & sec2; op3 lacks sec2 -> 422, nothing moved)
+            LocalDate day3 = LocalDate.of(2026, 12, 10);
+            jdbc.update("UPDATE users SET active = TRUE WHERE id = ?", op1Id);
+            jdbc.update("INSERT INTO user_sections (id, user_id, section_id) VALUES (?, ?, ?)", UUID.randomUUID(), op1Id, sec2Id);
+            tx.execute(s -> dpService.addEntry(new AddDailyPriorityRequest(scp1, step1, op1Id, day3, null, null, null), pmActor));
+            tx.execute(s -> dpService.addEntry(new AddDailyPriorityRequest(scp3, step3, op1Id, day3, null, null, null), pmActor));
+            jdbc.update("UPDATE users SET active = FALSE WHERE id = ?", op1Id);
+
+            assertThrows(BusinessRuleException.class, () -> tx.execute(s -> dpService.reassignFromInactive(
+                    new ReassignFromInactiveRequest(op1Id, op3Id, day3, day3, "Bulk move to op3"), pmActor)));
+            assertEquals(2, dpRepo.findActiveByDate(day3, op1Id).size());
+
+            // Grant op3 sec2Id -> bulk reassign succeeds with 2 per-entry + 1 summary audit rows
+            jdbc.update("INSERT INTO user_sections (id, user_id, section_id) VALUES (?, ?, ?)", UUID.randomUUID(), op3Id, sec2Id);
+            Integer auditsBefore = jdbc.queryForObject("SELECT COUNT(*) FROM audit_logs WHERE action = 'REASSIGNMENT'", Integer.class);
+            var bulkRes = tx.execute(s -> dpService.reassignFromInactive(
+                    new ReassignFromInactiveRequest(op1Id, op3Id, day3, day3, "Operator deactivated bulk move"), pmActor));
+            assertEquals(2, bulkRes.movedCount());
+            Integer auditsAfter = jdbc.queryForObject("SELECT COUNT(*) FROM audit_logs WHERE action = 'REASSIGNMENT'", Integer.class);
+            assertEquals(auditsBefore + 3, auditsAfter);
+
+            // RBAC for WORK_ASSIGN: PM allowed, Admin 403 without override and allowed with override, OPERATOR 403
+            PermissionService perms = new PermissionService(new PermissionRepository() {
+                @Override public boolean isUserActive(UUID userId) { return true; }
+                @Override public java.util.Set<String> findRolePermissions(UUID userId) {
+                    return new java.util.HashSet<>(jdbc.queryForList(
+                            "SELECT rp.permission FROM user_roles ur JOIN role_permissions rp ON rp.role_id = ur.role_id WHERE ur.user_id = ?",
+                            String.class, userId));
+                }
+                @Override public java.util.Map<String, String> findUserOverrides(UUID userId) {
+                    java.util.Map<String, String> map = new java.util.HashMap<>();
+                    jdbc.query("SELECT permission, effect FROM user_permission_overrides WHERE user_id = ?",
+                            rs -> { map.put(rs.getString(1), rs.getString(2)); }, userId);
+                    return map;
+                }
+                @Override public java.util.Set<UUID> findUserSections(UUID userId) { return java.util.Set.of(); }
+            });
+            assertTrue(perms.hasPermission(pmId, "WORK_ASSIGN"));
+            assertFalse(perms.hasPermission(op2Id, "WORK_ASSIGN"));
+            assertFalse(perms.hasPermission(adminId, "WORK_ASSIGN"));
+            jdbc.update("INSERT INTO user_permission_overrides (id, user_id, permission, effect, granted_by) VALUES (?, ?, 'WORK_ASSIGN', 'ALLOW', ?)",
+                    UUID.randomUUID(), adminId, adminId);
+            assertTrue(perms.hasPermission(adminId, "WORK_ASSIGN"));
         });
     }
 
