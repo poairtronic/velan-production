@@ -1,6 +1,6 @@
 package com.velan.production.execution.internal.application;
 
-import com.velan.production.execution.internal.domain.DailyPriorityEntryCompletionPort;
+import com.velan.production.execution.api.DailyPriorityEntryCompletionPort;
 import com.velan.production.execution.internal.domain.OperatorExecutionRepository;
 import java.time.Instant;
 import java.util.Objects;

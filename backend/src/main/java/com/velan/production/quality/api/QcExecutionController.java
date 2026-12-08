@@ -85,4 +85,23 @@ public class QcExecutionController {
         return service.uploadValueFile(
                 scProductId, snapshotStepId, pieceOperationId, stepParameterId, version, file, actor);
     }
+
+    @PostMapping("/review")
+    @PreAuthorize("@permissions.has('QC_MEASUREMENTS_WRITE')")
+    @Operation(summary = "Double-check QC measurements before submit (read-only)")
+    public ReviewQcPieceOperationsResponse review(
+            @Valid @RequestBody ReviewQcPieceOperationsRequest request,
+            @AuthenticationPrincipal AuthenticatedUser actor) {
+        return service.review(request, actor);
+    }
+
+    @PostMapping("/submit")
+    @PreAuthorize("@permissions.has('QC_MEASUREMENTS_WRITE')")
+    @Operation(summary = "Submit QC inspection decisions (PASSED/FAILED) with server-derived verdict (idempotent)")
+    public SubmitQcPieceOperationsResponse submit(
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @Valid @RequestBody SubmitQcPieceOperationsRequest request,
+            @AuthenticationPrincipal AuthenticatedUser actor) {
+        return service.submit(request, idempotencyKey, actor);
+    }
 }

@@ -50,6 +50,9 @@ public interface QcExecutionRepository {
 
     int bumpPieceOperationVersions(List<UUID> pieceOperationIds);
 
+    default void lockDailyPriorityEntries(UUID scProductId, UUID snapshotStepId) {
+    }
+
     int deleteBlankOptionalQcDrafts(List<UUID> pieceOperationIds);
 
     int markMeasurementValuesSubmitted(List<QcSubmittedValueUpdate> updates, UUID actorId, Instant now);
@@ -61,6 +64,10 @@ public interface QcExecutionRepository {
     List<QcPieceLockRow> lockPiecesByIdOrder(List<UUID> pieceIds);
 
     List<NextOperationCandidateRow> findNextPendingOperationsForPieces(List<UUID> pieceIds);
+
+    default List<UUID> findPiecesWithUnresolvedOperations(List<UUID> pieceIds, List<UUID> excludePieceOperationIds) {
+        return List.of();
+    }
 
     int markPieceOperationsReady(List<UUID> pieceOperationIds);
 

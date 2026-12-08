@@ -1,4 +1,4 @@
-package com.velan.production.execution.internal.domain;
+package com.velan.production.execution.api;
 
 import java.time.Instant;
 import java.util.UUID;

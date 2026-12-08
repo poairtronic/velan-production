@@ -615,43 +615,322 @@ public class JdbcQcExecutionRepository implements QcExecutionRepository {
     }
 
     @Override
+    public void lockDailyPriorityEntries(UUID scProductId, UUID snapshotStepId) {
+        if (jdbcTemplate == null || scProductId == null || snapshotStepId == null) {
+            return;
+        }
+        jdbcTemplate.queryForList(
+                """
+                SELECT id
+                FROM daily_priority_entries
+                WHERE sc_product_id = ?
+                  AND snapshot_step_id = ?
+                  AND status = 'ACTIVE'
+                ORDER BY id ASC
+                FOR UPDATE
+                """,
+                UUID.class,
+                scProductId,
+                snapshotStepId);
+    }
+
+    @Override
     public int deleteBlankOptionalQcDrafts(List<UUID> pieceOperationIds) {
-        throw new UnsupportedOperationException("Implemented in Phase 26.5");
+        if (jdbcTemplate == null || pieceOperationIds == null || pieceOperationIds.isEmpty()) {
+            return 0;
+        }
+        return jdbcTemplate.update(con -> {
+            PreparedStatement ps = con.prepareStatement(
+                    """
+                    DELETE FROM measurement_values
+                    WHERE piece_operation_id = ANY(?)
+                      AND status = 'DRAFT'
+                      AND val_numeric IS NULL
+                      AND val_bool IS NULL
+                      AND val_text IS NULL
+                      AND val_option_code IS NULL
+                      AND val_file_id IS NULL
+                    """);
+            ps.setArray(1, con.createArrayOf("uuid", pieceOperationIds.toArray(UUID[]::new)));
+            return ps;
+        });
     }
 
     @Override
     public int markMeasurementValuesSubmitted(List<QcSubmittedValueUpdate> updates, UUID actorId, Instant now) {
-        throw new UnsupportedOperationException("Implemented in Phase 26.5");
+        if (jdbcTemplate == null || updates == null || updates.isEmpty()) {
+            return 0;
+        }
+        int n = updates.size();
+        UUID[] opIds = new UUID[n];
+        UUID[] paramIds = new UUID[n];
+        BigDecimal[] judgedMins = new BigDecimal[n];
+        BigDecimal[] judgedMaxs = new BigDecimal[n];
+        BigDecimal[] judgedTargets = new BigDecimal[n];
+        String[] results = new String[n];
+        java.util.LinkedHashSet<UUID> distinctOpIds = new java.util.LinkedHashSet<>();
+        for (int i = 0; i < n; i++) {
+            QcSubmittedValueUpdate u = updates.get(i);
+            opIds[i] = u.pieceOperationId();
+            paramIds[i] = u.stepParameterId();
+            judgedMins[i] = u.judgedMin();
+            judgedMaxs[i] = u.judgedMax();
+            judgedTargets[i] = u.judgedTarget();
+            results[i] = u.result();
+            distinctOpIds.add(u.pieceOperationId());
+        }
+        UUID[] opIdFilter = distinctOpIds.toArray(UUID[]::new);
+        Timestamp nowTs = Timestamp.from(now);
+        return jdbcTemplate.update(con -> {
+            PreparedStatement ps = con.prepareStatement(
+                    """
+                    UPDATE measurement_values mv
+                    SET status = 'SUBMITTED',
+                        judged_min = u.judged_min,
+                        judged_max = u.judged_max,
+                        judged_target = u.judged_target,
+                        result = u.result,
+                        submitted_by = ?,
+                        submitted_at = ?,
+                        recorded_by = COALESCE(mv.recorded_by, ?),
+                        recorded_at = COALESCE(mv.recorded_at, ?)
+                    FROM UNNEST(
+                        ?::uuid[], ?::uuid[], ?::numeric[], ?::numeric[], ?::numeric[], ?::varchar[]
+                    ) AS u(piece_operation_id, step_parameter_id, judged_min, judged_max, judged_target, result)
+                    WHERE mv.piece_operation_id = ANY(?)
+                      AND mv.piece_operation_id = u.piece_operation_id
+                      AND mv.step_parameter_id = u.step_parameter_id
+                      AND mv.status = 'DRAFT'
+                    """);
+            ps.setObject(1, actorId);
+            ps.setTimestamp(2, nowTs);
+            ps.setObject(3, actorId);
+            ps.setTimestamp(4, nowTs);
+            ps.setArray(5, con.createArrayOf("uuid", opIds));
+            ps.setArray(6, con.createArrayOf("uuid", paramIds));
+            ps.setArray(7, con.createArrayOf("numeric", judgedMins));
+            ps.setArray(8, con.createArrayOf("numeric", judgedMaxs));
+            ps.setArray(9, con.createArrayOf("numeric", judgedTargets));
+            ps.setArray(10, con.createArrayOf("varchar", results));
+            ps.setArray(11, con.createArrayOf("uuid", opIdFilter));
+            return ps;
+        });
     }
 
     @Override
     public int markPieceOperationsQcDecided(List<QcPieceOperationDecisionUpdate> updates, UUID actorId, Instant now) {
-        throw new UnsupportedOperationException("Implemented in Phase 26.5");
+        if (jdbcTemplate == null || updates == null || updates.isEmpty()) {
+            return 0;
+        }
+        int n = updates.size();
+        UUID[] opIds = new UUID[n];
+        String[] targetStatuses = new String[n];
+        for (int i = 0; i < n; i++) {
+            QcPieceOperationDecisionUpdate u = updates.get(i);
+            opIds[i] = u.pieceOperationId();
+            targetStatuses[i] = u.targetStatus();
+        }
+        Timestamp nowTs = Timestamp.from(now);
+        return jdbcTemplate.update(con -> {
+            PreparedStatement ps = con.prepareStatement(
+                    """
+                    UPDATE piece_operations po
+                    SET status = u.target_status,
+                        qc_decided_at = ?,
+                        qc_decided_by = ?,
+                        completed_at = ?,
+                        completed_by = ?,
+                        version = po.version + 1
+                    FROM UNNEST(?::uuid[], ?::varchar[]) AS u(piece_operation_id, target_status)
+                    WHERE po.id = ANY(?)
+                      AND po.id = u.piece_operation_id
+                      AND po.status = 'QC_IN_PROGRESS'
+                    """);
+            ps.setTimestamp(1, nowTs);
+            ps.setObject(2, actorId);
+            ps.setTimestamp(3, nowTs);
+            ps.setObject(4, actorId);
+            ps.setArray(5, con.createArrayOf("uuid", opIds));
+            ps.setArray(6, con.createArrayOf("varchar", targetStatuses));
+            ps.setArray(7, con.createArrayOf("uuid", opIds));
+            return ps;
+        });
     }
 
     @Override
     public int markQcInspectionsDecided(List<QcInspectionDecisionUpdate> updates, Instant now) {
-        throw new UnsupportedOperationException("Implemented in Phase 26.5");
+        if (jdbcTemplate == null || updates == null || updates.isEmpty()) {
+            return 0;
+        }
+        int n = updates.size();
+        UUID[] opIds = new UUID[n];
+        String[] decisions = new String[n];
+        String[] notes = new String[n];
+        for (int i = 0; i < n; i++) {
+            QcInspectionDecisionUpdate u = updates.get(i);
+            opIds[i] = u.pieceOperationId();
+            decisions[i] = u.decision().name();
+            notes[i] = u.notes();
+        }
+        Timestamp nowTs = Timestamp.from(now);
+        return jdbcTemplate.update(con -> {
+            PreparedStatement ps = con.prepareStatement(
+                    """
+                    UPDATE qc_inspections qi
+                    SET decision = u.decision,
+                        notes = COALESCE(u.notes, qi.notes),
+                        inspected_at = ?,
+                        version = qi.version + 1
+                    FROM UNNEST(?::uuid[], ?::varchar[], ?::text[]) AS u(piece_operation_id, decision, notes)
+                    WHERE qi.piece_operation_id = ANY(?)
+                      AND qi.piece_operation_id = u.piece_operation_id
+                      AND qi.decision = 'CLAIMED_IN_PROGRESS'
+                    """);
+            ps.setTimestamp(1, nowTs);
+            ps.setArray(2, con.createArrayOf("uuid", opIds));
+            ps.setArray(3, con.createArrayOf("varchar", decisions));
+            ps.setArray(4, con.createArrayOf("text", notes));
+            ps.setArray(5, con.createArrayOf("uuid", opIds));
+            return ps;
+        });
     }
 
     @Override
     public List<QcPieceLockRow> lockPiecesByIdOrder(List<UUID> pieceIds) {
-        throw new UnsupportedOperationException("Implemented in Phase 26.5");
+        if (jdbcTemplate == null || pieceIds == null || pieceIds.isEmpty()) {
+            return List.of();
+        }
+        return jdbcTemplate.query(
+                con -> {
+                    PreparedStatement ps = con.prepareStatement(
+                            """
+                            SELECT id, sc_id, sc_product_id, status, version
+                            FROM pieces
+                            WHERE id = ANY(?)
+                            ORDER BY id ASC
+                            FOR UPDATE
+                            """);
+                    ps.setArray(1, con.createArrayOf("uuid", pieceIds.toArray(UUID[]::new)));
+                    return ps;
+                },
+                (rs, rowNum) -> new QcPieceLockRow(
+                        MasterDataQuerySupport.readUuid(rs, "id"),
+                        MasterDataQuerySupport.readUuid(rs, "sc_id"),
+                        MasterDataQuerySupport.readUuid(rs, "sc_product_id"),
+                        rs.getString("status"),
+                        rs.getLong("version")));
     }
 
     @Override
     public List<NextOperationCandidateRow> findNextPendingOperationsForPieces(List<UUID> pieceIds) {
-        throw new UnsupportedOperationException("Implemented in Phase 26.5");
+        if (jdbcTemplate == null || pieceIds == null || pieceIds.isEmpty()) {
+            return List.of();
+        }
+        return jdbcTemplate.query(
+                con -> {
+                    PreparedStatement ps = con.prepareStatement(
+                            """
+                            SELECT DISTINCT ON (po.piece_id)
+                                   po.piece_id,
+                                   po.id AS next_piece_operation_id,
+                                   po.snapshot_step_id AS next_snapshot_step_id,
+                                   spts.step_order AS next_step_order,
+                                   o.kind AS next_operation_kind
+                            FROM piece_operations po
+                            JOIN sc_product_template_steps spts ON spts.id = po.snapshot_step_id AND spts.sc_id = po.sc_id
+                            JOIN operations o ON o.id = spts.operation_id
+                            WHERE po.piece_id = ANY(?)
+                              AND po.attempt_no = 1
+                              AND spts.is_extra_process = FALSE
+                              AND po.status = 'PENDING'
+                            ORDER BY po.piece_id ASC, spts.step_order ASC, po.id ASC
+                            """);
+                    ps.setArray(1, con.createArrayOf("uuid", pieceIds.toArray(UUID[]::new)));
+                    return ps;
+                },
+                (rs, rowNum) -> new NextOperationCandidateRow(
+                        MasterDataQuerySupport.readUuid(rs, "piece_id"),
+                        MasterDataQuerySupport.readUuid(rs, "next_piece_operation_id"),
+                        MasterDataQuerySupport.readUuid(rs, "next_snapshot_step_id"),
+                        rs.getInt("next_step_order"),
+                        rs.getString("next_operation_kind")));
+    }
+
+    @Override
+    public List<UUID> findPiecesWithUnresolvedOperations(List<UUID> pieceIds, List<UUID> excludePieceOperationIds) {
+        if (jdbcTemplate == null || pieceIds == null || pieceIds.isEmpty()) {
+            return List.of();
+        }
+        UUID[] excludeArr = excludePieceOperationIds == null
+                ? new UUID[0]
+                : excludePieceOperationIds.toArray(UUID[]::new);
+        return jdbcTemplate.query(
+                con -> {
+                    PreparedStatement ps = con.prepareStatement(
+                            """
+                            SELECT DISTINCT po.piece_id
+                            FROM piece_operations po
+                            WHERE po.piece_id = ANY(?)
+                              AND NOT (po.id = ANY(?))
+                              AND po.status NOT IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'CANCELLED')
+                            """);
+                    ps.setArray(1, con.createArrayOf("uuid", pieceIds.toArray(UUID[]::new)));
+                    ps.setArray(2, con.createArrayOf("uuid", excludeArr));
+                    return ps;
+                },
+                (rs, rowNum) -> MasterDataQuerySupport.readUuid(rs, "piece_id"));
     }
 
     @Override
     public int markPieceOperationsReady(List<UUID> pieceOperationIds) {
-        throw new UnsupportedOperationException("Implemented in Phase 26.5");
+        if (jdbcTemplate == null || pieceOperationIds == null || pieceOperationIds.isEmpty()) {
+            return 0;
+        }
+        return jdbcTemplate.update(con -> {
+            PreparedStatement ps = con.prepareStatement(
+                    """
+                    UPDATE piece_operations
+                    SET status = 'READY',
+                        version = version + 1
+                    WHERE id = ANY(?)
+                      AND status = 'PENDING'
+                    """);
+            ps.setArray(1, con.createArrayOf("uuid", pieceOperationIds.toArray(UUID[]::new)));
+            return ps;
+        });
     }
 
     @Override
     public int updatePiecesStatus(List<QcPieceStatusUpdate> updates, Instant now) {
-        throw new UnsupportedOperationException("Implemented in Phase 26.5");
+        if (jdbcTemplate == null || updates == null || updates.isEmpty()) {
+            return 0;
+        }
+        int n = updates.size();
+        UUID[] pieceIds = new UUID[n];
+        String[] targetStatuses = new String[n];
+        for (int i = 0; i < n; i++) {
+            QcPieceStatusUpdate u = updates.get(i);
+            pieceIds[i] = u.pieceId();
+            targetStatuses[i] = u.targetStatus();
+        }
+        Timestamp nowTs = Timestamp.from(now);
+        return jdbcTemplate.update(con -> {
+            PreparedStatement ps = con.prepareStatement(
+                    """
+                    UPDATE pieces pc
+                    SET status = u.target_status,
+                        version = pc.version + 1,
+                        updated_at = ?
+                    FROM UNNEST(?::uuid[], ?::varchar[]) AS u(piece_id, target_status)
+                    WHERE pc.id = ANY(?)
+                      AND pc.id = u.piece_id
+                    """);
+            ps.setTimestamp(1, nowTs);
+            ps.setArray(2, con.createArrayOf("uuid", pieceIds));
+            ps.setArray(3, con.createArrayOf("varchar", targetStatuses));
+            ps.setArray(4, con.createArrayOf("uuid", pieceIds));
+            return ps;
+        });
     }
 
     private static QcPieceOperationRow mapPieceOperationRow(ResultSet rs) throws SQLException {
