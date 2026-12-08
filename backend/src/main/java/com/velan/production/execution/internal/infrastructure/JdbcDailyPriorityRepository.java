@@ -5,16 +5,20 @@ import com.velan.production.execution.internal.domain.DailyPriorityEntry;
 import com.velan.production.execution.internal.domain.DailyPriorityStatus;
 import com.velan.production.shared.persistence.MasterDataQuerySupport;
 import java.sql.Date;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.jdbc.core.BatchPreparedStatementSetter;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -61,11 +65,7 @@ public class JdbcDailyPriorityRepository implements DailyPriorityRepository {
                     } else {
                         ps.setNull(9, Types.INTEGER);
                     }
-                    if (entry.pmNote() != null) {
-                        ps.setString(10, entry.pmNote());
-                    } else {
-                        ps.setNull(10, Types.VARCHAR);
-                    }
+                    setNullableString(ps, 10, entry.pmNote());
                     ps.setString(11, entry.status().name());
                     setNullableString(ps, 12, entry.removalReason());
                     setNullableUuid(ps, 13, entry.removedBy());
@@ -84,6 +84,16 @@ public class JdbcDailyPriorityRepository implements DailyPriorityRepository {
     }
 
     @Override
+    public Optional<DailyPriorityEntry> findById(UUID id) {
+        Objects.requireNonNull(id, "id must not be null");
+        List<DailyPriorityEntry> rows = requireJdbc().query(
+                BASE_SELECT + " WHERE id = ?",
+                (rs, rowNum) -> mapRow(rs),
+                id);
+        return rows.stream().findFirst();
+    }
+
+    @Override
     public List<DailyPriorityEntry> findByDateAndOperator(LocalDate priorityDate, UUID operatorId) {
         Objects.requireNonNull(priorityDate, "priorityDate must not be null");
         Objects.requireNonNull(operatorId, "operatorId must not be null");
@@ -96,6 +106,393 @@ public class JdbcDailyPriorityRepository implements DailyPriorityRepository {
                 (rs, rowNum) -> mapRow(rs),
                 Date.valueOf(priorityDate),
                 operatorId);
+    }
+
+    @Override
+    public List<DailyPriorityEntry> lockActiveByDateAndOperator(LocalDate priorityDate, UUID operatorId) {
+        Objects.requireNonNull(priorityDate, "priorityDate must not be null");
+        Objects.requireNonNull(operatorId, "operatorId must not be null");
+        return requireJdbc().query(
+                BASE_SELECT + """
+                        WHERE priority_date = ?
+                          AND operator_id = ?
+                          AND status = 'ACTIVE'
+                        ORDER BY priority_rank ASC, id ASC
+                        FOR UPDATE
+                        """,
+                (rs, rowNum) -> mapRow(rs),
+                Date.valueOf(priorityDate),
+                operatorId);
+    }
+
+    @Override
+    public List<DailyPriorityEntry> findActiveByDate(LocalDate priorityDate, UUID operatorIdFilter) {
+        Objects.requireNonNull(priorityDate, "priorityDate must not be null");
+        if (operatorIdFilter != null) {
+            return requireJdbc().query(
+                    BASE_SELECT + """
+                            WHERE priority_date = ?
+                              AND operator_id = ?
+                              AND status = 'ACTIVE'
+                            ORDER BY priority_rank ASC, created_at ASC
+                            """,
+                    (rs, rowNum) -> mapRow(rs),
+                    Date.valueOf(priorityDate),
+                    operatorIdFilter);
+        }
+        return requireJdbc().query(
+                BASE_SELECT + """
+                        WHERE priority_date = ?
+                          AND status = 'ACTIVE'
+                        ORDER BY operator_id ASC, priority_rank ASC, created_at ASC
+                        """,
+                (rs, rowNum) -> mapRow(rs),
+                Date.valueOf(priorityDate));
+    }
+
+    @Override
+    public List<EnrichedPriorityRow> findEnrichedByDate(LocalDate priorityDate, UUID operatorIdFilter) {
+        Objects.requireNonNull(priorityDate, "priorityDate must not be null");
+        StringBuilder sql = new StringBuilder("""
+                SELECT d.id, d.sc_id, d.sc_product_id, d.snapshot_step_id, d.operation_id, d.operator_id,
+                       d.priority_date, d.priority_rank, d.target_quantity, d.pm_note, d.status,
+                       d.removal_reason, d.removed_by, d.removed_at, d.closed_reason, d.closed_at,
+                       d.created_by, d.updated_by, d.version, d.created_at, d.updated_at,
+                       sh.sc_number, p.name AS product_name, sp.quantity AS product_quantity,
+                       spts.step_order, op.code AS operation_code, op.name AS operation_name, op.section_id,
+                       u.name AS operator_name
+                  FROM daily_priority_entries d
+                  JOIN sc_headers sh ON sh.id = d.sc_id
+                  JOIN sc_products sp ON sp.id = d.sc_product_id AND sp.sc_id = d.sc_id
+                  JOIN products p ON p.id = sp.product_id
+                  JOIN sc_product_template_steps spts ON spts.id = d.snapshot_step_id AND spts.sc_id = d.sc_id
+                  JOIN operations op ON op.id = d.operation_id
+                  JOIN users u ON u.id = d.operator_id
+                 WHERE d.priority_date = ?
+                """);
+        List<Object> params = new ArrayList<>();
+        params.add(Date.valueOf(priorityDate));
+        if (operatorIdFilter != null) {
+            sql.append(" AND d.operator_id = ?");
+            params.add(operatorIdFilter);
+        }
+        sql.append(" ORDER BY d.operator_id ASC, d.priority_rank ASC, d.created_at ASC");
+
+        return requireJdbc().query(
+                sql.toString(),
+                (rs, rowNum) -> new EnrichedPriorityRow(
+                        mapRow(rs),
+                        rs.getString("sc_number"),
+                        rs.getString("product_name"),
+                        rs.getInt("product_quantity"),
+                        rs.getInt("step_order"),
+                        rs.getString("operation_code"),
+                        rs.getString("operation_name"),
+                        MasterDataQuerySupport.readUuid(rs, "section_id"),
+                        rs.getString("operator_name")),
+                params.toArray());
+    }
+
+    @Override
+    public Optional<ProductStepEligibility> findProductStepEligibility(UUID scProductId, UUID snapshotStepId) {
+        Objects.requireNonNull(scProductId, "scProductId must not be null");
+        Objects.requireNonNull(snapshotStepId, "snapshotStepId must not be null");
+        List<ProductStepEligibility> rows = requireJdbc().query(
+                """
+                SELECT sh.id AS sc_id,
+                       sh.sc_number,
+                       sh.status AS sc_status,
+                       sp.id AS sc_product_id,
+                       p.name AS product_name,
+                       sp.quantity AS product_quantity,
+                       spts.id AS snapshot_step_id,
+                       spts.step_order,
+                       spts.node_type,
+                       op.id AS operation_id,
+                       op.code AS operation_code,
+                       op.name AS operation_name,
+                       op.kind AS operation_kind,
+                       op.active AS operation_active,
+                       op.section_id,
+                       COALESCE(SUM(CASE
+                           WHEN po.status = 'READY'
+                            AND pc.status IN ('IN_PRODUCTION', 'IN_PRODUCTION_REWORK', 'IN_PRODUCTION_EXTRA_PROCESS')
+                           THEN 1 ELSE 0 END), 0) AS ready_piece_count,
+                       COALESCE(SUM(CASE
+                           WHEN po.status NOT IN ('PENDING', 'READY', 'CANCELLED')
+                           THEN 1 ELSE 0 END), 0) AS started_piece_count,
+                       COALESCE(spm.status = 'ISSUED', FALSE) AS material_issued
+                  FROM sc_product_template_steps spts
+                  JOIN sc_products sp ON sp.id = spts.sc_product_id AND sp.sc_id = spts.sc_id
+                  JOIN sc_headers sh ON sh.id = sp.sc_id
+                  JOIN products p ON p.id = sp.product_id
+                  LEFT JOIN operations op ON op.id = spts.operation_id
+                  LEFT JOIN sc_product_material spm ON spm.sc_product_id = sp.id AND spm.sc_id = sp.sc_id
+                  LEFT JOIN piece_operations po ON po.snapshot_step_id = spts.id AND po.sc_id = spts.sc_id
+                  LEFT JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
+                 WHERE spts.id = ?
+                   AND spts.sc_product_id = ?
+                 GROUP BY sh.id, sh.sc_number, sh.status, sp.id, p.name, sp.quantity,
+                          spts.id, spts.step_order, spts.node_type,
+                          op.id, op.code, op.name, op.kind, op.active, op.section_id, spm.status
+                """,
+                (rs, rowNum) -> new ProductStepEligibility(
+                        MasterDataQuerySupport.readUuid(rs, "sc_id"),
+                        rs.getString("sc_number"),
+                        rs.getString("sc_status"),
+                        MasterDataQuerySupport.readUuid(rs, "sc_product_id"),
+                        rs.getString("product_name"),
+                        rs.getInt("product_quantity"),
+                        MasterDataQuerySupport.readUuid(rs, "snapshot_step_id"),
+                        rs.getInt("step_order"),
+                        rs.getString("node_type"),
+                        MasterDataQuerySupport.readUuid(rs, "operation_id"),
+                        rs.getString("operation_code"),
+                        rs.getString("operation_name"),
+                        rs.getString("operation_kind"),
+                        rs.getBoolean("operation_active"),
+                        MasterDataQuerySupport.readUuid(rs, "section_id"),
+                        rs.getLong("ready_piece_count"),
+                        rs.getLong("started_piece_count"),
+                        rs.getBoolean("material_issued")),
+                snapshotStepId,
+                scProductId);
+        return rows.stream().findFirst();
+    }
+
+    @Override
+    public Optional<OperatorEligibility> findOperatorEligibility(UUID operatorId, UUID sectionId) {
+        Objects.requireNonNull(operatorId, "operatorId must not be null");
+        Objects.requireNonNull(sectionId, "sectionId must not be null");
+        List<OperatorEligibility> rows = requireJdbc().query(
+                """
+                SELECT u.id AS user_id,
+                       u.name,
+                       u.active,
+                       EXISTS (
+                           SELECT 1
+                             FROM user_roles ur
+                             JOIN roles r ON r.id = ur.role_id
+                            WHERE ur.user_id = u.id
+                              AND r.name = 'OPERATOR'
+                       ) AS has_operator_role,
+                       EXISTS (
+                           SELECT 1
+                             FROM user_sections us
+                            WHERE us.user_id = u.id
+                              AND us.section_id = ?
+                       ) AS assigned_to_section
+                  FROM users u
+                 WHERE u.id = ?
+                """,
+                (rs, rowNum) -> new OperatorEligibility(
+                        MasterDataQuerySupport.readUuid(rs, "user_id"),
+                        rs.getString("name"),
+                        rs.getBoolean("active"),
+                        rs.getBoolean("has_operator_role"),
+                        rs.getBoolean("assigned_to_section")),
+                sectionId,
+                operatorId);
+        return rows.stream().findFirst();
+    }
+
+    @Override
+    public List<CandidateRow> findCandidates(LocalDate priorityDate, UUID operatorId) {
+        Objects.requireNonNull(priorityDate, "priorityDate must not be null");
+        Objects.requireNonNull(operatorId, "operatorId must not be null");
+        return requireJdbc().query(
+                """
+                SELECT sh.id AS sc_id,
+                       sh.sc_number,
+                       sp.id AS sc_product_id,
+                       p.name AS product_name,
+                       sp.quantity AS product_quantity,
+                       spts.id AS snapshot_step_id,
+                       spts.step_order,
+                       op.id AS operation_id,
+                       op.code AS operation_code,
+                       op.name AS operation_name,
+                       op.kind AS operation_kind,
+                       op.active AS operation_active,
+                       op.section_id,
+                       COALESCE(SUM(CASE
+                           WHEN po.status = 'READY'
+                            AND pc.status IN ('IN_PRODUCTION', 'IN_PRODUCTION_REWORK', 'IN_PRODUCTION_EXTRA_PROCESS')
+                           THEN 1 ELSE 0 END), 0) AS ready_piece_count,
+                       COALESCE(SUM(CASE
+                           WHEN po.status NOT IN ('PENDING', 'READY', 'CANCELLED')
+                           THEN 1 ELSE 0 END), 0) AS started_piece_count,
+                       COALESCE(spm.status = 'ISSUED', FALSE) AS material_issued,
+                       EXISTS (
+                           SELECT 1
+                             FROM daily_priority_entries d
+                            WHERE d.priority_date = ?
+                              AND d.operator_id = ?
+                              AND d.sc_product_id = sp.id
+                              AND d.snapshot_step_id = spts.id
+                              AND d.status = 'ACTIVE'
+                       ) AS already_prioritized
+                  FROM sc_product_template_steps spts
+                  JOIN sc_products sp ON sp.id = spts.sc_product_id AND sp.sc_id = spts.sc_id
+                  JOIN sc_headers sh ON sh.id = sp.sc_id
+                  JOIN products p ON p.id = sp.product_id
+                  JOIN operations op ON op.id = spts.operation_id
+                  JOIN user_sections us ON us.section_id = op.section_id AND us.user_id = ?
+                  LEFT JOIN sc_product_material spm ON spm.sc_product_id = sp.id AND spm.sc_id = sp.sc_id
+                  LEFT JOIN piece_operations po ON po.snapshot_step_id = spts.id AND po.sc_id = spts.sc_id
+                  LEFT JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
+                 WHERE sh.status = 'ACTIVE'
+                   AND spts.node_type = 'OPERATION'
+                   AND spts.scoped_piece_id IS NULL
+                 GROUP BY sh.id, sh.sc_number, sp.id, p.name, sp.quantity,
+                          spts.id, spts.step_order, op.id, op.code, op.name, op.kind, op.active, op.section_id,
+                          spm.status
+                 ORDER BY sh.created_at ASC, sp.id ASC, spts.step_order ASC
+                """,
+                (rs, rowNum) -> new CandidateRow(
+                        MasterDataQuerySupport.readUuid(rs, "sc_id"),
+                        rs.getString("sc_number"),
+                        MasterDataQuerySupport.readUuid(rs, "sc_product_id"),
+                        rs.getString("product_name"),
+                        rs.getInt("product_quantity"),
+                        MasterDataQuerySupport.readUuid(rs, "snapshot_step_id"),
+                        rs.getInt("step_order"),
+                        MasterDataQuerySupport.readUuid(rs, "operation_id"),
+                        rs.getString("operation_code"),
+                        rs.getString("operation_name"),
+                        rs.getString("operation_kind"),
+                        rs.getBoolean("operation_active"),
+                        MasterDataQuerySupport.readUuid(rs, "section_id"),
+                        rs.getLong("ready_piece_count"),
+                        rs.getLong("started_piece_count"),
+                        rs.getBoolean("material_issued"),
+                        rs.getBoolean("already_prioritized")),
+                Date.valueOf(priorityDate),
+                operatorId,
+                operatorId);
+    }
+
+    @Override
+    public long countStartedPieceOperations(UUID scProductId, UUID snapshotStepId) {
+        Objects.requireNonNull(scProductId, "scProductId must not be null");
+        Objects.requireNonNull(snapshotStepId, "snapshotStepId must not be null");
+        Long count = requireJdbc().queryForObject(
+                """
+                SELECT COUNT(*)
+                  FROM piece_operations po
+                  JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
+                 WHERE pc.sc_product_id = ?
+                   AND po.snapshot_step_id = ?
+                   AND po.status NOT IN ('PENDING', 'READY', 'CANCELLED')
+                """,
+                Long.class,
+                scProductId,
+                snapshotStepId);
+        return count == null ? 0L : count;
+    }
+
+    @Override
+    public void shiftActiveRanksFrom(
+            LocalDate priorityDate,
+            UUID operatorId,
+            int fromRankInclusive,
+            int offset,
+            UUID updatedBy,
+            Instant updatedAt) {
+        Timestamp ts = Timestamp.from(updatedAt);
+        // Two-step positive shift so uq_dpe_active_date_operator_rank is never violated mid-statement.
+        requireJdbc().update(
+                """
+                UPDATE daily_priority_entries
+                   SET priority_rank = priority_rank + ?,
+                       updated_by = ?,
+                       updated_at = ?
+                 WHERE priority_date = ?
+                   AND operator_id = ?
+                   AND status = 'ACTIVE'
+                   AND priority_rank >= ?
+                """,
+                offset,
+                updatedBy,
+                ts,
+                Date.valueOf(priorityDate),
+                operatorId,
+                fromRankInclusive);
+
+        requireJdbc().update(
+                """
+                UPDATE daily_priority_entries
+                   SET priority_rank = priority_rank - ? + 1,
+                       updated_by = ?,
+                       updated_at = ?,
+                       version = version + 1
+                 WHERE priority_date = ?
+                   AND operator_id = ?
+                   AND status = 'ACTIVE'
+                   AND priority_rank >= ?
+                """,
+                offset,
+                updatedBy,
+                ts,
+                Date.valueOf(priorityDate),
+                operatorId,
+                fromRankInclusive + offset);
+    }
+
+    @Override
+    public void rewriteActiveRanksTwoStep(
+            LocalDate priorityDate,
+            UUID operatorId,
+            List<UUID> orderedEntryIds,
+            int offset,
+            UUID updatedBy,
+            Instant updatedAt) {
+        if (orderedEntryIds == null || orderedEntryIds.isEmpty()) {
+            return;
+        }
+        Timestamp ts = Timestamp.from(updatedAt);
+        // Step 1: move all ACTIVE ranks for (date, operator) into a disjoint positive range [rank + offset].
+        requireJdbc().update(
+                """
+                UPDATE daily_priority_entries
+                   SET priority_rank = priority_rank + ?,
+                       updated_by = ?,
+                       updated_at = ?
+                 WHERE priority_date = ?
+                   AND operator_id = ?
+                   AND status = 'ACTIVE'
+                """,
+                offset,
+                updatedBy,
+                ts,
+                Date.valueOf(priorityDate),
+                operatorId);
+
+        // Step 2: assign final 1..N ranks in the requested order and bump version.
+        requireJdbc().batchUpdate(
+                """
+                UPDATE daily_priority_entries
+                   SET priority_rank = ?,
+                       updated_by = ?,
+                       updated_at = ?,
+                       version = version + 1
+                 WHERE id = ?
+                   AND status = 'ACTIVE'
+                """,
+                new BatchPreparedStatementSetter() {
+                    @Override
+                    public void setValues(PreparedStatement ps, int i) throws SQLException {
+                        ps.setInt(1, i + 1);
+                        ps.setObject(2, updatedBy);
+                        ps.setTimestamp(3, ts);
+                        ps.setObject(4, orderedEntryIds.get(i));
+                    }
+
+                    @Override
+                    public int getBatchSize() {
+                        return orderedEntryIds.size();
+                    }
+                });
     }
 
     @Override
@@ -227,7 +624,7 @@ public class JdbcDailyPriorityRepository implements DailyPriorityRepository {
         return ts == null ? null : ts.toInstant();
     }
 
-    private static void setNullableString(java.sql.PreparedStatement ps, int index, String value)
+    private static void setNullableString(PreparedStatement ps, int index, String value)
             throws SQLException {
         if (value != null) {
             ps.setString(index, value);
@@ -236,7 +633,7 @@ public class JdbcDailyPriorityRepository implements DailyPriorityRepository {
         }
     }
 
-    private static void setNullableUuid(java.sql.PreparedStatement ps, int index, UUID value)
+    private static void setNullableUuid(PreparedStatement ps, int index, UUID value)
             throws SQLException {
         if (value != null) {
             ps.setObject(index, value);
@@ -245,7 +642,7 @@ public class JdbcDailyPriorityRepository implements DailyPriorityRepository {
         }
     }
 
-    private static void setNullableTimestamp(java.sql.PreparedStatement ps, int index, Instant value)
+    private static void setNullableTimestamp(PreparedStatement ps, int index, Instant value)
             throws SQLException {
         if (value != null) {
             ps.setTimestamp(index, Timestamp.from(value));
