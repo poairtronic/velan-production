@@ -79,10 +79,30 @@ public interface QcExecutionRepository {
             String status,
             String pieceStatus,
             UUID qcStartedBy,
+            String qcStartedByName,
             Instant qcStartedAt,
             UUID qcDecidedBy,
             Instant qcDecidedAt,
             long version) {
+
+        public QcPieceOperationRow(
+                UUID id,
+                UUID scId,
+                UUID pieceId,
+                UUID scProductId,
+                UUID snapshotStepId,
+                int stepOrder,
+                String serialNumber,
+                String status,
+                String pieceStatus,
+                UUID qcStartedBy,
+                Instant qcStartedAt,
+                UUID qcDecidedBy,
+                Instant qcDecidedAt,
+                long version) {
+            this(id, scId, pieceId, scProductId, snapshotStepId, stepOrder, serialNumber, status, pieceStatus,
+                    qcStartedBy, null, qcStartedAt, qcDecidedBy, qcDecidedAt, version);
+        }
     }
 
     record QcInspectionClaimUpsert(

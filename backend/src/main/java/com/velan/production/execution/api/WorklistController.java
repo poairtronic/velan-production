@@ -46,10 +46,23 @@ public class WorklistController {
     @Operation(summary = "Get QC worklist (QC_PENDING and QC_IN_PROGRESS operations in QC user's sections)")
     public QcWorklistResponse qcWorklist(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @RequestParam(required = false) UUID scId,
+            @RequestParam(required = false) UUID scProductId,
+            @RequestParam(required = false) UUID snapshotStepId,
+            @RequestParam(required = false) String status,
             @RequestParam(required = false) Integer page,
             @RequestParam(required = false) Integer size,
             @AuthenticationPrincipal AuthenticatedUser actor) {
-        return service.qcWorklist(date, page, size, actor);
+        return service.qcWorklist(date, scId, scProductId, snapshotStepId, status, page, size, actor);
+    }
+
+    @GetMapping("/qc/summary")
+    @PreAuthorize("@permissions.has('QC_MEASUREMENTS_WRITE') or @permissions.has('PLANNING_MANAGE')")
+    @Operation(summary = "Get QC worklist summary grouped by SC, product, and operation step")
+    public QcWorklistSummaryResponse qcSummary(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @AuthenticationPrincipal AuthenticatedUser actor) {
+        return service.qcSummary(date, actor);
     }
 
     @GetMapping("/board")

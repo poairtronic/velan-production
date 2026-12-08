@@ -1,0 +1,27 @@
+package com.velan.production.execution.api;
+
+import java.time.LocalDate;
+import java.util.List;
+import java.util.UUID;
+
+public record QcWorklistSummaryResponse(
+        LocalDate date,
+        List<QcSummaryItem> items) {
+
+    public record QcSummaryItem(
+            UUID scId,
+            String scNumber,
+            UUID scProductId,
+            String productName,
+            UUID snapshotStepId,
+            int stepOrder,
+            UUID operationId,
+            String operationCode,
+            String operationName,
+            UUID sectionId,
+            String sectionCode,
+            long qcPendingCount,
+            long qcInProgressCount,
+            long claimedByMeCount) {
+    }
+}

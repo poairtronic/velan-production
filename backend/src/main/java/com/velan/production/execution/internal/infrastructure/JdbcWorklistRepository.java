@@ -4,6 +4,7 @@ import com.velan.production.execution.api.OperatorWorklistResponse;
 import com.velan.production.execution.api.PmBoardPiecesResponse;
 import com.velan.production.execution.api.PmSectionBoardResponse;
 import com.velan.production.execution.api.QcWorklistResponse;
+import com.velan.production.execution.api.QcWorklistSummaryResponse;
 import com.velan.production.execution.internal.application.WorklistRepository;
 import com.velan.production.shared.persistence.MasterDataQuerySupport;
 import java.sql.Date;
@@ -181,6 +182,17 @@ public class JdbcWorklistRepository implements WorklistRepository {
 
     @Override
     public long countQcWorklistItems(LocalDate date, Set<UUID> restrictedSectionIds) {
+        return countQcWorklistItems(date, null, null, null, null, restrictedSectionIds);
+    }
+
+    @Override
+    public long countQcWorklistItems(
+            LocalDate date,
+            UUID scId,
+            UUID scProductId,
+            UUID snapshotStepId,
+            String status,
+            Set<UUID> restrictedSectionIds) {
         StringBuilder sql = new StringBuilder("""
                 SELECT COUNT(*)
                   FROM piece_operations po
@@ -193,7 +205,7 @@ public class JdbcWorklistRepository implements WorklistRepository {
                    AND op.kind <> 'VENDOR'
                 """);
         List<Object> params = new ArrayList<>();
-        appendQcFilters(sql, params, date, restrictedSectionIds);
+        appendQcFilters(sql, params, date, scId, scProductId, snapshotStepId, status, restrictedSectionIds);
         Long cnt = requireJdbc().queryForObject(sql.toString(), Long.class, params.toArray());
         return cnt == null ? 0L : cnt;
     }
@@ -201,6 +213,19 @@ public class JdbcWorklistRepository implements WorklistRepository {
     @Override
     public List<QcWorklistResponse.QcWorklistItem> findQcWorklistItems(
             LocalDate date, Set<UUID> restrictedSectionIds, int limit, int offset) {
+        return findQcWorklistItems(date, null, null, null, null, restrictedSectionIds, limit, offset);
+    }
+
+    @Override
+    public List<QcWorklistResponse.QcWorklistItem> findQcWorklistItems(
+            LocalDate date,
+            UUID scId,
+            UUID scProductId,
+            UUID snapshotStepId,
+            String status,
+            Set<UUID> restrictedSectionIds,
+            int limit,
+            int offset) {
         StringBuilder sql = new StringBuilder("""
                 SELECT po.id AS piece_operation_id,
                        pc.id AS piece_id,
@@ -220,7 +245,10 @@ public class JdbcWorklistRepository implements WorklistRepository {
                        op.name AS operation_name,
                        sec.id AS section_id,
                        sec.code AS section_code,
-                       po.version
+                       po.version,
+                       po.submitted_at,
+                       po.qc_started_by,
+                       po.qc_started_at
                   FROM piece_operations po
                   JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
                   JOIN sc_headers sh ON sh.id = po.sc_id
@@ -234,7 +262,7 @@ public class JdbcWorklistRepository implements WorklistRepository {
                    AND op.kind <> 'VENDOR'
                 """);
         List<Object> params = new ArrayList<>();
-        appendQcFilters(sql, params, date, restrictedSectionIds);
+        appendQcFilters(sql, params, date, scId, scProductId, snapshotStepId, status, restrictedSectionIds);
         sql.append(" ORDER BY sh.created_at ASC, spts.step_order ASC, pc.serial_no ASC LIMIT ? OFFSET ?");
         params.add(limit);
         params.add(offset);
@@ -243,6 +271,8 @@ public class JdbcWorklistRepository implements WorklistRepository {
                 sql.toString(),
                 (rs, rn) -> {
                     Timestamp ts = rs.getTimestamp("sc_created_at");
+                    Timestamp submittedTs = rs.getTimestamp("submitted_at");
+                    Timestamp qcStartedTs = rs.getTimestamp("qc_started_at");
                     return new QcWorklistResponse.QcWorklistItem(
                             MasterDataQuerySupport.readUuid(rs, "piece_operation_id"),
                             MasterDataQuerySupport.readUuid(rs, "piece_id"),
@@ -262,8 +292,69 @@ public class JdbcWorklistRepository implements WorklistRepository {
                             rs.getString("operation_name"),
                             MasterDataQuerySupport.readUuid(rs, "section_id"),
                             rs.getString("section_code"),
-                            rs.getLong("version"));
+                            rs.getLong("version"),
+                            submittedTs != null ? submittedTs.toInstant() : null,
+                            MasterDataQuerySupport.readUuid(rs, "qc_started_by"),
+                            qcStartedTs != null ? qcStartedTs.toInstant() : null);
                 },
+                params.toArray());
+    }
+
+    @Override
+    public List<QcWorklistSummaryResponse.QcSummaryItem> findQcWorklistSummary(
+            LocalDate date, UUID actorUserId, Set<UUID> restrictedSectionIds) {
+        StringBuilder sql = new StringBuilder("""
+                SELECT sh.id AS sc_id,
+                       sh.sc_number,
+                       sp.id AS sc_product_id,
+                       p.name AS product_name,
+                       spts.id AS snapshot_step_id,
+                       spts.step_order,
+                       op.id AS operation_id,
+                       op.code AS operation_code,
+                       op.name AS operation_name,
+                       sec.id AS section_id,
+                       sec.code AS section_code,
+                       SUM(CASE WHEN po.status = 'QC_PENDING' THEN 1 ELSE 0 END) AS qc_pending_count,
+                       SUM(CASE WHEN po.status = 'QC_IN_PROGRESS' THEN 1 ELSE 0 END) AS qc_in_progress_count,
+                       SUM(CASE WHEN po.status = 'QC_IN_PROGRESS' AND po.qc_started_by = ? THEN 1 ELSE 0 END) AS claimed_by_me_count
+                  FROM piece_operations po
+                  JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
+                  JOIN sc_headers sh ON sh.id = po.sc_id
+                  JOIN sc_products sp ON sp.id = pc.sc_product_id AND sp.sc_id = pc.sc_id
+                  JOIN products p ON p.id = sp.product_id
+                  JOIN sc_product_template_steps spts ON spts.id = po.snapshot_step_id AND spts.sc_id = po.sc_id
+                  JOIN operations op ON op.id = spts.operation_id
+                  JOIN sections sec ON sec.id = op.section_id
+                 WHERE sh.status = 'ACTIVE'
+                   AND po.status IN ('QC_PENDING', 'QC_IN_PROGRESS')
+                   AND op.kind <> 'VENDOR'
+                """);
+        List<Object> params = new ArrayList<>();
+        params.add(actorUserId);
+        appendQcFilters(sql, params, date, null, null, null, null, restrictedSectionIds);
+        sql.append("""
+                 GROUP BY sh.id, sh.sc_number, sh.created_at, sp.id, p.name,
+                          spts.id, spts.step_order, op.id, op.code, op.name, sec.id, sec.code
+                 ORDER BY sh.created_at ASC, sp.id ASC, spts.step_order ASC
+                """);
+        return requireJdbc().query(
+                sql.toString(),
+                (rs, rn) -> new QcWorklistSummaryResponse.QcSummaryItem(
+                        MasterDataQuerySupport.readUuid(rs, "sc_id"),
+                        rs.getString("sc_number"),
+                        MasterDataQuerySupport.readUuid(rs, "sc_product_id"),
+                        rs.getString("product_name"),
+                        MasterDataQuerySupport.readUuid(rs, "snapshot_step_id"),
+                        rs.getInt("step_order"),
+                        MasterDataQuerySupport.readUuid(rs, "operation_id"),
+                        rs.getString("operation_code"),
+                        rs.getString("operation_name"),
+                        MasterDataQuerySupport.readUuid(rs, "section_id"),
+                        rs.getString("section_code"),
+                        rs.getLong("qc_pending_count"),
+                        rs.getLong("qc_in_progress_count"),
+                        rs.getLong("claimed_by_me_count")),
                 params.toArray());
     }
 
@@ -463,10 +554,33 @@ public class JdbcWorklistRepository implements WorklistRepository {
     }
 
     private static void appendQcFilters(
-            StringBuilder sql, List<Object> params, LocalDate date, Set<UUID> restrictedSectionIds) {
+            StringBuilder sql,
+            List<Object> params,
+            LocalDate date,
+            UUID scId,
+            UUID scProductId,
+            UUID snapshotStepId,
+            String status,
+            Set<UUID> restrictedSectionIds) {
         if (date != null) {
             sql.append(" AND CAST(sh.created_at AS DATE) = ?");
             params.add(Date.valueOf(date));
+        }
+        if (scId != null) {
+            sql.append(" AND sh.id = ?");
+            params.add(scId);
+        }
+        if (scProductId != null) {
+            sql.append(" AND pc.sc_product_id = ?");
+            params.add(scProductId);
+        }
+        if (snapshotStepId != null) {
+            sql.append(" AND po.snapshot_step_id = ?");
+            params.add(snapshotStepId);
+        }
+        if (status != null && !status.isBlank()) {
+            sql.append(" AND po.status = ?");
+            params.add(status.trim().toUpperCase());
         }
         if (restrictedSectionIds != null) {
             String placeholders = String.join(",", Collections.nCopies(restrictedSectionIds.size(), "?"));

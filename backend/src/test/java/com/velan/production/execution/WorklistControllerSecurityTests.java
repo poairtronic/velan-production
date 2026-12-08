@@ -20,7 +20,11 @@ class WorklistControllerSecurityTests {
                 LocalDate.class, UUID.class, Integer.class, Integer.class, AuthenticatedUser.class);
         assertPreAuthorize("qcWorklist",
                 "@permissions.has('QC_MEASUREMENTS_WRITE') or @permissions.has('PLANNING_MANAGE')",
-                LocalDate.class, Integer.class, Integer.class, AuthenticatedUser.class);
+                LocalDate.class, UUID.class, UUID.class, UUID.class, String.class,
+                Integer.class, Integer.class, AuthenticatedUser.class);
+        assertPreAuthorize("qcSummary",
+                "@permissions.has('QC_MEASUREMENTS_WRITE') or @permissions.has('PLANNING_MANAGE')",
+                LocalDate.class, AuthenticatedUser.class);
         assertPreAuthorize("sectionBoard",
                 "@permissions.has('PLANNING_MANAGE') or @permissions.has('PLANNING_VIEW')",
                 LocalDate.class, UUID.class, AuthenticatedUser.class);

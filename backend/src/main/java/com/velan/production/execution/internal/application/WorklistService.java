@@ -4,6 +4,7 @@ import com.velan.production.execution.api.OperatorWorklistResponse;
 import com.velan.production.execution.api.PmBoardPiecesResponse;
 import com.velan.production.execution.api.PmSectionBoardResponse;
 import com.velan.production.execution.api.QcWorklistResponse;
+import com.velan.production.execution.api.QcWorklistSummaryResponse;
 import com.velan.production.execution.internal.domain.PieceOperationStatus;
 import com.velan.production.shared.error.ValidationException;
 import com.velan.production.shared.security.AuthenticatedUser;
@@ -76,10 +77,24 @@ public class WorklistService {
             Integer pageParam,
             Integer sizeParam,
             AuthenticatedUser actor) {
+        return qcWorklist(date, null, null, null, null, pageParam, sizeParam, actor);
+    }
+
+    @Transactional(readOnly = true)
+    public QcWorklistResponse qcWorklist(
+            LocalDate date,
+            UUID scId,
+            UUID scProductId,
+            UUID snapshotStepId,
+            String status,
+            Integer pageParam,
+            Integer sizeParam,
+            AuthenticatedUser actor) {
         Objects.requireNonNull(actor, "actor must not be null");
 
         int page = normalizePage(pageParam);
         int size = normalizeSize(sizeParam);
+        String normalizedStatus = normalizeQcWorklistStatus(status);
 
         SectionScope scope = sectionScopeResolver.resolve(actor.userId(), actor.roles());
         if (!scope.allSections() && scope.sectionIds().isEmpty()) {
@@ -87,12 +102,40 @@ public class WorklistService {
         }
 
         Set<UUID> restrictedSections = scope.allSections() ? null : scope.sectionIds();
-        long total = repository.countQcWorklistItems(date, restrictedSections);
-        List<QcWorklistResponse.QcWorklistItem> items = total == 0
-                ? List.of()
-                : repository.findQcWorklistItems(date, restrictedSections, size, page * size);
+        boolean hasExtendedFilters = scId != null
+                || scProductId != null
+                || snapshotStepId != null
+                || normalizedStatus != null;
+
+        long total = hasExtendedFilters
+                ? repository.countQcWorklistItems(
+                        date, scId, scProductId, snapshotStepId, normalizedStatus, restrictedSections)
+                : repository.countQcWorklistItems(date, restrictedSections);
+        List<QcWorklistResponse.QcWorklistItem> items;
+        if (total == 0) {
+            items = List.of();
+        } else if (hasExtendedFilters) {
+            items = repository.findQcWorklistItems(
+                    date, scId, scProductId, snapshotStepId, normalizedStatus, restrictedSections, size, page * size);
+        } else {
+            items = repository.findQcWorklistItems(date, restrictedSections, size, page * size);
+        }
         int totalPages = (int) Math.ceil((double) total / size);
         return new QcWorklistResponse(date, page, size, total, totalPages, items);
+    }
+
+    @Transactional(readOnly = true)
+    public QcWorklistSummaryResponse qcSummary(LocalDate date, AuthenticatedUser actor) {
+        Objects.requireNonNull(actor, "actor must not be null");
+
+        SectionScope scope = sectionScopeResolver.resolve(actor.userId(), actor.roles());
+        if (!scope.allSections() && scope.sectionIds().isEmpty()) {
+            return new QcWorklistSummaryResponse(date, List.of());
+        }
+        Set<UUID> restrictedSections = scope.allSections() ? null : scope.sectionIds();
+        List<QcWorklistSummaryResponse.QcSummaryItem> items =
+                repository.findQcWorklistSummary(date, actor.userId(), restrictedSections);
+        return new QcWorklistSummaryResponse(date, items);
     }
 
     @Transactional(readOnly = true)
@@ -175,6 +218,17 @@ public class WorklistService {
             PieceOperationStatus.valueOf(upper);
         } catch (IllegalArgumentException ex) {
             throw new ValidationException("Invalid operation status: " + status);
+        }
+        return upper;
+    }
+
+    private static String normalizeQcWorklistStatus(String status) {
+        if (status == null || status.isBlank()) {
+            return null;
+        }
+        String upper = status.trim().toUpperCase();
+        if (!"QC_PENDING".equals(upper) && !"QC_IN_PROGRESS".equals(upper)) {
+            throw new ValidationException("QC worklist status must be QC_PENDING or QC_IN_PROGRESS");
         }
         return upper;
     }

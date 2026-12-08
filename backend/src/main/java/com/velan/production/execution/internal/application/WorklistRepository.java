@@ -4,6 +4,7 @@ import com.velan.production.execution.api.OperatorWorklistResponse;
 import com.velan.production.execution.api.PmBoardPiecesResponse;
 import com.velan.production.execution.api.PmSectionBoardResponse;
 import com.velan.production.execution.api.QcWorklistResponse;
+import com.velan.production.execution.api.QcWorklistSummaryResponse;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
@@ -22,6 +23,33 @@ public interface WorklistRepository {
 
     List<QcWorklistResponse.QcWorklistItem> findQcWorklistItems(
             LocalDate date, Set<UUID> restrictedSectionIds, int limit, int offset);
+
+    default long countQcWorklistItems(
+            LocalDate date,
+            UUID scId,
+            UUID scProductId,
+            UUID snapshotStepId,
+            String status,
+            Set<UUID> restrictedSectionIds) {
+        return countQcWorklistItems(date, restrictedSectionIds);
+    }
+
+    default List<QcWorklistResponse.QcWorklistItem> findQcWorklistItems(
+            LocalDate date,
+            UUID scId,
+            UUID scProductId,
+            UUID snapshotStepId,
+            String status,
+            Set<UUID> restrictedSectionIds,
+            int limit,
+            int offset) {
+        return findQcWorklistItems(date, restrictedSectionIds, limit, offset);
+    }
+
+    default List<QcWorklistSummaryResponse.QcSummaryItem> findQcWorklistSummary(
+            LocalDate date, UUID actorUserId, Set<UUID> restrictedSectionIds) {
+        return List.of();
+    }
 
     List<PmSectionBoardResponse.BoardStepSummary> findBoardStepSummaries(LocalDate date, UUID sectionIdFilter);
 
