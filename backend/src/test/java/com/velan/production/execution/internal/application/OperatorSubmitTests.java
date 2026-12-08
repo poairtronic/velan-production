@@ -1,7 +1,6 @@
 package com.velan.production.execution.internal.application;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -438,7 +437,7 @@ class OperatorSubmitTests {
 
     @Test
     void completionPortMarksDoneOnlyWhenAllPiecesArePassedConcessionOrBypassed() {
-        UUID po1 = addOp("SC1/P1/001", "PASSED", 2L, NOW);
+        addOp("SC1/P1/001", "PASSED", 2L, NOW);
         UUID po2 = addOp("SC1/P1/002", "QC_PENDING", 1L, NOW);
 
         // Not all QC-completed yet -> remains ACTIVE

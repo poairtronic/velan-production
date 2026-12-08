@@ -194,7 +194,7 @@ public class OperatorExecutionService {
 
         String scopedKey = sha256Hex(actor.userId() + ":PIECE_OP_OPEN:" + trimmedKey);
         String requestHash = sha256Hex(request.entryId() + ":" + requestedIds.stream()
-                .map(UUID::toString)
+                .map(id -> Objects.toString(id, ""))
                 .collect(Collectors.joining(",")));
 
         if (idempotencyService != null) {
