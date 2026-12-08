@@ -355,9 +355,11 @@ public class DailyPriorityService {
             throw new ValidationException("reason must be longer than 10 non-whitespace characters");
         }
 
-        DailyPriorityEntry entry = repository.findById(entryId)
+        DailyPriorityRepository.EntryReassignContext ctx = repository
+                .findEntryReassignContext(entryId)
                 .orElseThrow(() -> new NotFoundException("Daily priority entry not found: " + entryId));
 
+        DailyPriorityEntry entry = ctx.entry();
         if (entry.status() != DailyPriorityStatus.ACTIVE) {
             throw new ConflictException(ErrorCode.ERR_CONFLICT, "Daily priority entry is not ACTIVE");
         }
@@ -370,20 +372,13 @@ public class DailyPriorityService {
                     "Stale version for entry " + entryId + ": expected " + entry.version() + ", got " + req.version());
         }
 
-        boolean currentAssigneeActive = repository.findOperatorStatusSummary(entry.operatorId())
-                .map(DailyPriorityRepository.OperatorStatusSummary::active)
-                .orElse(true);
-
-        long startedCount = repository.countStartedPieceOperations(entry.scProductId(), entry.snapshotStepId());
-        if (startedCount > 0 && currentAssigneeActive) {
+        boolean currentAssigneeActive = ctx.currentAssigneeActive();
+        DailyPriorityRepository.ProductStepEligibility step = ctx.step();
+        if (step.startedPieceCount() > 0 && currentAssigneeActive) {
             throw new ConflictException(
                     ErrorCode.ERR_CONFLICT,
                     "OPERATION_ALREADY_STARTED: Cannot reassign once the operation has started unless current assignee is inactive");
         }
-
-        DailyPriorityRepository.ProductStepEligibility step = repository
-                .findProductStepEligibility(entry.scProductId(), entry.snapshotStepId())
-                .orElseThrow(() -> new NotFoundException("Product template step not found"));
 
         if (!"ACTIVE".equals(step.scStatus())) {
             throw new BusinessRuleException("SIZE_CARD_NOT_ACTIVE");
@@ -399,6 +394,11 @@ public class DailyPriorityService {
         }
         if (currentAssigneeActive && step.readyPieceCount() <= 0) {
             throw new BusinessRuleException(step.materialIssued() ? "NO_READY_PIECES" : "AWAITING_MATERIAL");
+        }
+        if (ctx.otherActiveOperatorExists()) {
+            throw new ConflictException(
+                    ErrorCode.ERR_CONFLICT,
+                    "Another operator already has an ACTIVE entry for this product-line operation on " + entry.priorityDate());
         }
 
         DailyPriorityRepository.OperatorEligibility newOp = repository
@@ -426,13 +426,6 @@ public class DailyPriorityService {
             throw new ConflictException(
                     ErrorCode.ERR_CONFLICT,
                     "Stale version for entry " + entryId + ": expected " + lockedEntry.version() + ", got " + req.version());
-        }
-
-        if (repository.existsOtherActiveOperatorForStep(
-                entry.priorityDate(), entry.scProductId(), entry.snapshotStepId(), entry.operatorId())) {
-            throw new ConflictException(
-                    ErrorCode.ERR_CONFLICT,
-                    "Another operator already has an ACTIVE entry for this product-line operation on " + entry.priorityDate());
         }
 
         boolean duplicateOnTarget = lockedRows.stream()
@@ -553,8 +546,11 @@ public class DailyPriorityService {
 
         Map<LocalDate, List<DailyPriorityEntry>> targetLockedByDate = new HashMap<>();
         Map<LocalDate, Integer> nextRankByDate = new HashMap<>();
-        Map<String, Optional<DailyPriorityRepository.ProductStepEligibility>> stepCache = new HashMap<>();
-        Map<UUID, Optional<DailyPriorityRepository.OperatorEligibility>> toOpSectionCache = new HashMap<>();
+        Set<UUID> stepIds = sourceEntries.stream().map(DailyPriorityEntry::snapshotStepId).collect(java.util.stream.Collectors.toSet());
+        Set<LocalDate> dates = sourceEntries.stream().map(DailyPriorityEntry::priorityDate).collect(java.util.stream.Collectors.toSet());
+        Map<UUID, DailyPriorityRepository.ProductStepEligibility> stepMap = repository.findProductStepEligibilities(stepIds);
+        Set<UUID> toOpSections = repository.findOperatorSectionIds(req.toOperatorId());
+        Set<String> conflictingStepKeys = repository.findConflictingActiveStepsForDates(dates, stepIds, req.fromOperatorId());
 
         List<DailyPriorityRepository.ReassignUpdate> updates = new ArrayList<>();
         List<DailyPriorityEntryResponse> movedResponses = new ArrayList<>();
@@ -563,15 +559,12 @@ public class DailyPriorityService {
         String trimmedReason = req.reason().trim();
 
         for (DailyPriorityEntry src : sourceEntries) {
-            String stepKey = src.scProductId() + ":" + src.snapshotStepId();
-            Optional<DailyPriorityRepository.ProductStepEligibility> stepOpt = stepCache.computeIfAbsent(
-                    stepKey, k -> repository.findProductStepEligibility(src.scProductId(), src.snapshotStepId()));
-            if (stepOpt.isEmpty()) {
+            DailyPriorityRepository.ProductStepEligibility step = stepMap.get(src.snapshotStepId());
+            if (step == null) {
                 skipped.add(new ReassignFromInactiveResponse.SkippedReassignItem(
                         src.id(), src.priorityDate(), src.scProductId(), src.snapshotStepId(), "STEP_NOT_FOUND"));
                 continue;
             }
-            DailyPriorityRepository.ProductStepEligibility step = stepOpt.get();
             if (!"ACTIVE".equals(step.scStatus())) {
                 skipped.add(new ReassignFromInactiveResponse.SkippedReassignItem(
                         src.id(), src.priorityDate(), src.scProductId(), src.snapshotStepId(), "SIZE_CARD_NOT_ACTIVE"));
@@ -583,9 +576,7 @@ public class DailyPriorityService {
                 continue;
             }
 
-            Optional<DailyPriorityRepository.OperatorEligibility> opEligOpt = toOpSectionCache.computeIfAbsent(
-                    step.sectionId(), secId -> repository.findOperatorEligibility(req.toOperatorId(), secId));
-            if (opEligOpt.isEmpty() || !opEligOpt.get().assignedToSection()) {
+            if (!toOpSections.contains(step.sectionId())) {
                 skipped.add(new ReassignFromInactiveResponse.SkippedReassignItem(
                         src.id(), src.priorityDate(), src.scProductId(), src.snapshotStepId(), "TARGET_OPERATOR_NOT_IN_SECTION"));
                 continue;
@@ -606,8 +597,7 @@ public class DailyPriorityService {
                         src.id(), src.priorityDate(), src.scProductId(), src.snapshotStepId(), "ALREADY_PRIORITIZED_ON_TARGET"));
                 continue;
             }
-            if (repository.existsOtherActiveOperatorForStep(
-                    src.priorityDate(), src.scProductId(), src.snapshotStepId(), req.fromOperatorId())) {
+            if (conflictingStepKeys.contains(src.priorityDate() + ":" + src.snapshotStepId())) {
                 skipped.add(new ReassignFromInactiveResponse.SkippedReassignItem(
                         src.id(), src.priorityDate(), src.scProductId(), src.snapshotStepId(), "OTHER_OPERATOR_ACTIVE"));
                 continue;
@@ -641,33 +631,28 @@ public class DailyPriorityService {
 
         repository.batchReassignEntries(updates, actor.userId(), now);
 
+        List<AuditEvent> auditEvents = new ArrayList<>(sourceEntries.size() + 1);
         for (int i = 0; i < sourceEntries.size(); i++) {
             DailyPriorityEntry src = sourceEntries.get(i);
             DailyPriorityEntryResponse moved = movedResponses.get(i);
-            auditService.record(
-                    new AuditEvent(
-                            AuditAction.REASSIGNMENT,
-                            "DAILY_PRIORITY_ENTRY",
-                            src.id().toString(),
-                            src.scId(),
-                            Map.of("operatorId", req.fromOperatorId().toString(), "priorityRank", src.priorityRank()),
-                            Map.of("operatorId", req.toOperatorId().toString(), "priorityRank", moved.priorityRank()),
-                            trimmedReason),
-                    actor.userId(),
-                    primaryRole(actor));
+            auditEvents.add(new AuditEvent(
+                    AuditAction.REASSIGNMENT,
+                    "DAILY_PRIORITY_ENTRY",
+                    src.id().toString(),
+                    src.scId(),
+                    Map.of("operatorId", req.fromOperatorId().toString(), "priorityRank", src.priorityRank()),
+                    Map.of("operatorId", req.toOperatorId().toString(), "priorityRank", moved.priorityRank()),
+                    trimmedReason));
         }
-
-        auditService.record(
-                new AuditEvent(
-                        AuditAction.REASSIGNMENT,
-                        "DAILY_PRIORITY_BULK_REASSIGN",
-                        req.fromOperatorId() + "->" + req.toOperatorId(),
-                        null,
-                        Map.of("fromOperatorId", req.fromOperatorId().toString()),
-                        Map.of("toOperatorId", req.toOperatorId().toString(), "movedCount", movedResponses.size()),
-                        trimmedReason),
-                actor.userId(),
-                primaryRole(actor));
+        auditEvents.add(new AuditEvent(
+                AuditAction.REASSIGNMENT,
+                "DAILY_PRIORITY_BULK_REASSIGN",
+                req.fromOperatorId() + "->" + req.toOperatorId(),
+                null,
+                Map.of("fromOperatorId", req.fromOperatorId().toString()),
+                Map.of("toOperatorId", req.toOperatorId().toString(), "movedCount", movedResponses.size()),
+                trimmedReason));
+        auditService.recordBatch(auditEvents, actor.userId(), primaryRole(actor));
 
         return new ReassignFromInactiveResponse(
                 req.fromOperatorId(), req.toOperatorId(), movedResponses.size(), movedResponses, List.of());

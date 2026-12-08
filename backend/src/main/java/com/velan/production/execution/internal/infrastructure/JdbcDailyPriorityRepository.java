@@ -316,6 +316,197 @@ public class JdbcDailyPriorityRepository implements DailyPriorityRepository {
     }
 
     @Override
+    public Optional<EntryReassignContext> findEntryReassignContext(UUID entryId) {
+        Objects.requireNonNull(entryId, "entryId must not be null");
+        List<EntryReassignContext> rows = requireJdbc().query(
+                """
+                SELECT d.id, d.sc_id, d.sc_product_id, d.snapshot_step_id, d.operation_id, d.operator_id,
+                       d.priority_date, d.priority_rank, d.target_quantity, d.pm_note, d.status,
+                       d.removal_reason, d.removed_by, d.removed_at, d.closed_reason, d.closed_at,
+                       d.created_by, d.updated_by, d.version, d.created_at, d.updated_at,
+                       u.active AS current_assignee_active,
+                       sh.sc_number,
+                       sh.status AS sc_status,
+                       p.name AS product_name,
+                       sp.quantity AS product_quantity,
+                       spts.step_order,
+                       spts.node_type,
+                       op.code AS operation_code,
+                       op.name AS operation_name,
+                       op.kind AS operation_kind,
+                       op.active AS operation_active,
+                       op.section_id,
+                       COALESCE(SUM(CASE
+                           WHEN po.status = 'READY'
+                            AND pc.status IN ('IN_PRODUCTION', 'IN_PRODUCTION_REWORK', 'IN_PRODUCTION_EXTRA_PROCESS')
+                           THEN 1 ELSE 0 END), 0) AS ready_piece_count,
+                       COALESCE(SUM(CASE
+                           WHEN po.status NOT IN ('PENDING', 'READY', 'CANCELLED')
+                           THEN 1 ELSE 0 END), 0) AS started_piece_count,
+                       COALESCE(spm.status = 'ISSUED', FALSE) AS material_issued,
+                       EXISTS (
+                           SELECT 1
+                             FROM daily_priority_entries o
+                            WHERE o.priority_date = d.priority_date
+                              AND o.sc_product_id = d.sc_product_id
+                              AND o.snapshot_step_id = d.snapshot_step_id
+                              AND o.operator_id <> d.operator_id
+                              AND o.status = 'ACTIVE'
+                       ) AS other_active_operator_exists
+                  FROM daily_priority_entries d
+                  JOIN users u ON u.id = d.operator_id
+                  JOIN sc_headers sh ON sh.id = d.sc_id
+                  JOIN sc_products sp ON sp.id = d.sc_product_id AND sp.sc_id = d.sc_id
+                  JOIN products p ON p.id = sp.product_id
+                  JOIN sc_product_template_steps spts ON spts.id = d.snapshot_step_id AND spts.sc_id = d.sc_id
+                  LEFT JOIN operations op ON op.id = spts.operation_id
+                  LEFT JOIN sc_product_material spm ON spm.sc_product_id = sp.id AND spm.sc_id = sp.sc_id
+                  LEFT JOIN piece_operations po ON po.snapshot_step_id = spts.id AND po.sc_id = spts.sc_id
+                  LEFT JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
+                 WHERE d.id = ?
+                 GROUP BY d.id, d.sc_id, d.sc_product_id, d.snapshot_step_id, d.operation_id, d.operator_id,
+                          d.priority_date, d.priority_rank, d.target_quantity, d.pm_note, d.status,
+                          d.removal_reason, d.removed_by, d.removed_at, d.closed_reason, d.closed_at,
+                          d.created_by, d.updated_by, d.version, d.created_at, d.updated_at,
+                          u.active, sh.sc_number, sh.status, p.name, sp.quantity,
+                          spts.step_order, spts.node_type, op.code, op.name, op.kind, op.active, op.section_id, spm.status
+                """,
+                (rs, rowNum) -> {
+                    DailyPriorityEntry entry = mapRow(rs);
+                    ProductStepEligibility step = new ProductStepEligibility(
+                            entry.scId(),
+                            rs.getString("sc_number"),
+                            rs.getString("sc_status"),
+                            entry.scProductId(),
+                            rs.getString("product_name"),
+                            rs.getInt("product_quantity"),
+                            entry.snapshotStepId(),
+                            rs.getInt("step_order"),
+                            rs.getString("node_type"),
+                            entry.operationId(),
+                            rs.getString("operation_code"),
+                            rs.getString("operation_name"),
+                            rs.getString("operation_kind"),
+                            rs.getBoolean("operation_active"),
+                            MasterDataQuerySupport.readUuid(rs, "section_id"),
+                            rs.getLong("ready_piece_count"),
+                            rs.getLong("started_piece_count"),
+                            rs.getBoolean("material_issued"));
+                    return new EntryReassignContext(
+                            entry,
+                            rs.getBoolean("current_assignee_active"),
+                            step,
+                            rs.getBoolean("other_active_operator_exists"));
+                },
+                entryId);
+        return rows.stream().findFirst();
+    }
+
+    @Override
+    public java.util.Map<UUID, ProductStepEligibility> findProductStepEligibilities(
+            java.util.Collection<UUID> snapshotStepIds) {
+        if (snapshotStepIds == null || snapshotStepIds.isEmpty()) {
+            return java.util.Map.of();
+        }
+        List<UUID> ids = new ArrayList<>(snapshotStepIds);
+        String placeholders = String.join(",", java.util.Collections.nCopies(ids.size(), "?"));
+        java.util.Map<UUID, ProductStepEligibility> result = new java.util.HashMap<>();
+        requireJdbc().query(
+                """
+                SELECT sh.id AS sc_id,
+                       sh.sc_number,
+                       sh.status AS sc_status,
+                       sp.id AS sc_product_id,
+                       p.name AS product_name,
+                       sp.quantity AS product_quantity,
+                       spts.id AS snapshot_step_id,
+                       spts.step_order,
+                       spts.node_type,
+                       op.id AS operation_id,
+                       op.code AS operation_code,
+                       op.name AS operation_name,
+                       op.kind AS operation_kind,
+                       op.active AS operation_active,
+                       op.section_id,
+                       0::bigint AS ready_piece_count,
+                       0::bigint AS started_piece_count,
+                       TRUE AS material_issued
+                  FROM sc_product_template_steps spts
+                  JOIN sc_products sp ON sp.id = spts.sc_product_id AND sp.sc_id = spts.sc_id
+                  JOIN sc_headers sh ON sh.id = sp.sc_id
+                  JOIN products p ON p.id = sp.product_id
+                  LEFT JOIN operations op ON op.id = spts.operation_id
+                 WHERE spts.id IN (""" + placeholders + ")",
+                rs -> {
+                    UUID stepId = MasterDataQuerySupport.readUuid(rs, "snapshot_step_id");
+                    result.put(stepId, new ProductStepEligibility(
+                            MasterDataQuerySupport.readUuid(rs, "sc_id"),
+                            rs.getString("sc_number"),
+                            rs.getString("sc_status"),
+                            MasterDataQuerySupport.readUuid(rs, "sc_product_id"),
+                            rs.getString("product_name"),
+                            rs.getInt("product_quantity"),
+                            stepId,
+                            rs.getInt("step_order"),
+                            rs.getString("node_type"),
+                            MasterDataQuerySupport.readUuid(rs, "operation_id"),
+                            rs.getString("operation_code"),
+                            rs.getString("operation_name"),
+                            rs.getString("operation_kind"),
+                            rs.getBoolean("operation_active"),
+                            MasterDataQuerySupport.readUuid(rs, "section_id"),
+                            0L,
+                            0L,
+                            true));
+                },
+                ids.toArray());
+        return result;
+    }
+
+    @Override
+    public java.util.Set<UUID> findOperatorSectionIds(UUID operatorId) {
+        Objects.requireNonNull(operatorId, "operatorId must not be null");
+        return new java.util.HashSet<>(requireJdbc().query(
+                "SELECT section_id FROM user_sections WHERE user_id = ?",
+                (rs, rn) -> MasterDataQuerySupport.readUuid(rs, "section_id"),
+                operatorId));
+    }
+
+    @Override
+    public java.util.Set<String> findConflictingActiveStepsForDates(
+            java.util.Collection<LocalDate> dates,
+            java.util.Collection<UUID> snapshotStepIds,
+            UUID excludeOperatorId) {
+        if (dates == null || dates.isEmpty() || snapshotStepIds == null || snapshotStepIds.isEmpty()) {
+            return java.util.Set.of();
+        }
+        List<LocalDate> dateList = new ArrayList<>(dates);
+        List<UUID> stepList = new ArrayList<>(snapshotStepIds);
+        String datePh = String.join(",", java.util.Collections.nCopies(dateList.size(), "?"));
+        String stepPh = String.join(",", java.util.Collections.nCopies(stepList.size(), "?"));
+        List<Object> params = new ArrayList<>(dateList.size() + stepList.size() + 1);
+        for (LocalDate d : dateList) {
+            params.add(Date.valueOf(d));
+        }
+        for (UUID s : stepList) {
+            params.add(s);
+        }
+        params.add(excludeOperatorId);
+        java.util.Set<String> result = new java.util.HashSet<>();
+        requireJdbc().query(
+                "SELECT priority_date, snapshot_step_id FROM daily_priority_entries "
+                        + "WHERE priority_date IN (" + datePh + ") "
+                        + "AND snapshot_step_id IN (" + stepPh + ") "
+                        + "AND operator_id <> ? AND status = 'ACTIVE'",
+                rs -> {
+                    result.add(rs.getDate("priority_date").toLocalDate() + ":"
+                            + MasterDataQuerySupport.readUuid(rs, "snapshot_step_id"));
+                },
+                params.toArray());
+        return result;
+    }
+
+    @Override
     public Optional<OperatorEligibility> findOperatorEligibility(UUID operatorId, UUID sectionId) {
         Objects.requireNonNull(operatorId, "operatorId must not be null");
         Objects.requireNonNull(sectionId, "sectionId must not be null");

@@ -56,6 +56,13 @@ public interface DailyPriorityRepository {
             long expectedVersion) {
     }
 
+    record EntryReassignContext(
+            DailyPriorityEntry entry,
+            boolean currentAssigneeActive,
+            ProductStepEligibility step,
+            boolean otherActiveOperatorExists) {
+    }
+
     record EnrichedPriorityRow(
             DailyPriorityEntry entry,
             String scNumber,
@@ -104,6 +111,17 @@ public interface DailyPriorityRepository {
     List<EnrichedPriorityRow> findEnrichedByDate(LocalDate priorityDate, UUID operatorIdFilter);
 
     Optional<ProductStepEligibility> findProductStepEligibility(UUID scProductId, UUID snapshotStepId);
+
+    Optional<EntryReassignContext> findEntryReassignContext(UUID entryId);
+
+    java.util.Map<UUID, ProductStepEligibility> findProductStepEligibilities(java.util.Collection<UUID> snapshotStepIds);
+
+    java.util.Set<UUID> findOperatorSectionIds(UUID operatorId);
+
+    java.util.Set<String> findConflictingActiveStepsForDates(
+            java.util.Collection<LocalDate> dates,
+            java.util.Collection<UUID> snapshotStepIds,
+            UUID excludeOperatorId);
 
     Optional<OperatorEligibility> findOperatorEligibility(UUID operatorId, UUID sectionId);
 

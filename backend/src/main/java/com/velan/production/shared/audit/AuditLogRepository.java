@@ -52,6 +52,58 @@ class AuditLogRepository {
                 Timestamp.from(createdAt));
     }
 
+    void insertBatch(List<AuditLogRow> rows) {
+        if (rows == null || rows.isEmpty()) {
+            return;
+        }
+        if (jdbcTemplate == null) {
+            throw new IllegalStateException("JdbcTemplate is not available");
+        }
+        jdbcTemplate.batchUpdate("""
+                INSERT INTO audit_logs
+                    (id, sc_id, request_id, actor_id, actor_role, action, entity_type, entity_id, details, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?)
+                """,
+                new org.springframework.jdbc.core.BatchPreparedStatementSetter() {
+                    @Override
+                    public void setValues(java.sql.PreparedStatement ps, int i) throws java.sql.SQLException {
+                        AuditLogRow r = rows.get(i);
+                        ps.setObject(1, r.id());
+                        if (r.scId() != null) {
+                            ps.setObject(2, r.scId());
+                        } else {
+                            ps.setNull(2, java.sql.Types.OTHER);
+                        }
+                        ps.setString(3, r.requestId());
+                        ps.setObject(4, r.actorId());
+                        ps.setString(5, r.actorRole());
+                        ps.setString(6, r.action());
+                        ps.setString(7, r.entityType());
+                        ps.setString(8, r.entityId());
+                        ps.setString(9, r.detailsJson());
+                        ps.setTimestamp(10, Timestamp.from(r.createdAt()));
+                    }
+
+                    @Override
+                    public int getBatchSize() {
+                        return rows.size();
+                    }
+                });
+    }
+
+    record AuditLogRow(
+            UUID id,
+            UUID scId,
+            String requestId,
+            UUID actorId,
+            String actorRole,
+            String action,
+            String entityType,
+            String entityId,
+            String detailsJson,
+            Instant createdAt) {
+    }
+
     List<AuditQueryService.AuditRecord> query(String sql, Object[] args) {
         if (jdbcTemplate == null) {
             return List.of();

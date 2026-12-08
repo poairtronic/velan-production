@@ -81,6 +81,34 @@ public class AuditService {
         doInsert(event, actorId, actorRole);
     }
 
+    @Transactional(propagation = Propagation.REQUIRED)
+    public void recordBatch(List<AuditEvent> events, UUID actorId, String actorRole) {
+        if (events == null || events.isEmpty()) {
+            return;
+        }
+        ActorInfo actor = actorId != null
+                ? new ActorInfo(actorId, actorRole)
+                : resolveActor();
+        String requestId = MDC.get(CorrelationIdFilter.MDC_KEY);
+        String ip = resolveClientIp();
+        Instant now = Instant.now(utcClock);
+        List<AuditLogRepository.AuditLogRow> rows = new java.util.ArrayList<>(events.size());
+        for (AuditEvent event : events) {
+            rows.add(new AuditLogRepository.AuditLogRow(
+                    UUID.randomUUID(),
+                    event.scId(),
+                    requestId,
+                    actor.actorId(),
+                    actor.actorRole(),
+                    event.action().name(),
+                    event.entityType(),
+                    event.entityId(),
+                    buildDetailsJson(event, ip),
+                    now));
+        }
+        repository.insertBatch(rows);
+    }
+
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordIndependent(AuditEvent event) {
         recordIndependent(event, null, null);
@@ -100,21 +128,7 @@ public class AuditService {
         ActorInfo actor = explicitActorId != null
                 ? new ActorInfo(explicitActorId, explicitActorRole)
                 : resolveActor();
-        Map<String, Object> details = new LinkedHashMap<>();
-        if (event.oldValue() != null) {
-            details.put("oldValue", AuditRedactor.redact(event.oldValue(), properties.redactKeys()));
-        }
-        if (event.newValue() != null) {
-            details.put("newValue", AuditRedactor.redact(event.newValue(), properties.redactKeys()));
-        }
-        if (event.reason() != null && !event.reason().isBlank()) {
-            details.put("reason", event.reason());
-        }
-        String ip = resolveClientIp();
-        if (ip != null) {
-            details.put("ipAddress", ip);
-        }
-        String detailsJson = details.isEmpty() ? null : objectMapper.writeValueAsString(details);
+        String detailsJson = buildDetailsJson(event, resolveClientIp());
         repository.insert(
                 UUID.randomUUID(),
                 event.scId(),
@@ -126,6 +140,23 @@ public class AuditService {
                 event.entityId(),
                 detailsJson,
                 Instant.now(utcClock));
+    }
+
+    private String buildDetailsJson(AuditEvent event, String ip) {
+        Map<String, Object> details = new LinkedHashMap<>();
+        if (event.oldValue() != null) {
+            details.put("oldValue", AuditRedactor.redact(event.oldValue(), properties.redactKeys()));
+        }
+        if (event.newValue() != null) {
+            details.put("newValue", AuditRedactor.redact(event.newValue(), properties.redactKeys()));
+        }
+        if (event.reason() != null && !event.reason().isBlank()) {
+            details.put("reason", event.reason());
+        }
+        if (ip != null) {
+            details.put("ipAddress", ip);
+        }
+        return details.isEmpty() ? null : objectMapper.writeValueAsString(details);
     }
 
     private static ActorInfo resolveActor() {

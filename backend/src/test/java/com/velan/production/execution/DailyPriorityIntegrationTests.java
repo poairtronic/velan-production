@@ -440,6 +440,14 @@ class DailyPriorityIntegrationTests {
             assertThrows(ConflictException.class, () -> tx.execute(s ->
                     dpService.addEntry(new AddDailyPriorityRequest(scp1, step1, op2Id, day1, null, null, null), pmActor)));
 
+            // Reassign eligibility: non-OPERATOR, inactive target, missing section -> 422
+            UUID nonOpId = seedUser(jdbc, "QC NonOp", "qc_nonop_24", "QC");
+            UUID noSecOpId = seedUser(jdbc, "Op NoSec", "op_nosec_24", "OPERATOR");
+            assertThrows(BusinessRuleException.class, () -> tx.execute(s ->
+                    dpService.reassign(e1.id(), new ReassignDailyPriorityRequest(nonOpId, "Valid reason > 10 chars", e1.version()), pmActor)));
+            assertThrows(BusinessRuleException.class, () -> tx.execute(s ->
+                    dpService.reassign(e1.id(), new ReassignDailyPriorityRequest(noSecOpId, "Valid reason > 10 chars", e1.version()), pmActor)));
+
             // Version conflict on reassign
             assertThrows(ConflictException.class, () -> tx.execute(s ->
                     dpService.reassign(e1.id(), new ReassignDailyPriorityRequest(op2Id, "Valid reason > 10 chars", e1.version() + 9), pmActor)));
@@ -462,8 +470,22 @@ class DailyPriorityIntegrationTests {
             assertEquals(2, reassigned.priorityRank());
             assertFalse(reassigned.assigneeInactive());
 
+            // Old operator keeps rank gap
+            assertEquals(0, dpRepo.findActiveByDate(day1, op1Id).size());
+
             // Concurrent Op2 <-> Op3 reassigns without deadlock
             jdbc.update("UPDATE piece_operations SET status = 'READY' WHERE snapshot_step_id = ?", step1);
+
+            // Rollback atomicity: failing auditService rolls back reassign
+            AuditService failingAudit = new AuditService(null, null, null, providerOf(Clock.systemUTC())) {
+                @Override public void record(com.velan.production.shared.audit.AuditEvent event, UUID actorId, String actorRole) {
+                    throw new IllegalStateException("Simulated audit failure");
+                }
+            };
+            DailyPriorityService failingDpService = new DailyPriorityService(dpRepo, idempotency, failingAudit, mapper, Clock.systemUTC());
+            assertThrows(IllegalStateException.class, () -> tx.execute(s ->
+                    failingDpService.reassign(reassigned.id(), new ReassignDailyPriorityRequest(op3Id, "Rollback test reason", reassigned.version()), pmActor)));
+            assertEquals(op2Id, dpRepo.findById(reassigned.id()).orElseThrow().operatorId());
             var e3 = tx.execute(s -> dpService.addEntry(new AddDailyPriorityRequest(scp1, step1, op3Id, day2, null, null, null), pmActor));
             var e4 = tx.execute(s -> dpService.addEntry(new AddDailyPriorityRequest(scp2, step2, op2Id, day2, null, null, null), pmActor));
 

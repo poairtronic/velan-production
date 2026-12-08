@@ -389,6 +389,11 @@ class DailyPriorityServiceTests {
         public void record(AuditEvent event, UUID actorId, String actorRole) {
             events.add(event);
         }
+
+        @Override
+        public void recordBatch(List<AuditEvent> batchEvents, UUID actorId, String actorRole) {
+            events.addAll(batchEvents);
+        }
     }
 
     private static final class InMemoryDailyPriorityRepository implements DailyPriorityRepository {
@@ -470,6 +475,63 @@ class DailyPriorityServiceTests {
         @Override
         public Optional<ProductStepEligibility> findProductStepEligibility(UUID scProductId, UUID snapshotStepId) {
             return Optional.ofNullable(steps.get(snapshotStepId));
+        }
+
+        @Override
+        public Optional<EntryReassignContext> findEntryReassignContext(UUID entryId) {
+            DailyPriorityEntry e = store.get(entryId);
+            if (e == null) {
+                return Optional.empty();
+            }
+            ProductStepEligibility base = steps.get(e.snapshotStepId());
+            if (base == null) {
+                return Optional.empty();
+            }
+            long started = startedCounts.getOrDefault(e.snapshotStepId(), 0L);
+            ProductStepEligibility withStarted = new ProductStepEligibility(
+                    base.scId(), base.scNumber(), base.scStatus(), base.scProductId(), base.productName(),
+                    base.productQuantity(), base.snapshotStepId(), base.stepOrder(), base.nodeType(),
+                    base.operationId(), base.operationCode(), base.operationName(), base.operationKind(),
+                    base.operationActive(), base.sectionId(), base.readyPieceCount(), started, base.materialIssued());
+            OperatorEligibility curOp = operators.get(e.operatorId());
+            boolean active = curOp == null || curOp.active();
+            boolean otherActive = existsOtherActiveOperatorForStep(
+                    e.priorityDate(), e.scProductId(), e.snapshotStepId(), e.operatorId());
+            return Optional.of(new EntryReassignContext(e, active, withStarted, otherActive));
+        }
+
+        @Override
+        public Map<UUID, ProductStepEligibility> findProductStepEligibilities(java.util.Collection<UUID> snapshotStepIds) {
+            Map<UUID, ProductStepEligibility> map = new HashMap<>();
+            for (UUID id : snapshotStepIds) {
+                if (steps.containsKey(id)) {
+                    map.put(id, steps.get(id));
+                }
+            }
+            return map;
+        }
+
+        @Override
+        public java.util.Set<UUID> findOperatorSectionIds(UUID operatorId) {
+            OperatorEligibility op = operators.get(operatorId);
+            return (op != null && op.assignedToSection()) ? java.util.Set.of(SECTION_ID) : java.util.Set.of();
+        }
+
+        @Override
+        public java.util.Set<String> findConflictingActiveStepsForDates(
+                java.util.Collection<LocalDate> dates,
+                java.util.Collection<UUID> snapshotStepIds,
+                UUID excludeOperatorId) {
+            java.util.Set<String> res = new java.util.HashSet<>();
+            for (DailyPriorityEntry e : store.values()) {
+                if (e.status() == DailyPriorityStatus.ACTIVE
+                        && dates.contains(e.priorityDate())
+                        && snapshotStepIds.contains(e.snapshotStepId())
+                        && !e.operatorId().equals(excludeOperatorId)) {
+                    res.add(e.priorityDate() + ":" + e.snapshotStepId());
+                }
+            }
+            return res;
         }
 
         @Override

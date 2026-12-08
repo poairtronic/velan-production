@@ -153,6 +153,10 @@ class WorklistIntegrationTests {
             insertEntry(jdbc, sc1Id, scp1, step1, opTurnId, op1Id, today, 1, "ACTIVE", pmId);
             insertEntry(jdbc, sc2Id, scp4, step4, opTurnId, opInactiveId, today, 1, "ACTIVE", pmId);
             insertRemovedEntry(jdbc, sc2Id, scp4, step4, opTurnId, op1Id, today, 2, pmId);
+            insertEntry(jdbc, sc2Id, scp4, step4, opTurnId, op1Id, today, 3, "DONE", pmId);
+            jdbc.update(
+                    "INSERT INTO daily_priority_entries (id, sc_id, sc_product_id, snapshot_step_id, operation_id, operator_id, priority_date, priority_rank, status, closed_reason, closed_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, 4, 'AUTO_CLOSED', 'SC_CANCELLED', NOW(), ?)",
+                    UUID.randomUUID(), sc2Id, scp4, step4, opTurnId, op1Id, java.sql.Date.valueOf(today), pmId);
 
             // 1. Operator worklist: only READY and OPENED of own ACTIVE entries; paging & 403 on other operatorId
             sqlCount.set(0);
