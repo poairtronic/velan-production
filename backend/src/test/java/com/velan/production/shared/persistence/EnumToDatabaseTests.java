@@ -38,6 +38,7 @@ import com.velan.production.qcexception.internal.domain.QcExceptionStatus;
 import com.velan.production.qcexception.internal.domain.QcExceptionType;
 import com.velan.production.quality.internal.domain.MeasurementResult;
 import com.velan.production.quality.internal.domain.QcInspectionDecision;
+import com.velan.production.quality.internal.domain.QcValueStatus;
 import com.velan.production.vendor.api.domain.VendorDcStatus;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -84,6 +85,7 @@ class EnumToDatabaseTests {
             new EnumCheckMapping("operator_values", "status", OperatorValueStatus.class),
             new EnumCheckMapping("operator_values", "result", OperatorValueResult.class),
             new EnumCheckMapping("qc_inspections", "decision", QcInspectionDecision.class),
+            new EnumCheckMapping("measurement_values", "status", QcValueStatus.class),
             new EnumCheckMapping("measurement_values", "result", MeasurementResult.class),
             new EnumCheckMapping("qc_exceptions", "exception_type", QcExceptionType.class),
             new EnumCheckMapping("qc_exceptions", "status", QcExceptionStatus.class),

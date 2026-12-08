@@ -39,6 +39,17 @@ public final class StorageKeyBuilder {
                 + UUID.randomUUID() + "." + normalizeExt(extension);
     }
 
+    public static String forQcValueFile(UUID scId, UUID pieceOperationId, String extension) {
+        if (scId == null) {
+            throw new IllegalArgumentException("scId must not be null");
+        }
+        if (pieceOperationId == null) {
+            throw new IllegalArgumentException("pieceOperationId must not be null");
+        }
+        return "sc/" + scId + "/piece-operations/" + pieceOperationId + "/qc-values/"
+                + UUID.randomUUID() + "." + normalizeExt(extension);
+    }
+
     private static String normalizeExt(String extension) {
         if (extension == null || extension.isBlank()) {
             throw new IllegalArgumentException("extension must not be blank");

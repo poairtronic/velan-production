@@ -687,6 +687,10 @@ public class JdbcOperatorExecutionRepository implements OperatorExecutionReposit
             judgedTargets[i] = u.judgedTarget();
             results[i] = u.result();
         }
+        UUID[] distinctOpIds = updates.stream()
+                .map(SubmittedValueUpdate::pieceOperationId)
+                .distinct()
+                .toArray(UUID[]::new);
         Timestamp nowTs = Timestamp.from(now);
         return jdbcTemplate.update(con -> {
             PreparedStatement ps = con.prepareStatement(
@@ -704,7 +708,8 @@ public class JdbcOperatorExecutionRepository implements OperatorExecutionReposit
                     ) AS u(
                         piece_operation_id, step_parameter_id, judged_min, judged_max, judged_target, result
                     )
-                    WHERE ov.piece_operation_id = u.piece_operation_id
+                    WHERE ov.piece_operation_id = ANY(?)
+                      AND ov.piece_operation_id = u.piece_operation_id
                       AND ov.step_parameter_id = u.step_parameter_id
                       AND ov.status = 'DRAFT'
                     """);
@@ -716,6 +721,7 @@ public class JdbcOperatorExecutionRepository implements OperatorExecutionReposit
             ps.setArray(6, con.createArrayOf("numeric", judgedMaxs));
             ps.setArray(7, con.createArrayOf("numeric", judgedTargets));
             ps.setArray(8, con.createArrayOf("varchar", results));
+            ps.setArray(9, con.createArrayOf("uuid", distinctOpIds));
             return ps;
         });
     }

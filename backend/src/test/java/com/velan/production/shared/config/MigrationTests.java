@@ -53,7 +53,7 @@ class MigrationTests {
                     .load();
 
             MigrateResult first = flyway.migrate();
-            assertEquals(31, first.migrationsExecuted, "Expected V001 through V031 migrations executed");
+            assertEquals(33, first.migrationsExecuted, "Expected V001 through V033 migrations executed");
 
             for (String table : EXPECTED_TABLES) {
                 try (PreparedStatement ps = conn.prepareStatement(

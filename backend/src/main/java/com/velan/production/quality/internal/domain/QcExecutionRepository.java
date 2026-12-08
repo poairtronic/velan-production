@@ -1,0 +1,223 @@
+package com.velan.production.quality.internal.domain;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * Domain repository port for Phase 26 QC execution (open, grid read/save, apply-to-all, review, submit).
+ * A QC sheet is scoped by {@code (scProductId, snapshotStepId)} with a batch cap of 150 pieces (Q26-16 A).
+ */
+public interface QcExecutionRepository {
+
+    int MAX_BATCH_PIECES = 150;
+
+    Optional<QcStepContextRow> findStepContext(UUID scProductId, UUID snapshotStepId);
+
+    Optional<QcStepContextRow> lockStepContext(UUID scProductId, UUID snapshotStepId);
+
+    List<QcPieceOperationRow> lockPieceOperationsForQcOpen(List<UUID> pieceOperationIds);
+
+    int markPieceOperationsQcInProgress(List<UUID> pieceOperationIds, UUID actorId, Instant now);
+
+    void upsertClaimedQcInspections(List<QcInspectionClaimUpsert> claims);
+
+    List<QcPieceOperationRow> findQcInProgressPieceOperations(UUID scProductId, UUID snapshotStepId);
+
+    List<QcPieceOperationRow> lockPieceOperationsForQcGrid(List<UUID> pieceOperationIds);
+
+    List<QcPieceOperationRow> findPieceOperationsForQcGrid(List<UUID> pieceOperationIds);
+
+    List<QcStepParameterSpecRow> findStepParameterSpecs(UUID snapshotStepId);
+
+    List<OperatorSubmittedValueRow> findSubmittedOperatorValues(List<UUID> pieceOperationIds);
+
+    List<MeasurementValueRow> findMeasurementValuesByPieceOperationIds(List<UUID> pieceOperationIds);
+
+    void upsertDraftMeasurementValues(List<QcDraftValueUpsert> values, UUID actorId, Instant now);
+
+    int bumpPieceOperationVersions(List<UUID> pieceOperationIds);
+
+    int deleteBlankOptionalQcDrafts(List<UUID> pieceOperationIds);
+
+    int markMeasurementValuesSubmitted(List<QcSubmittedValueUpdate> updates, UUID actorId, Instant now);
+
+    int markPieceOperationsQcDecided(List<QcPieceOperationDecisionUpdate> updates, UUID actorId, Instant now);
+
+    int markQcInspectionsDecided(List<QcInspectionDecisionUpdate> updates, Instant now);
+
+    List<QcPieceLockRow> lockPiecesByIdOrder(List<UUID> pieceIds);
+
+    List<NextOperationCandidateRow> findNextPendingOperationsForPieces(List<UUID> pieceIds);
+
+    int markPieceOperationsReady(List<UUID> pieceOperationIds);
+
+    int updatePiecesStatus(List<QcPieceStatusUpdate> updates, Instant now);
+
+    void insertPieceEvents(List<QcPieceEventInsert> events);
+
+    record QcStepContextRow(
+            UUID scId,
+            UUID scProductId,
+            UUID snapshotStepId,
+            UUID operationId,
+            UUID sectionId,
+            String operationKind,
+            String scStatus) {
+    }
+
+    record QcPieceOperationRow(
+            UUID id,
+            UUID scId,
+            UUID pieceId,
+            UUID scProductId,
+            UUID snapshotStepId,
+            int stepOrder,
+            String serialNumber,
+            String status,
+            String pieceStatus,
+            UUID qcStartedBy,
+            Instant qcStartedAt,
+            UUID qcDecidedBy,
+            Instant qcDecidedAt,
+            long version) {
+    }
+
+    record QcInspectionClaimUpsert(
+            UUID id,
+            UUID scId,
+            UUID pieceId,
+            UUID pieceOperationId,
+            UUID inspectorId,
+            QcInspectionDecision decision,
+            Instant startedAt) {
+    }
+
+    record QcStepParameterSpecRow(
+            UUID stepParameterId,
+            String code,
+            String name,
+            String kind,
+            String dataType,
+            boolean isOptional,
+            BigDecimal expectedNumeric,
+            Boolean expectedBool,
+            String expectedOptionCode,
+            BigDecimal minValue,
+            BigDecimal targetValue,
+            BigDecimal maxValue,
+            String optionsJson) {
+    }
+
+    record OperatorSubmittedValueRow(
+            UUID pieceOperationId,
+            UUID stepParameterId,
+            BigDecimal valNumeric,
+            Boolean valBool,
+            String valText,
+            String valOptionCode,
+            String valOptionLabel,
+            UUID valFileId,
+            BigDecimal judgedMin,
+            BigDecimal judgedMax,
+            BigDecimal judgedTarget,
+            String result,
+            Instant submittedAt,
+            UUID submittedBy) {
+    }
+
+    record MeasurementValueRow(
+            UUID id,
+            UUID qcInspectionId,
+            UUID pieceOperationId,
+            UUID stepParameterId,
+            QcValueStatus status,
+            BigDecimal valNumeric,
+            Boolean valBool,
+            String valText,
+            String valOptionCode,
+            String valOptionLabel,
+            UUID valFileId,
+            String result,
+            Instant updatedAt,
+            UUID updatedBy,
+            Instant submittedAt,
+            UUID submittedBy) {
+    }
+
+    record QcDraftValueUpsert(
+            UUID id,
+            UUID scId,
+            UUID qcInspectionId,
+            UUID pieceId,
+            UUID pieceOperationId,
+            UUID snapshotStepId,
+            UUID stepParameterId,
+            BigDecimal valNumeric,
+            Boolean valBool,
+            String valText,
+            String valOptionCode,
+            String valOptionLabel,
+            UUID valFileId,
+            BigDecimal judgedMin,
+            BigDecimal judgedMax,
+            BigDecimal judgedTarget,
+            String result) {
+    }
+
+    record QcSubmittedValueUpdate(
+            UUID pieceOperationId,
+            UUID stepParameterId,
+            BigDecimal judgedMin,
+            BigDecimal judgedMax,
+            BigDecimal judgedTarget,
+            String result) {
+    }
+
+    record QcPieceOperationDecisionUpdate(
+            UUID pieceOperationId,
+            String targetStatus) {
+    }
+
+    record QcInspectionDecisionUpdate(
+            UUID pieceOperationId,
+            QcInspectionDecision decision,
+            String notes) {
+    }
+
+    record QcPieceLockRow(
+            UUID pieceId,
+            UUID scId,
+            UUID scProductId,
+            String status,
+            long version) {
+    }
+
+    record NextOperationCandidateRow(
+            UUID pieceId,
+            UUID nextPieceOperationId,
+            UUID nextSnapshotStepId,
+            int nextStepOrder,
+            String nextOperationKind) {
+    }
+
+    record QcPieceStatusUpdate(
+            UUID pieceId,
+            String targetStatus) {
+    }
+
+    record QcPieceEventInsert(
+            UUID id,
+            UUID scId,
+            UUID pieceId,
+            UUID pieceOperationId,
+            String eventType,
+            String fromStatus,
+            String toStatus,
+            UUID actorId,
+            Instant occurredAt,
+            String note) {
+    }
+}
