@@ -1,7 +1,7 @@
 package com.velan.production.quality.api;
 
 import com.velan.production.order.api.ToleranceParameterResponse;
-import com.velan.production.shared.tolerance.ToleranceFlag;
+import com.velan.production.shared.tolerance.domain.ToleranceFlag;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;

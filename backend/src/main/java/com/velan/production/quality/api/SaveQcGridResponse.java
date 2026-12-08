@@ -1,6 +1,6 @@
 package com.velan.production.quality.api;
 
-import com.velan.production.shared.tolerance.ToleranceFlag;
+import com.velan.production.shared.tolerance.domain.ToleranceFlag;
 import java.util.List;
 import java.util.UUID;
 

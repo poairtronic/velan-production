@@ -47,7 +47,7 @@ import com.velan.production.shared.security.SectionScopeResolver;
 import com.velan.production.shared.storage.FileService;
 import com.velan.production.shared.storage.InMemoryFileStorage;
 import com.velan.production.shared.storage.StorageProperties;
-import com.velan.production.shared.tolerance.ToleranceFlag;
+import com.velan.production.shared.tolerance.domain.ToleranceFlag;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;

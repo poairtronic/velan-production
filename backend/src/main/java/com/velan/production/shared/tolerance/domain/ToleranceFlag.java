@@ -1,4 +1,4 @@
-package com.velan.production.shared.tolerance;
+package com.velan.production.shared.tolerance.domain;
 
 public enum ToleranceFlag {
     STATIC_MISMATCH,

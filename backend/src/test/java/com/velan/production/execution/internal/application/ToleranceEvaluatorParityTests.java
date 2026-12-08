@@ -106,7 +106,7 @@ class ToleranceEvaluatorParityTests {
                     c.kind(), c.dataType(), c.expectedNumeric(), c.expectedBool(), c.expectedOptionCode(),
                     c.minValue(), c.maxValue(), c.valNumeric(), c.valBool(), c.valText(), c.valOptionCode(),
                     c.valFileId());
-            com.velan.production.shared.tolerance.ToleranceFlag qcFlag =
+            com.velan.production.shared.tolerance.domain.ToleranceFlag qcFlag =
                     ValueToleranceEvaluator.deriveToleranceFlag(c.kind(), qcResult);
 
             assertEquals(opResult, qcResult, "Result mismatch for case: " + c.label());

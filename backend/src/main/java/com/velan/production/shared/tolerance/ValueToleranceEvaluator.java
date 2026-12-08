@@ -1,5 +1,6 @@
 package com.velan.production.shared.tolerance;
 
+import com.velan.production.shared.tolerance.domain.ToleranceFlag;
 import java.math.BigDecimal;
 import java.util.UUID;
 

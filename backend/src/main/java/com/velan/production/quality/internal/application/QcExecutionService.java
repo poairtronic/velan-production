@@ -34,7 +34,7 @@ import com.velan.production.shared.storage.FileService;
 import com.velan.production.shared.storage.FileStoragePort;
 import com.velan.production.shared.storage.StorageKeyBuilder;
 import com.velan.production.shared.storage.StorageProperties;
-import com.velan.production.shared.tolerance.ToleranceFlag;
+import com.velan.production.shared.tolerance.domain.ToleranceFlag;
 import com.velan.production.shared.tolerance.ValueToleranceEvaluator;
 import java.io.IOException;
 import java.io.InputStream;

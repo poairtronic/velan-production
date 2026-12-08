@@ -35,7 +35,7 @@ import com.velan.production.shared.storage.FileService;
 import com.velan.production.shared.storage.FileStoragePort;
 import com.velan.production.shared.storage.LocalDiskFileStorage;
 import com.velan.production.shared.storage.StorageProperties;
-import com.velan.production.shared.tolerance.ToleranceFlag;
+import com.velan.production.shared.tolerance.domain.ToleranceFlag;
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
