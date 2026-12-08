@@ -1,0 +1,32 @@
+package com.velan.production.execution.api;
+
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+import java.util.List;
+import java.util.UUID;
+import tools.jackson.databind.JsonNode;
+
+public record SaveOperatorGridRequest(
+        @NotNull(message = "entryId is required")
+        UUID entryId,
+        @NotEmpty(message = "rows must not be empty")
+        @Size(max = 150, message = "At most 150 piece operations may be saved in one request")
+        List<@NotNull @Valid RowInput> rows) {
+
+    public record RowInput(
+            @NotNull(message = "pieceOperationId is required")
+            UUID pieceOperationId,
+            @NotNull(message = "version is required")
+            Long version,
+            @NotNull(message = "cells must not be null")
+            List<@NotNull @Valid CellInput> cells) {
+    }
+
+    public record CellInput(
+            @NotNull(message = "stepParameterId is required")
+            UUID stepParameterId,
+            JsonNode value) {
+    }
+}

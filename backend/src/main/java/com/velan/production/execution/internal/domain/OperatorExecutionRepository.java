@@ -13,6 +13,20 @@ public interface OperatorExecutionRepository {
 
     Optional<DailyPriorityEntryLockRow> lockDailyPriorityEntry(UUID entryId);
 
+    default Optional<DailyPriorityEntryLockRow> findDailyPriorityEntry(UUID entryId) {
+        return Optional.empty();
+    }
+
+    default List<PieceOperationExecutionRow> findOpenedPieceOperationsForEntry(
+            UUID scProductId,
+            UUID snapshotStepId) {
+        return List.of();
+    }
+
+    default List<OperatorValueRow> findOperatorValuesByPieceOperationIds(List<UUID> pieceOperationIds) {
+        return List.of();
+    }
+
     List<PieceOperationExecutionRow> lockPieceOperationsForStart(List<UUID> pieceOperationIds);
 
     long countStartedOrCompletedForStep(UUID scProductId, UUID snapshotStepId);
@@ -79,7 +93,19 @@ public interface OperatorExecutionRepository {
             UUID pieceId,
             UUID snapshotStepId,
             String status,
-            long version) {
+            long version,
+            UUID scProductId,
+            Instant submittedAt) {
+
+        public PieceOperationGridRow(
+                UUID id,
+                UUID scId,
+                UUID pieceId,
+                UUID snapshotStepId,
+                String status,
+                long version) {
+            this(id, scId, pieceId, snapshotStepId, status, version, null, null);
+        }
     }
 
     record StepParameterSpecRow(
@@ -94,7 +120,41 @@ public interface OperatorExecutionRepository {
             String expectedOptionCode,
             BigDecimal minValue,
             BigDecimal targetValue,
-            BigDecimal maxValue) {
+            BigDecimal maxValue,
+            String optionsJson) {
+
+        public StepParameterSpecRow(
+                UUID stepParameterId,
+                String code,
+                String name,
+                String kind,
+                String dataType,
+                boolean isOptional,
+                BigDecimal expectedNumeric,
+                Boolean expectedBool,
+                String expectedOptionCode,
+                BigDecimal minValue,
+                BigDecimal targetValue,
+                BigDecimal maxValue) {
+            this(stepParameterId, code, name, kind, dataType, isOptional,
+                    expectedNumeric, expectedBool, expectedOptionCode, minValue, targetValue, maxValue, null);
+        }
+    }
+
+    record OperatorValueRow(
+            UUID id,
+            UUID pieceOperationId,
+            UUID stepParameterId,
+            String status,
+            BigDecimal valNumeric,
+            Boolean valBool,
+            String valText,
+            String valOptionCode,
+            String valOptionLabel,
+            UUID valFileId,
+            String result,
+            Instant updatedAt,
+            UUID updatedBy) {
     }
 
     record DraftValueUpsert(

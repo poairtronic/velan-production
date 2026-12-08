@@ -2,6 +2,7 @@ package com.velan.production.order.internal.application;
 
 import com.velan.production.order.api.PieceOperationTolerancesResponse;
 import com.velan.production.order.api.ProductTolerancesResponse;
+import com.velan.production.order.api.StepTolerancesReadPort;
 import com.velan.production.order.api.ToleranceParameterResponse;
 import com.velan.production.shared.error.MasterDataErrors;
 import java.util.List;
@@ -10,7 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
-public class TolerancesReadService {
+public class TolerancesReadService implements StepTolerancesReadPort {
 
     private final OrderRepository repository;
 
@@ -45,5 +46,12 @@ public class TolerancesReadService {
                 header.operationCode(),
                 header.operationName(),
                 mapped);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ToleranceParameterResponse> getStepTolerances(UUID snapshotStepId) {
+        return TolerancesReadMapper.toParameterResponses(
+                repository.findToleranceParametersForStep(snapshotStepId));
     }
 }

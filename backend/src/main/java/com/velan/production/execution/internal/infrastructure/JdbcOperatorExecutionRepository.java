@@ -2,6 +2,7 @@ package com.velan.production.execution.internal.infrastructure;
 
 import com.velan.production.execution.internal.domain.OperatorExecutionRepository;
 import com.velan.production.shared.persistence.MasterDataQuerySupport;
+import java.math.BigDecimal;
 import java.sql.Array;
 import java.sql.PreparedStatement;
 import java.sql.Timestamp;
@@ -273,23 +274,340 @@ public class JdbcOperatorExecutionRepository implements OperatorExecutionReposit
     }
 
     @Override
+    public Optional<DailyPriorityEntryLockRow> findDailyPriorityEntry(UUID entryId) {
+        if (jdbcTemplate == null || entryId == null) {
+            return Optional.empty();
+        }
+        List<DailyPriorityEntryLockRow> rows = jdbcTemplate.query(
+                """
+                SELECT dpe.id,
+                       dpe.sc_id,
+                       dpe.sc_product_id,
+                       dpe.snapshot_step_id,
+                       dpe.operation_id,
+                       dpe.operator_id,
+                       dpe.status,
+                       dpe.target_quantity,
+                       sh.status AS sc_status,
+                       COALESCE(spm.status, 'NOT_ISSUED') AS material_status,
+                       o.kind AS operation_kind,
+                       NULL::uuid AS default_machine_id
+                FROM daily_priority_entries dpe
+                JOIN sc_headers sh ON sh.id = dpe.sc_id
+                JOIN operations o ON o.id = dpe.operation_id
+                LEFT JOIN sc_product_material spm ON spm.sc_product_id = dpe.sc_product_id
+                WHERE dpe.id = ?
+                """,
+                (rs, rowNum) -> new DailyPriorityEntryLockRow(
+                        MasterDataQuerySupport.readUuid(rs, "id"),
+                        MasterDataQuerySupport.readUuid(rs, "sc_id"),
+                        MasterDataQuerySupport.readUuid(rs, "sc_product_id"),
+                        MasterDataQuerySupport.readUuid(rs, "snapshot_step_id"),
+                        MasterDataQuerySupport.readUuid(rs, "operation_id"),
+                        MasterDataQuerySupport.readUuid(rs, "operator_id"),
+                        rs.getString("status"),
+                        rs.getObject("target_quantity", Integer.class),
+                        rs.getString("sc_status"),
+                        rs.getString("material_status"),
+                        rs.getString("operation_kind"),
+                        MasterDataQuerySupport.readUuid(rs, "default_machine_id")),
+                entryId);
+        return rows.stream().findFirst();
+    }
+
+    @Override
+    public List<PieceOperationExecutionRow> findOpenedPieceOperationsForEntry(
+            UUID scProductId,
+            UUID snapshotStepId) {
+        if (jdbcTemplate == null || scProductId == null || snapshotStepId == null) {
+            return List.of();
+        }
+        return jdbcTemplate.query(
+                """
+                SELECT po.id,
+                       po.sc_id,
+                       po.piece_id,
+                       pc.sc_product_id,
+                       po.snapshot_step_id,
+                       pc.serial_number,
+                       po.status,
+                       pc.status AS piece_status,
+                       po.machine_id,
+                       po.started_at,
+                       po.started_by,
+                       po.version
+                FROM piece_operations po
+                JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
+                WHERE pc.sc_product_id = ?
+                  AND po.snapshot_step_id = ?
+                  AND po.status = 'OPENED'
+                ORDER BY pc.serial_number ASC, po.id ASC
+                """,
+                (rs, rowNum) -> {
+                    Timestamp startedTs = rs.getTimestamp("started_at");
+                    return new PieceOperationExecutionRow(
+                            MasterDataQuerySupport.readUuid(rs, "id"),
+                            MasterDataQuerySupport.readUuid(rs, "sc_id"),
+                            MasterDataQuerySupport.readUuid(rs, "piece_id"),
+                            MasterDataQuerySupport.readUuid(rs, "sc_product_id"),
+                            MasterDataQuerySupport.readUuid(rs, "snapshot_step_id"),
+                            rs.getString("serial_number"),
+                            rs.getString("status"),
+                            rs.getString("piece_status"),
+                            MasterDataQuerySupport.readUuid(rs, "machine_id"),
+                            startedTs == null ? null : startedTs.toInstant(),
+                            MasterDataQuerySupport.readUuid(rs, "started_by"),
+                            rs.getLong("version"));
+                },
+                scProductId,
+                snapshotStepId);
+    }
+
+    @Override
+    public List<OperatorValueRow> findOperatorValuesByPieceOperationIds(List<UUID> pieceOperationIds) {
+        if (jdbcTemplate == null || pieceOperationIds == null || pieceOperationIds.isEmpty()) {
+            return List.of();
+        }
+        return jdbcTemplate.query(
+                con -> {
+                    PreparedStatement ps = con.prepareStatement(
+                            """
+                            SELECT id,
+                                   piece_operation_id,
+                                   step_parameter_id,
+                                   status,
+                                   val_numeric,
+                                   val_bool,
+                                   val_text,
+                                   val_option_code,
+                                   val_option_label,
+                                   val_file_id,
+                                   result,
+                                   updated_at,
+                                   updated_by
+                            FROM operator_values
+                            WHERE piece_operation_id = ANY(?)
+                            """);
+                    ps.setArray(1, con.createArrayOf("uuid", pieceOperationIds.toArray(UUID[]::new)));
+                    return ps;
+                },
+                (rs, rowNum) -> {
+                    Timestamp updatedTs = rs.getTimestamp("updated_at");
+                    return new OperatorValueRow(
+                            MasterDataQuerySupport.readUuid(rs, "id"),
+                            MasterDataQuerySupport.readUuid(rs, "piece_operation_id"),
+                            MasterDataQuerySupport.readUuid(rs, "step_parameter_id"),
+                            rs.getString("status"),
+                            rs.getBigDecimal("val_numeric"),
+                            rs.getObject("val_bool", Boolean.class),
+                            rs.getString("val_text"),
+                            rs.getString("val_option_code"),
+                            rs.getString("val_option_label"),
+                            MasterDataQuerySupport.readUuid(rs, "val_file_id"),
+                            rs.getString("result"),
+                            updatedTs == null ? null : updatedTs.toInstant(),
+                            MasterDataQuerySupport.readUuid(rs, "updated_by"));
+                });
+    }
+
+    @Override
     public List<PieceOperationGridRow> lockPieceOperationsForGrid(List<UUID> pieceOperationIds) {
-        throw new UnsupportedOperationException("Grid save is implemented in Phase 25.4");
+        if (jdbcTemplate == null || pieceOperationIds == null || pieceOperationIds.isEmpty()) {
+            return List.of();
+        }
+        return jdbcTemplate.query(
+                con -> {
+                    PreparedStatement ps = con.prepareStatement(
+                            """
+                            SELECT po.id,
+                                   po.sc_id,
+                                   po.piece_id,
+                                   po.snapshot_step_id,
+                                   po.status,
+                                   po.version,
+                                   pc.sc_product_id,
+                                   po.submitted_at
+                            FROM piece_operations po
+                            JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
+                            WHERE po.id = ANY(?)
+                            ORDER BY po.id ASC
+                            FOR UPDATE OF po
+                            """);
+                    ps.setArray(1, con.createArrayOf("uuid", pieceOperationIds.toArray(UUID[]::new)));
+                    return ps;
+                },
+                (rs, rowNum) -> {
+                    Timestamp submittedTs = rs.getTimestamp("submitted_at");
+                    return new PieceOperationGridRow(
+                            MasterDataQuerySupport.readUuid(rs, "id"),
+                            MasterDataQuerySupport.readUuid(rs, "sc_id"),
+                            MasterDataQuerySupport.readUuid(rs, "piece_id"),
+                            MasterDataQuerySupport.readUuid(rs, "snapshot_step_id"),
+                            rs.getString("status"),
+                            rs.getLong("version"),
+                            MasterDataQuerySupport.readUuid(rs, "sc_product_id"),
+                            submittedTs == null ? null : submittedTs.toInstant());
+                });
     }
 
     @Override
     public List<StepParameterSpecRow> findStepParameterSpecs(UUID snapshotStepId) {
-        throw new UnsupportedOperationException("Grid save is implemented in Phase 25.4");
+        if (jdbcTemplate == null || snapshotStepId == null) {
+            return List.of();
+        }
+        return jdbcTemplate.query(
+                """
+                SELECT p.id AS step_parameter_id,
+                       p.code,
+                       p.name,
+                       p.kind,
+                       p.data_type,
+                       p.is_optional,
+                       p.expected_numeric,
+                       p.expected_bool,
+                       p.expected_option_code,
+                       dv.min_value,
+                       dv.target_value,
+                       dv.max_value,
+                       p.options_json::text AS options_json
+                FROM sc_product_step_parameters p
+                LEFT JOIN sc_product_dynamic_values dv
+                       ON dv.snapshot_step_id = p.snapshot_step_id
+                      AND dv.step_parameter_id = p.id
+                WHERE p.snapshot_step_id = ?
+                ORDER BY p.param_order ASC, p.id ASC
+                """,
+                (rs, rowNum) -> new StepParameterSpecRow(
+                        MasterDataQuerySupport.readUuid(rs, "step_parameter_id"),
+                        rs.getString("code"),
+                        rs.getString("name"),
+                        rs.getString("kind"),
+                        rs.getString("data_type"),
+                        rs.getBoolean("is_optional"),
+                        rs.getBigDecimal("expected_numeric"),
+                        rs.getObject("expected_bool", Boolean.class),
+                        rs.getString("expected_option_code"),
+                        rs.getBigDecimal("min_value"),
+                        rs.getBigDecimal("target_value"),
+                        rs.getBigDecimal("max_value"),
+                        rs.getString("options_json")),
+                snapshotStepId);
     }
 
     @Override
     public void upsertDraftValues(List<DraftValueUpsert> values, UUID actorId, Instant now) {
-        throw new UnsupportedOperationException("Grid save is implemented in Phase 25.4");
+        if (jdbcTemplate == null || values == null || values.isEmpty()) {
+            return;
+        }
+        int n = values.size();
+        UUID[] ids = new UUID[n];
+        UUID[] scIds = new UUID[n];
+        UUID[] pieceIds = new UUID[n];
+        UUID[] opIds = new UUID[n];
+        UUID[] stepIds = new UUID[n];
+        UUID[] paramIds = new UUID[n];
+        BigDecimal[] valNumerics = new BigDecimal[n];
+        Boolean[] valBools = new Boolean[n];
+        String[] valTexts = new String[n];
+        String[] valOptionCodes = new String[n];
+        String[] valOptionLabels = new String[n];
+        UUID[] valFileIds = new UUID[n];
+        BigDecimal[] judgedMins = new BigDecimal[n];
+        BigDecimal[] judgedMaxs = new BigDecimal[n];
+        BigDecimal[] judgedTargets = new BigDecimal[n];
+        String[] results = new String[n];
+        for (int i = 0; i < n; i++) {
+            DraftValueUpsert v = values.get(i);
+            ids[i] = v.id();
+            scIds[i] = v.scId();
+            pieceIds[i] = v.pieceId();
+            opIds[i] = v.pieceOperationId();
+            stepIds[i] = v.snapshotStepId();
+            paramIds[i] = v.stepParameterId();
+            valNumerics[i] = v.valNumeric();
+            valBools[i] = v.valBool();
+            valTexts[i] = v.valText();
+            valOptionCodes[i] = v.valOptionCode();
+            valOptionLabels[i] = v.valOptionLabel();
+            valFileIds[i] = v.valFileId();
+            judgedMins[i] = v.judgedMin();
+            judgedMaxs[i] = v.judgedMax();
+            judgedTargets[i] = v.judgedTarget();
+            results[i] = v.result();
+        }
+        Timestamp nowTs = Timestamp.from(now);
+        jdbcTemplate.update(con -> {
+            PreparedStatement ps = con.prepareStatement(
+                    """
+                    INSERT INTO operator_values (
+                        id, sc_id, piece_id, piece_operation_id, snapshot_step_id, step_parameter_id,
+                        status, val_numeric, val_bool, val_text, val_option_code, val_option_label,
+                        val_file_id, judged_min, judged_max, judged_target, result, updated_by, updated_at
+                    )
+                    SELECT u.id, u.sc_id, u.piece_id, u.piece_operation_id, u.snapshot_step_id, u.step_parameter_id,
+                           'DRAFT', u.val_numeric, u.val_bool, u.val_text, u.val_option_code, u.val_option_label,
+                           u.val_file_id, u.judged_min, u.judged_max, u.judged_target, u.result, ?, ?
+                    FROM UNNEST(
+                        ?::uuid[], ?::uuid[], ?::uuid[], ?::uuid[], ?::uuid[], ?::uuid[],
+                        ?::numeric[], ?::boolean[], ?::text[], ?::varchar[], ?::varchar[],
+                        ?::uuid[], ?::numeric[], ?::numeric[], ?::numeric[], ?::varchar[]
+                    ) AS u(
+                        id, sc_id, piece_id, piece_operation_id, snapshot_step_id, step_parameter_id,
+                        val_numeric, val_bool, val_text, val_option_code, val_option_label,
+                        val_file_id, judged_min, judged_max, judged_target, result
+                    )
+                    ON CONFLICT (piece_operation_id, step_parameter_id) DO UPDATE SET
+                        val_numeric = EXCLUDED.val_numeric,
+                        val_bool = EXCLUDED.val_bool,
+                        val_text = EXCLUDED.val_text,
+                        val_option_code = EXCLUDED.val_option_code,
+                        val_option_label = EXCLUDED.val_option_label,
+                        val_file_id = EXCLUDED.val_file_id,
+                        judged_min = EXCLUDED.judged_min,
+                        judged_max = EXCLUDED.judged_max,
+                        judged_target = EXCLUDED.judged_target,
+                        result = EXCLUDED.result,
+                        updated_by = EXCLUDED.updated_by,
+                        updated_at = EXCLUDED.updated_at
+                    """);
+            ps.setObject(1, actorId);
+            ps.setTimestamp(2, nowTs);
+            ps.setArray(3, con.createArrayOf("uuid", ids));
+            ps.setArray(4, con.createArrayOf("uuid", scIds));
+            ps.setArray(5, con.createArrayOf("uuid", pieceIds));
+            ps.setArray(6, con.createArrayOf("uuid", opIds));
+            ps.setArray(7, con.createArrayOf("uuid", stepIds));
+            ps.setArray(8, con.createArrayOf("uuid", paramIds));
+            ps.setArray(9, con.createArrayOf("numeric", valNumerics));
+            ps.setArray(10, con.createArrayOf("boolean", valBools));
+            ps.setArray(11, con.createArrayOf("text", valTexts));
+            ps.setArray(12, con.createArrayOf("varchar", valOptionCodes));
+            ps.setArray(13, con.createArrayOf("varchar", valOptionLabels));
+            ps.setArray(14, con.createArrayOf("uuid", valFileIds));
+            ps.setArray(15, con.createArrayOf("numeric", judgedMins));
+            ps.setArray(16, con.createArrayOf("numeric", judgedMaxs));
+            ps.setArray(17, con.createArrayOf("numeric", judgedTargets));
+            ps.setArray(18, con.createArrayOf("varchar", results));
+            return ps;
+        });
     }
 
     @Override
     public int bumpPieceOperationVersions(List<UUID> pieceOperationIds) {
-        throw new UnsupportedOperationException("Grid save is implemented in Phase 25.4");
+        if (jdbcTemplate == null || pieceOperationIds == null || pieceOperationIds.isEmpty()) {
+            return 0;
+        }
+        return jdbcTemplate.update(con -> {
+            PreparedStatement ps = con.prepareStatement(
+                    """
+                    UPDATE piece_operations
+                    SET version = version + 1
+                    WHERE id = ANY(?)
+                      AND status = 'OPENED'
+                    """);
+            ps.setArray(1, con.createArrayOf("uuid", pieceOperationIds.toArray(UUID[]::new)));
+            return ps;
+        });
     }
 
     @Override
