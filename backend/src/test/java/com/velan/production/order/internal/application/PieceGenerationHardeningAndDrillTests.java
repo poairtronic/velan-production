@@ -80,7 +80,7 @@ class PieceGenerationHardeningAndDrillTests {
         return new Harness(jdbc, tx, scService, scProductService, tplSelectionService, snapshotService);
     }
 
-    private record SeededSc(UUID userId, UUID poId, UUID scId, UUID scProdId, UUID prodId, String prodName, UUID tplId, UUID op1Id) {
+    private record SeededSc(UUID userId, UUID poId, UUID scId, UUID scProdId, UUID prodId, String prodName, UUID tplId, UUID tplStep1Id, UUID op1Id) {
     }
 
     private SeededSc seedDraftSc(Harness h, String suffix, int qty) {
@@ -90,6 +90,7 @@ class PieceGenerationHardeningAndDrillTests {
         UUID op1Id = UUID.randomUUID();
         UUID op2Id = UUID.randomUUID();
         UUID tplId = UUID.randomUUID();
+        UUID tplStep1Id = UUID.randomUUID();
         UUID prodId = UUID.randomUUID();
         UUID poId = UUID.randomUUID();
         UUID scId = UUID.randomUUID();
@@ -111,6 +112,9 @@ class PieceGenerationHardeningAndDrillTests {
                     op2Id, "OP2-" + suffix, secId);
             h.jdbc().update("INSERT INTO process_templates (id, code, name, status) VALUES (?, ?, ?, 'ACTIVE')",
                     tplId, "TPL-" + suffix, "Tpl " + suffix);
+            h.jdbc().update(
+                    "INSERT INTO process_template_steps (id, template_id, position, node_type, operation_id) VALUES (?, ?, 1, 'OPERATION', ?)",
+                    tplStep1Id, tplId, op1Id);
             h.jdbc().update("INSERT INTO products (id, name) VALUES (?, ?)", prodId, prodName);
             h.jdbc().update("INSERT INTO purchase_orders (id, po_number, source, created_by) VALUES (?, ?, 'MANUAL', ?)",
                     poId, "PO-" + suffix, userId);
@@ -128,7 +132,7 @@ class PieceGenerationHardeningAndDrillTests {
                     UUID.randomUUID(), scId, scProdId, tplId, op1Id,
                     UUID.randomUUID(), scId, scProdId, tplId, op2Id);
         });
-        return new SeededSc(userId, poId, scId, scProdId, prodId, prodName, tplId, op1Id);
+        return new SeededSc(userId, poId, scId, scProdId, prodId, prodName, tplId, tplStep1Id, op1Id);
     }
 
     @Test
@@ -183,7 +187,7 @@ class PieceGenerationHardeningAndDrillTests {
             SeededSc s = seedDraftSc(h, "B", 3);
             when(h.snapshotService().getStepsToFreezeForProduct(s.tplId())).thenReturn(List.of(
                     new ProductTemplateSnapshotService.FrozenTemplateStep(
-                            s.tplId(), UUID.randomUUID(), 1, s.op1Id(), "OP1-B", "Op1", OperationKind.IN_HOUSE)));
+                            s.tplId(), s.tplStep1Id(), 1, s.op1Id(), "OP1-B", "Op1", OperationKind.IN_HOUSE)));
             ExecutorService pool = Executors.newFixedThreadPool(3);
             CountDownLatch ready = new CountDownLatch(3);
             CountDownLatch go = new CountDownLatch(1);
