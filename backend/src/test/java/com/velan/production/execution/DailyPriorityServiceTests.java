@@ -6,6 +6,9 @@ import com.velan.production.execution.api.CopyDailyPriorityResponse;
 import com.velan.production.execution.api.DailyPriorityCandidateResponse;
 import com.velan.production.execution.api.DailyPriorityEntryResponse;
 import com.velan.production.execution.api.DailyPriorityListResponse;
+import com.velan.production.execution.api.ReassignDailyPriorityRequest;
+import com.velan.production.execution.api.ReassignFromInactiveRequest;
+import com.velan.production.execution.api.ReassignFromInactiveResponse;
 import com.velan.production.execution.api.RemoveDailyPriorityRequest;
 import com.velan.production.execution.api.ReorderDailyPriorityRequest;
 import com.velan.production.execution.internal.application.DailyPriorityRepository;
@@ -270,6 +273,99 @@ class DailyPriorityServiceTests {
         assertNull(candidates.get(1).blockedReason());
     }
 
+    @Test
+    void reassign_enforces_eligibility_started_block_inactive_exception_one_operator_and_rank() {
+        InMemoryDailyPriorityRepository repo = new InMemoryDailyPriorityRepository();
+        RecordingAuditService audit = new RecordingAuditService();
+        DailyPriorityService service = new DailyPriorityService(repo, null, audit, null, FIXED_CLOCK);
+        LocalDate today = LocalDate.of(2026, 12, 8);
+
+        repo.putStep(STEP_ID, eligibleStep(STEP_ID, 1, "ACTIVE", "IN_HOUSE", true, 5, true));
+        repo.putStep(STEP_ID_2, eligibleStep(STEP_ID_2, 2, "ACTIVE", "IN_HOUSE", true, 5, true));
+        repo.putOperator(OP_USER_ID, new DailyPriorityRepository.OperatorEligibility(
+                OP_USER_ID, "Op One", true, true, true));
+        repo.putOperator(OTHER_OP_USER_ID, new DailyPriorityRepository.OperatorEligibility(
+                OTHER_OP_USER_ID, "Op Two", true, true, true));
+
+        var e1 = service.addEntry(new AddDailyPriorityRequest(SC_PRODUCT_ID, STEP_ID, OP_USER_ID, today, null, null, null), PM_USER);
+        var e2 = service.addEntry(new AddDailyPriorityRequest(SC_PRODUCT_ID, STEP_ID_2, OP_USER_ID, today, null, null, null), PM_USER);
+
+        // Q24-5: adding STEP_ID to OTHER_OP_USER_ID while OP_USER_ID holds it -> 409
+        assertThrows(ConflictException.class, () -> service.addEntry(
+                new AddDailyPriorityRequest(SC_PRODUCT_ID, STEP_ID, OTHER_OP_USER_ID, today, null, null, null), PM_USER));
+
+        // Started block when current assignee is active
+        repo.startedCounts.put(STEP_ID, 1L);
+        assertThrows(ConflictException.class, () -> service.reassign(
+                e1.id(), new ReassignDailyPriorityRequest(OTHER_OP_USER_ID, "Valid reason > 10 chars", e1.version()), PM_USER));
+
+        // Inactive-assignee exception allows both reassign and remove even when startedCount > 0
+        repo.putOperator(OP_USER_ID, new DailyPriorityRepository.OperatorEligibility(
+                OP_USER_ID, "Op One", false, true, true));
+        audit.events.clear();
+
+        DailyPriorityEntryResponse reassigned = service.reassign(
+                e1.id(), new ReassignDailyPriorityRequest(OTHER_OP_USER_ID, "Assignee deactivated by Admin", e1.version()), PM_USER);
+        assertEquals(OTHER_OP_USER_ID, reassigned.operatorId());
+        assertEquals(1, reassigned.priorityRank());
+        assertFalse(reassigned.assigneeInactive());
+        assertEquals(1, audit.events.size());
+        assertEquals(AuditAction.REASSIGNMENT, audit.events.getFirst().action());
+
+        // Old operator keeps rank gap (e2 stays at rank 2)
+        var oldList = service.list(today, OP_USER_ID, PM_USER, true);
+        assertEquals(1, oldList.entries().size());
+        assertEquals(2, oldList.entries().getFirst().priorityRank());
+        assertTrue(oldList.entries().getFirst().assigneeInactive());
+
+        // Inactive exception on remove
+        repo.startedCounts.put(STEP_ID_2, 2L);
+        DailyPriorityEntryResponse removed = service.remove(
+                e2.id(), new RemoveDailyPriorityRequest("Removing inactive operator entry", e2.version()), PM_USER);
+        assertEquals("REMOVED", removed.status());
+    }
+
+    @Test
+    void reassignFromInactive_is_all_or_nothing_and_writes_per_entry_plus_summary_audit() {
+        InMemoryDailyPriorityRepository repo = new InMemoryDailyPriorityRepository();
+        RecordingAuditService audit = new RecordingAuditService();
+        DailyPriorityService service = new DailyPriorityService(repo, null, audit, null, FIXED_CLOCK);
+        LocalDate d1 = LocalDate.of(2026, 12, 8);
+        LocalDate d2 = LocalDate.of(2026, 12, 9);
+
+        repo.putStep(STEP_ID, eligibleStep(STEP_ID, 1, "ACTIVE", "IN_HOUSE", true, 5, true));
+        repo.putStep(STEP_ID_2, eligibleStep(STEP_ID_2, 2, "ACTIVE", "IN_HOUSE", true, 5, true));
+        repo.putOperator(OP_USER_ID, new DailyPriorityRepository.OperatorEligibility(
+                OP_USER_ID, "Op One", true, true, true));
+        repo.putOperator(OTHER_OP_USER_ID, new DailyPriorityRepository.OperatorEligibility(
+                OTHER_OP_USER_ID, "Op Two", true, true, true));
+
+        service.addEntry(new AddDailyPriorityRequest(SC_PRODUCT_ID, STEP_ID, OP_USER_ID, d1, null, null, null), PM_USER);
+        service.addEntry(new AddDailyPriorityRequest(SC_PRODUCT_ID, STEP_ID_2, OP_USER_ID, d2, null, null, null), PM_USER);
+
+        // Reject if source operator is still active
+        assertThrows(BusinessRuleException.class, () -> service.reassignFromInactive(
+                new ReassignFromInactiveRequest(OP_USER_ID, OTHER_OP_USER_ID, null, null, "Bulk move reason > 10"), PM_USER));
+
+        // Deactivate source operator
+        repo.putOperator(OP_USER_ID, new DailyPriorityRepository.OperatorEligibility(
+                OP_USER_ID, "Op One", false, true, true));
+
+        // All-or-nothing: make STEP_ID_2 non-IN_HOUSE -> whole call fails, d1 entry untouched
+        repo.putStep(STEP_ID_2, eligibleStep(STEP_ID_2, 2, "ACTIVE", "VENDOR", true, 5, true));
+        assertThrows(BusinessRuleException.class, () -> service.reassignFromInactive(
+                new ReassignFromInactiveRequest(OP_USER_ID, OTHER_OP_USER_ID, null, null, "Bulk move reason > 10"), PM_USER));
+        assertEquals(1, repo.findActiveByDate(d1, OP_USER_ID).size());
+
+        // Restore eligibility -> both move, audit = 2 per-entry + 1 summary = 3
+        repo.putStep(STEP_ID_2, eligibleStep(STEP_ID_2, 2, "ACTIVE", "IN_HOUSE", true, 5, true));
+        audit.events.clear();
+        ReassignFromInactiveResponse res = service.reassignFromInactive(
+                new ReassignFromInactiveRequest(OP_USER_ID, OTHER_OP_USER_ID, null, null, "Operator left company"), PM_USER);
+        assertEquals(2, res.movedCount());
+        assertEquals(3, audit.events.size());
+    }
+
     private static DailyPriorityRepository.ProductStepEligibility eligibleStep(
             UUID stepId, int stepOrder, String scStatus, String kind, boolean active, long readyCount, boolean materialIssued) {
         return new DailyPriorityRepository.ProductStepEligibility(
@@ -362,8 +458,12 @@ class DailyPriorityServiceTests {
                     .filter(e -> e.priorityDate().equals(priorityDate)
                             && (operatorIdFilter == null || e.operatorId().equals(operatorIdFilter)))
                     .sorted(Comparator.comparingInt(DailyPriorityEntry::priorityRank))
-                    .map(e -> new EnrichedPriorityRow(
-                            e, "SC-100", "Flange", 10, 1, "OP-10", "Turning", SECTION_ID, "Op One"))
+                    .map(e -> {
+                        var op = operators.get(e.operatorId());
+                        boolean inactive = op != null && !op.active();
+                        return new EnrichedPriorityRow(
+                                e, "SC-100", "Flange", 10, 1, "OP-10", "Turning", SECTION_ID, "Op One", inactive);
+                    })
                     .toList();
         }
 
@@ -375,6 +475,72 @@ class DailyPriorityServiceTests {
         @Override
         public Optional<OperatorEligibility> findOperatorEligibility(UUID operatorId, UUID sectionId) {
             return Optional.ofNullable(operators.get(operatorId));
+        }
+
+        @Override
+        public Optional<OperatorStatusSummary> findOperatorStatusSummary(UUID operatorId) {
+            OperatorEligibility op = operators.get(operatorId);
+            if (op == null) {
+                return Optional.empty();
+            }
+            return Optional.of(new OperatorStatusSummary(op.userId(), op.name(), op.active(), op.hasOperatorRole()));
+        }
+
+        @Override
+        public List<DailyPriorityEntry> lockActiveByDateAndOperatorsOrdered(
+                LocalDate priorityDate, UUID operatorA, UUID operatorB) {
+            return store.values().stream()
+                    .filter(e -> e.priorityDate().equals(priorityDate)
+                            && (e.operatorId().equals(operatorA) || e.operatorId().equals(operatorB))
+                            && e.status() == DailyPriorityStatus.ACTIVE)
+                    .sorted(Comparator.comparing(DailyPriorityEntry::operatorId).thenComparingInt(DailyPriorityEntry::priorityRank))
+                    .collect(java.util.stream.Collectors.toCollection(ArrayList::new));
+        }
+
+        @Override
+        public List<DailyPriorityEntry> lockActiveEntriesForOperatorAndDateRange(
+                UUID operatorId, LocalDate fromDate, LocalDate toDate) {
+            return store.values().stream()
+                    .filter(e -> e.operatorId().equals(operatorId)
+                            && e.status() == DailyPriorityStatus.ACTIVE
+                            && (fromDate == null || !e.priorityDate().isBefore(fromDate))
+                            && (toDate == null || !e.priorityDate().isAfter(toDate)))
+                    .sorted(Comparator.comparing(DailyPriorityEntry::priorityDate).thenComparingInt(DailyPriorityEntry::priorityRank))
+                    .toList();
+        }
+
+        @Override
+        public boolean existsOtherActiveOperatorForStep(
+                LocalDate priorityDate, UUID scProductId, UUID snapshotStepId, UUID excludeOperatorId) {
+            return store.values().stream()
+                    .anyMatch(e -> e.priorityDate().equals(priorityDate)
+                            && e.scProductId().equals(scProductId)
+                            && e.snapshotStepId().equals(snapshotStepId)
+                            && !e.operatorId().equals(excludeOperatorId)
+                            && e.status() == DailyPriorityStatus.ACTIVE);
+        }
+
+        @Override
+        public boolean reassignEntry(
+                UUID id, UUID newOperatorId, int newRank, long expectedVersion, UUID updatedBy, Instant updatedAt) {
+            DailyPriorityEntry e = store.get(id);
+            if (e == null || e.status() != DailyPriorityStatus.ACTIVE || e.version() != expectedVersion) {
+                return false;
+            }
+            store.put(id, new DailyPriorityEntry(
+                    e.id(), e.scId(), e.scProductId(), e.snapshotStepId(), e.operationId(),
+                    newOperatorId, e.priorityDate(), newRank, e.targetQuantity(), e.pmNote(),
+                    e.status(), e.removalReason(), e.removedBy(), e.removedAt(),
+                    e.closedReason(), e.closedAt(), e.createdBy(), updatedBy, e.version() + 1,
+                    e.createdAt(), updatedAt));
+            return true;
+        }
+
+        @Override
+        public void batchReassignEntries(List<ReassignUpdate> updates, UUID updatedBy, Instant updatedAt) {
+            for (ReassignUpdate u : updates) {
+                reassignEntry(u.entryId(), u.newOperatorId(), u.newRank(), u.expectedVersion(), updatedBy, updatedAt);
+            }
         }
 
         @Override

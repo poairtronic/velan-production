@@ -66,6 +66,25 @@ public class DailyPriorityController {
         return service.remove(entryId, request, actor);
     }
 
+    @PostMapping("/entries/{entryId}/reassign")
+    @PreAuthorize("@permissions.has('WORK_ASSIGN')")
+    @Operation(summary = "Reassign an ACTIVE daily priority entry to another eligible operator")
+    public DailyPriorityEntryResponse reassign(
+            @PathVariable UUID entryId,
+            @Valid @RequestBody ReassignDailyPriorityRequest request,
+            @AuthenticationPrincipal AuthenticatedUser actor) {
+        return service.reassign(entryId, request, actor);
+    }
+
+    @PostMapping("/reassign-from-inactive")
+    @PreAuthorize("@permissions.has('WORK_ASSIGN')")
+    @Operation(summary = "Bulk reassign all ACTIVE entries from an inactive operator to an active operator")
+    public ReassignFromInactiveResponse reassignFromInactive(
+            @Valid @RequestBody ReassignFromInactiveRequest request,
+            @AuthenticationPrincipal AuthenticatedUser actor) {
+        return service.reassignFromInactive(request, actor);
+    }
+
     @PostMapping("/copy")
     @PreAuthorize("@permissions.has('PLANNING_MANAGE')")
     @Operation(summary = "Copy unfinished ACTIVE daily priority entries from a source date to a target date")

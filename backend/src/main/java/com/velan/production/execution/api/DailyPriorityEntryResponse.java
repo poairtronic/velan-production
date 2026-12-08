@@ -19,6 +19,7 @@ public record DailyPriorityEntryResponse(
         UUID sectionId,
         UUID operatorId,
         String operatorName,
+        boolean assigneeInactive,
         LocalDate priorityDate,
         int priorityRank,
         Integer targetQuantity,

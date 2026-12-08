@@ -3,6 +3,8 @@ package com.velan.production.execution;
 import com.velan.production.execution.api.AddDailyPriorityRequest;
 import com.velan.production.execution.api.CopyDailyPriorityRequest;
 import com.velan.production.execution.api.DailyPriorityController;
+import com.velan.production.execution.api.ReassignDailyPriorityRequest;
+import com.velan.production.execution.api.ReassignFromInactiveRequest;
 import com.velan.production.execution.api.RemoveDailyPriorityRequest;
 import com.velan.production.execution.api.ReorderDailyPriorityRequest;
 import jakarta.validation.Validation;
@@ -45,6 +47,12 @@ class DailyPriorityControllerValidationTests {
 
         var invalidCopy = new CopyDailyPriorityRequest(null, null, null, null);
         assertFalse(validator.validate(invalidCopy).isEmpty());
+
+        var invalidReassign = new ReassignDailyPriorityRequest(null, "  ", -1L);
+        assertFalse(validator.validate(invalidReassign).isEmpty());
+
+        var invalidBulk = new ReassignFromInactiveRequest(null, null, null, null, "");
+        assertFalse(validator.validate(invalidBulk).isEmpty());
     }
 
     @Test
@@ -61,6 +69,10 @@ class DailyPriorityControllerValidationTests {
                 LocalDate.class, UUID.class, com.velan.production.shared.security.AuthenticatedUser.class);
         assertPreAuthorize("candidates", "@permissions.has('PLANNING_MANAGE')",
                 LocalDate.class, UUID.class);
+        assertPreAuthorize("reassign", "@permissions.has('WORK_ASSIGN')",
+                UUID.class, ReassignDailyPriorityRequest.class, com.velan.production.shared.security.AuthenticatedUser.class);
+        assertPreAuthorize("reassignFromInactive", "@permissions.has('WORK_ASSIGN')",
+                ReassignFromInactiveRequest.class, com.velan.production.shared.security.AuthenticatedUser.class);
     }
 
     private static void assertPreAuthorize(String methodName, String expectedExpr, Class<?>... params)

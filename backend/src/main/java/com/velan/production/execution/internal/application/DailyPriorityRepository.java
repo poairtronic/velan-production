@@ -42,6 +42,20 @@ public interface DailyPriorityRepository {
             boolean assignedToSection) {
     }
 
+    record OperatorStatusSummary(
+            UUID userId,
+            String name,
+            boolean active,
+            boolean hasOperatorRole) {
+    }
+
+    record ReassignUpdate(
+            UUID entryId,
+            UUID newOperatorId,
+            int newRank,
+            long expectedVersion) {
+    }
+
     record EnrichedPriorityRow(
             DailyPriorityEntry entry,
             String scNumber,
@@ -51,7 +65,8 @@ public interface DailyPriorityRepository {
             String operationCode,
             String operationName,
             UUID sectionId,
-            String operatorName) {
+            String operatorName,
+            boolean assigneeInactive) {
     }
 
     record CandidateRow(
@@ -91,6 +106,22 @@ public interface DailyPriorityRepository {
     Optional<ProductStepEligibility> findProductStepEligibility(UUID scProductId, UUID snapshotStepId);
 
     Optional<OperatorEligibility> findOperatorEligibility(UUID operatorId, UUID sectionId);
+
+    Optional<OperatorStatusSummary> findOperatorStatusSummary(UUID operatorId);
+
+    List<DailyPriorityEntry> lockActiveByDateAndOperatorsOrdered(
+            LocalDate priorityDate, UUID operatorA, UUID operatorB);
+
+    List<DailyPriorityEntry> lockActiveEntriesForOperatorAndDateRange(
+            UUID operatorId, LocalDate fromDate, LocalDate toDate);
+
+    boolean existsOtherActiveOperatorForStep(
+            LocalDate priorityDate, UUID scProductId, UUID snapshotStepId, UUID excludeOperatorId);
+
+    boolean reassignEntry(
+            UUID id, UUID newOperatorId, int newRank, long expectedVersion, UUID updatedBy, Instant updatedAt);
+
+    void batchReassignEntries(List<ReassignUpdate> updates, UUID updatedBy, Instant updatedAt);
 
     List<CandidateRow> findCandidates(LocalDate priorityDate, UUID operatorId);
 

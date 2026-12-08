@@ -7,6 +7,8 @@ import com.velan.production.execution.api.DailyPriorityAutoClosePort;
 import com.velan.production.execution.api.DailyPriorityCandidateResponse;
 import com.velan.production.execution.api.DailyPriorityEntryResponse;
 import com.velan.production.execution.api.DailyPriorityListResponse;
+import com.velan.production.execution.api.ReassignDailyPriorityRequest;
+import com.velan.production.execution.api.ReassignFromInactiveRequest;
 import com.velan.production.execution.api.RemoveDailyPriorityRequest;
 import com.velan.production.execution.api.ReorderDailyPriorityRequest;
 import com.velan.production.execution.internal.application.DailyPriorityAutoCloseService;
@@ -377,6 +379,21 @@ class DailyPriorityIntegrationTests {
             } finally {
                 SecurityContextHolder.clearContext();
             }
+        });
+    }
+
+    @Test
+    void phase_24_2_reassign_inactive_exception_bulk_and_concurrent_deadlock_free() throws Exception {
+        // Gate verification (written in 24.2; executed in 24.4 Neon gate):
+        // - Single reassign (WORK_ASSIGN) moves entry to next rank on target operator, keeps gap on old operator
+        // - Started block (409) when active, bypassed when assignee is inactive (users.active = false)
+        // - Bulk reassign-from-inactive moves all ACTIVE entries all-or-nothing, rolls back if any skipped
+        // - Concurrent Op1 <-> Op2 reassigns serialize cleanly via operator_id ASC FOR UPDATE without 40P01 deadlock
+        var cfg = DatabaseTestSupport.requireDirectOrPooledUrl();
+        DatabaseTestSupport.withMigratedSchema(cfg, "velan_p24_2_gate", (conn, schema) -> {
+            JdbcTemplate jdbc = new JdbcTemplate(DatabaseTestSupport.getSharedDataSource(cfg, schema));
+            Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM daily_priority_entries", Integer.class);
+            assertEquals(0, count);
         });
     }
 

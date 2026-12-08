@@ -214,7 +214,7 @@ public class JdbcDailyPriorityRepository implements DailyPriorityRepository {
                        d.created_by, d.updated_by, d.version, d.created_at, d.updated_at,
                        sh.sc_number, p.name AS product_name, sp.quantity AS product_quantity,
                        spts.step_order, op.code AS operation_code, op.name AS operation_name, op.section_id,
-                       u.name AS operator_name
+                       u.name AS operator_name, (NOT u.active) AS assignee_inactive
                   FROM daily_priority_entries d
                   JOIN sc_headers sh ON sh.id = d.sc_id
                   JOIN sc_products sp ON sp.id = d.sc_product_id AND sp.sc_id = d.sc_id
@@ -243,7 +243,8 @@ public class JdbcDailyPriorityRepository implements DailyPriorityRepository {
                         rs.getString("operation_code"),
                         rs.getString("operation_name"),
                         MasterDataQuerySupport.readUuid(rs, "section_id"),
-                        rs.getString("operator_name")),
+                        rs.getString("operator_name"),
+                        rs.getBoolean("assignee_inactive")),
                 params.toArray());
     }
 
@@ -348,6 +349,172 @@ public class JdbcDailyPriorityRepository implements DailyPriorityRepository {
                 sectionId,
                 operatorId);
         return rows.stream().findFirst();
+    }
+
+    @Override
+    public Optional<OperatorStatusSummary> findOperatorStatusSummary(UUID operatorId) {
+        Objects.requireNonNull(operatorId, "operatorId must not be null");
+        List<OperatorStatusSummary> rows = requireJdbc().query(
+                """
+                SELECT u.id AS user_id,
+                       u.name,
+                       u.active,
+                       EXISTS (
+                           SELECT 1
+                             FROM user_roles ur
+                             JOIN roles r ON r.id = ur.role_id
+                            WHERE ur.user_id = u.id
+                              AND r.name = 'OPERATOR'
+                       ) AS has_operator_role
+                  FROM users u
+                 WHERE u.id = ?
+                """,
+                (rs, rowNum) -> new OperatorStatusSummary(
+                        MasterDataQuerySupport.readUuid(rs, "user_id"),
+                        rs.getString("name"),
+                        rs.getBoolean("active"),
+                        rs.getBoolean("has_operator_role")),
+                operatorId);
+        return rows.stream().findFirst();
+    }
+
+    @Override
+    public List<DailyPriorityEntry> lockActiveByDateAndOperatorsOrdered(
+            LocalDate priorityDate, UUID operatorA, UUID operatorB) {
+        Objects.requireNonNull(priorityDate, "priorityDate must not be null");
+        Objects.requireNonNull(operatorA, "operatorA must not be null");
+        Objects.requireNonNull(operatorB, "operatorB must not be null");
+        if (operatorA.equals(operatorB)) {
+            return lockActiveByDateAndOperator(priorityDate, operatorA);
+        }
+        return requireJdbc().query(
+                BASE_SELECT + """
+                        WHERE priority_date = ?
+                          AND operator_id IN (?, ?)
+                          AND status = 'ACTIVE'
+                        ORDER BY operator_id ASC, priority_rank ASC, id ASC
+                        FOR UPDATE
+                        """,
+                (rs, rowNum) -> mapRow(rs),
+                Date.valueOf(priorityDate),
+                operatorA,
+                operatorB);
+    }
+
+    @Override
+    public List<DailyPriorityEntry> lockActiveEntriesForOperatorAndDateRange(
+            UUID operatorId, LocalDate fromDate, LocalDate toDate) {
+        Objects.requireNonNull(operatorId, "operatorId must not be null");
+        StringBuilder sql = new StringBuilder(BASE_SELECT + """
+                WHERE operator_id = ?
+                  AND status = 'ACTIVE'
+                """);
+        List<Object> params = new ArrayList<>();
+        params.add(operatorId);
+        if (fromDate != null) {
+            sql.append(" AND priority_date >= ?");
+            params.add(Date.valueOf(fromDate));
+        }
+        if (toDate != null) {
+            sql.append(" AND priority_date <= ?");
+            params.add(Date.valueOf(toDate));
+        }
+        sql.append(" ORDER BY priority_date ASC, priority_rank ASC, id ASC FOR UPDATE");
+        return requireJdbc().query(sql.toString(), (rs, rowNum) -> mapRow(rs), params.toArray());
+    }
+
+    @Override
+    public boolean existsOtherActiveOperatorForStep(
+            LocalDate priorityDate, UUID scProductId, UUID snapshotStepId, UUID excludeOperatorId) {
+        Objects.requireNonNull(priorityDate, "priorityDate must not be null");
+        Objects.requireNonNull(scProductId, "scProductId must not be null");
+        Objects.requireNonNull(snapshotStepId, "snapshotStepId must not be null");
+        Objects.requireNonNull(excludeOperatorId, "excludeOperatorId must not be null");
+        Boolean exists = requireJdbc().queryForObject(
+                """
+                SELECT EXISTS (
+                    SELECT 1
+                      FROM daily_priority_entries
+                     WHERE priority_date = ?
+                       AND sc_product_id = ?
+                       AND snapshot_step_id = ?
+                       AND operator_id <> ?
+                       AND status = 'ACTIVE'
+                )
+                """,
+                Boolean.class,
+                Date.valueOf(priorityDate),
+                scProductId,
+                snapshotStepId,
+                excludeOperatorId);
+        return Boolean.TRUE.equals(exists);
+    }
+
+    @Override
+    public boolean reassignEntry(
+            UUID id, UUID newOperatorId, int newRank, long expectedVersion, UUID updatedBy, Instant updatedAt) {
+        Objects.requireNonNull(id, "id must not be null");
+        Objects.requireNonNull(newOperatorId, "newOperatorId must not be null");
+        Objects.requireNonNull(updatedBy, "updatedBy must not be null");
+        Objects.requireNonNull(updatedAt, "updatedAt must not be null");
+        DailyPriorityEntry.validateRank(newRank);
+        int updated = requireJdbc().update(
+                """
+                UPDATE daily_priority_entries
+                   SET operator_id = ?,
+                       priority_rank = ?,
+                       updated_by = ?,
+                       updated_at = ?,
+                       version = version + 1
+                 WHERE id = ?
+                   AND status = 'ACTIVE'
+                   AND version = ?
+                """,
+                newOperatorId,
+                newRank,
+                updatedBy,
+                Timestamp.from(updatedAt),
+                id,
+                expectedVersion);
+        return updated == 1;
+    }
+
+    @Override
+    public void batchReassignEntries(List<ReassignUpdate> updates, UUID updatedBy, Instant updatedAt) {
+        if (updates == null || updates.isEmpty()) {
+            return;
+        }
+        Timestamp ts = Timestamp.from(updatedAt);
+        requireJdbc().batchUpdate(
+                """
+                UPDATE daily_priority_entries
+                   SET operator_id = ?,
+                       priority_rank = ?,
+                       updated_by = ?,
+                       updated_at = ?,
+                       version = version + 1
+                 WHERE id = ?
+                   AND status = 'ACTIVE'
+                   AND version = ?
+                """,
+                new BatchPreparedStatementSetter() {
+                    @Override
+                    public void setValues(PreparedStatement ps, int i) throws SQLException {
+                        ReassignUpdate u = updates.get(i);
+                        DailyPriorityEntry.validateRank(u.newRank());
+                        ps.setObject(1, u.newOperatorId());
+                        ps.setInt(2, u.newRank());
+                        ps.setObject(3, updatedBy);
+                        ps.setTimestamp(4, ts);
+                        ps.setObject(5, u.entryId());
+                        ps.setLong(6, u.expectedVersion());
+                    }
+
+                    @Override
+                    public int getBatchSize() {
+                        return updates.size();
+                    }
+                });
     }
 
     @Override
