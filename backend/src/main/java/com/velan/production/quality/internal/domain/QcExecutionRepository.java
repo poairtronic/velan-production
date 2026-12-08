@@ -22,7 +22,17 @@ public interface QcExecutionRepository {
 
     int markPieceOperationsQcInProgress(List<UUID> pieceOperationIds, UUID actorId, Instant now);
 
+    default int markPieceOperationsQcInProgress(
+            List<UUID> pieceOperationIds, String expectedStatus, UUID actorId, Instant now) {
+        return markPieceOperationsQcInProgress(pieceOperationIds, actorId, now);
+    }
+
     void upsertClaimedQcInspections(List<QcInspectionClaimUpsert> claims);
+
+    default List<QcPieceOperationRow> findQcInProgressPieceOperations(
+            UUID scProductId, UUID snapshotStepId, UUID qcStartedBy) {
+        return findQcInProgressPieceOperations(scProductId, snapshotStepId);
+    }
 
     List<QcPieceOperationRow> findQcInProgressPieceOperations(UUID scProductId, UUID snapshotStepId);
 
@@ -83,7 +93,28 @@ public interface QcExecutionRepository {
             Instant qcStartedAt,
             UUID qcDecidedBy,
             Instant qcDecidedAt,
-            long version) {
+            long version,
+            UUID activeQcInspectionId) {
+
+        public QcPieceOperationRow(
+                UUID id,
+                UUID scId,
+                UUID pieceId,
+                UUID scProductId,
+                UUID snapshotStepId,
+                int stepOrder,
+                String serialNumber,
+                String status,
+                String pieceStatus,
+                UUID qcStartedBy,
+                String qcStartedByName,
+                Instant qcStartedAt,
+                UUID qcDecidedBy,
+                Instant qcDecidedAt,
+                long version) {
+            this(id, scId, pieceId, scProductId, snapshotStepId, stepOrder, serialNumber, status, pieceStatus,
+                    qcStartedBy, qcStartedByName, qcStartedAt, qcDecidedBy, qcDecidedAt, version, null);
+        }
 
         public QcPieceOperationRow(
                 UUID id,
@@ -101,7 +132,7 @@ public interface QcExecutionRepository {
                 Instant qcDecidedAt,
                 long version) {
             this(id, scId, pieceId, scProductId, snapshotStepId, stepOrder, serialNumber, status, pieceStatus,
-                    qcStartedBy, null, qcStartedAt, qcDecidedBy, qcDecidedAt, version);
+                    qcStartedBy, null, qcStartedAt, qcDecidedBy, qcDecidedAt, version, null);
         }
     }
 

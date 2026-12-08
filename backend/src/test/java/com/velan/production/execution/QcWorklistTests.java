@@ -79,6 +79,13 @@ class QcWorklistTests {
         assertThrows(ValidationException.class, () ->
                 service.qcWorklist(TODAY, scId, null, null, "OPENED", null, null, QC_USER));
 
+        // READY status filter accepted for QC-kind filtering
+        when(repo.countQcWorklistItems(TODAY, null, null, null, "READY", Set.of(SEC1_ID))).thenReturn(1L);
+        when(repo.findQcWorklistItems(TODAY, null, null, null, "READY", Set.of(SEC1_ID), 100, 0))
+                .thenReturn(List.of(item));
+        QcWorklistResponse readyRes = service.qcWorklist(TODAY, null, null, null, "ready", null, null, QC_USER);
+        assertEquals(1L, readyRes.totalElements());
+
         // Unchanged default behavior (4-arg overload delegates to default methods without filters)
         when(repo.countQcWorklistItems(null, Set.of(SEC1_ID))).thenReturn(1L);
         when(repo.findQcWorklistItems(null, Set.of(SEC1_ID), 100, 0)).thenReturn(List.of(item));
@@ -102,7 +109,9 @@ class QcWorklistTests {
         ArgumentCaptor<String> sqlCaptor = ArgumentCaptor.forClass(String.class);
         verify(jdbc).query(sqlCaptor.capture(), anyRowMapper(), any(Object[].class));
         String sql = sqlCaptor.getValue();
-        assertTrue(sql.contains("op.kind <> 'VENDOR'"));
+        assertTrue(sql.contains("op.kind = 'IN_HOUSE'"));
+        assertTrue(sql.contains("op.kind = 'QC'"));
+        assertTrue(!sql.contains("'VENDOR'"));
         assertTrue(sql.contains("sh.id = ?"));
         assertTrue(sql.contains("pc.sc_product_id = ?"));
         assertTrue(sql.contains("po.snapshot_step_id = ?"));
@@ -146,7 +155,12 @@ class QcWorklistTests {
         ArgumentCaptor<String> sqlCaptor = ArgumentCaptor.forClass(String.class);
         verify(jdbc, times(1)).query(sqlCaptor.capture(), anySummaryMapper(), any(Object[].class));
         String sql = sqlCaptor.getValue();
-        assertTrue(sql.contains("op.kind <> 'VENDOR'"));
+        assertTrue(sql.contains("op.kind = 'IN_HOUSE'"));
+        assertTrue(sql.contains("op.kind = 'QC'"));
+        assertTrue(sql.contains("po.status IN ('READY', 'QC_IN_PROGRESS')"));
+        assertTrue(sql.contains("po.status IN ('QC_PENDING', 'QC_IN_PROGRESS')"));
+        assertTrue(sql.contains("po.status IN ('QC_PENDING', 'READY')"));
+        assertTrue(!sql.contains("'VENDOR'"));
         assertTrue(sql.contains("op.section_id IN (?)"));
         assertTrue(sql.contains("po.qc_started_by = ?"));
         assertTrue(sql.contains("GROUP BY"));

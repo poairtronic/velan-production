@@ -227,8 +227,8 @@ public class WorklistService {
             return null;
         }
         String upper = status.trim().toUpperCase();
-        if (!"QC_PENDING".equals(upper) && !"QC_IN_PROGRESS".equals(upper)) {
-            throw new ValidationException("QC worklist status must be QC_PENDING or QC_IN_PROGRESS");
+        if (!"QC_PENDING".equals(upper) && !"QC_IN_PROGRESS".equals(upper) && !"READY".equals(upper)) {
+            throw new ValidationException("QC worklist status must be QC_PENDING, QC_IN_PROGRESS, or READY");
         }
         return upper;
     }

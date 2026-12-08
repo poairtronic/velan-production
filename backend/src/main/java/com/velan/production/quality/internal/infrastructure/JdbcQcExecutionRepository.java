@@ -1,8 +1,12 @@
 package com.velan.production.quality.internal.infrastructure;
 
 import com.velan.production.quality.internal.domain.QcExecutionRepository;
+import com.velan.production.quality.internal.domain.QcValueStatus;
 import com.velan.production.shared.persistence.MasterDataQuerySupport;
+import java.math.BigDecimal;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
@@ -88,7 +92,8 @@ public class JdbcQcExecutionRepository implements QcExecutionRepository {
                                    po.qc_started_at,
                                    po.qc_decided_by,
                                    po.qc_decided_at,
-                                   po.version
+                                   po.version,
+                                   NULL::uuid AS active_qc_inspection_id
                             FROM piece_operations po
                             JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
                             JOIN sc_product_template_steps spts ON spts.id = po.snapshot_step_id AND spts.sc_id = po.sc_id
@@ -100,30 +105,17 @@ public class JdbcQcExecutionRepository implements QcExecutionRepository {
                     ps.setArray(1, con.createArrayOf("uuid", pieceOperationIds.toArray(UUID[]::new)));
                     return ps;
                 },
-                (rs, rowNum) -> {
-                    Timestamp qcStartedTs = rs.getTimestamp("qc_started_at");
-                    Timestamp qcDecidedTs = rs.getTimestamp("qc_decided_at");
-                    return new QcPieceOperationRow(
-                            MasterDataQuerySupport.readUuid(rs, "id"),
-                            MasterDataQuerySupport.readUuid(rs, "sc_id"),
-                            MasterDataQuerySupport.readUuid(rs, "piece_id"),
-                            MasterDataQuerySupport.readUuid(rs, "sc_product_id"),
-                            MasterDataQuerySupport.readUuid(rs, "snapshot_step_id"),
-                            rs.getInt("step_order"),
-                            rs.getString("serial_number"),
-                            rs.getString("status"),
-                            rs.getString("piece_status"),
-                            MasterDataQuerySupport.readUuid(rs, "qc_started_by"),
-                            rs.getString("qc_started_by_name"),
-                            qcStartedTs == null ? null : qcStartedTs.toInstant(),
-                            MasterDataQuerySupport.readUuid(rs, "qc_decided_by"),
-                            qcDecidedTs == null ? null : qcDecidedTs.toInstant(),
-                            rs.getLong("version"));
-                });
+                (rs, rowNum) -> mapPieceOperationRow(rs));
     }
 
     @Override
     public int markPieceOperationsQcInProgress(List<UUID> pieceOperationIds, UUID actorId, Instant now) {
+        return markPieceOperationsQcInProgress(pieceOperationIds, "QC_PENDING", actorId, now);
+    }
+
+    @Override
+    public int markPieceOperationsQcInProgress(
+            List<UUID> pieceOperationIds, String expectedStatus, UUID actorId, Instant now) {
         if (jdbcTemplate == null || pieceOperationIds == null || pieceOperationIds.isEmpty()) {
             return 0;
         }
@@ -137,11 +129,12 @@ public class JdbcQcExecutionRepository implements QcExecutionRepository {
                         qc_started_by = ?,
                         version = version + 1
                     WHERE id = ANY(?)
-                      AND status = 'QC_PENDING'
+                      AND status = ?
                     """);
             ps.setTimestamp(1, nowTs);
             ps.setObject(2, actorId);
             ps.setArray(3, con.createArrayOf("uuid", pieceOperationIds.toArray(UUID[]::new)));
+            ps.setString(4, expectedStatus);
             return ps;
         });
     }
@@ -253,42 +246,372 @@ public class JdbcQcExecutionRepository implements QcExecutionRepository {
 
     @Override
     public List<QcPieceOperationRow> findQcInProgressPieceOperations(UUID scProductId, UUID snapshotStepId) {
-        throw new UnsupportedOperationException("Implemented in Phase 26.4");
+        return findQcInProgressPieceOperations(scProductId, snapshotStepId, null);
+    }
+
+    @Override
+    public List<QcPieceOperationRow> findQcInProgressPieceOperations(
+            UUID scProductId, UUID snapshotStepId, UUID qcStartedBy) {
+        if (jdbcTemplate == null || scProductId == null || snapshotStepId == null) {
+            return List.of();
+        }
+        String sql = """
+                SELECT po.id,
+                       po.sc_id,
+                       po.piece_id,
+                       pc.sc_product_id,
+                       po.snapshot_step_id,
+                       spts.step_order,
+                       pc.serial_number,
+                       po.status,
+                       pc.status AS piece_status,
+                       po.qc_started_by,
+                       qcu.name AS qc_started_by_name,
+                       po.qc_started_at,
+                       po.qc_decided_by,
+                       po.qc_decided_at,
+                       po.version,
+                       qi.id AS active_qc_inspection_id
+                FROM piece_operations po
+                JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
+                JOIN sc_product_template_steps spts ON spts.id = po.snapshot_step_id AND spts.sc_id = po.sc_id
+                LEFT JOIN users qcu ON qcu.id = po.qc_started_by
+                LEFT JOIN qc_inspections qi ON qi.piece_operation_id = po.id AND qi.decision = 'CLAIMED_IN_PROGRESS'
+                WHERE pc.sc_product_id = ?
+                  AND po.snapshot_step_id = ?
+                  AND po.status = 'QC_IN_PROGRESS'
+                """ + (qcStartedBy != null ? "  AND po.qc_started_by = ?\n" : "") + """
+                ORDER BY pc.serial_no ASC, po.id ASC
+                LIMIT 150
+                """;
+        if (qcStartedBy != null) {
+            return jdbcTemplate.query(sql, (rs, rn) -> mapPieceOperationRow(rs), scProductId, snapshotStepId, qcStartedBy);
+        }
+        return jdbcTemplate.query(sql, (rs, rn) -> mapPieceOperationRow(rs), scProductId, snapshotStepId);
     }
 
     @Override
     public List<QcPieceOperationRow> lockPieceOperationsForQcGrid(List<UUID> pieceOperationIds) {
-        throw new UnsupportedOperationException("Implemented in Phase 26.4");
+        return queryPieceOperationsForQcGrid(pieceOperationIds, true);
     }
 
     @Override
     public List<QcPieceOperationRow> findPieceOperationsForQcGrid(List<UUID> pieceOperationIds) {
-        throw new UnsupportedOperationException("Implemented in Phase 26.4");
+        return queryPieceOperationsForQcGrid(pieceOperationIds, false);
+    }
+
+    private List<QcPieceOperationRow> queryPieceOperationsForQcGrid(
+            List<UUID> pieceOperationIds, boolean forUpdate) {
+        if (jdbcTemplate == null || pieceOperationIds == null || pieceOperationIds.isEmpty()) {
+            return List.of();
+        }
+        String sql = """
+                SELECT po.id,
+                       po.sc_id,
+                       po.piece_id,
+                       pc.sc_product_id,
+                       po.snapshot_step_id,
+                       spts.step_order,
+                       pc.serial_number,
+                       po.status,
+                       pc.status AS piece_status,
+                       po.qc_started_by,
+                       qcu.name AS qc_started_by_name,
+                       po.qc_started_at,
+                       po.qc_decided_by,
+                       po.qc_decided_at,
+                       po.version,
+                       qi.id AS active_qc_inspection_id
+                FROM piece_operations po
+                JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
+                JOIN sc_product_template_steps spts ON spts.id = po.snapshot_step_id AND spts.sc_id = po.sc_id
+                LEFT JOIN users qcu ON qcu.id = po.qc_started_by
+                LEFT JOIN qc_inspections qi ON qi.piece_operation_id = po.id AND qi.decision = 'CLAIMED_IN_PROGRESS'
+                WHERE po.id = ANY(?)
+                ORDER BY pc.id ASC, po.id ASC
+                """ + (forUpdate ? "FOR UPDATE OF pc, po" : "");
+        return jdbcTemplate.query(
+                con -> {
+                    PreparedStatement ps = con.prepareStatement(sql);
+                    ps.setArray(1, con.createArrayOf("uuid", pieceOperationIds.toArray(UUID[]::new)));
+                    return ps;
+                },
+                (rs, rowNum) -> mapPieceOperationRow(rs));
     }
 
     @Override
     public List<QcStepParameterSpecRow> findStepParameterSpecs(UUID snapshotStepId) {
-        throw new UnsupportedOperationException("Implemented in Phase 26.4");
+        if (jdbcTemplate == null || snapshotStepId == null) {
+            return List.of();
+        }
+        return jdbcTemplate.query(
+                """
+                SELECT p.id AS step_parameter_id,
+                       p.code,
+                       p.name,
+                       p.kind,
+                       p.data_type,
+                       p.is_optional,
+                       p.expected_numeric,
+                       p.expected_bool,
+                       p.expected_option_code,
+                       dv.min_value,
+                       dv.target_value,
+                       dv.max_value,
+                       p.options_json::text AS options_json
+                FROM sc_product_step_parameters p
+                LEFT JOIN sc_product_dynamic_values dv
+                       ON dv.snapshot_step_id = p.snapshot_step_id
+                      AND dv.step_parameter_id = p.id
+                WHERE p.snapshot_step_id = ?
+                ORDER BY p.param_order ASC, p.id ASC
+                """,
+                (rs, rowNum) -> new QcStepParameterSpecRow(
+                        MasterDataQuerySupport.readUuid(rs, "step_parameter_id"),
+                        rs.getString("code"),
+                        rs.getString("name"),
+                        rs.getString("kind"),
+                        rs.getString("data_type"),
+                        rs.getBoolean("is_optional"),
+                        rs.getBigDecimal("expected_numeric"),
+                        rs.getObject("expected_bool", Boolean.class),
+                        rs.getString("expected_option_code"),
+                        rs.getBigDecimal("min_value"),
+                        rs.getBigDecimal("target_value"),
+                        rs.getBigDecimal("max_value"),
+                        rs.getString("options_json")),
+                snapshotStepId);
     }
 
     @Override
     public List<OperatorSubmittedValueRow> findSubmittedOperatorValues(List<UUID> pieceOperationIds) {
-        throw new UnsupportedOperationException("Implemented in Phase 26.4");
+        if (jdbcTemplate == null || pieceOperationIds == null || pieceOperationIds.isEmpty()) {
+            return List.of();
+        }
+        return jdbcTemplate.query(
+                con -> {
+                    PreparedStatement ps = con.prepareStatement(
+                            """
+                            SELECT piece_operation_id,
+                                   step_parameter_id,
+                                   val_numeric,
+                                   val_bool,
+                                   val_text,
+                                   val_option_code,
+                                   val_option_label,
+                                   val_file_id,
+                                   judged_min,
+                                   judged_max,
+                                   judged_target,
+                                   result,
+                                   submitted_at,
+                                   submitted_by
+                            FROM operator_values
+                            WHERE piece_operation_id = ANY(?)
+                              AND status = 'SUBMITTED'
+                            """);
+                    ps.setArray(1, con.createArrayOf("uuid", pieceOperationIds.toArray(UUID[]::new)));
+                    return ps;
+                },
+                (rs, rowNum) -> {
+                    Timestamp submittedTs = rs.getTimestamp("submitted_at");
+                    return new OperatorSubmittedValueRow(
+                            MasterDataQuerySupport.readUuid(rs, "piece_operation_id"),
+                            MasterDataQuerySupport.readUuid(rs, "step_parameter_id"),
+                            rs.getBigDecimal("val_numeric"),
+                            rs.getObject("val_bool", Boolean.class),
+                            rs.getString("val_text"),
+                            rs.getString("val_option_code"),
+                            rs.getString("val_option_label"),
+                            MasterDataQuerySupport.readUuid(rs, "val_file_id"),
+                            rs.getBigDecimal("judged_min"),
+                            rs.getBigDecimal("judged_max"),
+                            rs.getBigDecimal("judged_target"),
+                            rs.getString("result"),
+                            submittedTs == null ? null : submittedTs.toInstant(),
+                            MasterDataQuerySupport.readUuid(rs, "submitted_by"));
+                });
     }
 
     @Override
     public List<MeasurementValueRow> findMeasurementValuesByPieceOperationIds(List<UUID> pieceOperationIds) {
-        throw new UnsupportedOperationException("Implemented in Phase 26.4");
+        if (jdbcTemplate == null || pieceOperationIds == null || pieceOperationIds.isEmpty()) {
+            return List.of();
+        }
+        return jdbcTemplate.query(
+                con -> {
+                    PreparedStatement ps = con.prepareStatement(
+                            """
+                            SELECT id,
+                                   qc_inspection_id,
+                                   piece_operation_id,
+                                   step_parameter_id,
+                                   status,
+                                   val_numeric,
+                                   val_bool,
+                                   val_text,
+                                   val_option_code,
+                                   val_option_label,
+                                   val_file_id,
+                                   result,
+                                   updated_at,
+                                   updated_by,
+                                   submitted_at,
+                                   submitted_by
+                            FROM measurement_values
+                            WHERE piece_operation_id = ANY(?)
+                            """);
+                    ps.setArray(1, con.createArrayOf("uuid", pieceOperationIds.toArray(UUID[]::new)));
+                    return ps;
+                },
+                (rs, rowNum) -> {
+                    Timestamp updatedTs = rs.getTimestamp("updated_at");
+                    Timestamp submittedTs = rs.getTimestamp("submitted_at");
+                    String statusStr = rs.getString("status");
+                    return new MeasurementValueRow(
+                            MasterDataQuerySupport.readUuid(rs, "id"),
+                            MasterDataQuerySupport.readUuid(rs, "qc_inspection_id"),
+                            MasterDataQuerySupport.readUuid(rs, "piece_operation_id"),
+                            MasterDataQuerySupport.readUuid(rs, "step_parameter_id"),
+                            statusStr != null ? QcValueStatus.valueOf(statusStr) : QcValueStatus.DRAFT,
+                            rs.getBigDecimal("val_numeric"),
+                            rs.getObject("val_bool", Boolean.class),
+                            rs.getString("val_text"),
+                            rs.getString("val_option_code"),
+                            rs.getString("val_option_label"),
+                            MasterDataQuerySupport.readUuid(rs, "val_file_id"),
+                            rs.getString("result"),
+                            updatedTs == null ? null : updatedTs.toInstant(),
+                            MasterDataQuerySupport.readUuid(rs, "updated_by"),
+                            submittedTs == null ? null : submittedTs.toInstant(),
+                            MasterDataQuerySupport.readUuid(rs, "submitted_by"));
+                });
     }
 
     @Override
     public void upsertDraftMeasurementValues(List<QcDraftValueUpsert> values, UUID actorId, Instant now) {
-        throw new UnsupportedOperationException("Implemented in Phase 26.4");
+        if (jdbcTemplate == null || values == null || values.isEmpty()) {
+            return;
+        }
+        int n = values.size();
+        UUID[] ids = new UUID[n];
+        UUID[] scIds = new UUID[n];
+        UUID[] qcInspIds = new UUID[n];
+        UUID[] pieceIds = new UUID[n];
+        UUID[] opIds = new UUID[n];
+        UUID[] stepIds = new UUID[n];
+        UUID[] paramIds = new UUID[n];
+        BigDecimal[] valNumerics = new BigDecimal[n];
+        Boolean[] valBools = new Boolean[n];
+        String[] valTexts = new String[n];
+        String[] valOptionCodes = new String[n];
+        String[] valOptionLabels = new String[n];
+        UUID[] valFileIds = new UUID[n];
+        BigDecimal[] judgedMins = new BigDecimal[n];
+        BigDecimal[] judgedMaxs = new BigDecimal[n];
+        BigDecimal[] judgedTargets = new BigDecimal[n];
+        String[] results = new String[n];
+        for (int i = 0; i < n; i++) {
+            QcDraftValueUpsert v = values.get(i);
+            ids[i] = v.id();
+            scIds[i] = v.scId();
+            qcInspIds[i] = v.qcInspectionId();
+            pieceIds[i] = v.pieceId();
+            opIds[i] = v.pieceOperationId();
+            stepIds[i] = v.snapshotStepId();
+            paramIds[i] = v.stepParameterId();
+            valNumerics[i] = v.valNumeric();
+            valBools[i] = v.valBool();
+            valTexts[i] = v.valText();
+            valOptionCodes[i] = v.valOptionCode();
+            valOptionLabels[i] = v.valOptionLabel();
+            valFileIds[i] = v.valFileId();
+            judgedMins[i] = v.judgedMin();
+            judgedMaxs[i] = v.judgedMax();
+            judgedTargets[i] = v.judgedTarget();
+            results[i] = v.result();
+        }
+        Timestamp nowTs = Timestamp.from(now);
+        jdbcTemplate.update(con -> {
+            PreparedStatement ps = con.prepareStatement(
+                    """
+                    INSERT INTO measurement_values (
+                        id, sc_id, qc_inspection_id, piece_id, piece_operation_id,
+                        snapshot_step_id, step_parameter_id, status,
+                        val_numeric, val_bool, val_text, val_option_code, val_option_label,
+                        val_file_id, judged_min, judged_max, judged_target, result,
+                        updated_by, updated_at
+                    )
+                    SELECT u.id, u.sc_id, u.qc_inspection_id, u.piece_id, u.piece_operation_id,
+                           u.snapshot_step_id, u.step_parameter_id, 'DRAFT',
+                           u.val_numeric, u.val_bool, u.val_text, u.val_option_code, u.val_option_label,
+                           u.val_file_id, u.judged_min, u.judged_max, u.judged_target, u.result,
+                           ?, ?
+                    FROM UNNEST(
+                        ?::uuid[], ?::uuid[], ?::uuid[], ?::uuid[], ?::uuid[],
+                        ?::uuid[], ?::uuid[],
+                        ?::numeric[], ?::boolean[], ?::text[], ?::varchar[], ?::varchar[],
+                        ?::uuid[], ?::numeric[], ?::numeric[], ?::numeric[], ?::varchar[]
+                    ) AS u(
+                        id, sc_id, qc_inspection_id, piece_id, piece_operation_id,
+                        snapshot_step_id, step_parameter_id,
+                        val_numeric, val_bool, val_text, val_option_code, val_option_label,
+                        val_file_id, judged_min, judged_max, judged_target, result
+                    )
+                    ON CONFLICT (piece_operation_id, step_parameter_id) DO UPDATE SET
+                        qc_inspection_id = EXCLUDED.qc_inspection_id,
+                        val_numeric = EXCLUDED.val_numeric,
+                        val_bool = EXCLUDED.val_bool,
+                        val_text = EXCLUDED.val_text,
+                        val_option_code = EXCLUDED.val_option_code,
+                        val_option_label = EXCLUDED.val_option_label,
+                        val_file_id = EXCLUDED.val_file_id,
+                        judged_min = EXCLUDED.judged_min,
+                        judged_max = EXCLUDED.judged_max,
+                        judged_target = EXCLUDED.judged_target,
+                        result = EXCLUDED.result,
+                        updated_by = EXCLUDED.updated_by,
+                        updated_at = EXCLUDED.updated_at
+                    """);
+            ps.setObject(1, actorId);
+            ps.setTimestamp(2, nowTs);
+            ps.setArray(3, con.createArrayOf("uuid", ids));
+            ps.setArray(4, con.createArrayOf("uuid", scIds));
+            ps.setArray(5, con.createArrayOf("uuid", qcInspIds));
+            ps.setArray(6, con.createArrayOf("uuid", pieceIds));
+            ps.setArray(7, con.createArrayOf("uuid", opIds));
+            ps.setArray(8, con.createArrayOf("uuid", stepIds));
+            ps.setArray(9, con.createArrayOf("uuid", paramIds));
+            ps.setArray(10, con.createArrayOf("numeric", valNumerics));
+            ps.setArray(11, con.createArrayOf("boolean", valBools));
+            ps.setArray(12, con.createArrayOf("text", valTexts));
+            ps.setArray(13, con.createArrayOf("varchar", valOptionCodes));
+            ps.setArray(14, con.createArrayOf("varchar", valOptionLabels));
+            ps.setArray(15, con.createArrayOf("uuid", valFileIds));
+            ps.setArray(16, con.createArrayOf("numeric", judgedMins));
+            ps.setArray(17, con.createArrayOf("numeric", judgedMaxs));
+            ps.setArray(18, con.createArrayOf("numeric", judgedTargets));
+            ps.setArray(19, con.createArrayOf("varchar", results));
+            return ps;
+        });
     }
 
     @Override
     public int bumpPieceOperationVersions(List<UUID> pieceOperationIds) {
-        throw new UnsupportedOperationException("Implemented in Phase 26.4");
+        if (jdbcTemplate == null || pieceOperationIds == null || pieceOperationIds.isEmpty()) {
+            return 0;
+        }
+        return jdbcTemplate.update(con -> {
+            PreparedStatement ps = con.prepareStatement(
+                    """
+                    UPDATE piece_operations
+                    SET version = version + 1
+                    WHERE id = ANY(?)
+                      AND status = 'QC_IN_PROGRESS'
+                    """);
+            ps.setArray(1, con.createArrayOf("uuid", pieceOperationIds.toArray(UUID[]::new)));
+            return ps;
+        });
     }
 
     @Override
@@ -329,5 +652,27 @@ public class JdbcQcExecutionRepository implements QcExecutionRepository {
     @Override
     public int updatePiecesStatus(List<QcPieceStatusUpdate> updates, Instant now) {
         throw new UnsupportedOperationException("Implemented in Phase 26.5");
+    }
+
+    private static QcPieceOperationRow mapPieceOperationRow(ResultSet rs) throws SQLException {
+        Timestamp qcStartedTs = rs.getTimestamp("qc_started_at");
+        Timestamp qcDecidedTs = rs.getTimestamp("qc_decided_at");
+        return new QcPieceOperationRow(
+                MasterDataQuerySupport.readUuid(rs, "id"),
+                MasterDataQuerySupport.readUuid(rs, "sc_id"),
+                MasterDataQuerySupport.readUuid(rs, "piece_id"),
+                MasterDataQuerySupport.readUuid(rs, "sc_product_id"),
+                MasterDataQuerySupport.readUuid(rs, "snapshot_step_id"),
+                rs.getInt("step_order"),
+                rs.getString("serial_number"),
+                rs.getString("status"),
+                rs.getString("piece_status"),
+                MasterDataQuerySupport.readUuid(rs, "qc_started_by"),
+                rs.getString("qc_started_by_name"),
+                qcStartedTs == null ? null : qcStartedTs.toInstant(),
+                MasterDataQuerySupport.readUuid(rs, "qc_decided_by"),
+                qcDecidedTs == null ? null : qcDecidedTs.toInstant(),
+                rs.getLong("version"),
+                MasterDataQuerySupport.readUuid(rs, "active_qc_inspection_id"));
     }
 }

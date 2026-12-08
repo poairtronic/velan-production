@@ -5,13 +5,20 @@ import com.velan.production.shared.security.AuthenticatedUser;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import java.util.UUID;
+import org.springframework.http.MediaType;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 @RestController
 @RequestMapping("/api/v1/qc/piece-operations")
@@ -26,11 +33,56 @@ public class QcExecutionController {
 
     @PostMapping("/open")
     @PreAuthorize("@permissions.has('QC_MEASUREMENTS_WRITE')")
-    @Operation(summary = "Open QC inspection sheet for QC_PENDING piece operations (idempotent)")
+    @Operation(summary = "Open QC inspection sheet for QC_PENDING (or kind QC READY) piece operations (idempotent)")
     public OpenQcPieceOperationsResponse open(
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @Valid @RequestBody OpenQcPieceOperationsRequest request,
             @AuthenticationPrincipal AuthenticatedUser actor) {
         return service.open(request, idempotencyKey, actor);
+    }
+
+    @GetMapping("/grid")
+    @PreAuthorize("@permissions.has('QC_MEASUREMENTS_WRITE') or @permissions.has('PLANNING_MANAGE')")
+    @Operation(summary = "Read QC measurement grid showing read-only operator values and QC draft values")
+    public QcGridResponse getGrid(
+            @RequestParam("scProductId") UUID scProductId,
+            @RequestParam("snapshotStepId") UUID snapshotStepId,
+            @AuthenticationPrincipal AuthenticatedUser actor) {
+        return service.getGrid(scProductId, snapshotStepId, actor);
+    }
+
+    @PutMapping("/grid")
+    @PreAuthorize("@permissions.has('QC_MEASUREMENTS_WRITE')")
+    @Operation(summary = "Bulk save draft QC values with optimistic locking per piece operation")
+    public SaveQcGridResponse saveGrid(
+            @Valid @RequestBody SaveQcGridRequest request,
+            @AuthenticationPrincipal AuthenticatedUser actor) {
+        return service.saveGrid(request, actor);
+    }
+
+    @PostMapping("/grid/apply-to-all")
+    @PreAuthorize("@permissions.has('QC_MEASUREMENTS_WRITE')")
+    @Operation(summary = "Copy draft QC values from one piece operation to target QC_IN_PROGRESS piece operations")
+    public SaveQcGridResponse applyToAll(
+            @Valid @RequestBody ApplyToAllQcRequest request,
+            @AuthenticationPrincipal AuthenticatedUser actor) {
+        return service.applyToAll(request, actor);
+    }
+
+    @PostMapping(
+            value = "/{pieceOperationId}/parameters/{stepParameterId}/file",
+            consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("@permissions.has('QC_MEASUREMENTS_WRITE')")
+    @Operation(summary = "Upload a PNG/JPEG signature or image for a QC measurement draft cell")
+    public QcValueFileUploadResponse uploadValueFile(
+            @PathVariable UUID pieceOperationId,
+            @PathVariable UUID stepParameterId,
+            @RequestParam("scProductId") UUID scProductId,
+            @RequestParam("snapshotStepId") UUID snapshotStepId,
+            @RequestParam("version") long version,
+            @RequestParam("file") MultipartFile file,
+            @AuthenticationPrincipal AuthenticatedUser actor) {
+        return service.uploadValueFile(
+                scProductId, snapshotStepId, pieceOperationId, stepParameterId, version, file, actor);
     }
 }

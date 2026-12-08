@@ -201,8 +201,10 @@ public class JdbcWorklistRepository implements WorklistRepository {
                   JOIN sc_product_template_steps spts ON spts.id = po.snapshot_step_id AND spts.sc_id = po.sc_id
                   JOIN operations op ON op.id = spts.operation_id
                  WHERE sh.status = 'ACTIVE'
-                   AND po.status IN ('QC_PENDING', 'QC_IN_PROGRESS')
-                   AND op.kind <> 'VENDOR'
+                   AND (
+                       (op.kind = 'IN_HOUSE' AND po.status IN ('QC_PENDING', 'QC_IN_PROGRESS'))
+                       OR (op.kind = 'QC' AND po.status IN ('READY', 'QC_IN_PROGRESS'))
+                   )
                 """);
         List<Object> params = new ArrayList<>();
         appendQcFilters(sql, params, date, scId, scProductId, snapshotStepId, status, restrictedSectionIds);
@@ -258,8 +260,10 @@ public class JdbcWorklistRepository implements WorklistRepository {
                   JOIN operations op ON op.id = spts.operation_id
                   JOIN sections sec ON sec.id = op.section_id
                  WHERE sh.status = 'ACTIVE'
-                   AND po.status IN ('QC_PENDING', 'QC_IN_PROGRESS')
-                   AND op.kind <> 'VENDOR'
+                   AND (
+                       (op.kind = 'IN_HOUSE' AND po.status IN ('QC_PENDING', 'QC_IN_PROGRESS'))
+                       OR (op.kind = 'QC' AND po.status IN ('READY', 'QC_IN_PROGRESS'))
+                   )
                 """);
         List<Object> params = new ArrayList<>();
         appendQcFilters(sql, params, date, scId, scProductId, snapshotStepId, status, restrictedSectionIds);
@@ -315,7 +319,7 @@ public class JdbcWorklistRepository implements WorklistRepository {
                        op.name AS operation_name,
                        sec.id AS section_id,
                        sec.code AS section_code,
-                       SUM(CASE WHEN po.status = 'QC_PENDING' THEN 1 ELSE 0 END) AS qc_pending_count,
+                       SUM(CASE WHEN po.status IN ('QC_PENDING', 'READY') THEN 1 ELSE 0 END) AS qc_pending_count,
                        SUM(CASE WHEN po.status = 'QC_IN_PROGRESS' THEN 1 ELSE 0 END) AS qc_in_progress_count,
                        SUM(CASE WHEN po.status = 'QC_IN_PROGRESS' AND po.qc_started_by = ? THEN 1 ELSE 0 END) AS claimed_by_me_count
                   FROM piece_operations po
@@ -327,8 +331,10 @@ public class JdbcWorklistRepository implements WorklistRepository {
                   JOIN operations op ON op.id = spts.operation_id
                   JOIN sections sec ON sec.id = op.section_id
                  WHERE sh.status = 'ACTIVE'
-                   AND po.status IN ('QC_PENDING', 'QC_IN_PROGRESS')
-                   AND op.kind <> 'VENDOR'
+                   AND (
+                       (op.kind = 'IN_HOUSE' AND po.status IN ('QC_PENDING', 'QC_IN_PROGRESS'))
+                       OR (op.kind = 'QC' AND po.status IN ('READY', 'QC_IN_PROGRESS'))
+                   )
                 """);
         List<Object> params = new ArrayList<>();
         params.add(actorUserId);

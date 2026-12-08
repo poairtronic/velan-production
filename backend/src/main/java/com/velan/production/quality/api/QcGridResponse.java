@@ -1,0 +1,63 @@
+package com.velan.production.quality.api;
+
+import com.velan.production.order.api.ToleranceParameterResponse;
+import com.velan.production.shared.tolerance.ToleranceFlag;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+public record QcGridResponse(
+        UUID scId,
+        UUID scProductId,
+        UUID snapshotStepId,
+        UUID operationId,
+        UUID sectionId,
+        String operationKind,
+        List<ToleranceParameterResponse> parameters,
+        List<GridRow> rows) {
+
+    public record GridRow(
+            UUID pieceOperationId,
+            UUID pieceId,
+            String serialNumber,
+            String status,
+            Instant qcStartedAt,
+            UUID qcStartedBy,
+            long version,
+            List<GridCell> cells) {
+    }
+
+    public record GridCell(
+            UUID stepParameterId,
+            OperatorCellValue operatorValue,
+            QcCellValue qcValue) {
+    }
+
+    public record OperatorCellValue(
+            BigDecimal valNumeric,
+            Boolean valBool,
+            String valText,
+            String valOptionCode,
+            String valOptionLabel,
+            UUID valFileId,
+            String result,
+            ToleranceFlag toleranceFlag,
+            Instant submittedAt,
+            UUID submittedBy) {
+    }
+
+    public record QcCellValue(
+            String status,
+            BigDecimal valNumeric,
+            Boolean valBool,
+            String valText,
+            String valOptionCode,
+            String valOptionLabel,
+            UUID valFileId,
+            String result,
+            ToleranceFlag toleranceFlag,
+            Instant updatedAt,
+            UUID updatedBy) {
+    }
+}
