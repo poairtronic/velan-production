@@ -3,7 +3,6 @@ package com.velan.production.quality;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -45,7 +44,6 @@ import com.velan.production.shared.persistence.DatabaseTestSupport;
 import com.velan.production.shared.security.AuthenticatedUser;
 import com.velan.production.shared.security.PermissionRepository;
 import com.velan.production.shared.security.SectionScopeResolver;
-import com.velan.production.shared.storage.DisabledFileStorage;
 import com.velan.production.shared.storage.FileService;
 import com.velan.production.shared.storage.InMemoryFileStorage;
 import com.velan.production.shared.storage.StorageProperties;

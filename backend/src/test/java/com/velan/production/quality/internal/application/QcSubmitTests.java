@@ -1,7 +1,6 @@
 package com.velan.production.quality.internal.application;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -83,7 +82,6 @@ class QcSubmitTests {
     private UUID qc2Id;
     private UUID qcNoSecId;
     private AuthenticatedUser qc1;
-    private AuthenticatedUser qc2;
     private AuthenticatedUser qcNoSec;
 
     private UUID sec1Id;
@@ -126,7 +124,6 @@ class QcSubmitTests {
         qc2Id = UUID.randomUUID();
         qcNoSecId = UUID.randomUUID();
         qc1 = new AuthenticatedUser(qc1Id, "qc1", List.of("QC"), false);
-        qc2 = new AuthenticatedUser(qc2Id, "qc2", List.of("QC"), false);
         qcNoSec = new AuthenticatedUser(qcNoSecId, "qc0", List.of("QC"), false);
 
         sec1Id = UUID.randomUUID();
@@ -597,6 +594,7 @@ class QcSubmitTests {
         assertEquals(qc1Id, decided.qcDecidedBy());
         assertEquals(NOW, decided.completedAt());
         assertEquals(qc1Id, decided.completedBy());
+        assertEquals(NOW, repo.inspections.get(poId).inspectedAt());
     }
 
     @Test
@@ -761,7 +759,6 @@ class QcSubmitTests {
             this.activeQcInspectionId = activeQcInspectionId;
         }
 
-        UUID id() { return id; }
         UUID pieceId() { return pieceId; }
         String status() { return status; }
         UUID qcDecidedBy() { return qcDecidedBy; }
@@ -778,17 +775,16 @@ class QcSubmitTests {
     }
 
     private static final class FakeInspection {
-        final UUID pieceOperationId;
         QcInspectionDecision decision;
         Instant inspectedAt;
 
         FakeInspection(UUID pieceOperationId, QcInspectionDecision decision, Instant inspectedAt) {
-            this.pieceOperationId = pieceOperationId;
             this.decision = decision;
             this.inspectedAt = inspectedAt;
         }
 
         QcInspectionDecision decision() { return decision; }
+        Instant inspectedAt() { return inspectedAt; }
     }
 
     private static final class FakeValue {
