@@ -412,27 +412,38 @@ public class JdbcOperatorExecutionRepository implements OperatorExecutionReposit
 
     @Override
     public List<PieceOperationGridRow> lockPieceOperationsForGrid(List<UUID> pieceOperationIds) {
+        return queryPieceOperationsForGrid(pieceOperationIds, true);
+    }
+
+    @Override
+    public List<PieceOperationGridRow> findPieceOperationsForGrid(List<UUID> pieceOperationIds) {
+        return queryPieceOperationsForGrid(pieceOperationIds, false);
+    }
+
+    private List<PieceOperationGridRow> queryPieceOperationsForGrid(
+            List<UUID> pieceOperationIds,
+            boolean forUpdate) {
         if (jdbcTemplate == null || pieceOperationIds == null || pieceOperationIds.isEmpty()) {
             return List.of();
         }
+        String sql = """
+                SELECT po.id,
+                       po.sc_id,
+                       po.piece_id,
+                       po.snapshot_step_id,
+                       po.status,
+                       po.version,
+                       pc.sc_product_id,
+                       po.submitted_at,
+                       pc.serial_number
+                FROM piece_operations po
+                JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
+                WHERE po.id = ANY(?)
+                ORDER BY po.id ASC
+                """ + (forUpdate ? "FOR UPDATE OF po" : "");
         return jdbcTemplate.query(
                 con -> {
-                    PreparedStatement ps = con.prepareStatement(
-                            """
-                            SELECT po.id,
-                                   po.sc_id,
-                                   po.piece_id,
-                                   po.snapshot_step_id,
-                                   po.status,
-                                   po.version,
-                                   pc.sc_product_id,
-                                   po.submitted_at
-                            FROM piece_operations po
-                            JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
-                            WHERE po.id = ANY(?)
-                            ORDER BY po.id ASC
-                            FOR UPDATE OF po
-                            """);
+                    PreparedStatement ps = con.prepareStatement(sql);
                     ps.setArray(1, con.createArrayOf("uuid", pieceOperationIds.toArray(UUID[]::new)));
                     return ps;
                 },
@@ -446,7 +457,8 @@ public class JdbcOperatorExecutionRepository implements OperatorExecutionReposit
                             rs.getString("status"),
                             rs.getLong("version"),
                             MasterDataQuerySupport.readUuid(rs, "sc_product_id"),
-                            submittedTs == null ? null : submittedTs.toInstant());
+                            submittedTs == null ? null : submittedTs.toInstant(),
+                            rs.getString("serial_number"));
                 });
     }
 
@@ -612,16 +624,152 @@ public class JdbcOperatorExecutionRepository implements OperatorExecutionReposit
 
     @Override
     public int deleteBlankOptionalDrafts(List<UUID> pieceOperationIds) {
-        throw new UnsupportedOperationException("Submit is implemented in Phase 25.5");
+        if (jdbcTemplate == null || pieceOperationIds == null || pieceOperationIds.isEmpty()) {
+            return 0;
+        }
+        return jdbcTemplate.update(con -> {
+            PreparedStatement ps = con.prepareStatement(
+                    """
+                    DELETE FROM operator_values
+                    WHERE piece_operation_id = ANY(?)
+                      AND status = 'DRAFT'
+                      AND val_numeric IS NULL
+                      AND val_bool IS NULL
+                      AND val_text IS NULL
+                      AND val_option_code IS NULL
+                      AND val_file_id IS NULL
+                    """);
+            ps.setArray(1, con.createArrayOf("uuid", pieceOperationIds.toArray(UUID[]::new)));
+            return ps;
+        });
     }
 
     @Override
     public int markValuesSubmitted(List<SubmittedValueUpdate> updates, UUID actorId, Instant now) {
-        throw new UnsupportedOperationException("Submit is implemented in Phase 25.5");
+        if (jdbcTemplate == null || updates == null || updates.isEmpty()) {
+            return 0;
+        }
+        int n = updates.size();
+        UUID[] opIds = new UUID[n];
+        UUID[] paramIds = new UUID[n];
+        BigDecimal[] judgedMins = new BigDecimal[n];
+        BigDecimal[] judgedMaxs = new BigDecimal[n];
+        BigDecimal[] judgedTargets = new BigDecimal[n];
+        String[] results = new String[n];
+        for (int i = 0; i < n; i++) {
+            SubmittedValueUpdate u = updates.get(i);
+            opIds[i] = u.pieceOperationId();
+            paramIds[i] = u.stepParameterId();
+            judgedMins[i] = u.judgedMin();
+            judgedMaxs[i] = u.judgedMax();
+            judgedTargets[i] = u.judgedTarget();
+            results[i] = u.result();
+        }
+        Timestamp nowTs = Timestamp.from(now);
+        return jdbcTemplate.update(con -> {
+            PreparedStatement ps = con.prepareStatement(
+                    """
+                    UPDATE operator_values ov
+                    SET status = 'SUBMITTED',
+                        judged_min = u.judged_min,
+                        judged_max = u.judged_max,
+                        judged_target = u.judged_target,
+                        result = u.result,
+                        submitted_by = ?,
+                        submitted_at = ?
+                    FROM UNNEST(
+                        ?::uuid[], ?::uuid[], ?::numeric[], ?::numeric[], ?::numeric[], ?::varchar[]
+                    ) AS u(
+                        piece_operation_id, step_parameter_id, judged_min, judged_max, judged_target, result
+                    )
+                    WHERE ov.piece_operation_id = u.piece_operation_id
+                      AND ov.step_parameter_id = u.step_parameter_id
+                      AND ov.status = 'DRAFT'
+                    """);
+            ps.setObject(1, actorId);
+            ps.setTimestamp(2, nowTs);
+            ps.setArray(3, con.createArrayOf("uuid", opIds));
+            ps.setArray(4, con.createArrayOf("uuid", paramIds));
+            ps.setArray(5, con.createArrayOf("numeric", judgedMins));
+            ps.setArray(6, con.createArrayOf("numeric", judgedMaxs));
+            ps.setArray(7, con.createArrayOf("numeric", judgedTargets));
+            ps.setArray(8, con.createArrayOf("varchar", results));
+            return ps;
+        });
     }
 
     @Override
     public int markPieceOperationsSubmitted(List<UUID> pieceOperationIds, UUID actorId, Instant now) {
-        throw new UnsupportedOperationException("Submit is implemented in Phase 25.5");
+        if (jdbcTemplate == null || pieceOperationIds == null || pieceOperationIds.isEmpty()) {
+            return 0;
+        }
+        Timestamp nowTs = Timestamp.from(now);
+        return jdbcTemplate.update(con -> {
+            PreparedStatement ps = con.prepareStatement(
+                    """
+                    UPDATE piece_operations
+                    SET status = 'QC_PENDING',
+                        submitted_at = ?,
+                        submitted_by = ?,
+                        version = version + 1
+                    WHERE id = ANY(?)
+                      AND status = 'OPENED'
+                    """);
+            ps.setTimestamp(1, nowTs);
+            ps.setObject(2, actorId);
+            ps.setArray(3, con.createArrayOf("uuid", pieceOperationIds.toArray(UUID[]::new)));
+            return ps;
+        });
+    }
+
+    @Override
+    public boolean areAllPieceOperationsQcCompleted(UUID scProductId, UUID snapshotStepId) {
+        if (jdbcTemplate == null || scProductId == null || snapshotStepId == null) {
+            return false;
+        }
+        Boolean completed = jdbcTemplate.queryForObject(
+                """
+                SELECT EXISTS(
+                    SELECT 1
+                    FROM piece_operations po
+                    JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
+                    WHERE pc.sc_product_id = ?
+                      AND po.snapshot_step_id = ?
+                ) AND NOT EXISTS(
+                    SELECT 1
+                    FROM piece_operations po
+                    JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
+                    WHERE pc.sc_product_id = ?
+                      AND po.snapshot_step_id = ?
+                      AND po.status NOT IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED')
+                )
+                """,
+                Boolean.class,
+                scProductId,
+                snapshotStepId,
+                scProductId,
+                snapshotStepId);
+        return Boolean.TRUE.equals(completed);
+    }
+
+    @Override
+    public int markDailyPriorityEntriesDone(
+            UUID scProductId, UUID snapshotStepId, UUID actorId, Instant now) {
+        if (jdbcTemplate == null || scProductId == null || snapshotStepId == null) {
+            return 0;
+        }
+        return jdbcTemplate.update(
+                """
+                UPDATE daily_priority_entries
+                SET status = 'DONE',
+                    updated_by = ?,
+                    version = version + 1
+                WHERE sc_product_id = ?
+                  AND snapshot_step_id = ?
+                  AND status = 'ACTIVE'
+                """,
+                actorId,
+                scProductId,
+                snapshotStepId);
     }
 }

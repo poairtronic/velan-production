@@ -27,6 +27,19 @@ public interface OperatorExecutionRepository {
         return List.of();
     }
 
+    default List<PieceOperationGridRow> findPieceOperationsForGrid(List<UUID> pieceOperationIds) {
+        return List.of();
+    }
+
+    default boolean areAllPieceOperationsQcCompleted(UUID scProductId, UUID snapshotStepId) {
+        return false;
+    }
+
+    default int markDailyPriorityEntriesDone(
+            UUID scProductId, UUID snapshotStepId, UUID actorId, Instant now) {
+        return 0;
+    }
+
     List<PieceOperationExecutionRow> lockPieceOperationsForStart(List<UUID> pieceOperationIds);
 
     long countStartedOrCompletedForStep(UUID scProductId, UUID snapshotStepId);
@@ -95,7 +108,8 @@ public interface OperatorExecutionRepository {
             String status,
             long version,
             UUID scProductId,
-            Instant submittedAt) {
+            Instant submittedAt,
+            String serialNumber) {
 
         public PieceOperationGridRow(
                 UUID id,
@@ -104,7 +118,19 @@ public interface OperatorExecutionRepository {
                 UUID snapshotStepId,
                 String status,
                 long version) {
-            this(id, scId, pieceId, snapshotStepId, status, version, null, null);
+            this(id, scId, pieceId, snapshotStepId, status, version, null, null, null);
+        }
+
+        public PieceOperationGridRow(
+                UUID id,
+                UUID scId,
+                UUID pieceId,
+                UUID snapshotStepId,
+                String status,
+                long version,
+                UUID scProductId,
+                Instant submittedAt) {
+            this(id, scId, pieceId, snapshotStepId, status, version, scProductId, submittedAt, null);
         }
     }
 

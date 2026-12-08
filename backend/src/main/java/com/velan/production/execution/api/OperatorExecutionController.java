@@ -82,4 +82,23 @@ public class OperatorExecutionController {
             @AuthenticationPrincipal AuthenticatedUser actor) {
         return service.uploadValueFile(entryId, pieceOperationId, stepParameterId, version, file, actor);
     }
+
+    @PostMapping("/review")
+    @PreAuthorize("@permissions.has('OPERATOR_MEASUREMENTS_WRITE') or @permissions.has('PLANNING_VIEW') or @permissions.has('PLANNING_MANAGE')")
+    @Operation(summary = "Double-check completeness and tolerance flags for OPENED piece operations (read-only)")
+    public ReviewPieceOperationsResponse review(
+            @Valid @RequestBody ReviewPieceOperationsRequest request,
+            @AuthenticationPrincipal AuthenticatedUser actor) {
+        return service.review(request, actor);
+    }
+
+    @PostMapping("/submit")
+    @PreAuthorize("@permissions.has('OPERATOR_MEASUREMENTS_WRITE')")
+    @Operation(summary = "Submit complete OPENED piece operations to QC_PENDING (idempotent)")
+    public SubmitPieceOperationsResponse submit(
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @Valid @RequestBody SubmitPieceOperationsRequest request,
+            @AuthenticationPrincipal AuthenticatedUser actor) {
+        return service.submit(request, idempotencyKey, actor);
+    }
 }

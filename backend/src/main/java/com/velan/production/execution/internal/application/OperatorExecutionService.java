@@ -5,8 +5,12 @@ import com.velan.production.execution.api.OpenPieceOperationsRequest;
 import com.velan.production.execution.api.OpenPieceOperationsResponse;
 import com.velan.production.execution.api.OperatorGridResponse;
 import com.velan.production.execution.api.OperatorValueFileUploadResponse;
+import com.velan.production.execution.api.ReviewPieceOperationsRequest;
+import com.velan.production.execution.api.ReviewPieceOperationsResponse;
 import com.velan.production.execution.api.SaveOperatorGridRequest;
 import com.velan.production.execution.api.SaveOperatorGridResponse;
+import com.velan.production.execution.api.SubmitPieceOperationsRequest;
+import com.velan.production.execution.api.SubmitPieceOperationsResponse;
 import com.velan.production.execution.internal.domain.DailyPriorityStatus;
 import com.velan.production.execution.internal.domain.OperatorExecutionRepository;
 import com.velan.production.execution.internal.domain.PieceOperationStatus;
@@ -75,6 +79,7 @@ public class OperatorExecutionService {
     public static final int MAX_OPEN_BATCH = 150;
     public static final int MAX_GRID_CELLS = 150 * 15;
     public static final int MAX_TEXT_LENGTH = 1000;
+    public static final String EVENT_OPERATOR_VALUES_SUBMITTED = "OPERATOR_VALUES_SUBMITTED";
 
     private static final Logger log = LoggerFactory.getLogger(OperatorExecutionService.class);
     private static final Set<String> ALLOWED_PIECE_STATUSES = Set.of(
@@ -889,6 +894,329 @@ public class OperatorExecutionService {
             throw ex;
         } finally {
             deleteTempQuietly(validated.tempFile());
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public ReviewPieceOperationsResponse review(
+            ReviewPieceOperationsRequest request,
+            AuthenticatedUser actor) {
+        Objects.requireNonNull(request, "request must not be null");
+        Objects.requireNonNull(actor, "actor must not be null");
+        if (request.entryId() == null) {
+            throw new ValidationException("entryId is required");
+        }
+        if (request.pieceOperationIds() == null || request.pieceOperationIds().isEmpty()) {
+            throw new ValidationException("pieceOperationIds must not be empty");
+        }
+        List<UUID> requestedIds = new ArrayList<>(new LinkedHashSet<>(request.pieceOperationIds()));
+        if (requestedIds.size() > MAX_OPEN_BATCH) {
+            throw new ValidationException("At most " + MAX_OPEN_BATCH + " piece operations may be reviewed in one request");
+        }
+
+        OperatorExecutionRepository.DailyPriorityEntryLockRow entry = repository
+                .findDailyPriorityEntry(request.entryId())
+                .orElseThrow(() -> new NotFoundException("Daily priority entry not found: " + request.entryId()));
+        validateActiveOwnEntry(entry, actor, "review");
+
+        Map<UUID, OperatorExecutionRepository.PieceOperationGridRow> rowById = validateGridPieceOperations(
+                repository.findPieceOperationsForGrid(requestedIds),
+                requestedIds,
+                entry,
+                Map.of());
+
+        Map<UUID, OperatorExecutionRepository.StepParameterSpecRow> specsByParamId =
+                loadStepParameterSpecsMap(entry.snapshotStepId());
+        Map<UUID, Map<UUID, OperatorExecutionRepository.OperatorValueRow>> valuesByOpAndParam =
+                loadOperatorValuesMap(requestedIds);
+
+        List<ReviewPieceOperationsResponse.CompletePieceItem> complete = new ArrayList<>();
+        List<ReviewPieceOperationsResponse.IncompletePieceItem> incomplete = new ArrayList<>();
+        List<ReviewPieceOperationsResponse.FlaggedCellItem> flaggedCells = new ArrayList<>();
+        int staticMismatchCount = 0;
+        int outOfToleranceCount = 0;
+
+        for (UUID id : requestedIds) {
+            OperatorExecutionRepository.PieceOperationGridRow op = rowById.get(id);
+            Map<UUID, OperatorExecutionRepository.OperatorValueRow> rowValues =
+                    valuesByOpAndParam.getOrDefault(id, Map.of());
+            List<ReviewPieceOperationsResponse.MissingParameterItem> missing =
+                    findMissingRequiredParameters(specsByParamId, rowValues);
+
+            if (missing.isEmpty()) {
+                complete.add(new ReviewPieceOperationsResponse.CompletePieceItem(
+                        op.id(), op.pieceId(), op.serialNumber(), op.version()));
+            } else {
+                incomplete.add(new ReviewPieceOperationsResponse.IncompletePieceItem(
+                        op.id(), op.pieceId(), op.serialNumber(), op.version(), missing));
+            }
+
+            for (OperatorExecutionRepository.StepParameterSpecRow spec : specsByParamId.values()) {
+                OperatorExecutionRepository.OperatorValueRow v = rowValues.get(spec.stepParameterId());
+                if (v == null || !hasAnyValue(v)) {
+                    continue;
+                }
+                String result = evaluateResult(
+                        spec, v.valNumeric(), v.valBool(), v.valText(), v.valOptionCode(), v.valFileId());
+                ToleranceFlag flag = deriveToleranceFlag(spec.kind(), result);
+                if (flag != null) {
+                    if (flag == ToleranceFlag.STATIC_MISMATCH) {
+                        staticMismatchCount++;
+                    } else if (flag == ToleranceFlag.OUT_OF_TOLERANCE) {
+                        outOfToleranceCount++;
+                    }
+                    flaggedCells.add(new ReviewPieceOperationsResponse.FlaggedCellItem(
+                            op.id(), spec.stepParameterId(), spec.code(), spec.name(), result, flag));
+                }
+            }
+        }
+
+        return new ReviewPieceOperationsResponse(
+                entry.id(),
+                List.copyOf(complete),
+                List.copyOf(incomplete),
+                staticMismatchCount,
+                outOfToleranceCount,
+                List.copyOf(flaggedCells));
+    }
+
+    @Transactional
+    public SubmitPieceOperationsResponse submit(
+            SubmitPieceOperationsRequest request,
+            String idempotencyKey,
+            AuthenticatedUser actor) {
+        Objects.requireNonNull(request, "request must not be null");
+        Objects.requireNonNull(actor, "actor must not be null");
+
+        String trimmedKey = idempotencyKey == null ? "" : idempotencyKey.trim();
+        if (trimmedKey.isEmpty()) {
+            throw new ValidationException("Idempotency-Key header is required");
+        }
+        if (request.entryId() == null) {
+            throw new ValidationException("entryId is required");
+        }
+        if (request.pieceOperations() == null || request.pieceOperations().isEmpty()) {
+            throw new ValidationException("pieceOperations must not be empty");
+        }
+        if (request.pieceOperations().size() > MAX_OPEN_BATCH) {
+            throw new ValidationException("At most " + MAX_OPEN_BATCH + " piece operations may be submitted in one request");
+        }
+
+        Map<UUID, Long> expectedVersions = new LinkedHashMap<>();
+        for (SubmitPieceOperationsRequest.SubmitRowRef ref : request.pieceOperations()) {
+            if (ref.pieceOperationId() == null || ref.version() == null) {
+                throw new ValidationException("pieceOperationId and version are required");
+            }
+            if (expectedVersions.put(ref.pieceOperationId(), ref.version()) != null) {
+                throw new ValidationException("Duplicate pieceOperationId in request: " + ref.pieceOperationId());
+            }
+        }
+        List<UUID> orderedOpIds = new ArrayList<>(expectedVersions.keySet());
+
+        String scopedKey = sha256Hex(actor.userId() + ":PIECE_OP_SUBMIT:" + trimmedKey);
+        StringBuilder hashInput = new StringBuilder(request.entryId().toString());
+        for (SubmitPieceOperationsRequest.SubmitRowRef ref : request.pieceOperations()) {
+            hashInput.append(':').append(ref.pieceOperationId()).append('@').append(ref.version());
+        }
+        String requestHash = sha256Hex(hashInput.toString());
+
+        if (idempotencyService != null) {
+            Optional<String> replay = idempotencyService.begin(scopedKey, requestHash);
+            if (replay.isPresent()) {
+                return deserializeSubmit(replay.get());
+            }
+        }
+
+        OperatorExecutionRepository.DailyPriorityEntryLockRow entry = repository
+                .lockDailyPriorityEntry(request.entryId())
+                .orElseThrow(() -> new NotFoundException("Daily priority entry not found: " + request.entryId()));
+        validateActiveOwnEntry(entry, actor, "submit values for");
+
+        Map<UUID, OperatorExecutionRepository.PieceOperationGridRow> lockedById = validateGridPieceOperations(
+                repository.lockPieceOperationsForGrid(orderedOpIds),
+                orderedOpIds,
+                entry,
+                expectedVersions);
+
+        Map<UUID, OperatorExecutionRepository.StepParameterSpecRow> specsByParamId =
+                loadStepParameterSpecsMap(entry.snapshotStepId());
+        Map<UUID, Map<UUID, OperatorExecutionRepository.OperatorValueRow>> valuesByOpAndParam =
+                loadOperatorValuesMap(orderedOpIds);
+
+        List<UUID> completeIds = new ArrayList<>();
+        List<ReviewPieceOperationsResponse.IncompletePieceItem> incomplete = new ArrayList<>();
+        List<OperatorExecutionRepository.SubmittedValueUpdate> updates = new ArrayList<>();
+        List<OperatorExecutionRepository.PieceOperationEventInsert> events = new ArrayList<>();
+        boolean hasBlankDrafts = false;
+        Instant now = Instant.now(clock);
+
+        for (UUID id : orderedOpIds) {
+            OperatorExecutionRepository.PieceOperationGridRow op = lockedById.get(id);
+            Map<UUID, OperatorExecutionRepository.OperatorValueRow> rowValues =
+                    valuesByOpAndParam.getOrDefault(id, Map.of());
+            List<ReviewPieceOperationsResponse.MissingParameterItem> missing =
+                    findMissingRequiredParameters(specsByParamId, rowValues);
+
+            if (!missing.isEmpty()) {
+                // Q25-24 Option B: submit complete ones and report incomplete ones
+                incomplete.add(new ReviewPieceOperationsResponse.IncompletePieceItem(
+                        op.id(), op.pieceId(), op.serialNumber(), op.version(), missing));
+                continue;
+            }
+
+            completeIds.add(id);
+            for (OperatorExecutionRepository.StepParameterSpecRow spec : specsByParamId.values()) {
+                OperatorExecutionRepository.OperatorValueRow v = rowValues.get(spec.stepParameterId());
+                if (v == null) {
+                    continue;
+                }
+                if (!hasAnyValue(v)) {
+                    hasBlankDrafts = true;
+                    continue;
+                }
+
+                BigDecimal judgedMin = null;
+                BigDecimal judgedMax = null;
+                BigDecimal judgedTarget = null;
+                if ("NUMERIC".equals(spec.dataType())) {
+                    if ("STATIC".equals(spec.kind())) {
+                        judgedTarget = spec.expectedNumeric();
+                    } else if ("DYNAMIC".equals(spec.kind())) {
+                        judgedMin = spec.minValue();
+                        judgedMax = spec.maxValue();
+                        judgedTarget = spec.targetValue();
+                    }
+                    if (judgedTarget == null) {
+                        throw new BusinessRuleException(
+                                "Tolerance target is missing for numeric parameter " + spec.code());
+                    }
+                }
+
+                String result = evaluateResult(
+                        spec, v.valNumeric(), v.valBool(), v.valText(), v.valOptionCode(), v.valFileId());
+                updates.add(new OperatorExecutionRepository.SubmittedValueUpdate(
+                        op.id(),
+                        spec.stepParameterId(),
+                        judgedMin,
+                        judgedMax,
+                        judgedTarget,
+                        result));
+            }
+
+            events.add(new OperatorExecutionRepository.PieceOperationEventInsert(
+                    UUID.randomUUID(),
+                    op.scId(),
+                    op.pieceId(),
+                    op.id(),
+                    EVENT_OPERATOR_VALUES_SUBMITTED,
+                    PieceOperationStatus.OPENED.name(),
+                    PieceOperationStatus.QC_PENDING.name(),
+                    actor.userId(),
+                    now,
+                    null));
+        }
+
+        List<SubmitPieceOperationsResponse.SubmittedPieceItem> submittedItems = new ArrayList<>(completeIds.size());
+        if (!completeIds.isEmpty()) {
+            if (hasBlankDrafts) {
+                repository.deleteBlankOptionalDrafts(completeIds);
+            }
+            if (!updates.isEmpty()) {
+                repository.markValuesSubmitted(updates, actor.userId(), now);
+            }
+            int transitioned = repository.markPieceOperationsSubmitted(completeIds, actor.userId(), now);
+            if (transitioned != completeIds.size()) {
+                throw new ConflictException(
+                        ErrorCode.ERR_CONFLICT,
+                        "Concurrent modification while submitting piece operations");
+            }
+            repository.insertPieceEvents(events);
+
+            auditService.record(
+                    new AuditEvent(
+                            AuditAction.STATUS_CHANGE,
+                            "PIECE_OPERATION",
+                            entry.id().toString(),
+                            entry.scId(),
+                            Map.of("status", PieceOperationStatus.OPENED.name()),
+                            Map.of(
+                                    "status", PieceOperationStatus.QC_PENDING.name(),
+                                    "submittedCount", completeIds.size(),
+                                    "incompleteCount", incomplete.size(),
+                                    "pieceOperationIds", completeIds),
+                            null),
+                    actor.userId(),
+                    primaryRole(actor));
+
+            for (UUID id : completeIds) {
+                OperatorExecutionRepository.PieceOperationGridRow op = lockedById.get(id);
+                submittedItems.add(new SubmitPieceOperationsResponse.SubmittedPieceItem(
+                        op.id(),
+                        op.pieceId(),
+                        op.serialNumber(),
+                        PieceOperationStatus.QC_PENDING.name(),
+                        op.version() + 1,
+                        now,
+                        actor.userId()));
+            }
+        }
+
+        SubmitPieceOperationsResponse response = new SubmitPieceOperationsResponse(
+                entry.id(),
+                submittedItems.size(),
+                incomplete.size(),
+                List.copyOf(submittedItems),
+                List.copyOf(incomplete));
+
+        if (idempotencyService != null) {
+            idempotencyService.complete(scopedKey, serializeSubmit(response));
+        }
+        return response;
+    }
+
+    private Map<UUID, Map<UUID, OperatorExecutionRepository.OperatorValueRow>> loadOperatorValuesMap(
+            List<UUID> pieceOperationIds) {
+        List<OperatorExecutionRepository.OperatorValueRow> existingValues =
+                repository.findOperatorValuesByPieceOperationIds(pieceOperationIds);
+        Map<UUID, Map<UUID, OperatorExecutionRepository.OperatorValueRow>> map = new HashMap<>();
+        for (OperatorExecutionRepository.OperatorValueRow v : existingValues) {
+            map.computeIfAbsent(v.pieceOperationId(), k -> new HashMap<>())
+                    .put(v.stepParameterId(), v);
+        }
+        return map;
+    }
+
+    private static List<ReviewPieceOperationsResponse.MissingParameterItem> findMissingRequiredParameters(
+            Map<UUID, OperatorExecutionRepository.StepParameterSpecRow> specsByParamId,
+            Map<UUID, OperatorExecutionRepository.OperatorValueRow> rowValues) {
+        List<ReviewPieceOperationsResponse.MissingParameterItem> missing = new ArrayList<>();
+        for (OperatorExecutionRepository.StepParameterSpecRow spec : specsByParamId.values()) {
+            boolean optionalText = "TEXT".equals(spec.dataType()) && spec.isOptional();
+            if (optionalText) {
+                continue;
+            }
+            OperatorExecutionRepository.OperatorValueRow v = rowValues.get(spec.stepParameterId());
+            if (v == null || !hasAnyValue(v)) {
+                missing.add(new ReviewPieceOperationsResponse.MissingParameterItem(
+                        spec.stepParameterId(), spec.code(), spec.name(), spec.dataType()));
+            }
+        }
+        return List.copyOf(missing);
+    }
+
+    private String serializeSubmit(SubmitPieceOperationsResponse response) {
+        try {
+            return objectMapper.writeValueAsString(response);
+        } catch (JacksonException ex) {
+            throw new IllegalStateException("Failed to serialize submit response", ex);
+        }
+    }
+
+    private SubmitPieceOperationsResponse deserializeSubmit(String json) {
+        try {
+            return objectMapper.readValue(json, SubmitPieceOperationsResponse.class);
+        } catch (JacksonException ex) {
+            throw new IllegalStateException("Failed to deserialize cached submit response", ex);
         }
     }
 
