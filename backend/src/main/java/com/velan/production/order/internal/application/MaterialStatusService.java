@@ -1,5 +1,6 @@
 package com.velan.production.order.internal.application;
 
+import com.velan.production.execution.api.DailyPriorityAutoClosePort;
 import com.velan.production.integration.api.IntegrationResult;
 import com.velan.production.integration.api.MaterialIssueGate;
 import com.velan.production.integration.api.MaterialIssueNotice;
@@ -17,6 +18,7 @@ import com.velan.production.shared.audit.AuditAction;
 import com.velan.production.shared.audit.AuditDiff;
 import com.velan.production.shared.audit.AuditEvent;
 import com.velan.production.shared.audit.AuditService;
+import com.velan.production.shared.error.CorrelationIdFilter;
 import com.velan.production.shared.error.ErrorCode;
 import com.velan.production.shared.error.MasterDataErrors;
 import com.velan.production.shared.error.ServiceUnavailableException;
@@ -37,6 +39,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.Authentication;
@@ -56,6 +59,7 @@ public class MaterialStatusService {
     private final MaterialGateRepository repository;
     private final MaterialUnblockService unblockService;
     private final MaterialIssueGate materialIssueGate;
+    private final DailyPriorityAutoClosePort dailyPriorityAutoClosePort;
     private final IdempotencyService idempotencyService;
     private final AuditService auditService;
     private final ObjectMapper objectMapper;
@@ -66,6 +70,7 @@ public class MaterialStatusService {
             MaterialGateRepository repository,
             MaterialUnblockService unblockService,
             MaterialIssueGate materialIssueGate,
+            ObjectProvider<DailyPriorityAutoClosePort> dailyPriorityAutoClosePortProvider,
             ObjectProvider<IdempotencyService> idempotencyServiceProvider,
             AuditService auditService,
             ObjectProvider<ObjectMapper> objectMapperProvider,
@@ -74,6 +79,9 @@ public class MaterialStatusService {
                 repository,
                 unblockService,
                 materialIssueGate,
+                dailyPriorityAutoClosePortProvider != null
+                        ? dailyPriorityAutoClosePortProvider.getIfAvailable()
+                        : null,
                 idempotencyServiceProvider != null ? idempotencyServiceProvider.getIfAvailable() : null,
                 auditService,
                 objectMapperProvider != null
@@ -90,9 +98,23 @@ public class MaterialStatusService {
             AuditService auditService,
             ObjectMapper objectMapper,
             Clock clock) {
+        this(repository, unblockService, materialIssueGate, null,
+                idempotencyService, auditService, objectMapper, clock);
+    }
+
+    public MaterialStatusService(
+            MaterialGateRepository repository,
+            MaterialUnblockService unblockService,
+            MaterialIssueGate materialIssueGate,
+            DailyPriorityAutoClosePort dailyPriorityAutoClosePort,
+            IdempotencyService idempotencyService,
+            AuditService auditService,
+            ObjectMapper objectMapper,
+            Clock clock) {
         this.repository = Objects.requireNonNull(repository, "repository must not be null");
         this.unblockService = Objects.requireNonNull(unblockService, "unblockService must not be null");
         this.materialIssueGate = Objects.requireNonNull(materialIssueGate, "materialIssueGate must not be null");
+        this.dailyPriorityAutoClosePort = dailyPriorityAutoClosePort;
         this.idempotencyService = idempotencyService;
         this.auditService = Objects.requireNonNull(auditService, "auditService must not be null");
         this.objectMapper = objectMapper != null ? objectMapper : JsonMapper.builder().build();
@@ -441,6 +463,10 @@ public class MaterialStatusService {
                     now,
                     reason);
             repository.unreadyFirstOperations(scId, revertedPieceIds);
+        }
+        if (dailyPriorityAutoClosePort != null) {
+            dailyPriorityAutoClosePort.closeForMaterialRevoke(
+                    affectedIds, actor.userId(), MDC.get(CorrelationIdFilter.MDC_KEY));
         }
 
         MaterialOverrideResponse response = new MaterialOverrideResponse(

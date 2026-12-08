@@ -587,6 +587,72 @@ public class JdbcDailyPriorityRepository implements DailyPriorityRepository {
         return updated == 1;
     }
 
+    @Override
+    public List<DailyPriorityEntry> autoCloseActiveBySizeCard(
+            UUID scId, String closedReason, UUID actorId, Instant closedAt) {
+        Objects.requireNonNull(scId, "scId must not be null");
+        Objects.requireNonNull(actorId, "actorId must not be null");
+        Objects.requireNonNull(closedAt, "closedAt must not be null");
+        DailyPriorityEntry.validateClosedReason(closedReason);
+        Timestamp ts = Timestamp.from(closedAt);
+        return requireJdbc().query(
+                """
+                UPDATE daily_priority_entries
+                   SET status = 'AUTO_CLOSED',
+                       closed_reason = ?,
+                       closed_at = ?,
+                       updated_by = ?,
+                       updated_at = ?,
+                       version = version + 1
+                 WHERE sc_id = ?
+                   AND status = 'ACTIVE'
+                RETURNING id, sc_id, sc_product_id, snapshot_step_id, operation_id, operator_id,
+                          priority_date, priority_rank, target_quantity, pm_note, status,
+                          removal_reason, removed_by, removed_at, closed_reason, closed_at,
+                          created_by, updated_by, version, created_at, updated_at
+                """,
+                (rs, rowNum) -> mapRow(rs),
+                closedReason.trim(), ts, actorId, ts, scId);
+    }
+
+    @Override
+    public List<DailyPriorityEntry> autoCloseActiveByProductIds(
+            List<UUID> scProductIds, String closedReason, UUID actorId, Instant closedAt) {
+        if (scProductIds == null || scProductIds.isEmpty()) {
+            return List.of();
+        }
+        Objects.requireNonNull(actorId, "actorId must not be null");
+        Objects.requireNonNull(closedAt, "closedAt must not be null");
+        DailyPriorityEntry.validateClosedReason(closedReason);
+        Timestamp ts = Timestamp.from(closedAt);
+        String placeholders = String.join(",", java.util.Collections.nCopies(scProductIds.size(), "?"));
+        List<Object> params = new ArrayList<>(4 + scProductIds.size());
+        params.add(closedReason.trim());
+        params.add(ts);
+        params.add(actorId);
+        params.add(ts);
+        params.addAll(scProductIds);
+        return requireJdbc().query(
+                """
+                UPDATE daily_priority_entries
+                   SET status = 'AUTO_CLOSED',
+                       closed_reason = ?,
+                       closed_at = ?,
+                       updated_by = ?,
+                       updated_at = ?,
+                       version = version + 1
+                 WHERE sc_product_id IN (""" + placeholders + """
+                )
+                   AND status = 'ACTIVE'
+                RETURNING id, sc_id, sc_product_id, snapshot_step_id, operation_id, operator_id,
+                          priority_date, priority_rank, target_quantity, pm_note, status,
+                          removal_reason, removed_by, removed_at, closed_reason, closed_at,
+                          created_by, updated_by, version, created_at, updated_at
+                """,
+                (rs, rowNum) -> mapRow(rs),
+                params.toArray());
+    }
+
     private JdbcTemplate requireJdbc() {
         if (jdbcTemplate == null) {
             throw new IllegalStateException("JdbcTemplate is not available");

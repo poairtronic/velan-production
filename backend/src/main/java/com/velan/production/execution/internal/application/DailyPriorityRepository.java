@@ -119,4 +119,16 @@ public interface DailyPriorityRepository {
             UUID actorId,
             long expectedVersion,
             Instant closedAt);
+
+    List<DailyPriorityEntry> autoCloseActiveBySizeCard(
+            UUID scId,
+            String closedReason,
+            UUID actorId,
+            Instant closedAt);
+
+    List<DailyPriorityEntry> autoCloseActiveByProductIds(
+            List<UUID> scProductIds,
+            String closedReason,
+            UUID actorId,
+            Instant closedAt);
 }

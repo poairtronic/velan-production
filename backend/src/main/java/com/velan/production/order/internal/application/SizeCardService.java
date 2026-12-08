@@ -1,5 +1,6 @@
 package com.velan.production.order.internal.application;
 
+import com.velan.production.execution.api.DailyPriorityAutoClosePort;
 import com.velan.production.order.api.CancelRecordRequest;
 import com.velan.production.order.api.CreateSizeCardRequest;
 import com.velan.production.order.api.SizeCardDetailResponse;
@@ -20,6 +21,7 @@ import com.velan.production.shared.audit.AuditDiff;
 import com.velan.production.shared.audit.AuditEvent;
 import com.velan.production.shared.audit.AuditService;
 import com.velan.production.shared.error.ConflictException;
+import com.velan.production.shared.error.CorrelationIdFilter;
 import com.velan.production.shared.error.ErrorCode;
 import com.velan.production.shared.error.MasterDataErrors;
 import com.velan.production.shared.error.ValidationException;
@@ -35,6 +37,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
@@ -57,6 +60,7 @@ public class SizeCardService {
     private final SetProductSplitter setProductSplitter;
     private final PieceGenerationService pieceGenerationService;
     private final MaterialUnblockService materialUnblockService;
+    private final DailyPriorityAutoClosePort dailyPriorityAutoClosePort;
     private final AuditService auditService;
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
@@ -68,6 +72,7 @@ public class SizeCardService {
             SetProductSplitter setProductSplitter,
             PieceGenerationService pieceGenerationService,
             ObjectProvider<MaterialUnblockService> materialUnblockServiceProvider,
+            ObjectProvider<DailyPriorityAutoClosePort> dailyPriorityAutoClosePortProvider,
             AuditService auditService,
             ApplicationEventPublisher eventPublisher,
             ObjectProvider<Clock> clockProvider) {
@@ -78,9 +83,25 @@ public class SizeCardService {
         this.materialUnblockService = materialUnblockServiceProvider != null
                 ? materialUnblockServiceProvider.getIfAvailable()
                 : null;
+        this.dailyPriorityAutoClosePort = dailyPriorityAutoClosePortProvider != null
+                ? dailyPriorityAutoClosePortProvider.getIfAvailable()
+                : null;
         this.auditService = auditService;
         this.eventPublisher = eventPublisher;
         this.clock = clockProvider.getIfAvailable(Clock::systemUTC);
+    }
+
+    public SizeCardService(
+            OrderRepository repository,
+            OrderProductResolver productResolver,
+            SetProductSplitter setProductSplitter,
+            PieceGenerationService pieceGenerationService,
+            ObjectProvider<MaterialUnblockService> materialUnblockServiceProvider,
+            AuditService auditService,
+            ApplicationEventPublisher eventPublisher,
+            ObjectProvider<Clock> clockProvider) {
+        this(repository, productResolver, setProductSplitter, pieceGenerationService,
+                materialUnblockServiceProvider, null, auditService, eventPublisher, clockProvider);
     }
 
     public SizeCardService(
@@ -318,6 +339,10 @@ public class SizeCardService {
 
         if (sc.status() == ScStatus.ACTIVE) {
             repository.cascadeCancelPiecesAndOperations(scId, actorId, now, trimmedReason);
+        }
+        if (dailyPriorityAutoClosePort != null) {
+            dailyPriorityAutoClosePort.closeForSizeCardCancel(
+                    scId, actorId, MDC.get(CorrelationIdFilter.MDC_KEY));
         }
 
         AuditDiff.DiffResult diff = AuditDiff.of(

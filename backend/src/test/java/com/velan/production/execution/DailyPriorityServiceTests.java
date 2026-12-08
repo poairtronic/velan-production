@@ -436,5 +436,17 @@ class DailyPriorityServiceTests {
                     e.createdBy(), actorId, e.version() + 1, e.createdAt(), closedAt));
             return true;
         }
+
+        @Override
+        public List<DailyPriorityEntry> autoCloseActiveBySizeCard(
+                UUID scId, String closedReason, UUID actorId, Instant closedAt) {
+            return List.of();
+        }
+
+        @Override
+        public List<DailyPriorityEntry> autoCloseActiveByProductIds(
+                List<UUID> scProductIds, String closedReason, UUID actorId, Instant closedAt) {
+            return List.of();
+        }
     }
 }
