@@ -1,0 +1,309 @@
+package com.velan.production.execution.internal.infrastructure;
+
+import com.velan.production.execution.internal.domain.OperatorExecutionRepository;
+import com.velan.production.shared.persistence.MasterDataQuerySupport;
+import java.sql.Array;
+import java.sql.PreparedStatement;
+import java.sql.Timestamp;
+import java.sql.Types;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public class JdbcOperatorExecutionRepository implements OperatorExecutionRepository {
+
+    private final JdbcTemplate jdbcTemplate;
+
+    public JdbcOperatorExecutionRepository(ObjectProvider<JdbcTemplate> jdbcTemplateProvider) {
+        this.jdbcTemplate = jdbcTemplateProvider.getIfAvailable();
+    }
+
+    @Override
+    public Optional<DailyPriorityEntryLockRow> lockDailyPriorityEntry(UUID entryId) {
+        if (jdbcTemplate == null || entryId == null) {
+            return Optional.empty();
+        }
+        // Canonical lock order: sc_products (FOR UPDATE OF sp) -> daily_priority_entries (FOR UPDATE OF dpe)
+        List<DailyPriorityEntryLockRow> rows = jdbcTemplate.query(
+                """
+                SELECT dpe.id,
+                       dpe.sc_id,
+                       dpe.sc_product_id,
+                       dpe.snapshot_step_id,
+                       dpe.operation_id,
+                       dpe.operator_id,
+                       dpe.status,
+                       dpe.target_quantity,
+                       sh.status AS sc_status,
+                       COALESCE(spm.status, 'NOT_ISSUED') AS material_status,
+                       o.kind AS operation_kind,
+                       (
+                           SELECT om.machine_id
+                           FROM operation_machines om
+                           JOIN machines m ON m.id = om.machine_id
+                           WHERE om.operation_id = dpe.operation_id
+                             AND m.active = TRUE
+                           ORDER BY m.code ASC, om.machine_id ASC
+                           LIMIT 1
+                       ) AS default_machine_id
+                FROM daily_priority_entries dpe
+                JOIN sc_products sp ON sp.id = dpe.sc_product_id AND sp.sc_id = dpe.sc_id
+                JOIN sc_headers sh ON sh.id = dpe.sc_id
+                JOIN operations o ON o.id = dpe.operation_id
+                LEFT JOIN sc_product_material spm ON spm.sc_product_id = dpe.sc_product_id
+                WHERE dpe.id = ?
+                FOR UPDATE OF sp, dpe
+                """,
+                (rs, rowNum) -> new DailyPriorityEntryLockRow(
+                        MasterDataQuerySupport.readUuid(rs, "id"),
+                        MasterDataQuerySupport.readUuid(rs, "sc_id"),
+                        MasterDataQuerySupport.readUuid(rs, "sc_product_id"),
+                        MasterDataQuerySupport.readUuid(rs, "snapshot_step_id"),
+                        MasterDataQuerySupport.readUuid(rs, "operation_id"),
+                        MasterDataQuerySupport.readUuid(rs, "operator_id"),
+                        rs.getString("status"),
+                        rs.getObject("target_quantity", Integer.class),
+                        rs.getString("sc_status"),
+                        rs.getString("material_status"),
+                        rs.getString("operation_kind"),
+                        MasterDataQuerySupport.readUuid(rs, "default_machine_id")),
+                entryId);
+        return rows.stream().findFirst();
+    }
+
+    @Override
+    public List<PieceOperationExecutionRow> lockPieceOperationsForStart(List<UUID> pieceOperationIds) {
+        if (jdbcTemplate == null || pieceOperationIds == null || pieceOperationIds.isEmpty()) {
+            return List.of();
+        }
+        return jdbcTemplate.query(
+                con -> {
+                    PreparedStatement ps = con.prepareStatement(
+                            """
+                            SELECT po.id,
+                                   po.sc_id,
+                                   po.piece_id,
+                                   pc.sc_product_id,
+                                   po.snapshot_step_id,
+                                   pc.serial_number,
+                                   po.status,
+                                   pc.status AS piece_status,
+                                   po.machine_id,
+                                   po.started_at,
+                                   po.started_by,
+                                   po.version
+                            FROM piece_operations po
+                            JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
+                            WHERE po.id = ANY(?)
+                            ORDER BY po.id ASC
+                            FOR UPDATE OF po
+                            """);
+                    Array sqlArray = con.createArrayOf("uuid", pieceOperationIds.toArray(UUID[]::new));
+                    ps.setArray(1, sqlArray);
+                    return ps;
+                },
+                (rs, rowNum) -> {
+                    Timestamp startedTs = rs.getTimestamp("started_at");
+                    return new PieceOperationExecutionRow(
+                            MasterDataQuerySupport.readUuid(rs, "id"),
+                            MasterDataQuerySupport.readUuid(rs, "sc_id"),
+                            MasterDataQuerySupport.readUuid(rs, "piece_id"),
+                            MasterDataQuerySupport.readUuid(rs, "sc_product_id"),
+                            MasterDataQuerySupport.readUuid(rs, "snapshot_step_id"),
+                            rs.getString("serial_number"),
+                            rs.getString("status"),
+                            rs.getString("piece_status"),
+                            MasterDataQuerySupport.readUuid(rs, "machine_id"),
+                            startedTs == null ? null : startedTs.toInstant(),
+                            MasterDataQuerySupport.readUuid(rs, "started_by"),
+                            rs.getLong("version"));
+                });
+    }
+
+    @Override
+    public long countStartedOrCompletedForStep(UUID scProductId, UUID snapshotStepId) {
+        if (jdbcTemplate == null) {
+            return 0L;
+        }
+        Long count = jdbcTemplate.queryForObject(
+                """
+                SELECT COUNT(*)
+                FROM piece_operations po
+                JOIN pieces pc ON pc.id = po.piece_id
+                WHERE pc.sc_product_id = ?
+                  AND po.snapshot_step_id = ?
+                  AND po.status NOT IN ('PENDING', 'CANCELLED')
+                """,
+                Long.class,
+                scProductId,
+                snapshotStepId);
+        return count == null ? 0L : count;
+    }
+
+    @Override
+    public boolean isMachineAllowedForOperation(UUID operationId, UUID machineId) {
+        if (jdbcTemplate == null) {
+            return false;
+        }
+        Boolean exists = jdbcTemplate.queryForObject(
+                """
+                SELECT EXISTS(
+                    SELECT 1
+                    FROM operation_machines om
+                    JOIN machines m ON m.id = om.machine_id
+                    WHERE om.operation_id = ? AND om.machine_id = ? AND m.active = TRUE
+                )
+                """,
+                Boolean.class,
+                operationId,
+                machineId);
+        return Boolean.TRUE.equals(exists);
+    }
+
+    @Override
+    public boolean operationHasMachines(UUID operationId) {
+        if (jdbcTemplate == null) {
+            return false;
+        }
+        Boolean exists = jdbcTemplate.queryForObject(
+                """
+                SELECT EXISTS(
+                    SELECT 1
+                    FROM operation_machines om
+                    JOIN machines m ON m.id = om.machine_id
+                    WHERE om.operation_id = ? AND m.active = TRUE
+                )
+                """,
+                Boolean.class,
+                operationId);
+        return Boolean.TRUE.equals(exists);
+    }
+
+    @Override
+    public int markPieceOperationsOpened(
+            List<UUID> pieceOperationIds,
+            UUID machineId,
+            UUID actorId,
+            Instant now) {
+        if (jdbcTemplate == null || pieceOperationIds == null || pieceOperationIds.isEmpty()) {
+            return 0;
+        }
+        return jdbcTemplate.update(con -> {
+            PreparedStatement ps = con.prepareStatement(
+                    """
+                    UPDATE piece_operations
+                    SET status = 'OPENED',
+                        machine_id = ?,
+                        started_at = ?,
+                        started_by = ?,
+                        version = version + 1
+                    WHERE id = ANY(?)
+                      AND status = 'READY'
+                    """);
+            if (machineId != null) {
+                ps.setObject(1, machineId);
+            } else {
+                ps.setNull(1, Types.OTHER);
+            }
+            ps.setTimestamp(2, Timestamp.from(now));
+            ps.setObject(3, actorId);
+            ps.setArray(4, con.createArrayOf("uuid", pieceOperationIds.toArray(UUID[]::new)));
+            return ps;
+        });
+    }
+
+    @Override
+    public void insertPieceEvents(List<PieceOperationEventInsert> events) {
+        if (jdbcTemplate == null || events == null || events.isEmpty()) {
+            return;
+        }
+        int n = events.size();
+        UUID[] ids = new UUID[n];
+        UUID[] scIds = new UUID[n];
+        UUID[] pieceIds = new UUID[n];
+        UUID[] opIds = new UUID[n];
+        String[] eventTypes = new String[n];
+        String[] fromStatuses = new String[n];
+        String[] toStatuses = new String[n];
+        UUID[] actorIds = new UUID[n];
+        Timestamp[] occurredAts = new Timestamp[n];
+        String[] notes = new String[n];
+        for (int i = 0; i < n; i++) {
+            PieceOperationEventInsert ev = events.get(i);
+            ids[i] = ev.id();
+            scIds[i] = ev.scId();
+            pieceIds[i] = ev.pieceId();
+            opIds[i] = ev.pieceOperationId();
+            eventTypes[i] = ev.eventType();
+            fromStatuses[i] = ev.fromStatus();
+            toStatuses[i] = ev.toStatus();
+            actorIds[i] = ev.actorId();
+            occurredAts[i] = Timestamp.from(ev.occurredAt());
+            notes[i] = ev.note();
+        }
+        jdbcTemplate.update(con -> {
+            PreparedStatement ps = con.prepareStatement(
+                    """
+                    INSERT INTO piece_events (
+                        id, sc_id, piece_id, piece_operation_id,
+                        event_type, from_status, to_status, actor_id, occurred_at, note
+                    )
+                    SELECT * FROM UNNEST(
+                        ?::uuid[], ?::uuid[], ?::uuid[], ?::uuid[],
+                        ?::varchar[], ?::varchar[], ?::varchar[], ?::uuid[], ?::timestamptz[], ?::text[]
+                    )
+                    """);
+            ps.setArray(1, con.createArrayOf("uuid", ids));
+            ps.setArray(2, con.createArrayOf("uuid", scIds));
+            ps.setArray(3, con.createArrayOf("uuid", pieceIds));
+            ps.setArray(4, con.createArrayOf("uuid", opIds));
+            ps.setArray(5, con.createArrayOf("varchar", eventTypes));
+            ps.setArray(6, con.createArrayOf("varchar", fromStatuses));
+            ps.setArray(7, con.createArrayOf("varchar", toStatuses));
+            ps.setArray(8, con.createArrayOf("uuid", actorIds));
+            ps.setArray(9, con.createArrayOf("timestamptz", occurredAts));
+            ps.setArray(10, con.createArrayOf("text", notes));
+            return ps;
+        });
+    }
+
+    @Override
+    public List<PieceOperationGridRow> lockPieceOperationsForGrid(List<UUID> pieceOperationIds) {
+        throw new UnsupportedOperationException("Grid save is implemented in Phase 25.4");
+    }
+
+    @Override
+    public List<StepParameterSpecRow> findStepParameterSpecs(UUID snapshotStepId) {
+        throw new UnsupportedOperationException("Grid save is implemented in Phase 25.4");
+    }
+
+    @Override
+    public void upsertDraftValues(List<DraftValueUpsert> values, UUID actorId, Instant now) {
+        throw new UnsupportedOperationException("Grid save is implemented in Phase 25.4");
+    }
+
+    @Override
+    public int bumpPieceOperationVersions(List<UUID> pieceOperationIds) {
+        throw new UnsupportedOperationException("Grid save is implemented in Phase 25.4");
+    }
+
+    @Override
+    public int deleteBlankOptionalDrafts(List<UUID> pieceOperationIds) {
+        throw new UnsupportedOperationException("Submit is implemented in Phase 25.5");
+    }
+
+    @Override
+    public int markValuesSubmitted(List<SubmittedValueUpdate> updates, UUID actorId, Instant now) {
+        throw new UnsupportedOperationException("Submit is implemented in Phase 25.5");
+    }
+
+    @Override
+    public int markPieceOperationsSubmitted(List<UUID> pieceOperationIds, UUID actorId, Instant now) {
+        throw new UnsupportedOperationException("Submit is implemented in Phase 25.5");
+    }
+}

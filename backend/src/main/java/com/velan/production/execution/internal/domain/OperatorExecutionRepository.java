@@ -54,7 +54,8 @@ public interface OperatorExecutionRepository {
             Integer targetQuantity,
             String scStatus,
             String materialStatus,
-            String operationKind) {
+            String operationKind,
+            UUID defaultMachineId) {
     }
 
     record PieceOperationExecutionRow(
@@ -63,8 +64,12 @@ public interface OperatorExecutionRepository {
             UUID pieceId,
             UUID scProductId,
             UUID snapshotStepId,
+            String serialNumber,
             String status,
             String pieceStatus,
+            UUID machineId,
+            Instant startedAt,
+            UUID startedBy,
             long version) {
     }
 
