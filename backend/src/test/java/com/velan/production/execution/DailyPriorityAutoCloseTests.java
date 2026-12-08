@@ -1,13 +1,11 @@
 package com.velan.production.execution;
 
-import com.velan.production.execution.api.DailyPriorityAutoClosePort;
 import com.velan.production.execution.internal.application.DailyPriorityAutoCloseService;
 import com.velan.production.execution.internal.application.DailyPriorityRepository;
 import com.velan.production.execution.internal.domain.DailyPriorityEntry;
 import com.velan.production.execution.internal.domain.DailyPriorityStatus;
 import com.velan.production.order.api.CancelRecordRequest;
 import com.velan.production.order.api.MaterialReasonRequest;
-import com.velan.production.order.internal.application.MaterialGateRepository;
 import com.velan.production.order.internal.application.MaterialStatusService;
 import com.velan.production.order.internal.application.SizeCardService;
 import com.velan.production.shared.audit.AuditEvent;
@@ -21,7 +19,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
-import org.mockito.Mockito;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 

@@ -215,8 +215,8 @@ public class JdbcDrawingRepository implements DrawingRepository {
         if (chain.isEmpty()) {
             return;
         }
-        UUID[] drawingIds = chain.stream().map(ChainEntry::drawingId).toArray(UUID[]::new);
-        UUID[] fileIds = chain.stream().map(ChainEntry::fileId).distinct().toArray(UUID[]::new);
+        UUID[] drawingIds = chain.stream().map(entry -> entry.drawingId()).toArray(UUID[]::new);
+        UUID[] fileIds = chain.stream().map(entry -> entry.fileId()).distinct().toArray(UUID[]::new);
 
         jdbcTemplate.update(con -> {
             PreparedStatement ps = con.prepareStatement(

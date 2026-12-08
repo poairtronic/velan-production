@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.jdbc.core.BatchPreparedStatementSetter;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import tools.jackson.databind.ObjectMapper;
@@ -41,16 +42,23 @@ public class JdbcStorageDeleteOutboxStore implements StorageDeleteOutboxPort {
                 INSERT INTO outbox_events (id, aggregate_type, aggregate_id, event_type, payload, status, sc_id)
                 VALUES (?, 'FILE', ?, 'STORAGE_DELETE', ?::jsonb, 'PENDING', ?)
                 """,
-                items,
-                items.size(),
-                (ps, item) -> {
-                    Map<String, Object> payload = new LinkedHashMap<>();
-                    payload.put("file_id", item.fileId().toString());
-                    payload.put("storage_key", item.storageKey());
-                    ps.setObject(1, UUID.randomUUID());
-                    ps.setString(2, item.fileId().toString());
-                    ps.setString(3, objectMapper.writeValueAsString(payload));
-                    ps.setObject(4, scId);
+                new BatchPreparedStatementSetter() {
+                    @Override
+                    public void setValues(PreparedStatement ps, int i) throws SQLException {
+                        StorageDeleteItem item = items.get(i);
+                        Map<String, Object> payload = new LinkedHashMap<>();
+                        payload.put("file_id", item.fileId().toString());
+                        payload.put("storage_key", item.storageKey());
+                        ps.setObject(1, UUID.randomUUID());
+                        ps.setString(2, item.fileId().toString());
+                        ps.setString(3, objectMapper.writeValueAsString(payload));
+                        ps.setObject(4, scId);
+                    }
+
+                    @Override
+                    public int getBatchSize() {
+                        return items.size();
+                    }
                 });
     }
 
@@ -203,7 +211,7 @@ public class JdbcStorageDeleteOutboxStore implements StorageDeleteOutboxPort {
                 """,
                 Timestamp.class,
                 EVENT_TYPE);
-        return Optional.ofNullable(ts).map(Timestamp::toInstant);
+        return Optional.ofNullable(ts).map(t -> t.toInstant());
     }
 
     @Override

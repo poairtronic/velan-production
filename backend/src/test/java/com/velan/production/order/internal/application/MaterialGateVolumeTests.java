@@ -35,7 +35,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 /**
  * Step 3 remote Neon volume benchmarks for Phase 22.4.
@@ -328,7 +327,7 @@ class MaterialGateVolumeTests {
                 assertTrue(tick.sizeCardsProcessed() > 0, "Tick must make progress");
             }
             long totalDrainMs = (System.nanoTime() - drainStart) / 1_000_000L;
-            long[] sortedPerSc = allPerScMs.stream().mapToLong(Long::longValue).sorted().toArray();
+            long[] sortedPerSc = allPerScMs.stream().mapToLong(v -> v.longValue()).sorted().toArray();
             long perScP50 = sortedPerSc[sortedPerSc.length / 2];
             long perScMax = sortedPerSc[sortedPerSc.length - 1];
 

@@ -41,7 +41,6 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -234,7 +233,7 @@ class DailyPriorityIntegrationTests {
                             new ReorderDailyPriorityRequest.ReorderItem(r0.id(), r0.version()))),
                     pmActor));
             assertEquals(List.of(r3.id(), r2.id(), r1.id(), r0.id()),
-                    reordered.entries().stream().map(DailyPriorityEntryResponse::id).toList());
+                    reordered.entries().stream().map(e -> e.id()).toList());
 
             // 4. Copy with Idempotency-Key replay & skip list
             CopyDailyPriorityResponse copy1 = tx.execute(s -> dpService.copy(
@@ -244,8 +243,8 @@ class DailyPriorityIntegrationTests {
             assertEquals(4, copy1.copiedCount());
             assertEquals(copy1.createdEntries().size(), copyReplay.createdEntries().size());
             assertEquals(
-                    copy1.createdEntries().stream().map(DailyPriorityEntryResponse::id).toList(),
-                    copyReplay.createdEntries().stream().map(DailyPriorityEntryResponse::id).toList());
+                    copy1.createdEntries().stream().map(e -> e.id()).toList(),
+                    copyReplay.createdEntries().stream().map(e -> e.id()).toList());
 
             // 5. Remove: reason > 10, blocked once operation started
             DailyPriorityEntryResponse d2First = copy1.createdEntries().getFirst();
@@ -434,7 +433,7 @@ class DailyPriorityIntegrationTests {
             LocalDate day2 = LocalDate.of(2026, 12, 9);
 
             var e1 = tx.execute(s -> dpService.addEntry(new AddDailyPriorityRequest(scp1, step1, op1Id, day1, null, null, null), pmActor));
-            var e2 = tx.execute(s -> dpService.addEntry(new AddDailyPriorityRequest(scp2, step2, op2Id, day1, null, null, null), pmActor));
+            tx.execute(s -> dpService.addEntry(new AddDailyPriorityRequest(scp2, step2, op2Id, day1, null, null, null), pmActor));
 
             // Q24-5: one operator per product-line operation
             assertThrows(ConflictException.class, () -> tx.execute(s ->
@@ -699,7 +698,7 @@ class DailyPriorityIntegrationTests {
     }
 
     private static long percentile(List<Long> values, int p) {
-        long[] sorted = values.stream().mapToLong(Long::longValue).sorted().toArray();
+        long[] sorted = values.stream().mapToLong(v -> v.longValue()).sorted().toArray();
         int idx = Math.min(sorted.length - 1, Math.max(0, (int) Math.ceil((p / 100.0) * sorted.length) - 1));
         return sorted[idx];
     }

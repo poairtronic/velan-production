@@ -1,6 +1,5 @@
 package com.velan.production.execution;
 
-import com.velan.production.execution.api.AddDailyPriorityRequest;
 import com.velan.production.execution.api.OperatorWorklistResponse;
 import com.velan.production.execution.api.PmBoardPiecesResponse;
 import com.velan.production.execution.api.PmSectionBoardResponse;
@@ -166,7 +165,7 @@ class WorklistIntegrationTests {
             assertEquals(2L, opRes.totalElements());
             assertEquals(100, opRes.size());
             assertEquals(List.of("READY", "OPENED"),
-                    opRes.items().stream().map(OperatorWorklistResponse.PieceOperationItem::operationStatus).toList());
+                    opRes.items().stream().map(item -> item.operationStatus()).toList());
             assertThrows(AccessDeniedException.class, () ->
                     worklistService.operatorWorklist(today, op2Id, null, null, op1Actor, false));
             assertThrows(ValidationException.class, () ->
@@ -189,7 +188,7 @@ class WorklistIntegrationTests {
             PmSectionBoardResponse board = worklistService.sectionBoard(today, sec1Id, pmActor, true);
             assertEquals(1, sqlCount.get());
             assertEquals(2, board.items().size());
-            long totalInactiveOnBoard = board.items().stream().mapToLong(PmSectionBoardResponse.BoardStepSummary::assigneeInactiveCount).sum();
+            long totalInactiveOnBoard = board.items().stream().mapToLong(item -> item.assigneeInactiveCount()).sum();
             assertEquals(1L, totalInactiveOnBoard);
 
             sqlCount.set(0);
@@ -369,7 +368,7 @@ class WorklistIntegrationTests {
     }
 
     private static long percentile(List<Long> values, int p) {
-        long[] sorted = values.stream().mapToLong(Long::longValue).sorted().toArray();
+        long[] sorted = values.stream().mapToLong(v -> v.longValue()).sorted().toArray();
         int idx = Math.min(sorted.length - 1, Math.max(0, (int) Math.ceil((p / 100.0) * sorted.length) - 1));
         return sorted[idx];
     }

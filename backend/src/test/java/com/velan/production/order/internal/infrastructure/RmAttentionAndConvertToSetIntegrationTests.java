@@ -1,11 +1,8 @@
 package com.velan.production.order.internal.infrastructure;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.velan.production.integration.api.RmScInboxPort;
 import com.velan.production.integration.api.RmScPollCompletedEvent;
@@ -29,7 +26,6 @@ import com.velan.production.order.internal.application.RmProductResolver;
 import com.velan.production.order.internal.application.RmScIntakeService;
 import com.velan.production.order.internal.application.SetProductSplitter;
 import com.velan.production.order.internal.application.SizeCardProductService;
-import com.velan.production.order.internal.domain.RmAttentionReasonCode;
 import com.velan.production.order.internal.domain.RmAttentionSeverity;
 import com.velan.production.order.internal.domain.RmAttentionStatus;
 import com.velan.production.shared.audit.AuditEvent;
@@ -226,7 +222,6 @@ class RmAttentionAndConvertToSetIntegrationTests {
         DatabaseTestSupport.withMigratedSchema(cfg, "velan_rm_18_4_set", (conn, schema) -> {
             Harness h = Harness.create(DatabaseTestSupport.getSharedDataSource(cfg, schema));
 
-            UUID deptId = h.jdbc.queryForObject("SELECT id FROM departments WHERE code = 'SYSTEM'", UUID.class);
             UUID secId = UUID.randomUUID();
             h.jdbc.update("INSERT INTO sections (id, code, name) VALUES (?, 'SEC-1', 'Machining')", secId);
             UUID opId = UUID.randomUUID();

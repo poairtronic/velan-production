@@ -38,7 +38,6 @@ import com.velan.production.order.internal.domain.RmAttentionSeverity;
 import com.velan.production.order.internal.domain.RmRevisionSource;
 import com.velan.production.order.internal.domain.RmRevisionStatus;
 import com.velan.production.order.internal.domain.ScStatus;
-import com.velan.production.order.internal.domain.SetHalf;
 import com.velan.production.order.internal.domain.SizeCardHeader;
 import com.velan.production.order.internal.domain.SizeCardProduct;
 import com.velan.production.shared.audit.AuditAction;
@@ -534,7 +533,7 @@ public class RmScRevisionService {
         if (locked.isEmpty()) {
             return Map.of();
         }
-        List<UUID> productIds = locked.stream().map(ProductExtensionRow::id).toList();
+        List<UUID> productIds = locked.stream().map(row -> row.id()).toList();
         Set<UUID> dynamicProductIds = orderRepository.findProductIdsWithDynamicValues(productIds);
         Map<String, ProductMasterInfo> map = new LinkedHashMap<>(locked.size());
         for (ProductExtensionRow row : locked) {

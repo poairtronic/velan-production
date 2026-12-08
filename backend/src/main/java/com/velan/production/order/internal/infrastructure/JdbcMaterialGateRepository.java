@@ -6,10 +6,7 @@ import com.velan.production.order.internal.domain.MaterialStatus;
 import com.velan.production.order.internal.domain.RmAttentionReasonCode;
 import com.velan.production.order.internal.domain.ScStatus;
 import com.velan.production.shared.persistence.MasterDataQuerySupport;
-import java.sql.PreparedStatement;
-import java.sql.SQLException;
 import java.sql.Timestamp;
-import java.sql.Types;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -20,7 +17,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.jdbc.core.BatchPreparedStatementSetter;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -512,13 +508,5 @@ public class JdbcMaterialGateRepository implements MaterialGateRepository {
             result.put(e.getKey(), new PieceGateCounts(e.getValue()[0], e.getValue()[1]));
         }
         return result;
-    }
-
-    private static void setTimestampOrNull(PreparedStatement ps, int idx, Instant instant) throws SQLException {
-        if (instant == null) {
-            ps.setNull(idx, Types.TIMESTAMP_WITH_TIMEZONE);
-        } else {
-            ps.setTimestamp(idx, Timestamp.from(instant));
-        }
     }
 }

@@ -10,7 +10,6 @@ import com.velan.production.shared.error.NotFoundException;
 import com.velan.production.shared.persistence.DatabaseTestSupport;
 import com.velan.production.shared.persistence.PageQuery;
 import java.time.Clock;
-import java.util.List;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;

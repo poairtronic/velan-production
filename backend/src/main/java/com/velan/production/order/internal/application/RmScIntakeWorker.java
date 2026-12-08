@@ -99,7 +99,7 @@ public class RmScIntakeWorker {
             }
             return new WorkerRunResult(WorkerRunOutcome.COMPLETED, report);
         } finally {
-            distributedLock.ifPresent(SimpleLock::unlock);
+            distributedLock.ifPresent(lock -> lock.unlock());
             localLock.unlock();
         }
     }

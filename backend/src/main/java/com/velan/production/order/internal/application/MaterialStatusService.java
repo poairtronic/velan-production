@@ -19,7 +19,6 @@ import com.velan.production.shared.audit.AuditDiff;
 import com.velan.production.shared.audit.AuditEvent;
 import com.velan.production.shared.audit.AuditService;
 import com.velan.production.shared.error.CorrelationIdFilter;
-import com.velan.production.shared.error.ErrorCode;
 import com.velan.production.shared.error.MasterDataErrors;
 import com.velan.production.shared.error.ServiceUnavailableException;
 import com.velan.production.shared.error.ValidationException;
@@ -33,7 +32,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HexFormat;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -135,7 +133,7 @@ public class MaterialStatusService {
             return new SnapshotApplyResult(0, 0);
         }
 
-        List<UUID> allProductIds = products.stream().map(MaterialGateRepository.LockedProductRow::scProductId).toList();
+        List<UUID> allProductIds = products.stream().map(row -> row.scProductId()).toList();
         Map<UUID, MaterialGateRepository.MaterialStateRow> existingByProduct =
                 repository.lockMaterialRowsByProductIds(allProductIds);
 
@@ -164,10 +162,11 @@ public class MaterialStatusService {
                 MaterialReadinessEvaluator.EvaluationResult eval = MaterialReadinessEvaluator.evaluate(
                         requestedQty, notice.totalIssuedQty(), curStatus, curSource);
 
-                boolean preserveManual = eval.status() == MaterialStatus.ISSUED
+                boolean preserveManual = current != null
+                        && eval.status() == MaterialStatus.ISSUED
                         && eval.source() == MaterialSource.MANUAL;
 
-                Instant issuedAt = preserveManual
+                Instant issuedAt = current != null && preserveManual
                         ? current.issuedAt()
                         : (eval.status() == MaterialStatus.ISSUED
                                 ? firstNonNull(notice.issuedAt(), current != null ? current.issuedAt() : null, now)
@@ -184,8 +183,8 @@ public class MaterialStatusService {
                         requestedQty,
                         issuedAt,
                         now,
-                        preserveManual ? current.overrideBy() : null,
-                        preserveManual ? current.overrideReason() : null,
+                        current != null && preserveManual ? current.overrideBy() : null,
+                        current != null && preserveManual ? current.overrideReason() : null,
                         current != null && preserveManual ? current.revokedBy() : null,
                         current != null && preserveManual ? current.revokedReason() : null,
                         current != null && preserveManual ? current.revokedAt() : null,
@@ -303,7 +302,7 @@ public class MaterialStatusService {
         }
 
         List<MaterialGateRepository.LockedProductRow> affected = findAffectedProducts(products, scProductId);
-        List<UUID> affectedIds = affected.stream().map(MaterialGateRepository.LockedProductRow::scProductId).toList();
+        List<UUID> affectedIds = affected.stream().map(row -> row.scProductId()).toList();
         Map<UUID, MaterialGateRepository.MaterialStateRow> existing = repository.lockMaterialRowsByProductIds(affectedIds);
 
         Instant now = Instant.now(clock);
@@ -399,7 +398,7 @@ public class MaterialStatusService {
         }
 
         List<MaterialGateRepository.LockedProductRow> affected = findAffectedProducts(products, scProductId);
-        List<UUID> affectedIds = affected.stream().map(MaterialGateRepository.LockedProductRow::scProductId).toList();
+        List<UUID> affectedIds = affected.stream().map(row -> row.scProductId()).toList();
         Map<UUID, MaterialGateRepository.MaterialStateRow> existing = repository.lockMaterialRowsByProductIds(affectedIds);
 
         for (MaterialGateRepository.LockedProductRow p : affected) {
@@ -585,7 +584,7 @@ public class MaterialStatusService {
         if (notice.requestedQty() != null && notice.requestedQty().signum() > 0) {
             return notice.requestedQty();
         }
-        int sum = matched.stream().mapToInt(MaterialGateRepository.LockedProductRow::quantity).sum();
+        int sum = matched.stream().mapToInt(row -> row.quantity()).sum();
         return BigDecimal.valueOf(Math.max(1, sum));
     }
 

@@ -105,7 +105,7 @@ public final class PieceGenerationPlanner {
             }
 
             List<FrozenStepInput> orderedSteps = product.steps().stream()
-                    .sorted(Comparator.comparingInt(FrozenStepInput::stepOrder))
+                    .sorted(Comparator.comparingInt(step -> step.stepOrder()))
                     .toList();
             for (FrozenStepInput step : orderedSteps) {
                 if (step.snapshotStepId() == null) {

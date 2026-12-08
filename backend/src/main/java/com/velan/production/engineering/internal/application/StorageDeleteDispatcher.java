@@ -113,7 +113,7 @@ public class StorageDeleteDispatcher {
         for (int i = 0; i < batch.size(); i++) {
             if (!Instant.now(clock).isBefore(deadline)) {
                 List<UUID> remainingIds = batch.subList(i, batch.size()).stream()
-                        .map(StorageDeleteOutboxEvent::id)
+                        .map(ev -> ev.id())
                         .toList();
                 Instant releaseAt = Instant.now(clock);
                 txTemplate.executeWithoutResult(status -> store.releaseUnprocessed(remainingIds, releaseAt));

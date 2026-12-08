@@ -350,8 +350,8 @@ public class DrawingService {
 
             repository.deleteChainAndEnqueueOutbox(scope.scId(), chain);
 
-            List<UUID> drawingIds = chain.stream().map(ChainEntry::drawingId).toList();
-            List<UUID> fileIds = chain.stream().map(ChainEntry::fileId).distinct().toList();
+            List<UUID> drawingIds = chain.stream().map(entry -> entry.drawingId()).toList();
+            List<UUID> fileIds = chain.stream().map(entry -> entry.fileId()).distinct().toList();
             auditRecorder.accept(AuditEvent.of(
                     AuditAction.DELETE,
                     "drawing",

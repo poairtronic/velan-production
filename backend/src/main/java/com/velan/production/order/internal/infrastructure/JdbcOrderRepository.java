@@ -23,7 +23,6 @@ import com.velan.production.order.internal.domain.SizeCardHeader;
 import com.velan.production.order.internal.domain.SizeCardProduct;
 import com.velan.production.shared.persistence.MasterDataQuerySupport;
 import com.velan.production.shared.persistence.PageQuery;
-import java.math.BigDecimal;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;

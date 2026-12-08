@@ -121,8 +121,8 @@ public class RmAttentionService {
         Map<String, Long> byReason = new LinkedHashMap<>();
         for (AttentionSummaryCountRow row : rows) {
             total += row.count();
-            bySeverity.merge(row.severity().name(), row.count(), Long::sum);
-            byReason.merge(row.reasonCode().name(), row.count(), Long::sum);
+            bySeverity.merge(row.severity().name(), row.count(), (a, b) -> a + b);
+            byReason.merge(row.reasonCode().name(), row.count(), (a, b) -> a + b);
         }
         return new RmAttentionQueueSummaryResponse(total, Map.copyOf(bySeverity), Map.copyOf(byReason));
     }

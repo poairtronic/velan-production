@@ -37,7 +37,7 @@ class DailyPriorityFoundationTests {
                 .collect(Collectors.toSet());
 
         Set<String> enumStatuses = Arrays.stream(DailyPriorityStatus.values())
-                .map(Enum::name)
+                .map(s -> s.name())
                 .collect(Collectors.toSet());
 
         assertEquals(enumStatuses, sqlStatuses, "DailyPriorityStatus enum must match V031 chk_dpe_status");

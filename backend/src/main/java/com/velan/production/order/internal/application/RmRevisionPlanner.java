@@ -13,7 +13,6 @@ import com.velan.production.order.internal.domain.IntakeConstraints;
 import com.velan.production.order.internal.domain.ProductNameNormalizer;
 import com.velan.production.order.internal.domain.RmAttentionReasonCode;
 import com.velan.production.order.internal.domain.RmDiffChangeType;
-import com.velan.production.order.internal.domain.RmDiffClassification;
 import com.velan.production.order.internal.domain.SetHalf;
 import com.velan.production.order.internal.domain.SetProductOrigin;
 import com.velan.production.shared.error.ApiException;
@@ -183,11 +182,11 @@ public final class RmRevisionPlanner {
         for (Map.Entry<String, List<StoredScProductRow>> e : byRmItemId.entrySet()) {
             List<StoredScProductRow> rows = e.getValue();
             boolean isSet = rows.size() > 1 || rows.stream().anyMatch(r -> r.setHalf() != null);
-            int totalQty = rows.stream().mapToInt(StoredScProductRow::quantity).sum();
+            int totalQty = rows.stream().mapToInt(r -> r.quantity()).sum();
             String baseName = deriveBaseProductName(rows, isSet);
-            boolean isExt = rows.stream().anyMatch(StoredScProductRow::isExtension);
-            boolean hasTpl = rows.stream().anyMatch(StoredScProductRow::hasSelectedTemplate);
-            boolean hasDyn = rows.stream().anyMatch(StoredScProductRow::hasDynamicValues);
+            boolean isExt = rows.stream().anyMatch(r -> r.isExtension());
+            boolean hasTpl = rows.stream().anyMatch(r -> r.hasSelectedTemplate());
+            boolean hasDyn = rows.stream().anyMatch(r -> r.hasDynamicValues());
             groups.add(new StoredProductGroup(
                     e.getKey(), baseName, totalQty, isSet, isExt, hasTpl, hasDyn, List.copyOf(rows)));
         }

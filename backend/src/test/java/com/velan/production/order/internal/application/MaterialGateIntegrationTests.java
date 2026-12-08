@@ -1,6 +1,5 @@
 package com.velan.production.order.internal.application;
 
-import com.velan.production.integration.api.IntegrationResult;
 import com.velan.production.integration.api.MaterialIssueGate;
 import com.velan.production.integration.api.MaterialIssueNotice;
 import com.velan.production.order.api.MaterialOverrideResponse;

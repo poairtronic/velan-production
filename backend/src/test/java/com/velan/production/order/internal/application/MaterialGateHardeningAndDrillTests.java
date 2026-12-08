@@ -1,9 +1,7 @@
 package com.velan.production.order.internal.application;
 
-import com.velan.production.integration.api.IntegrationResult;
 import com.velan.production.integration.api.MaterialIssueGate;
 import com.velan.production.integration.api.MaterialIssueNotice;
-import com.velan.production.integration.api.RmMaterialInboxPort;
 import com.velan.production.order.api.MaterialOverrideResponse;
 import com.velan.production.order.api.MaterialReasonRequest;
 import com.velan.production.order.api.MaterialStatusResponse;
@@ -15,7 +13,6 @@ import com.velan.production.shared.audit.AuditService;
 import com.velan.production.shared.error.BusinessRuleException;
 import com.velan.production.shared.error.ConflictException;
 import com.velan.production.shared.error.NotFoundException;
-import com.velan.production.shared.error.ServiceUnavailableException;
 import com.velan.production.shared.error.ValidationException;
 import com.velan.production.shared.idempotency.IdempotencyProperties;
 import com.velan.production.shared.idempotency.IdempotencyService;
@@ -50,13 +47,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 /**
  * Phase 22.4 hardening drills (isolated Neon schemas, REQUIRE_DB_TESTS=true).

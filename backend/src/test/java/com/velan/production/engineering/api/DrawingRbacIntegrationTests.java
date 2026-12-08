@@ -29,10 +29,6 @@ class DrawingRbacIntegrationTests {
     void enforcesDrawingRbacMatrixAcrossAllSixRolesAgainstRealDatabase() throws Exception {
         var cfg = DatabaseTestSupport.requireDirectOrPooledUrl();
         DatabaseTestSupport.withMigratedSchema(cfg, "velan_drawing_rbac", (conn, schema) -> {
-            String schemaUrl = cfg.jdbcUrl().contains("?")
-                    ? cfg.jdbcUrl() + "&currentSchema=" + schema
-                    : cfg.jdbcUrl() + "?currentSchema=" + schema;
-
             try (ConfigurableApplicationContext ctx = new SpringApplicationBuilder(VelanProductionApplication.class)
                     .properties("server.port=0")
                     .run(

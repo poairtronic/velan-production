@@ -8,7 +8,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 /**
  * Pure mapping, status validation, and paging helpers for Phase 19.5 piece read endpoints.

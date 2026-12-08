@@ -135,8 +135,9 @@ class PieceGenerationVolumeTests {
             long p50Start = sorted[1];
             long maxStart = sorted[2];
 
+            var nonNullLastSc = java.util.Objects.requireNonNull(lastSc);
             long tList0 = System.nanoTime();
-            var page = pieceReadService.listProductPieces(lastSc.scId(), lastSc.firstScProdId(), null, null, 0, 200);
+            var page = pieceReadService.listProductPieces(nonNullLastSc.scId(), nonNullLastSc.firstScProdId(), null, null, 0, 200);
             long listMs = (System.nanoTime() - tList0) / 1_000_000L;
             assertEquals(150, page.items().size());
 

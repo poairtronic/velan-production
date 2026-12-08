@@ -276,7 +276,7 @@ final class RmPayloadMapper {
                     itemValid = false;
                 }
 
-                if (itemValid && scIssues.isEmpty()) {
+                if (itemValid && exactQty != null && scIssues.isEmpty()) {
                     Boolean isSet = itemNode.hasNonNull("isSet") ? itemNode.get("isSet").asBoolean() : null;
                     boolean isExtension = itemNode.path("isExtension").asBoolean(false);
                     BigDecimal qtyPerUnit = optionalDecimalOrNull(itemNode, "qtyPerUnit");

@@ -24,8 +24,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class TolerancesReadVolumeTests {
 
-    private static final UUID DEPT_ID = UUID.fromString("11111111-1111-4111-8111-111111111001");
-
     @Test
     void remoteNeonVolumeBenchmark16Products18Steps10Params() throws Exception {
         var cfg = DatabaseTestSupport.requireDirectOrPooledUrl();

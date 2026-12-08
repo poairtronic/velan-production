@@ -333,7 +333,7 @@ public class SizeCardProductService {
                 setProductSplitter);
 
         Instant now = Instant.now(clock);
-        List<String> derivedNames = splitLines.stream().map(SetProductSplitter.SplitProduct::productName).toList();
+        List<String> derivedNames = splitLines.stream().map(sp -> sp.productName()).toList();
         List<UUID> productIds = productResolver.resolveAllForBatch(derivedNames, true, scId, now);
 
         for (int i = 0; i < splitLines.size(); i++) {

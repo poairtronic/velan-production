@@ -140,7 +140,7 @@ public class DailyPriorityService {
                     "Another operator already has an ACTIVE entry for this product-line operation on " + req.priorityDate());
         }
 
-        int maxRank = existing.stream().mapToInt(DailyPriorityEntry::priorityRank).max().orElse(0);
+        int maxRank = existing.stream().mapToInt(e -> e.priorityRank()).max().orElse(0);
         Instant now = Instant.now(clock);
         int assignedRank;
         if (req.priorityRank() == null) {
@@ -260,7 +260,7 @@ public class DailyPriorityService {
                 req.priorityDate(), req.operatorId(), orderedIds, offset, actor.userId(), now);
 
         List<String> oldOrder = existing.stream().map(e -> e.id().toString()).toList();
-        List<String> newOrder = orderedIds.stream().map(UUID::toString).toList();
+        List<String> newOrder = orderedIds.stream().map(id -> id.toString()).toList();
         auditService.record(
                 new AuditEvent(
                         AuditAction.UPDATE,
@@ -307,7 +307,7 @@ public class DailyPriorityService {
         long startedCount = repository.countStartedPieceOperations(entry.scProductId(), entry.snapshotStepId());
         if (startedCount > 0) {
             boolean assigneeActive = repository.findOperatorStatusSummary(entry.operatorId())
-                    .map(DailyPriorityRepository.OperatorStatusSummary::active)
+                    .map(summary -> summary.active())
                     .orElse(true);
             if (assigneeActive) {
                 throw new ConflictException(
@@ -440,7 +440,7 @@ public class DailyPriorityService {
 
         int nextRank = lockedRows.stream()
                 .filter(e -> e.operatorId().equals(req.newOperatorId()))
-                .mapToInt(DailyPriorityEntry::priorityRank)
+                .mapToInt(e -> e.priorityRank())
                 .max()
                 .orElse(0) + 1;
 
@@ -546,8 +546,8 @@ public class DailyPriorityService {
 
         Map<LocalDate, List<DailyPriorityEntry>> targetLockedByDate = new HashMap<>();
         Map<LocalDate, Integer> nextRankByDate = new HashMap<>();
-        Set<UUID> stepIds = sourceEntries.stream().map(DailyPriorityEntry::snapshotStepId).collect(java.util.stream.Collectors.toSet());
-        Set<LocalDate> dates = sourceEntries.stream().map(DailyPriorityEntry::priorityDate).collect(java.util.stream.Collectors.toSet());
+        Set<UUID> stepIds = sourceEntries.stream().map(e -> e.snapshotStepId()).collect(java.util.stream.Collectors.toSet());
+        Set<LocalDate> dates = sourceEntries.stream().map(e -> e.priorityDate()).collect(java.util.stream.Collectors.toSet());
         Map<UUID, DailyPriorityRepository.ProductStepEligibility> stepMap = repository.findProductStepEligibilities(stepIds);
         Set<UUID> toOpSections = repository.findOperatorSectionIds(req.toOperatorId());
         Set<String> conflictingStepKeys = repository.findConflictingActiveStepsForDates(dates, stepIds, req.fromOperatorId());
@@ -605,7 +605,7 @@ public class DailyPriorityService {
 
             int nextRank = nextRankByDate.computeIfAbsent(
                     src.priorityDate(),
-                    d -> targetRows.stream().mapToInt(DailyPriorityEntry::priorityRank).max().orElse(0)) + 1;
+                    d -> targetRows.stream().mapToInt(e -> e.priorityRank()).max().orElse(0)) + 1;
             nextRankByDate.put(src.priorityDate(), nextRank);
 
             updates.add(new DailyPriorityRepository.ReassignUpdate(
@@ -732,7 +732,7 @@ public class DailyPriorityService {
 
             int nextRank = nextRankByOperator.computeIfAbsent(
                     targetOperatorId,
-                    opId -> targetExisting.stream().mapToInt(DailyPriorityEntry::priorityRank).max().orElse(0)) + 1;
+                    opId -> targetExisting.stream().mapToInt(e -> e.priorityRank()).max().orElse(0)) + 1;
             nextRankByOperator.put(targetOperatorId, nextRank);
 
             DailyPriorityEntry created = new DailyPriorityEntry(

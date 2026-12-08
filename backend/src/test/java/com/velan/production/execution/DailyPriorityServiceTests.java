@@ -433,7 +433,7 @@ class DailyPriorityServiceTests {
         public List<DailyPriorityEntry> findByDateAndOperator(LocalDate priorityDate, UUID operatorId) {
             return store.values().stream()
                     .filter(e -> e.priorityDate().equals(priorityDate) && e.operatorId().equals(operatorId))
-                    .sorted(Comparator.comparingInt(DailyPriorityEntry::priorityRank))
+                    .sorted(Comparator.comparingInt(e -> e.priorityRank()))
                     .toList();
         }
 
@@ -443,7 +443,7 @@ class DailyPriorityServiceTests {
                     .filter(e -> e.priorityDate().equals(priorityDate)
                             && e.operatorId().equals(operatorId)
                             && e.status() == DailyPriorityStatus.ACTIVE)
-                    .sorted(Comparator.comparingInt(DailyPriorityEntry::priorityRank))
+                    .sorted(Comparator.comparingInt(e -> e.priorityRank()))
                     .collect(java.util.stream.Collectors.toCollection(ArrayList::new));
         }
 
@@ -453,7 +453,7 @@ class DailyPriorityServiceTests {
                     .filter(e -> e.priorityDate().equals(priorityDate)
                             && e.status() == DailyPriorityStatus.ACTIVE
                             && (operatorIdFilter == null || e.operatorId().equals(operatorIdFilter)))
-                    .sorted(Comparator.comparingInt(DailyPriorityEntry::priorityRank))
+                    .sorted(Comparator.comparingInt(e -> e.priorityRank()))
                     .toList();
         }
 
@@ -462,7 +462,7 @@ class DailyPriorityServiceTests {
             return store.values().stream()
                     .filter(e -> e.priorityDate().equals(priorityDate)
                             && (operatorIdFilter == null || e.operatorId().equals(operatorIdFilter)))
-                    .sorted(Comparator.comparingInt(DailyPriorityEntry::priorityRank))
+                    .sorted(Comparator.comparingInt(e -> e.priorityRank()))
                     .map(e -> {
                         var op = operators.get(e.operatorId());
                         boolean inactive = op != null && !op.active();
@@ -555,7 +555,7 @@ class DailyPriorityServiceTests {
                     .filter(e -> e.priorityDate().equals(priorityDate)
                             && (e.operatorId().equals(operatorA) || e.operatorId().equals(operatorB))
                             && e.status() == DailyPriorityStatus.ACTIVE)
-                    .sorted(Comparator.comparing(DailyPriorityEntry::operatorId).thenComparingInt(DailyPriorityEntry::priorityRank))
+                    .sorted(Comparator.comparing((DailyPriorityEntry e) -> e.operatorId()).thenComparingInt(e -> e.priorityRank()))
                     .collect(java.util.stream.Collectors.toCollection(ArrayList::new));
         }
 
@@ -567,7 +567,7 @@ class DailyPriorityServiceTests {
                             && e.status() == DailyPriorityStatus.ACTIVE
                             && (fromDate == null || !e.priorityDate().isBefore(fromDate))
                             && (toDate == null || !e.priorityDate().isAfter(toDate)))
-                    .sorted(Comparator.comparing(DailyPriorityEntry::priorityDate).thenComparingInt(DailyPriorityEntry::priorityRank))
+                    .sorted(Comparator.comparing((DailyPriorityEntry e) -> e.priorityDate()).thenComparingInt(e -> e.priorityRank()))
                     .toList();
         }
 

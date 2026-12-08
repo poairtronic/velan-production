@@ -121,7 +121,7 @@ public class RmOnDemandImportService {
                     flaggedAbort.flags,
                     flaggedAbort.preserveBaselineFlag);
             String summary = flaggedAbort.flags.stream()
-                    .map(ValidationFlag::detail)
+                    .map(flag -> flag.detail())
                     .filter(s -> s != null && !s.isBlank())
                     .findFirst()
                     .orElse("On-demand import blocked by intake validation rules");
@@ -129,7 +129,7 @@ public class RmOnDemandImportService {
         } catch (OnDemandMappingTxAbort mappingAbort) {
             intakeService.persistMappingIssuesForOnDemand(mappingAbort.event, mappingAbort.issues);
             String summary = mappingAbort.issues.stream()
-                    .map(RmMappingIssue::detail)
+                    .map(issue -> issue.detail())
                     .filter(s -> s != null && !s.isBlank())
                     .findFirst()
                     .orElse("Stored RM payload could not be mapped");
