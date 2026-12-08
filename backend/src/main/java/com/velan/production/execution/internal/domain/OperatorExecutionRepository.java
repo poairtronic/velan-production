@@ -1,0 +1,135 @@
+package com.velan.production.execution.internal.domain;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * Domain repository port for Phase 25 operator execution (start, grid save, submit).
+ */
+public interface OperatorExecutionRepository {
+
+    Optional<DailyPriorityEntryLockRow> lockDailyPriorityEntry(UUID entryId);
+
+    List<PieceOperationExecutionRow> lockPieceOperationsForStart(List<UUID> pieceOperationIds);
+
+    long countStartedOrCompletedForStep(UUID scProductId, UUID snapshotStepId);
+
+    boolean isMachineAllowedForOperation(UUID operationId, UUID machineId);
+
+    boolean operationHasMachines(UUID operationId);
+
+    int markPieceOperationsOpened(
+            List<UUID> pieceOperationIds,
+            UUID machineId,
+            UUID actorId,
+            Instant now);
+
+    List<PieceOperationGridRow> lockPieceOperationsForGrid(List<UUID> pieceOperationIds);
+
+    List<StepParameterSpecRow> findStepParameterSpecs(UUID snapshotStepId);
+
+    void upsertDraftValues(List<DraftValueUpsert> values, UUID actorId, Instant now);
+
+    int bumpPieceOperationVersions(List<UUID> pieceOperationIds);
+
+    int deleteBlankOptionalDrafts(List<UUID> pieceOperationIds);
+
+    int markValuesSubmitted(List<SubmittedValueUpdate> updates, UUID actorId, Instant now);
+
+    int markPieceOperationsSubmitted(List<UUID> pieceOperationIds, UUID actorId, Instant now);
+
+    void insertPieceEvents(List<PieceOperationEventInsert> events);
+
+    record DailyPriorityEntryLockRow(
+            UUID id,
+            UUID scId,
+            UUID scProductId,
+            UUID snapshotStepId,
+            UUID operationId,
+            UUID operatorId,
+            String status,
+            Integer targetQuantity,
+            String scStatus,
+            String materialStatus,
+            String operationKind) {
+    }
+
+    record PieceOperationExecutionRow(
+            UUID id,
+            UUID scId,
+            UUID pieceId,
+            UUID scProductId,
+            UUID snapshotStepId,
+            String status,
+            String pieceStatus,
+            long version) {
+    }
+
+    record PieceOperationGridRow(
+            UUID id,
+            UUID scId,
+            UUID pieceId,
+            UUID snapshotStepId,
+            String status,
+            long version) {
+    }
+
+    record StepParameterSpecRow(
+            UUID stepParameterId,
+            String code,
+            String name,
+            String kind,
+            String dataType,
+            boolean isOptional,
+            BigDecimal expectedNumeric,
+            Boolean expectedBool,
+            String expectedOptionCode,
+            BigDecimal minValue,
+            BigDecimal targetValue,
+            BigDecimal maxValue) {
+    }
+
+    record DraftValueUpsert(
+            UUID id,
+            UUID scId,
+            UUID pieceId,
+            UUID pieceOperationId,
+            UUID snapshotStepId,
+            UUID stepParameterId,
+            BigDecimal valNumeric,
+            Boolean valBool,
+            String valText,
+            String valOptionCode,
+            String valOptionLabel,
+            UUID valFileId,
+            BigDecimal judgedMin,
+            BigDecimal judgedMax,
+            BigDecimal judgedTarget,
+            String result) {
+    }
+
+    record SubmittedValueUpdate(
+            UUID pieceOperationId,
+            UUID stepParameterId,
+            BigDecimal judgedMin,
+            BigDecimal judgedMax,
+            BigDecimal judgedTarget,
+            String result) {
+    }
+
+    record PieceOperationEventInsert(
+            UUID id,
+            UUID scId,
+            UUID pieceId,
+            UUID pieceOperationId,
+            String eventType,
+            String fromStatus,
+            String toStatus,
+            UUID actorId,
+            Instant occurredAt,
+            String note) {
+    }
+}

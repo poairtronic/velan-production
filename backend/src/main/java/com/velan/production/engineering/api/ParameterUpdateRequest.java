@@ -20,5 +20,17 @@ public record ParameterUpdateRequest(
         String unit,
         BigDecimal expectedNumeric,
         Boolean expectedBool,
-        UUID expectedOptionId) {
+        UUID expectedOptionId,
+        Boolean isOptional) {
+
+    public ParameterUpdateRequest(
+            String name,
+            ParameterKind kind,
+            ParameterDataType dataType,
+            String unit,
+            BigDecimal expectedNumeric,
+            Boolean expectedBool,
+            UUID expectedOptionId) {
+        this(name, kind, dataType, unit, expectedNumeric, expectedBool, expectedOptionId, null);
+    }
 }

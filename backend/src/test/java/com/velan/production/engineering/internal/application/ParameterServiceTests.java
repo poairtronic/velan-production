@@ -86,7 +86,7 @@ class ParameterServiceTests {
     @Test
     void staticYesNoAllowsOptionalBoolAndForbidsNumericOrOption() {
         when(parameterRepository.insert(any(), eq("YN1"), eq("Check"), eq(ParameterKind.STATIC),
-                eq(ParameterDataType.YES_NO), eq(null), eq(null), eq(true), eq(null), eq(NOW)))
+                eq(ParameterDataType.YES_NO), eq(null), eq(null), eq(true), eq(null), eq(false), eq(NOW)))
                 .thenReturn(new ParameterRecord(UUID.randomUUID(), "YN1", "Check", ParameterKind.STATIC,
                         ParameterDataType.YES_NO, null, null, true, null, true, 0L, NOW, NOW));
 
@@ -124,7 +124,7 @@ class ParameterServiceTests {
                 new ParameterRecord(unusedId, "P2", "Sel", ParameterKind.STATIC, ParameterDataType.SINGLE_SELECT,
                         null, null, null, null, true, 0L, NOW, NOW)));
         when(parameterRepository.update(eq(unusedId), eq("Text"), eq(ParameterKind.DYNAMIC), eq(ParameterDataType.TEXT),
-                eq(null), eq(null), eq(null), eq(null), eq(NOW)))
+                eq(null), eq(null), eq(null), eq(null), eq(false), eq(NOW)))
                 .thenReturn(new ParameterRecord(unusedId, "P2", "Text", ParameterKind.DYNAMIC, ParameterDataType.TEXT,
                         null, null, null, null, true, 0L, NOW, NOW));
 
@@ -161,5 +161,39 @@ class ParameterServiceTests {
 
         assertThrows(BusinessRuleException.class, () -> optionService.reorder(paramId, List.of(opt1)));
         assertThrows(BusinessRuleException.class, () -> optionService.reorder(paramId, List.of(opt1, opt1)));
+    }
+
+    @Test
+    void isOptionalAllowedOnlyForTextParametersOnCreateAndUpdate() {
+        for (ParameterDataType dt : List.of(
+                ParameterDataType.NUMERIC,
+                ParameterDataType.YES_NO,
+                ParameterDataType.SINGLE_SELECT,
+                ParameterDataType.SIGNATURE,
+                ParameterDataType.IMAGE)) {
+            BigDecimal expNum = dt == ParameterDataType.NUMERIC ? BigDecimal.ONE : null;
+            ParameterKind kind = dt == ParameterDataType.NUMERIC ? ParameterKind.STATIC : ParameterKind.DYNAMIC;
+            assertThrows(BusinessRuleException.class, () -> parameterService.create(
+                    new ParameterCreateRequest("OPT_" + dt, "N", kind, dt, null, expNum, null, null, true)));
+        }
+
+        UUID textId = UUID.randomUUID();
+        when(parameterRepository.insert(any(), eq("NOTE"), eq("Operator Note"), eq(ParameterKind.DYNAMIC),
+                eq(ParameterDataType.TEXT), eq(null), eq(null), eq(null), eq(null), eq(true), eq(NOW)))
+                .thenReturn(new ParameterRecord(textId, "NOTE", "Operator Note", ParameterKind.DYNAMIC,
+                        ParameterDataType.TEXT, null, null, null, null, true, 0L, NOW, NOW, true));
+
+        ParameterResponse created = parameterService.create(
+                new ParameterCreateRequest("NOTE", "Operator Note", ParameterKind.DYNAMIC,
+                        ParameterDataType.TEXT, null, null, null, null, true));
+        assertEquals(true, created.isOptional());
+
+        UUID numId = UUID.randomUUID();
+        when(parameterRepository.findById(numId)).thenReturn(Optional.of(
+                new ParameterRecord(numId, "NUM", "Num", ParameterKind.STATIC, ParameterDataType.NUMERIC,
+                        "mm", BigDecimal.TEN, null, null, true, 0L, NOW, NOW, false)));
+        assertThrows(BusinessRuleException.class, () -> parameterService.update(numId,
+                new ParameterUpdateRequest("Num", ParameterKind.STATIC, ParameterDataType.NUMERIC,
+                        "mm", BigDecimal.TEN, null, null, true)));
     }
 }

@@ -405,7 +405,31 @@ public interface OrderRepository {
             BigDecimal minValue,
             BigDecimal targetValue,
             BigDecimal maxValue,
-            boolean hasDynamicValue) {
+            boolean hasDynamicValue,
+            boolean isOptional) {
+
+        public ToleranceParameterRow(
+                UUID parameterId,
+                UUID snapshotStepId,
+                String code,
+                String name,
+                String kind,
+                String dataType,
+                String unit,
+                int paramOrder,
+                String optionsJson,
+                BigDecimal expectedNumeric,
+                Boolean expectedBool,
+                String expectedOptionCode,
+                String expectedOptionLabel,
+                BigDecimal minValue,
+                BigDecimal targetValue,
+                BigDecimal maxValue,
+                boolean hasDynamicValue) {
+            this(parameterId, snapshotStepId, code, name, kind, dataType, unit, paramOrder, optionsJson,
+                    expectedNumeric, expectedBool, expectedOptionCode, expectedOptionLabel,
+                    minValue, targetValue, maxValue, hasDynamicValue, false);
+        }
     }
 
     record PieceOperationToleranceHeaderRow(

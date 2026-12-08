@@ -137,7 +137,26 @@ public interface ImportBatchRepository {
             Boolean expectedBool,
             String expectedOptionCode,
             String expectedOptionLabel,
-            int paramOrder) {
+            int paramOrder,
+            boolean isOptional) {
+
+        public OperationParamSnapshotSource(
+                UUID operationId,
+                UUID sourceParameterId,
+                String code,
+                String name,
+                String kind,
+                String dataType,
+                String unit,
+                String optionsJson,
+                BigDecimal expectedNumeric,
+                Boolean expectedBool,
+                String expectedOptionCode,
+                String expectedOptionLabel,
+                int paramOrder) {
+            this(operationId, sourceParameterId, code, name, kind, dataType, unit, optionsJson,
+                    expectedNumeric, expectedBool, expectedOptionCode, expectedOptionLabel, paramOrder, false);
+        }
     }
 
     record StepParameterInsert(
@@ -156,7 +175,30 @@ public interface ImportBatchRepository {
             Boolean expectedBool,
             String expectedOptionCode,
             String expectedOptionLabel,
-            int paramOrder) {
+            int paramOrder,
+            boolean isOptional) {
+
+        public StepParameterInsert(
+                UUID id,
+                UUID scId,
+                UUID scProductId,
+                UUID snapshotStepId,
+                UUID sourceParameterId,
+                String code,
+                String name,
+                String kind,
+                String dataType,
+                String unit,
+                String optionsJson,
+                BigDecimal expectedNumeric,
+                Boolean expectedBool,
+                String expectedOptionCode,
+                String expectedOptionLabel,
+                int paramOrder) {
+            this(id, scId, scProductId, snapshotStepId, sourceParameterId, code, name, kind, dataType, unit,
+                    optionsJson, expectedNumeric, expectedBool, expectedOptionCode, expectedOptionLabel,
+                    paramOrder, false);
+        }
     }
 
     record DynamicValueUpsert(

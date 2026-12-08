@@ -29,7 +29,22 @@ public interface ParameterRepository {
             BigDecimal expectedNumeric,
             Boolean expectedBool,
             UUID expectedOptionId,
+            boolean isOptional,
             Instant now);
+
+    default ParameterRecord insert(
+            UUID id,
+            String code,
+            String name,
+            ParameterKind kind,
+            ParameterDataType dataType,
+            String unit,
+            BigDecimal expectedNumeric,
+            Boolean expectedBool,
+            UUID expectedOptionId,
+            Instant now) {
+        return insert(id, code, name, kind, dataType, unit, expectedNumeric, expectedBool, expectedOptionId, false, now);
+    }
 
     ParameterRecord update(
             UUID id,
@@ -40,7 +55,21 @@ public interface ParameterRepository {
             BigDecimal expectedNumeric,
             Boolean expectedBool,
             UUID expectedOptionId,
+            boolean isOptional,
             Instant now);
+
+    default ParameterRecord update(
+            UUID id,
+            String name,
+            ParameterKind kind,
+            ParameterDataType dataType,
+            String unit,
+            BigDecimal expectedNumeric,
+            Boolean expectedBool,
+            UUID expectedOptionId,
+            Instant now) {
+        return update(id, name, kind, dataType, unit, expectedNumeric, expectedBool, expectedOptionId, false, now);
+    }
 
     ParameterRecord updateActive(UUID id, boolean active, Instant now);
 }

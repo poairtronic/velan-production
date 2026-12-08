@@ -21,5 +21,28 @@ public record ToleranceParameterResponse(
         BigDecimal min,
         BigDecimal target,
         BigDecimal max,
-        boolean missing) {
+        boolean missing,
+        boolean isOptional) {
+
+    public ToleranceParameterResponse(
+            UUID parameterId,
+            String code,
+            String name,
+            String dataType,
+            String unit,
+            String kind,
+            int paramOrder,
+            JsonNode options,
+            BigDecimal staticValue,
+            String staticText,
+            Boolean expectedBool,
+            String expectedOptionCode,
+            String expectedOptionLabel,
+            BigDecimal min,
+            BigDecimal target,
+            BigDecimal max,
+            boolean missing) {
+        this(parameterId, code, name, dataType, unit, kind, paramOrder, options, staticValue, staticText,
+                expectedBool, expectedOptionCode, expectedOptionLabel, min, target, max, missing, false);
+    }
 }

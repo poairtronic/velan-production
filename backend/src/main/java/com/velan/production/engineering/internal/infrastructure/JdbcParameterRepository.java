@@ -27,7 +27,7 @@ public class JdbcParameterRepository implements ParameterRepository {
             "p.id, p.code, p.name, p.kind, p.data_type, p.unit, p.expected_numeric, p.expected_bool, "
                     + "p.expected_option_id, p.active, "
                     + "(COALESCE(cp_cnt.cnt, 0) + COALESCE(op_cnt.cnt, 0)) AS usage_count, "
-                    + "p.created_at, p.updated_at";
+                    + "p.created_at, p.updated_at, p.is_optional";
     private static final String FROM_CLAUSE =
             "parameters p "
                     + "LEFT JOIN (SELECT parameter_id, COUNT(*) AS cnt FROM checklist_parameters GROUP BY parameter_id) cp_cnt "
@@ -55,7 +55,8 @@ public class JdbcParameterRepository implements ParameterRepository {
             rs.getBoolean("active"),
             rs.getLong("usage_count"),
             rs.getTimestamp("created_at").toInstant(),
-            rs.getTimestamp("updated_at").toInstant());
+            rs.getTimestamp("updated_at").toInstant(),
+            rs.getBoolean("is_optional"));
 
     private final JdbcTemplate jdbcTemplate;
 
@@ -144,16 +145,17 @@ public class JdbcParameterRepository implements ParameterRepository {
             BigDecimal expectedNumeric,
             Boolean expectedBool,
             UUID expectedOptionId,
+            boolean isOptional,
             Instant now) {
         Timestamp ts = Timestamp.from(now);
         jdbcTemplate.update(
-                "INSERT INTO parameters (id, code, name, kind, data_type, unit, expected_numeric, expected_bool, expected_option_id, active, created_at, updated_at) "
-                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE, ?, ?)",
+                "INSERT INTO parameters (id, code, name, kind, data_type, unit, expected_numeric, expected_bool, expected_option_id, is_optional, active, created_at, updated_at) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE, ?, ?)",
                 id, code, name, kind.name(), dataType.name(), unit,
-                expectedNumeric, expectedBool, expectedOptionId, ts, ts);
+                expectedNumeric, expectedBool, expectedOptionId, isOptional, ts, ts);
         return new ParameterRecord(
                 id, code, name, kind, dataType, unit,
-                expectedNumeric, expectedBool, expectedOptionId, true, 0L, now, now);
+                expectedNumeric, expectedBool, expectedOptionId, true, 0L, now, now, isOptional);
     }
 
     @Override
@@ -166,14 +168,15 @@ public class JdbcParameterRepository implements ParameterRepository {
             BigDecimal expectedNumeric,
             Boolean expectedBool,
             UUID expectedOptionId,
+            boolean isOptional,
             Instant now) {
         Timestamp ts = Timestamp.from(now);
         jdbcTemplate.update(
                 "UPDATE parameters SET name = ?, kind = ?, data_type = ?, unit = ?, "
-                        + "expected_numeric = ?, expected_bool = ?, expected_option_id = ?, updated_at = ? "
+                        + "expected_numeric = ?, expected_bool = ?, expected_option_id = ?, is_optional = ?, updated_at = ? "
                         + "WHERE id = ?",
                 name, kind.name(), dataType.name(), unit,
-                expectedNumeric, expectedBool, expectedOptionId, ts, id);
+                expectedNumeric, expectedBool, expectedOptionId, isOptional, ts, id);
         return findById(id).orElseThrow();
     }
 

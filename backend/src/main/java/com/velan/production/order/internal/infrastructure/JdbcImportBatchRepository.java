@@ -443,7 +443,8 @@ public class JdbcImportBatchRepository implements ImportBatchRepository {
                                     WHERE po.parameter_id = p.id AND po.active = TRUE) AS options_json,
                                    p.expected_numeric, p.expected_bool,
                                    exp_opt.code AS expected_option_code, exp_opt.label AS expected_option_label,
-                                   op.position AS param_order
+                                   op.position AS param_order,
+                                   p.is_optional
                             FROM operation_parameters op
                             JOIN parameters p ON p.id = op.parameter_id
                             LEFT JOIN parameter_options exp_opt ON exp_opt.id = p.expected_option_id
@@ -469,7 +470,8 @@ public class JdbcImportBatchRepository implements ImportBatchRepository {
                             expBool,
                             rs.getString("expected_option_code"),
                             rs.getString("expected_option_label"),
-                            rs.getInt("param_order"));
+                            rs.getInt("param_order"),
+                            rs.getBoolean("is_optional"));
                 });
     }
 
@@ -483,8 +485,8 @@ public class JdbcImportBatchRepository implements ImportBatchRepository {
                 INSERT INTO sc_product_step_parameters (
                     id, sc_id, sc_product_id, snapshot_step_id, source_parameter_id,
                     code, name, kind, data_type, unit, options_json,
-                    expected_numeric, expected_bool, expected_option_code, expected_option_label, param_order
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?)
+                    expected_numeric, expected_bool, expected_option_code, expected_option_label, param_order, is_optional
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?)
                 """,
                 new BatchPreparedStatementSetter() {
                     @Override
@@ -530,6 +532,7 @@ public class JdbcImportBatchRepository implements ImportBatchRepository {
                             ps.setNull(15, Types.VARCHAR);
                         }
                         ps.setInt(16, row.paramOrder());
+                        ps.setBoolean(17, row.isOptional());
                     }
 
                     @Override

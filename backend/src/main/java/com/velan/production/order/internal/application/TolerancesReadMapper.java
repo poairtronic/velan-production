@@ -47,7 +47,8 @@ public final class TolerancesReadMapper {
                     missing ? null : row.minValue(),
                     missing ? null : row.targetValue(),
                     missing ? null : row.maxValue(),
-                    missing);
+                    missing,
+                    row.isOptional());
         }
         BigDecimal staticNumeric = row.expectedNumeric();
         String staticText = null;
@@ -75,7 +76,8 @@ public final class TolerancesReadMapper {
                 null,
                 null,
                 null,
-                false);
+                false,
+                row.isOptional());
     }
 
     private static JsonNode parseOptions(String optionsJson) {

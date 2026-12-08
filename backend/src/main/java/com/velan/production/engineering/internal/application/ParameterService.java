@@ -87,6 +87,7 @@ public class ParameterService {
         if (repository.existsByCodeIgnoreCase(code)) {
             throw MasterDataErrors.duplicateCode("Parameter", code);
         }
+        boolean isOptional = Boolean.TRUE.equals(request.isOptional());
         String validatedUnit = validateFields(
                 null,
                 null,
@@ -95,7 +96,8 @@ public class ParameterService {
                 request.unit(),
                 request.expectedNumeric(),
                 request.expectedBool(),
-                request.expectedOptionId());
+                request.expectedOptionId(),
+                isOptional);
 
         Instant now = Instant.now(utcClock);
         UUID id = UUID.randomUUID();
@@ -103,7 +105,7 @@ public class ParameterService {
         try {
             created = repository.insert(
                     id, code, name, request.kind(), request.dataType(), validatedUnit,
-                    request.expectedNumeric(), request.expectedBool(), request.expectedOptionId(), now);
+                    request.expectedNumeric(), request.expectedBool(), request.expectedOptionId(), isOptional, now);
         } catch (DuplicateKeyException ex) {
             throw MasterDataErrors.duplicateCode("Parameter", code);
         }
@@ -123,6 +125,7 @@ public class ParameterService {
                     "Cannot change kind or dataType while parameter is in use");
         }
 
+        boolean isOptional = Boolean.TRUE.equals(request.isOptional());
         String validatedUnit = validateFields(
                 id,
                 existing.unit(),
@@ -131,7 +134,8 @@ public class ParameterService {
                 request.unit(),
                 request.expectedNumeric(),
                 request.expectedBool(),
-                request.expectedOptionId());
+                request.expectedOptionId(),
+                isOptional);
 
         if (existing.dataType() == ParameterDataType.SINGLE_SELECT
                 && request.dataType() != ParameterDataType.SINGLE_SELECT) {
@@ -142,7 +146,7 @@ public class ParameterService {
         Instant now = Instant.now(utcClock);
         ParameterRecord updated = repository.update(
                 id, name, request.kind(), request.dataType(), validatedUnit,
-                request.expectedNumeric(), request.expectedBool(), request.expectedOptionId(), now);
+                request.expectedNumeric(), request.expectedBool(), request.expectedOptionId(), isOptional, now);
 
         MasterDataAuditSupport.recordUpdate(auditService, ENTITY_TYPE, id, auditState(existing), auditState(updated));
         return toResponse(updated);
@@ -170,7 +174,11 @@ public class ParameterService {
             String rawUnit,
             BigDecimal expectedNumeric,
             Boolean expectedBool,
-            UUID expectedOptionId) {
+            UUID expectedOptionId,
+            boolean isOptional) {
+        if (isOptional && dataType != ParameterDataType.TEXT) {
+            throw MasterDataErrors.businessRule("isOptional is only allowed for TEXT parameters");
+        }
         String normalizedUnit = MasterDataQuerySupport.normalize(rawUnit);
         String requestedUnit = normalizedUnit.isEmpty() ? null : normalizedUnit;
         String validatedUnit = null;
@@ -242,6 +250,7 @@ public class ParameterService {
         state.put("expectedNumeric", record.expectedNumeric());
         state.put("expectedBool", record.expectedBool());
         state.put("expectedOptionId", record.expectedOptionId());
+        state.put("isOptional", record.isOptional());
         state.put("active", record.active());
         return state;
     }
@@ -260,6 +269,7 @@ public class ParameterService {
                 record.active(),
                 record.usageCount(),
                 record.createdAt(),
-                record.updatedAt());
+                record.updatedAt(),
+                record.isOptional());
     }
 }

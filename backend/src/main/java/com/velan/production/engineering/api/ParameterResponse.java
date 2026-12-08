@@ -19,5 +19,24 @@ public record ParameterResponse(
         boolean active,
         long usageCount,
         Instant createdAt,
-        Instant updatedAt) {
+        Instant updatedAt,
+        boolean isOptional) {
+
+    public ParameterResponse(
+            UUID id,
+            String code,
+            String name,
+            ParameterKind kind,
+            ParameterDataType dataType,
+            String unit,
+            BigDecimal expectedNumeric,
+            Boolean expectedBool,
+            UUID expectedOptionId,
+            boolean active,
+            long usageCount,
+            Instant createdAt,
+            Instant updatedAt) {
+        this(id, code, name, kind, dataType, unit, expectedNumeric, expectedBool, expectedOptionId,
+                active, usageCount, createdAt, updatedAt, false);
+    }
 }

@@ -23,5 +23,18 @@ public record ParameterCreateRequest(
         String unit,
         BigDecimal expectedNumeric,
         Boolean expectedBool,
-        UUID expectedOptionId) {
+        UUID expectedOptionId,
+        Boolean isOptional) {
+
+    public ParameterCreateRequest(
+            String code,
+            String name,
+            ParameterKind kind,
+            ParameterDataType dataType,
+            String unit,
+            BigDecimal expectedNumeric,
+            Boolean expectedBool,
+            UUID expectedOptionId) {
+        this(code, name, kind, dataType, unit, expectedNumeric, expectedBool, expectedOptionId, null);
+    }
 }

@@ -1869,7 +1869,7 @@ public class JdbcOrderRepository implements OrderRepository {
     public List<ToleranceParameterRow> findToleranceParametersForProduct(UUID scId, UUID scProductId) {
         return jdbcTemplate.query(
                 "SELECT p.id AS parameter_id, p.snapshot_step_id, p.code, p.name, p.kind, p.data_type, p.unit, "
-                        + "       p.param_order, p.options_json::text AS options_json, "
+                        + "       p.param_order, p.options_json::text AS options_json, p.is_optional, "
                         + "       p.expected_numeric, p.expected_bool, p.expected_option_code, p.expected_option_label, "
                         + "       dv.id AS dv_id, dv.min_value, dv.target_value, dv.max_value "
                         + "FROM sc_product_step_parameters p "
@@ -1911,7 +1911,7 @@ public class JdbcOrderRepository implements OrderRepository {
     public List<ToleranceParameterRow> findToleranceParametersForStep(UUID snapshotStepId) {
         return jdbcTemplate.query(
                 "SELECT p.id AS parameter_id, p.snapshot_step_id, p.code, p.name, p.kind, p.data_type, p.unit, "
-                        + "       p.param_order, p.options_json::text AS options_json, "
+                        + "       p.param_order, p.options_json::text AS options_json, p.is_optional, "
                         + "       p.expected_numeric, p.expected_bool, p.expected_option_code, p.expected_option_label, "
                         + "       dv.id AS dv_id, dv.min_value, dv.target_value, dv.max_value "
                         + "FROM sc_product_step_parameters p "
@@ -1941,6 +1941,7 @@ public class JdbcOrderRepository implements OrderRepository {
                 rs.getBigDecimal("min_value"),
                 rs.getBigDecimal("target_value"),
                 rs.getBigDecimal("max_value"),
-                MasterDataQuerySupport.readUuid(rs, "dv_id") != null);
+                MasterDataQuerySupport.readUuid(rs, "dv_id") != null,
+                rs.getBoolean("is_optional"));
     }
 }

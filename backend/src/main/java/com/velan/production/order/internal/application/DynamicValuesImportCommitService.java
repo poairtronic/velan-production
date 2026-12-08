@@ -338,7 +338,8 @@ public class DynamicValuesImportCommitService {
                                 src.expectedBool(),
                                 src.expectedOptionCode(),
                                 src.expectedOptionLabel(),
-                                src.paramOrder()));
+                                src.paramOrder(),
+                                src.isOptional()));
                         stepParamIdByStepAndSourceParam
                                 .computeIfAbsent(step.snapshotStepId(), k -> new HashMap<>())
                                 .put(src.sourceParameterId(), newStepParamId);
