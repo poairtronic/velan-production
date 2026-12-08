@@ -785,6 +785,7 @@ public class OperatorExecutionService {
 
         BufferedValidatedFile validated = validateAndBufferImage(file, storageProperties.maxFileSizeBytes());
         String storageKey = null;
+        boolean uploadedToStorage = false;
         try {
             // Pre-check entry scId for storage key; DB transaction re-locks and validates everything
             OperatorExecutionRepository.DailyPriorityEntryLockRow entryPreview = repository
@@ -794,6 +795,7 @@ public class OperatorExecutionService {
                     entryPreview.scId(), pieceOperationId, validated.file().extension());
 
             putToStorage(storageKey, validated);
+            uploadedToStorage = true;
             String finalStorageKey = storageKey;
 
             return transactionTemplate.execute(status -> {
@@ -888,7 +890,7 @@ public class OperatorExecutionService {
                         locked.version() + 1);
             });
         } catch (RuntimeException ex) {
-            if (storageKey != null) {
+            if (uploadedToStorage && storageKey != null) {
                 compensatingDelete(storageKey);
             }
             throw ex;

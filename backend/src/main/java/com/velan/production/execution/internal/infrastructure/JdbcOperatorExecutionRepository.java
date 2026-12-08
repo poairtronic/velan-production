@@ -138,7 +138,7 @@ public class JdbcOperatorExecutionRepository implements OperatorExecutionReposit
                 JOIN pieces pc ON pc.id = po.piece_id
                 WHERE pc.sc_product_id = ?
                   AND po.snapshot_step_id = ?
-                  AND po.status NOT IN ('PENDING', 'CANCELLED')
+                  AND po.status NOT IN ('PENDING', 'READY', 'CANCELLED')
                 """,
                 Long.class,
                 scProductId,
@@ -194,28 +194,50 @@ public class JdbcOperatorExecutionRepository implements OperatorExecutionReposit
         if (jdbcTemplate == null || pieceOperationIds == null || pieceOperationIds.isEmpty()) {
             return 0;
         }
-        return jdbcTemplate.update(con -> {
-            PreparedStatement ps = con.prepareStatement(
-                    """
-                    UPDATE piece_operations
-                    SET status = 'OPENED',
-                        machine_id = ?,
-                        started_at = ?,
-                        started_by = ?,
-                        version = version + 1
-                    WHERE id = ANY(?)
-                      AND status = 'READY'
-                    """);
-            if (machineId != null) {
-                ps.setObject(1, machineId);
-            } else {
-                ps.setNull(1, Types.OTHER);
-            }
-            ps.setTimestamp(2, Timestamp.from(now));
-            ps.setObject(3, actorId);
-            ps.setArray(4, con.createArrayOf("uuid", pieceOperationIds.toArray(UUID[]::new)));
-            return ps;
-        });
+        Integer updated = jdbcTemplate.query(
+                con -> {
+                    PreparedStatement ps = con.prepareStatement(
+                            """
+                            WITH updated_ops AS (
+                                UPDATE piece_operations
+                                SET status = 'OPENED',
+                                    machine_id = ?,
+                                    started_at = ?,
+                                    started_by = ?,
+                                    version = version + 1
+                                WHERE id = ANY(?)
+                                  AND status = 'READY'
+                                RETURNING piece_id, snapshot_step_id
+                            ),
+                            affected_steps AS (
+                                SELECT DISTINCT pc.sc_product_id, uo.snapshot_step_id
+                                FROM updated_ops uo
+                                JOIN pieces pc ON pc.id = uo.piece_id
+                            ),
+                            bump_entry AS (
+                                UPDATE daily_priority_entries dpe
+                                SET version = dpe.version + 1
+                                FROM affected_steps a
+                                WHERE dpe.sc_product_id = a.sc_product_id
+                                  AND dpe.snapshot_step_id = a.snapshot_step_id
+                                  AND dpe.operator_id = ?
+                                  AND dpe.status = 'ACTIVE'
+                            )
+                            SELECT COUNT(*) FROM updated_ops
+                            """);
+                    if (machineId != null) {
+                        ps.setObject(1, machineId);
+                    } else {
+                        ps.setNull(1, Types.OTHER);
+                    }
+                    ps.setTimestamp(2, Timestamp.from(now));
+                    ps.setObject(3, actorId);
+                    ps.setArray(4, con.createArrayOf("uuid", pieceOperationIds.toArray(UUID[]::new)));
+                    ps.setObject(5, actorId);
+                    return ps;
+                },
+                rs -> rs.next() ? rs.getInt(1) : 0);
+        return updated == null ? 0 : updated;
     }
 
     @Override

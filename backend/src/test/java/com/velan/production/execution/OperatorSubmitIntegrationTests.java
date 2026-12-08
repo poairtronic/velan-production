@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import com.velan.production.execution.api.ApplyToAllRequest;
 import com.velan.production.execution.api.OpenPieceOperationsRequest;
 import com.velan.production.execution.api.ReviewPieceOperationsRequest;
 import com.velan.production.execution.api.ReviewPieceOperationsResponse;
@@ -35,8 +36,10 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -95,18 +98,39 @@ class OperatorSubmitIntegrationTests {
             assertEquals(1, submitResp.submittedCount());
             assertEquals(1, submitResp.incompleteCount());
             assertEquals("QC_PENDING", submitResp.submittedPieces().getFirst().status());
+            assertEquals("OD", submitResp.incompletePieces().getFirst().missingRequiredParameters().getFirst().code());
+
+            // Optional TEXT was blank -> no empty SUBMITTED row stored
+            Integer blankTextCount = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM operator_values WHERE piece_operation_id = ? AND step_parameter_id = ?",
+                    Integer.class, po1, f.textParamId);
+            assertEquals(0, blankTextCount);
 
             // Entry stays ACTIVE after submit
             String entryStatus = jdbc.queryForObject(
                     "SELECT status FROM daily_priority_entries WHERE id = ?", String.class, f.entryId);
             assertEquals("ACTIVE", entryStatus);
 
-            // Service rejects save after submit
+            // Service rejects save, apply-to-all, and file upload after submit
             assertThrows(BusinessRuleException.class, () -> tx.executeWithoutResult(s -> service.saveGrid(
                     new SaveOperatorGridRequest(f.entryId, List.of(
                             new SaveOperatorGridRequest.RowInput(po1, 3L, List.of(
                                     new SaveOperatorGridRequest.CellInput(f.staticNumParamId, MAPPER.readTree("50.0")))))),
                     f.opActor)));
+            assertThrows(BusinessRuleException.class, () -> tx.executeWithoutResult(s -> service.applyToAll(
+                    new ApplyToAllRequest(f.entryId, po2, List.of(
+                            new ApplyToAllRequest.TargetRowRef(po1, 3L)), true),
+                    f.opActor)));
+            MockMultipartFile png = new MockMultipartFile(
+                    "file", "sig.png", "image/png",
+                    new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x01});
+            assertThrows(BusinessRuleException.class, () -> service.uploadValueFile(
+                    f.entryId, po1, f.textParamId, 3L, png, f.opActor));
+
+            // DB trigger also blocks direct UPDATE of SUBMITTED operator_values row
+            assertThrows(DataAccessException.class, () -> jdbc.update(
+                    "UPDATE operator_values SET val_numeric = 99.0 WHERE piece_operation_id = ? AND status = 'SUBMITTED'",
+                    po1));
 
             // Completion port does not mark DONE until all piece operations are PASSED/CONCESSION_ACCEPTED/BYPASSED
             Integer doneBefore = tx.execute(s -> completion.markDoneIfCompleted(
@@ -114,7 +138,7 @@ class OperatorSubmitIntegrationTests {
             assertEquals(0, doneBefore);
 
             jdbc.update("UPDATE piece_operations SET status = 'PASSED' WHERE id = ?", po1);
-            jdbc.update("UPDATE piece_operations SET status = 'CONCESSION_ACCEPTED' WHERE id = ?", po2);
+            jdbc.update("UPDATE piece_operations SET status = 'BYPASSED' WHERE id = ?", po2);
 
             Integer doneAfter = tx.execute(s -> completion.markDoneIfCompleted(
                     f.scProductId, f.stepId, f.opActor.userId(), Instant.now()));
@@ -122,6 +146,46 @@ class OperatorSubmitIntegrationTests {
             String doneStatus = jdbc.queryForObject(
                     "SELECT status FROM daily_priority_entries WHERE id = ?", String.class, f.entryId);
             assertEquals("DONE", doneStatus);
+        });
+    }
+
+    @Test
+    void submitReplayWithSameIdempotencyKeyReturnsSameResultWithNoDuplicateRows() throws Exception {
+        var cfg = DatabaseTestSupport.requireDirectOrPooledUrl();
+        DatabaseTestSupport.withMigratedSchema(cfg, "velan_p25_5_replay", (conn, schema) -> {
+            DataSource ds = DatabaseTestSupport.getSharedDataSource(cfg, schema);
+            JdbcTemplate jdbc = new JdbcTemplate(ds);
+            TransactionTemplate tx = new TransactionTemplate(new DataSourceTransactionManager(ds));
+            Fixture f = seedFixture(jdbc, 1, 0);
+
+            JdbcOperatorExecutionRepository repo = new JdbcOperatorExecutionRepository(providerOf(jdbc));
+            OperatorExecutionService service = createService(jdbc, tx, repo);
+
+            tx.executeWithoutResult(s -> service.open(
+                    new OpenPieceOperationsRequest(f.entryId, f.poIds), "open-replay", f.opActor));
+            UUID poId = f.poIds.getFirst();
+
+            tx.executeWithoutResult(s -> service.saveGrid(
+                    new SaveOperatorGridRequest(f.entryId, List.of(
+                            new SaveOperatorGridRequest.RowInput(poId, 1L, List.of(
+                                    new SaveOperatorGridRequest.CellInput(f.staticNumParamId, MAPPER.readTree("50.0")),
+                                    new SaveOperatorGridRequest.CellInput(f.dynNumParamId, MAPPER.readTree("20.0")))))),
+                    f.opActor));
+
+            SubmitPieceOperationsRequest req = new SubmitPieceOperationsRequest(f.entryId, List.of(
+                    new SubmitPieceOperationsRequest.SubmitRowRef(poId, 2L)));
+            SubmitPieceOperationsResponse first = tx.execute(s -> service.submit(req, "idem-replay-key", f.opActor));
+            SubmitPieceOperationsResponse replay = tx.execute(s -> service.submit(req, "idem-replay-key", f.opActor));
+
+            assertEquals(first, replay);
+            Integer eventCount = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM piece_events WHERE piece_operation_id = ? AND event_type = 'OPERATOR_VALUES_SUBMITTED'",
+                    Integer.class, poId);
+            assertEquals(1, eventCount);
+            Integer auditCount = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM audit_logs WHERE entity_type = 'PIECE_OPERATION' AND action = 'STATUS_CHANGE'",
+                    Integer.class);
+            assertEquals(2, auditCount); // 1 open + 1 submit
         });
     }
 
@@ -194,11 +258,15 @@ class OperatorSubmitIntegrationTests {
                 opId, secId);
 
         UUID productId = UUID.randomUUID();
-        jdbc.update("INSERT INTO products (id, code, name) VALUES (?, 'PROD25-5', 'Shaft 25.5')", productId);
+        jdbc.update("INSERT INTO products (id, name, active) VALUES (?, 'Shaft 25.5', TRUE)", productId);
+
+        UUID purchaseOrderId = UUID.randomUUID();
+        jdbc.update("INSERT INTO purchase_orders (id, po_number, source, created_by) VALUES (?, 'PO-25-5', 'MANUAL', ?)",
+                purchaseOrderId, pmId);
 
         UUID scId = UUID.randomUUID();
-        jdbc.update("INSERT INTO sc_headers (id, sc_number, status, intake_source, created_by) VALUES (?, 'SC-25-5', 'ACTIVE', 'MANUAL', ?)",
-                scId, pmId);
+        jdbc.update("INSERT INTO sc_headers (id, sc_number, po_id, source, status, created_by) VALUES (?, 'SC-25-5', ?, 'MANUAL', 'ACTIVE', ?)",
+                scId, purchaseOrderId, pmId);
 
         UUID scProductId = UUID.randomUUID();
         jdbc.update("INSERT INTO sc_products (id, sc_id, product_id, quantity) VALUES (?, ?, ?, ?)",
@@ -268,8 +336,10 @@ class OperatorSubmitIntegrationTests {
 
     private static UUID seedUser(JdbcTemplate jdbc, String name, String login, String role) {
         UUID userId = UUID.randomUUID();
-        jdbc.update("INSERT INTO users (id, login, display_name, password_hash, active) VALUES (?, ?, ?, 'hash', TRUE)",
-                userId, login, name);
+        UUID deptId = UUID.fromString("11111111-1111-4111-8111-111111111001");
+        jdbc.update(
+                "INSERT INTO users (id, name, login, password_hash, employee_id, department_id, active) VALUES (?, ?, ?, 'hash', ?, ?, TRUE)",
+                userId, name, login, "EMP-" + login, deptId);
         UUID roleId = jdbc.queryForObject("SELECT id FROM roles WHERE name = ?", UUID.class, role);
         jdbc.update("INSERT INTO user_roles (id, user_id, role_id) VALUES (?, ?, ?)",
                 UUID.randomUUID(), userId, roleId);
