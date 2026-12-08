@@ -390,9 +390,10 @@ public class OperatorExecutionService {
 
         List<OperatorExecutionRepository.PieceOperationExecutionRow> openedRows =
                 repository.findOpenedPieceOperationsForEntry(entry.scProductId(), entry.snapshotStepId());
-        List<UUID> openedIds = openedRows.stream()
-                .map(OperatorExecutionRepository.PieceOperationExecutionRow::id)
-                .toList();
+        List<UUID> openedIds = new ArrayList<>(openedRows.size());
+        for (OperatorExecutionRepository.PieceOperationExecutionRow op : openedRows) {
+            openedIds.add(op.id());
+        }
         List<OperatorExecutionRepository.OperatorValueRow> valueRows = openedIds.isEmpty()
                 ? List.of()
                 : repository.findOperatorValuesByPieceOperationIds(openedIds);
@@ -1079,7 +1080,7 @@ public class OperatorExecutionService {
             };
         }
         if ("DYNAMIC".equals(spec.kind()) && "NUMERIC".equals(spec.dataType())) {
-            if (spec.minValue() == null && spec.maxValue() == null) {
+            if (valNumeric == null || (spec.minValue() == null && spec.maxValue() == null)) {
                 return "NA";
             }
             boolean geMin = spec.minValue() == null || valNumeric.compareTo(spec.minValue()) >= 0;

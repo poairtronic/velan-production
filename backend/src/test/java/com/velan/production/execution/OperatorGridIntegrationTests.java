@@ -25,7 +25,6 @@ import com.velan.production.shared.security.AuthenticatedUser;
 import com.velan.production.shared.storage.FileService;
 import com.velan.production.shared.storage.InMemoryFileStorage;
 import com.velan.production.shared.storage.StorageProperties;
-import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
