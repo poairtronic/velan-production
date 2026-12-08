@@ -251,8 +251,8 @@ class QcOpenRaceIntegrationTests {
         UUID scProductId = UUID.randomUUID();
         jdbc.update("INSERT INTO sc_products (id, sc_id, product_id, quantity) VALUES (?, ?, ?, 1)",
                 scProductId, scId, prodId);
-        jdbc.update("INSERT INTO sc_product_material (id, sc_product_id, sc_id, status, source) VALUES (?, ?, ?, 'ISSUED', 'MANUAL')",
-                UUID.randomUUID(), scProductId, scId);
+        jdbc.update("INSERT INTO sc_product_material (id, sc_product_id, sc_id, status, source, issued_at, override_by, override_reason) VALUES (?, ?, ?, 'ISSUED', 'MANUAL', NOW(), ?, 'Issued for QC race test')",
+                UUID.randomUUID(), scProductId, scId, pmId);
         UUID stepId = UUID.randomUUID();
         jdbc.update("INSERT INTO sc_product_template_steps (id, sc_id, sc_product_id, step_order, node_type, operation_id) VALUES (?, ?, ?, 10, 'OPERATION', ?)",
                 stepId, scId, scProductId, operationId);

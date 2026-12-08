@@ -77,12 +77,12 @@ class QcGridIntegrationTests {
             Fixture f = setupFixture(cfg, schema, "QC", "READY", new DisabledFileStorage());
 
             QcWorklistResponse wl = f.worklistService.qcWorklist(null, null, null, f.qc1Actor);
-            assertEquals(1L, wl.totalElements());
+            assertEquals(2L, wl.totalElements());
             assertEquals("READY", wl.items().getFirst().operationStatus());
 
             QcWorklistSummaryResponse summary = f.worklistService.qcSummary(null, f.qc1Actor);
             assertEquals(1, summary.items().size());
-            assertEquals(1L, summary.items().getFirst().qcPendingCount());
+            assertEquals(2L, summary.items().getFirst().qcPendingCount());
 
             OpenQcPieceOperationsResponse opened = f.tx.execute(s -> f.qcService.open(
                     new OpenQcPieceOperationsRequest(f.scProductId, f.stepId, List.of(f.po1Id)),

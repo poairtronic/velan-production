@@ -226,8 +226,8 @@ class QcSubmitIntegrationTests {
                 UUID.randomUUID(), scId, scProductId, step1Id, paramDynId, pmId);
 
         UUID entryId = UUID.randomUUID();
-        jdbc.update("INSERT INTO daily_priority_entries (id, sc_id, sc_product_id, snapshot_step_id, operation_id, operator_id, priority_order, status, assigned_by) VALUES (?, ?, ?, ?, ?, ?, 1, 'ACTIVE', ?)",
-                entryId, scId, scProductId, step1Id, op1MasterId, opId, pmId);
+        jdbc.update("INSERT INTO daily_priority_entries (id, sc_id, sc_product_id, snapshot_step_id, operation_id, operator_id, priority_date, priority_rank, status, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 'ACTIVE', ?)",
+                entryId, scId, scProductId, step1Id, op1MasterId, opId, java.sql.Date.valueOf(java.time.LocalDate.now()), pmId);
 
         UUID piece1Id = UUID.randomUUID();
         jdbc.update("INSERT INTO pieces (id, sc_id, sc_product_id, serial_no, serial_number, status) VALUES (?, ?, ?, 1, ?, 'IN_PRODUCTION')",
