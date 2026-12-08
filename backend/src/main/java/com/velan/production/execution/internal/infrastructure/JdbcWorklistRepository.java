@@ -1,0 +1,500 @@
+package com.velan.production.execution.internal.infrastructure;
+
+import com.velan.production.execution.api.OperatorWorklistResponse;
+import com.velan.production.execution.api.PmBoardPiecesResponse;
+import com.velan.production.execution.api.PmSectionBoardResponse;
+import com.velan.production.execution.api.QcWorklistResponse;
+import com.velan.production.execution.internal.application.WorklistRepository;
+import com.velan.production.shared.persistence.MasterDataQuerySupport;
+import java.sql.Date;
+import java.sql.Timestamp;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public class JdbcWorklistRepository implements WorklistRepository {
+
+    private final JdbcTemplate jdbcTemplate;
+
+    public JdbcWorklistRepository(ObjectProvider<JdbcTemplate> jdbcTemplateProvider) {
+        this.jdbcTemplate = jdbcTemplateProvider.getIfAvailable();
+    }
+
+    @Override
+    public List<OperatorWorklistResponse.EntrySummary> findOperatorEntrySummaries(LocalDate date, UUID operatorId) {
+        Objects.requireNonNull(date, "date must not be null");
+        Objects.requireNonNull(operatorId, "operatorId must not be null");
+        return requireJdbc().query(
+                """
+                SELECT d.id AS entry_id,
+                       d.priority_rank,
+                       d.sc_id,
+                       sh.sc_number,
+                       d.sc_product_id,
+                       p.name AS product_name,
+                       d.snapshot_step_id,
+                       spts.step_order,
+                       d.operation_id,
+                       op.code AS operation_code,
+                       op.name AS operation_name,
+                       d.target_quantity,
+                       d.pm_note,
+                       COALESCE(SUM(CASE
+                           WHEN po.status = 'READY'
+                            AND pc.status IN ('IN_PRODUCTION', 'IN_PRODUCTION_REWORK', 'IN_PRODUCTION_EXTRA_PROCESS')
+                           THEN 1 ELSE 0 END), 0) AS ready_count,
+                       COALESCE(SUM(CASE
+                           WHEN po.status = 'OPENED'
+                            AND pc.status IN ('IN_PRODUCTION', 'IN_PRODUCTION_REWORK', 'IN_PRODUCTION_EXTRA_PROCESS')
+                           THEN 1 ELSE 0 END), 0) AS opened_count
+                  FROM daily_priority_entries d
+                  JOIN sc_headers sh ON sh.id = d.sc_id
+                  JOIN sc_products sp ON sp.id = d.sc_product_id AND sp.sc_id = d.sc_id
+                  JOIN products p ON p.id = sp.product_id
+                  JOIN sc_product_template_steps spts ON spts.id = d.snapshot_step_id AND spts.sc_id = d.sc_id
+                  JOIN operations op ON op.id = d.operation_id
+                  LEFT JOIN piece_operations po ON po.snapshot_step_id = d.snapshot_step_id AND po.sc_id = d.sc_id
+                  LEFT JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
+                 WHERE d.priority_date = ?
+                   AND d.operator_id = ?
+                   AND d.status = 'ACTIVE'
+                   AND sh.status = 'ACTIVE'
+                 GROUP BY d.id, d.priority_rank, d.sc_id, sh.sc_number, d.sc_product_id, p.name,
+                          d.snapshot_step_id, spts.step_order, d.operation_id, op.code, op.name,
+                          d.target_quantity, d.pm_note
+                 ORDER BY d.priority_rank ASC, spts.step_order ASC
+                """,
+                (rs, rn) -> new OperatorWorklistResponse.EntrySummary(
+                        MasterDataQuerySupport.readUuid(rs, "entry_id"),
+                        rs.getInt("priority_rank"),
+                        MasterDataQuerySupport.readUuid(rs, "sc_id"),
+                        rs.getString("sc_number"),
+                        MasterDataQuerySupport.readUuid(rs, "sc_product_id"),
+                        rs.getString("product_name"),
+                        MasterDataQuerySupport.readUuid(rs, "snapshot_step_id"),
+                        rs.getInt("step_order"),
+                        MasterDataQuerySupport.readUuid(rs, "operation_id"),
+                        rs.getString("operation_code"),
+                        rs.getString("operation_name"),
+                        rs.getObject("target_quantity", Integer.class),
+                        rs.getString("pm_note"),
+                        rs.getLong("ready_count"),
+                        rs.getLong("opened_count")),
+                Date.valueOf(date),
+                operatorId);
+    }
+
+    @Override
+    public long countOperatorWorklistItems(LocalDate date, UUID operatorId) {
+        Long cnt = requireJdbc().queryForObject(
+                """
+                SELECT COUNT(*)
+                  FROM daily_priority_entries d
+                  JOIN sc_headers sh ON sh.id = d.sc_id
+                  JOIN piece_operations po ON po.snapshot_step_id = d.snapshot_step_id AND po.sc_id = d.sc_id
+                  JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
+                 WHERE d.priority_date = ?
+                   AND d.operator_id = ?
+                   AND d.status = 'ACTIVE'
+                   AND sh.status = 'ACTIVE'
+                   AND po.status IN ('READY', 'OPENED')
+                   AND pc.status IN ('IN_PRODUCTION', 'IN_PRODUCTION_REWORK', 'IN_PRODUCTION_EXTRA_PROCESS')
+                """,
+                Long.class,
+                Date.valueOf(date),
+                operatorId);
+        return cnt == null ? 0L : cnt;
+    }
+
+    @Override
+    public List<OperatorWorklistResponse.PieceOperationItem> findOperatorWorklistItems(
+            LocalDate date, UUID operatorId, int limit, int offset) {
+        return requireJdbc().query(
+                """
+                SELECT po.id AS piece_operation_id,
+                       pc.id AS piece_id,
+                       pc.serial_number,
+                       pc.serial_no,
+                       pc.status AS piece_status,
+                       po.status AS operation_status,
+                       d.sc_id,
+                       sh.sc_number,
+                       d.sc_product_id,
+                       p.name AS product_name,
+                       d.snapshot_step_id,
+                       spts.step_order,
+                       d.operation_id,
+                       op.code AS operation_code,
+                       op.name AS operation_name,
+                       d.id AS entry_id,
+                       d.priority_rank,
+                       po.version
+                  FROM daily_priority_entries d
+                  JOIN sc_headers sh ON sh.id = d.sc_id
+                  JOIN sc_products sp ON sp.id = d.sc_product_id AND sp.sc_id = d.sc_id
+                  JOIN products p ON p.id = sp.product_id
+                  JOIN sc_product_template_steps spts ON spts.id = d.snapshot_step_id AND spts.sc_id = d.sc_id
+                  JOIN operations op ON op.id = d.operation_id
+                  JOIN piece_operations po ON po.snapshot_step_id = d.snapshot_step_id AND po.sc_id = d.sc_id
+                  JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
+                 WHERE d.priority_date = ?
+                   AND d.operator_id = ?
+                   AND d.status = 'ACTIVE'
+                   AND sh.status = 'ACTIVE'
+                   AND po.status IN ('READY', 'OPENED')
+                   AND pc.status IN ('IN_PRODUCTION', 'IN_PRODUCTION_REWORK', 'IN_PRODUCTION_EXTRA_PROCESS')
+                 ORDER BY d.priority_rank ASC, spts.step_order ASC, pc.serial_no ASC
+                 LIMIT ? OFFSET ?
+                """,
+                (rs, rn) -> new OperatorWorklistResponse.PieceOperationItem(
+                        MasterDataQuerySupport.readUuid(rs, "piece_operation_id"),
+                        MasterDataQuerySupport.readUuid(rs, "piece_id"),
+                        rs.getString("serial_number"),
+                        rs.getInt("serial_no"),
+                        rs.getString("piece_status"),
+                        rs.getString("operation_status"),
+                        MasterDataQuerySupport.readUuid(rs, "sc_id"),
+                        rs.getString("sc_number"),
+                        MasterDataQuerySupport.readUuid(rs, "sc_product_id"),
+                        rs.getString("product_name"),
+                        MasterDataQuerySupport.readUuid(rs, "snapshot_step_id"),
+                        rs.getInt("step_order"),
+                        MasterDataQuerySupport.readUuid(rs, "operation_id"),
+                        rs.getString("operation_code"),
+                        rs.getString("operation_name"),
+                        MasterDataQuerySupport.readUuid(rs, "entry_id"),
+                        rs.getInt("priority_rank"),
+                        rs.getLong("version")),
+                Date.valueOf(date),
+                operatorId,
+                limit,
+                offset);
+    }
+
+    @Override
+    public long countQcWorklistItems(LocalDate date, Set<UUID> restrictedSectionIds) {
+        StringBuilder sql = new StringBuilder("""
+                SELECT COUNT(*)
+                  FROM piece_operations po
+                  JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
+                  JOIN sc_headers sh ON sh.id = po.sc_id
+                  JOIN sc_product_template_steps spts ON spts.id = po.snapshot_step_id AND spts.sc_id = po.sc_id
+                  JOIN operations op ON op.id = spts.operation_id
+                 WHERE sh.status = 'ACTIVE'
+                   AND po.status IN ('QC_PENDING', 'QC_IN_PROGRESS')
+                   AND op.kind <> 'VENDOR'
+                """);
+        List<Object> params = new ArrayList<>();
+        appendQcFilters(sql, params, date, restrictedSectionIds);
+        Long cnt = requireJdbc().queryForObject(sql.toString(), Long.class, params.toArray());
+        return cnt == null ? 0L : cnt;
+    }
+
+    @Override
+    public List<QcWorklistResponse.QcWorklistItem> findQcWorklistItems(
+            LocalDate date, Set<UUID> restrictedSectionIds, int limit, int offset) {
+        StringBuilder sql = new StringBuilder("""
+                SELECT po.id AS piece_operation_id,
+                       pc.id AS piece_id,
+                       pc.serial_number,
+                       pc.serial_no,
+                       pc.status AS piece_status,
+                       po.status AS operation_status,
+                       sh.id AS sc_id,
+                       sh.sc_number,
+                       sh.created_at AS sc_created_at,
+                       sp.id AS sc_product_id,
+                       p.name AS product_name,
+                       spts.id AS snapshot_step_id,
+                       spts.step_order,
+                       op.id AS operation_id,
+                       op.code AS operation_code,
+                       op.name AS operation_name,
+                       sec.id AS section_id,
+                       sec.code AS section_code,
+                       po.version
+                  FROM piece_operations po
+                  JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
+                  JOIN sc_headers sh ON sh.id = po.sc_id
+                  JOIN sc_products sp ON sp.id = pc.sc_product_id AND sp.sc_id = pc.sc_id
+                  JOIN products p ON p.id = sp.product_id
+                  JOIN sc_product_template_steps spts ON spts.id = po.snapshot_step_id AND spts.sc_id = po.sc_id
+                  JOIN operations op ON op.id = spts.operation_id
+                  JOIN sections sec ON sec.id = op.section_id
+                 WHERE sh.status = 'ACTIVE'
+                   AND po.status IN ('QC_PENDING', 'QC_IN_PROGRESS')
+                   AND op.kind <> 'VENDOR'
+                """);
+        List<Object> params = new ArrayList<>();
+        appendQcFilters(sql, params, date, restrictedSectionIds);
+        sql.append(" ORDER BY sh.created_at ASC, spts.step_order ASC, pc.serial_no ASC LIMIT ? OFFSET ?");
+        params.add(limit);
+        params.add(offset);
+
+        return requireJdbc().query(
+                sql.toString(),
+                (rs, rn) -> {
+                    Timestamp ts = rs.getTimestamp("sc_created_at");
+                    return new QcWorklistResponse.QcWorklistItem(
+                            MasterDataQuerySupport.readUuid(rs, "piece_operation_id"),
+                            MasterDataQuerySupport.readUuid(rs, "piece_id"),
+                            rs.getString("serial_number"),
+                            rs.getInt("serial_no"),
+                            rs.getString("piece_status"),
+                            rs.getString("operation_status"),
+                            MasterDataQuerySupport.readUuid(rs, "sc_id"),
+                            rs.getString("sc_number"),
+                            ts != null ? ts.toInstant() : null,
+                            MasterDataQuerySupport.readUuid(rs, "sc_product_id"),
+                            rs.getString("product_name"),
+                            MasterDataQuerySupport.readUuid(rs, "snapshot_step_id"),
+                            rs.getInt("step_order"),
+                            MasterDataQuerySupport.readUuid(rs, "operation_id"),
+                            rs.getString("operation_code"),
+                            rs.getString("operation_name"),
+                            MasterDataQuerySupport.readUuid(rs, "section_id"),
+                            rs.getString("section_code"),
+                            rs.getLong("version"));
+                },
+                params.toArray());
+    }
+
+    @Override
+    public List<PmSectionBoardResponse.BoardStepSummary> findBoardStepSummaries(LocalDate date, UUID sectionIdFilter) {
+        Objects.requireNonNull(date, "date must not be null");
+        StringBuilder sql = new StringBuilder("""
+                WITH step_ops AS (
+                    SELECT spts.id AS snapshot_step_id,
+                           COALESCE(SUM(CASE
+                               WHEN po.status = 'READY'
+                                AND pc.status IN ('IN_PRODUCTION', 'IN_PRODUCTION_REWORK', 'IN_PRODUCTION_EXTRA_PROCESS')
+                               THEN 1 ELSE 0 END), 0) AS ready_cnt,
+                           COALESCE(SUM(CASE WHEN po.status = 'OPENED' THEN 1 ELSE 0 END), 0) AS opened_cnt,
+                           COALESCE(SUM(CASE WHEN po.status = 'QC_PENDING' THEN 1 ELSE 0 END), 0) AS qc_pending_cnt,
+                           COALESCE(SUM(CASE WHEN po.status = 'QC_IN_PROGRESS' THEN 1 ELSE 0 END), 0) AS qc_in_progress_cnt
+                      FROM sc_product_template_steps spts
+                      JOIN sc_headers sh ON sh.id = spts.sc_id
+                      LEFT JOIN piece_operations po ON po.snapshot_step_id = spts.id AND po.sc_id = spts.sc_id
+                      LEFT JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
+                     WHERE sh.status = 'ACTIVE'
+                       AND spts.node_type = 'OPERATION'
+                       AND spts.scoped_piece_id IS NULL
+                     GROUP BY spts.id
+                ),
+                step_entries AS (
+                    SELECT d.snapshot_step_id,
+                           COUNT(*) AS active_entry_count,
+                           COUNT(DISTINCT d.operator_id) AS operator_count,
+                           COALESCE(SUM(CASE WHEN NOT u.active THEN 1 ELSE 0 END), 0) AS assignee_inactive_count
+                      FROM daily_priority_entries d
+                      JOIN users u ON u.id = d.operator_id
+                     WHERE d.priority_date = ?
+                       AND d.status = 'ACTIVE'
+                     GROUP BY d.snapshot_step_id
+                )
+                SELECT sec.id AS section_id,
+                       sec.code AS section_code,
+                       sec.name AS section_name,
+                       sh.id AS sc_id,
+                       sh.sc_number,
+                       sp.id AS sc_product_id,
+                       p.name AS product_name,
+                       spts.id AS snapshot_step_id,
+                       spts.step_order,
+                       op.id AS operation_id,
+                       op.code AS operation_code,
+                       op.name AS operation_name,
+                       COALESCE(se.active_entry_count, 0) AS active_entry_count,
+                       COALESCE(se.operator_count, 0) AS operator_count,
+                       COALESCE(so.ready_cnt, 0) AS ready_piece_count,
+                       COALESCE(so.opened_cnt, 0) AS opened_piece_count,
+                       COALESCE(so.qc_pending_cnt, 0) AS qc_pending_piece_count,
+                       COALESCE(so.qc_in_progress_cnt, 0) AS qc_in_progress_piece_count,
+                       CASE WHEN COALESCE(se.active_entry_count, 0) = 0
+                            THEN COALESCE(so.ready_cnt, 0) ELSE 0 END AS unassigned_ready_piece_count,
+                       COALESCE(se.assignee_inactive_count, 0) AS assignee_inactive_count
+                  FROM sc_product_template_steps spts
+                  JOIN sc_headers sh ON sh.id = spts.sc_id
+                  JOIN sc_products sp ON sp.id = spts.sc_product_id AND sp.sc_id = spts.sc_id
+                  JOIN products p ON p.id = sp.product_id
+                  JOIN operations op ON op.id = spts.operation_id
+                  JOIN sections sec ON sec.id = op.section_id
+                  LEFT JOIN step_ops so ON so.snapshot_step_id = spts.id
+                  LEFT JOIN step_entries se ON se.snapshot_step_id = spts.id
+                 WHERE sh.status = 'ACTIVE'
+                   AND spts.node_type = 'OPERATION'
+                   AND spts.scoped_piece_id IS NULL
+                   AND op.kind = 'IN_HOUSE'
+                """);
+        List<Object> params = new ArrayList<>();
+        params.add(Date.valueOf(date));
+        if (sectionIdFilter != null) {
+            sql.append(" AND sec.id = ?");
+            params.add(sectionIdFilter);
+        }
+        sql.append(" ORDER BY sec.code ASC, sh.created_at ASC, sp.id ASC, spts.step_order ASC");
+
+        return requireJdbc().query(
+                sql.toString(),
+                (rs, rn) -> new PmSectionBoardResponse.BoardStepSummary(
+                        MasterDataQuerySupport.readUuid(rs, "section_id"),
+                        rs.getString("section_code"),
+                        rs.getString("section_name"),
+                        MasterDataQuerySupport.readUuid(rs, "sc_id"),
+                        rs.getString("sc_number"),
+                        MasterDataQuerySupport.readUuid(rs, "sc_product_id"),
+                        rs.getString("product_name"),
+                        MasterDataQuerySupport.readUuid(rs, "snapshot_step_id"),
+                        rs.getInt("step_order"),
+                        MasterDataQuerySupport.readUuid(rs, "operation_id"),
+                        rs.getString("operation_code"),
+                        rs.getString("operation_name"),
+                        rs.getLong("active_entry_count"),
+                        rs.getLong("operator_count"),
+                        rs.getLong("ready_piece_count"),
+                        rs.getLong("opened_piece_count"),
+                        rs.getLong("qc_pending_piece_count"),
+                        rs.getLong("qc_in_progress_piece_count"),
+                        rs.getLong("unassigned_ready_piece_count"),
+                        rs.getLong("assignee_inactive_count")),
+                params.toArray());
+    }
+
+    @Override
+    public long countBoardPieces(LocalDate date, UUID sectionId, UUID operationId, String status) {
+        StringBuilder sql = new StringBuilder("""
+                SELECT COUNT(*)
+                  FROM piece_operations po
+                  JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
+                  JOIN sc_headers sh ON sh.id = po.sc_id
+                  JOIN sc_product_template_steps spts ON spts.id = po.snapshot_step_id AND spts.sc_id = po.sc_id
+                  JOIN operations op ON op.id = spts.operation_id
+                 WHERE sh.status = 'ACTIVE'
+                   AND op.kind = 'IN_HOUSE'
+                """);
+        List<Object> params = new ArrayList<>();
+        appendBoardPieceFilters(sql, params, sectionId, operationId, status);
+        Long cnt = requireJdbc().queryForObject(sql.toString(), Long.class, params.toArray());
+        return cnt == null ? 0L : cnt;
+    }
+
+    @Override
+    public List<PmBoardPiecesResponse.BoardPieceItem> findBoardPieces(
+            LocalDate date, UUID sectionId, UUID operationId, String status, int limit, int offset) {
+        Objects.requireNonNull(date, "date must not be null");
+        StringBuilder sql = new StringBuilder("""
+                SELECT po.id AS piece_operation_id,
+                       pc.id AS piece_id,
+                       pc.serial_number,
+                       pc.serial_no,
+                       pc.status AS piece_status,
+                       po.status AS operation_status,
+                       sh.id AS sc_id,
+                       sh.sc_number,
+                       sp.id AS sc_product_id,
+                       p.name AS product_name,
+                       spts.id AS snapshot_step_id,
+                       spts.step_order,
+                       op.id AS operation_id,
+                       op.code AS operation_code,
+                       op.name AS operation_name,
+                       op.section_id,
+                       d.operator_id AS assigned_operator_id,
+                       u.name AS assigned_operator_name,
+                       COALESCE(NOT u.active, FALSE) AS assignee_inactive,
+                       d.priority_rank,
+                       po.version
+                  FROM piece_operations po
+                  JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
+                  JOIN sc_headers sh ON sh.id = po.sc_id
+                  JOIN sc_products sp ON sp.id = pc.sc_product_id AND sp.sc_id = pc.sc_id
+                  JOIN products p ON p.id = sp.product_id
+                  JOIN sc_product_template_steps spts ON spts.id = po.snapshot_step_id AND spts.sc_id = po.sc_id
+                  JOIN operations op ON op.id = spts.operation_id
+                  LEFT JOIN daily_priority_entries d
+                    ON d.snapshot_step_id = spts.id
+                   AND d.sc_product_id = sp.id
+                   AND d.priority_date = ?
+                   AND d.status = 'ACTIVE'
+                  LEFT JOIN users u ON u.id = d.operator_id
+                 WHERE sh.status = 'ACTIVE'
+                   AND op.kind = 'IN_HOUSE'
+                """);
+        List<Object> params = new ArrayList<>();
+        params.add(Date.valueOf(date));
+        appendBoardPieceFilters(sql, params, sectionId, operationId, status);
+        sql.append(" ORDER BY sh.created_at ASC, spts.step_order ASC, pc.serial_no ASC LIMIT ? OFFSET ?");
+        params.add(limit);
+        params.add(offset);
+
+        return requireJdbc().query(
+                sql.toString(),
+                (rs, rn) -> new PmBoardPiecesResponse.BoardPieceItem(
+                        MasterDataQuerySupport.readUuid(rs, "piece_operation_id"),
+                        MasterDataQuerySupport.readUuid(rs, "piece_id"),
+                        rs.getString("serial_number"),
+                        rs.getInt("serial_no"),
+                        rs.getString("piece_status"),
+                        rs.getString("operation_status"),
+                        MasterDataQuerySupport.readUuid(rs, "sc_id"),
+                        rs.getString("sc_number"),
+                        MasterDataQuerySupport.readUuid(rs, "sc_product_id"),
+                        rs.getString("product_name"),
+                        MasterDataQuerySupport.readUuid(rs, "snapshot_step_id"),
+                        rs.getInt("step_order"),
+                        MasterDataQuerySupport.readUuid(rs, "operation_id"),
+                        rs.getString("operation_code"),
+                        rs.getString("operation_name"),
+                        MasterDataQuerySupport.readUuid(rs, "section_id"),
+                        MasterDataQuerySupport.readUuid(rs, "assigned_operator_id"),
+                        rs.getString("assigned_operator_name"),
+                        rs.getBoolean("assignee_inactive"),
+                        rs.getObject("priority_rank", Integer.class),
+                        rs.getLong("version")),
+                params.toArray());
+    }
+
+    private static void appendQcFilters(
+            StringBuilder sql, List<Object> params, LocalDate date, Set<UUID> restrictedSectionIds) {
+        if (date != null) {
+            sql.append(" AND CAST(sh.created_at AS DATE) = ?");
+            params.add(Date.valueOf(date));
+        }
+        if (restrictedSectionIds != null) {
+            String placeholders = String.join(",", Collections.nCopies(restrictedSectionIds.size(), "?"));
+            sql.append(" AND op.section_id IN (").append(placeholders).append(")");
+            params.addAll(restrictedSectionIds);
+        }
+    }
+
+    private static void appendBoardPieceFilters(
+            StringBuilder sql, List<Object> params, UUID sectionId, UUID operationId, String status) {
+        if (sectionId != null) {
+            sql.append(" AND op.section_id = ?");
+            params.add(sectionId);
+        }
+        if (operationId != null) {
+            sql.append(" AND op.id = ?");
+            params.add(operationId);
+        }
+        if (status != null && !status.isBlank()) {
+            sql.append(" AND po.status = ?");
+            params.add(status.trim().toUpperCase());
+        }
+    }
+
+    private JdbcTemplate requireJdbc() {
+        if (jdbcTemplate == null) {
+            throw new IllegalStateException("JdbcTemplate is not available");
+        }
+        return jdbcTemplate;
+    }
+}

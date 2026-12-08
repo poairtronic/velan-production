@@ -22,3 +22,4 @@
 | **Q24-10** | Relation to `O-01` (due date still open) | **Option A:** Secondary sort by `sc_headers.created_at`; `O-01` remains open. | **CONFIRMED** |
 | **Q24-11** | Interaction with SC cancel, `T03R`, and `purge_sc` | No new work needed (Phase 23.4 auto-close and `V031` `purge_sc` cover it). | **CONFIRMED** |
 | **Q24-12** | Employee deactivation hook (`06_Role_Matrix.md:54`) | Computed `assigneeInactive` flag (`users.active = false`) plus PM bulk reassign endpoint; no auto-unassign. | **CONFIRMED** |
+| **Q24-13** | Partial mode on `reassign-from-inactive` | Stays strictly all-or-nothing (`422` if any entry fails eligibility); no `allowPartial` mode now. | **CONFIRMED** |
