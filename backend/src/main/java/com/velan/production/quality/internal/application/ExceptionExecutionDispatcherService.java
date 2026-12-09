@@ -1,6 +1,7 @@
 package com.velan.production.quality.internal.application;
 
 import com.velan.production.quality.api.AwaitingAssignmentItemResponse;
+import com.velan.production.quality.api.AwaitingReplacementReleaseItemResponse;
 import com.velan.production.quality.api.ExceptionExecutionCommand;
 import com.velan.production.quality.api.ExceptionExecutionResult;
 import com.velan.production.quality.api.domain.AwaitingAssignmentReasonCode;
@@ -25,11 +26,13 @@ public class ExceptionExecutionDispatcherService {
 
     public static final String PERMISSION_QC_DISPOSITION_DECIDE = "QC_DISPOSITION_DECIDE";
     public static final String PERMISSION_PLANNING_VIEW = "PLANNING_VIEW";
+    public static final String PERMISSION_PLANNING_MANAGE = "PLANNING_MANAGE";
     public static final int DEFAULT_PAGE_SIZE = 50;
     public static final int MAX_PAGE_SIZE = 200;
 
     private final ExtraProcessExecutionService extraProcessService;
     private final ReturnExecutionService returnService;
+    private final RejectAndRestartExecutionService rejectAndRestartService;
     private final ExceptionExecutionRepository executionRepository;
     private final PermissionService permissionService;
 
@@ -37,11 +40,13 @@ public class ExceptionExecutionDispatcherService {
     public ExceptionExecutionDispatcherService(
             ExtraProcessExecutionService extraProcessService,
             ReturnExecutionService returnService,
+            ObjectProvider<RejectAndRestartExecutionService> rejectAndRestartServiceProvider,
             ExceptionExecutionRepository executionRepository,
             ObjectProvider<PermissionService> permissionServiceProvider) {
         this(
                 extraProcessService,
                 returnService,
+                rejectAndRestartServiceProvider != null ? rejectAndRestartServiceProvider.getIfAvailable() : null,
                 executionRepository,
                 permissionServiceProvider != null ? permissionServiceProvider.getIfAvailable() : null);
     }
@@ -51,8 +56,18 @@ public class ExceptionExecutionDispatcherService {
             ReturnExecutionService returnService,
             ExceptionExecutionRepository executionRepository,
             PermissionService permissionService) {
+        this(extraProcessService, returnService, null, executionRepository, permissionService);
+    }
+
+    public ExceptionExecutionDispatcherService(
+            ExtraProcessExecutionService extraProcessService,
+            ReturnExecutionService returnService,
+            RejectAndRestartExecutionService rejectAndRestartService,
+            ExceptionExecutionRepository executionRepository,
+            PermissionService permissionService) {
         this.extraProcessService = Objects.requireNonNull(extraProcessService, "extraProcessService must not be null");
         this.returnService = Objects.requireNonNull(returnService, "returnService must not be null");
+        this.rejectAndRestartService = rejectAndRestartService;
         this.executionRepository = Objects.requireNonNull(executionRepository, "executionRepository must not be null");
         this.permissionService = permissionService;
     }
@@ -65,7 +80,10 @@ public class ExceptionExecutionDispatcherService {
         return switch (command.executionType()) {
             case EXTRA_PROCESS -> extraProcessService.execute(command, idempotencyKey, actor);
             case RETURN -> returnService.executeBulk(List.of(command), idempotencyKey, actor).get(0);
-            case REJECT_AND_RESTART -> throw new BusinessRuleException("execute type not supported yet");
+            case REJECT_AND_RESTART -> {
+                validateRejectFieldsAbsent(command);
+                yield requireRejectService().execute(command, idempotencyKey, actor);
+            }
         };
     }
 
@@ -81,11 +99,14 @@ public class ExceptionExecutionDispatcherService {
             if (cmd.executionType() != type) {
                 throw new ValidationException("All commands in a bulk execute request must share the same executionType");
             }
+            if (type == ExecutionType.REJECT_AND_RESTART) {
+                validateRejectFieldsAbsent(cmd);
+            }
         }
         return switch (type) {
             case EXTRA_PROCESS -> extraProcessService.executeBulk(commands, idempotencyKey, actor);
             case RETURN -> returnService.executeBulk(commands, idempotencyKey, actor);
-            case REJECT_AND_RESTART -> throw new BusinessRuleException("execute type not supported yet");
+            case REJECT_AND_RESTART -> requireRejectService().executeBulk(commands, idempotencyKey, actor);
         };
     }
 
@@ -96,17 +117,68 @@ public class ExceptionExecutionDispatcherService {
             AwaitingAssignmentReasonCode reasonCode,
             Integer page,
             Integer size) {
-        if (permissionService != null && !permissionService.has(PERMISSION_PLANNING_VIEW)) {
-            throw new AccessDeniedException("Missing permission: " + PERMISSION_PLANNING_VIEW);
+        requirePlanningPermission();
+        int p = normalizePage(page);
+        int s = normalizeSize(size);
+        return executionRepository.findAwaitingAssignment(scId, scProductId, reasonCode, p, s);
+    }
+
+    @Transactional(readOnly = true)
+    public PageQuery.PageResult<AwaitingReplacementReleaseItemResponse> listAwaitingReplacementRelease(
+            UUID scId,
+            UUID scProductId,
+            Integer page,
+            Integer size) {
+        requirePlanningPermission();
+        int p = normalizePage(page);
+        int s = normalizeSize(size);
+        return executionRepository.findAwaitingReplacementRelease(scId, scProductId, p, s);
+    }
+
+    private RejectAndRestartExecutionService requireRejectService() {
+        if (rejectAndRestartService == null) {
+            throw new IllegalStateException("RejectAndRestartExecutionService is not configured");
         }
+        return rejectAndRestartService;
+    }
+
+    private static void validateRejectFieldsAbsent(ExceptionExecutionCommand cmd) {
+        if (cmd.targetSnapshotStepId() != null) {
+            throw new BusinessRuleException("targetSnapshotStepId is not allowed for REJECT_AND_RESTART");
+        }
+        if (cmd.extraOperationId() != null) {
+            throw new BusinessRuleException("extraOperationId is not allowed for REJECT_AND_RESTART");
+        }
+        if (cmd.instructions() != null && !cmd.instructions().isBlank()) {
+            throw new BusinessRuleException("instructions is not allowed for REJECT_AND_RESTART");
+        }
+        if (cmd.dynamicLimits() != null && !cmd.dynamicLimits().isEmpty()) {
+            throw new BusinessRuleException("dynamicLimits is not allowed for REJECT_AND_RESTART");
+        }
+    }
+
+    private void requirePlanningPermission() {
+        if (permissionService != null
+                && !permissionService.has(PERMISSION_PLANNING_VIEW)
+                && !permissionService.has(PERMISSION_PLANNING_MANAGE)) {
+            throw new AccessDeniedException(
+                    "Missing permission: " + PERMISSION_PLANNING_VIEW + " or " + PERMISSION_PLANNING_MANAGE);
+        }
+    }
+
+    private static int normalizePage(Integer page) {
         int p = page == null ? 0 : page;
-        int s = size == null ? DEFAULT_PAGE_SIZE : size;
         if (p < 0) {
             throw new ValidationException("page must be >= 0");
         }
+        return p;
+    }
+
+    private static int normalizeSize(Integer size) {
+        int s = size == null ? DEFAULT_PAGE_SIZE : size;
         if (s < 1 || s > MAX_PAGE_SIZE) {
             throw new ValidationException("size must be between 1 and " + MAX_PAGE_SIZE);
         }
-        return executionRepository.findAwaitingAssignment(scId, scProductId, reasonCode, p, s);
+        return s;
     }
 }

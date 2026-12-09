@@ -1,6 +1,7 @@
 package com.velan.production.quality.internal.domain;
 
 import com.velan.production.quality.api.AwaitingAssignmentItemResponse;
+import com.velan.production.quality.api.AwaitingReplacementReleaseItemResponse;
 import com.velan.production.quality.api.ExceptionExecutionCommand;
 import com.velan.production.quality.api.ExceptionExecutionResult;
 import com.velan.production.quality.api.domain.AwaitingAssignmentReasonCode;
@@ -63,6 +64,14 @@ public interface ExceptionExecutionRepository {
             UUID scId,
             UUID scProductId,
             AwaitingAssignmentReasonCode reasonCode,
+            int page,
+            int size) {
+        return new PageQuery.PageResult<>(List.of(), page, size, 0L, 0);
+    }
+
+    default PageQuery.PageResult<AwaitingReplacementReleaseItemResponse> findAwaitingReplacementRelease(
+            UUID scId,
+            UUID scProductId,
             int page,
             int size) {
         return new PageQuery.PageResult<>(List.of(), page, size, 0L, 0);

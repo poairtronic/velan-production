@@ -98,10 +98,26 @@ class PieceOperationSqlAuditTests {
         assertTrue(extraBulkBody.contains("WHERE qe.id = ANY(?)"));
         assertTrue(extraBulkBody.contains("WHERE qe.id = m.ex_id"));
 
-        String awaitingBody = content.substring(content.indexOf("findAwaitingAssignment"));
+        int awaitAssignIdx = content.indexOf("findAwaitingAssignment");
+        int awaitReplIdx = content.indexOf("findAwaitingReplacementRelease");
+        String awaitingBody = content.substring(awaitAssignIdx, awaitReplIdx);
         assertTrue(awaitingBody.contains("po.status = 'READY'"));
         assertTrue(awaitingBody.contains("daily_priority_entries"));
         assertTrue(awaitingBody.contains("d.status = 'ACTIVE'"));
+
+        String awaitReplBody = content.substring(awaitReplIdx);
+        assertTrue(awaitReplBody.contains("rep.status = 'AWAITING_REPLACEMENT_RELEASE'"));
+        assertTrue(awaitReplBody.contains("qe.status = 'EXECUTED'"));
+    }
+
+    @Test
+    void operatorTargetQuantityExcludesSupersededAndRejectedPieces() throws IOException {
+        String opExec = Files.readString(Path.of(
+                "src/main/java/com/velan/production/execution/internal/infrastructure/JdbcOperatorExecutionRepository.java"));
+        int idx = opExec.indexOf("countStartedOrCompletedForStep");
+        String body = opExec.substring(idx, opExec.indexOf("isMachineAllowedForOperation", idx));
+        assertTrue(body.contains("po.status <> 'SUPERSEDED'"));
+        assertTrue(body.contains("pc.status NOT IN ('REJECTED', 'CANCELLED')"));
     }
 
     @Test

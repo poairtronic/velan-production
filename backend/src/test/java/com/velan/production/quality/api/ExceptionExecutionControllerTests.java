@@ -99,7 +99,15 @@ class ExceptionExecutionControllerTests {
 
         Method awaiting = ExceptionExecutionController.class.getMethod(
                 "awaitingAssignment", UUID.class, UUID.class, AwaitingAssignmentReasonCode.class, int.class, int.class);
-        assertEquals("@permissions.has('PLANNING_VIEW')", awaiting.getAnnotation(PreAuthorize.class).value());
+        assertEquals(
+                "@permissions.has('PLANNING_VIEW') or @permissions.has('PLANNING_MANAGE')",
+                awaiting.getAnnotation(PreAuthorize.class).value());
+
+        Method awaitingRepl = ExceptionExecutionController.class.getMethod(
+                "awaitingReplacementRelease", UUID.class, UUID.class, int.class, int.class);
+        assertEquals(
+                "@permissions.has('PLANNING_VIEW') or @permissions.has('PLANNING_MANAGE')",
+                awaitingRepl.getAnnotation(PreAuthorize.class).value());
     }
 
     @Test
@@ -145,7 +153,7 @@ class ExceptionExecutionControllerTests {
                 .andExpect(jsonPath("$.executedCount").value(1))
                 .andExpect(jsonPath("$.executionType").value("RETURN"));
 
-        // Dispatcher returns 422 for REJECT_AND_RESTART
+        // Dispatcher rejects forbidden extra fields for REJECT_AND_RESTART with 422
         ExtraProcessExecutionService extraSvc = Mockito.mock(ExtraProcessExecutionService.class);
         ReturnExecutionService returnSvc = Mockito.mock(ReturnExecutionService.class);
         ExceptionExecutionRepository execRepo = Mockito.mock(ExceptionExecutionRepository.class);
@@ -162,7 +170,7 @@ class ExceptionExecutionControllerTests {
                         .header("Idempotency-Key", "k-rej")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                { "executionType": "REJECT_AND_RESTART", "expectedVersion": 1 }
+                                { "executionType": "REJECT_AND_RESTART", "instructions": "bad", "expectedVersion": 1 }
                                 """))
                 .andExpect(status().isUnprocessableEntity());
 
@@ -172,9 +180,10 @@ class ExceptionExecutionControllerTests {
                         .content("""
                                 {
                                   "exceptions": [{ "exceptionId": "%s", "expectedVersion": 1 }],
-                                  "executionType": "REJECT_AND_RESTART"
+                                  "executionType": "REJECT_AND_RESTART",
+                                  "targetSnapshotStepId": "%s"
                                 }
-                                """.formatted(exId)))
+                                """.formatted(exId, stepId)))
                 .andExpect(status().isUnprocessableEntity());
     }
 
@@ -262,9 +271,10 @@ class ExceptionExecutionControllerTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(0));
 
-        // Forbidden without PLANNING_VIEW
+        // Forbidden without PLANNING_VIEW or PLANNING_MANAGE
         PermissionService noPerm = Mockito.mock(PermissionService.class);
         when(noPerm.has("PLANNING_VIEW")).thenReturn(false);
+        when(noPerm.has("PLANNING_MANAGE")).thenReturn(false);
         ExceptionExecutionDispatcherService rbacDispatcher = new ExceptionExecutionDispatcherService(
                 Mockito.mock(ExtraProcessExecutionService.class),
                 Mockito.mock(ReturnExecutionService.class),
@@ -275,6 +285,24 @@ class ExceptionExecutionControllerTests {
                 .build();
         rbacMvc.perform(get("/api/v1/qc/exceptions/awaiting-assignment"))
                 .andExpect(status().isForbidden());
+
+        // Allowed with PLANNING_MANAGE (e.g. PM)
+        PermissionService pmPerm = Mockito.mock(PermissionService.class);
+        when(pmPerm.has("PLANNING_VIEW")).thenReturn(false);
+        when(pmPerm.has("PLANNING_MANAGE")).thenReturn(true);
+        ExceptionExecutionRepository emptyRepo = Mockito.mock(ExceptionExecutionRepository.class);
+        when(emptyRepo.findAwaitingAssignment(null, null, null, 0, 50))
+                .thenReturn(new PageQuery.PageResult<>(List.of(), 0, 50, 0L, 0));
+        ExceptionExecutionDispatcherService pmDispatcher = new ExceptionExecutionDispatcherService(
+                Mockito.mock(ExtraProcessExecutionService.class),
+                Mockito.mock(ReturnExecutionService.class),
+                emptyRepo,
+                pmPerm);
+        MockMvc pmMvc = MockMvcBuilders.standaloneSetup(new ExceptionExecutionController(pmDispatcher))
+                .setControllerAdvice(new GlobalExceptionHandler())
+                .build();
+        pmMvc.perform(get("/api/v1/qc/exceptions/awaiting-assignment"))
+                .andExpect(status().isOk());
 
         // Size > 200 rejected
         PermissionService hasPerm = Mockito.mock(PermissionService.class);

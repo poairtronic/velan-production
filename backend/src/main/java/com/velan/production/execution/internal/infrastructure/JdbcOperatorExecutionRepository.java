@@ -138,6 +138,8 @@ public class JdbcOperatorExecutionRepository implements OperatorExecutionReposit
                 JOIN pieces pc ON pc.id = po.piece_id
                 WHERE pc.sc_product_id = ?
                   AND po.snapshot_step_id = ?
+                  AND po.status <> 'SUPERSEDED'
+                  AND pc.status NOT IN ('REJECTED', 'CANCELLED')
                   AND po.status NOT IN ('PENDING', 'READY', 'CANCELLED')
                 """,
                 Long.class,

@@ -35,7 +35,7 @@ public class ExceptionExecutionController {
 
     @PostMapping("/{exceptionId}/execute")
     @PreAuthorize("@permissions.has('QC_DISPOSITION_DECIDE')")
-    @Operation(summary = "Execute a decided PM disposition (EXTRA_PROCESS or RETURN)")
+    @Operation(summary = "Execute a decided PM disposition (EXTRA_PROCESS, RETURN, or REJECT_AND_RESTART)")
     public ExceptionExecutionResult executeSingle(
             @PathVariable UUID exceptionId,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
@@ -74,7 +74,7 @@ public class ExceptionExecutionController {
     }
 
     @GetMapping("/awaiting-assignment")
-    @PreAuthorize("@permissions.has('PLANNING_VIEW')")
+    @PreAuthorize("@permissions.has('PLANNING_VIEW') or @permissions.has('PLANNING_MANAGE')")
     @Operation(summary = "List READY operations created by EXTRA_PROCESS or RETURN execution awaiting Daily Priority assignment")
     public PageQuery.PageResult<AwaitingAssignmentItemResponse> awaitingAssignment(
             @RequestParam(value = "scId", required = false) UUID scId,
@@ -83,6 +83,17 @@ public class ExceptionExecutionController {
             @RequestParam(value = "page", defaultValue = "0") int page,
             @RequestParam(value = "size", defaultValue = "50") int size) {
         return dispatcher.listAwaitingAssignment(scId, scProductId, reasonCode, page, size);
+    }
+
+    @GetMapping("/awaiting-replacement-release")
+    @PreAuthorize("@permissions.has('PLANNING_VIEW') or @permissions.has('PLANNING_MANAGE')")
+    @Operation(summary = "List replacement pieces in AWAITING_REPLACEMENT_RELEASE created by REJECT_AND_RESTART")
+    public PageQuery.PageResult<AwaitingReplacementReleaseItemResponse> awaitingReplacementRelease(
+            @RequestParam(value = "scId", required = false) UUID scId,
+            @RequestParam(value = "scProductId", required = false) UUID scProductId,
+            @RequestParam(value = "page", defaultValue = "0") int page,
+            @RequestParam(value = "size", defaultValue = "50") int size) {
+        return dispatcher.listAwaitingReplacementRelease(scId, scProductId, page, size);
     }
 
     private static ExceptionExecutionCommand toCommand(

@@ -795,6 +795,7 @@ public class JdbcDailyPriorityRepository implements DailyPriorityRepository {
                   JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
                  WHERE pc.sc_product_id = ?
                    AND po.snapshot_step_id = ?
+                   AND pc.status NOT IN ('REJECTED', 'CANCELLED')
                    AND po.status NOT IN ('PENDING', 'READY', 'CANCELLED', 'SUPERSEDED')
                 """,
                 Long.class,

@@ -2,6 +2,7 @@ package com.velan.production.quality.internal.infrastructure;
 
 import com.velan.production.order.api.ReplacementSerialFormatter;
 import com.velan.production.quality.api.AwaitingAssignmentItemResponse;
+import com.velan.production.quality.api.AwaitingReplacementReleaseItemResponse;
 import com.velan.production.quality.api.DynamicLimitInput;
 import com.velan.production.quality.api.ExceptionExecutionCommand;
 import com.velan.production.quality.api.ExceptionExecutionResult;
@@ -615,6 +616,84 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
                             rs.getString("operation_name"),
                             execType,
                             rc,
+                            execAt == null ? null : execAt.toInstant(),
+                            rs.getObject("executed_by", UUID.class));
+                },
+                pageParams.toArray());
+
+        return new PageQuery.PageResult<>(items, page, size, total, totalPages);
+    }
+
+    @Override
+    public PageQuery.PageResult<AwaitingReplacementReleaseItemResponse> findAwaitingReplacementRelease(
+            UUID scId,
+            UUID scProductId,
+            int page,
+            int size) {
+        JdbcTemplate jdbc = requireJdbc();
+        String baseFrom = """
+                FROM pieces rep
+                JOIN piece_replacement_lineage prl
+                  ON prl.replacement_piece_id = rep.id AND prl.sc_id = rep.sc_id
+                JOIN pieces rej
+                  ON rej.id = prl.original_piece_id AND rej.sc_id = prl.sc_id
+                JOIN qc_exceptions qe
+                  ON qe.id = prl.qc_exception_id AND qe.sc_id = prl.sc_id
+                JOIN sc_headers sh ON sh.id = rep.sc_id
+                JOIN sc_products sp ON sp.id = rep.sc_product_id AND sp.sc_id = rep.sc_id
+                JOIN products pr ON pr.id = sp.product_id
+                WHERE rep.status = 'AWAITING_REPLACEMENT_RELEASE'
+                  AND qe.status = 'EXECUTED'
+                """;
+        StringBuilder filters = new StringBuilder();
+        List<Object> params = new ArrayList<>();
+        if (scId != null) {
+            filters.append(" AND rep.sc_id = ?");
+            params.add(scId);
+        }
+        if (scProductId != null) {
+            filters.append(" AND rep.sc_product_id = ?");
+            params.add(scProductId);
+        }
+
+        Long totalObj = jdbc.queryForObject("SELECT COUNT(*) " + baseFrom + filters, Long.class, params.toArray());
+        long total = totalObj == null ? 0L : totalObj;
+        int totalPages = total == 0 ? 0 : (int) ((total + size - 1) / size);
+        if (total == 0) {
+            return new PageQuery.PageResult<>(List.of(), page, size, 0L, 0);
+        }
+
+        List<Object> pageParams = new ArrayList<>(params);
+        pageParams.add(size);
+        pageParams.add((long) page * size);
+        List<AwaitingReplacementReleaseItemResponse> items = jdbc.query(
+                """
+                SELECT qe.id AS exception_id,
+                       rep.sc_id,
+                       sh.sc_number,
+                       rep.sc_product_id,
+                       pr.name AS product_name,
+                       rej.id AS rejected_piece_id,
+                       rej.serial_number AS rejected_serial_number,
+                       rep.id AS replacement_piece_id,
+                       rep.serial_number AS replacement_serial_number,
+                       prl.lineage_depth,
+                       qe.executed_at,
+                       qe.executed_by
+                """ + baseFrom + filters + " ORDER BY qe.executed_at ASC, rep.id ASC LIMIT ? OFFSET ?",
+                (rs, rn) -> {
+                    Timestamp execAt = rs.getTimestamp("executed_at");
+                    return new AwaitingReplacementReleaseItemResponse(
+                            rs.getObject("exception_id", UUID.class),
+                            rs.getObject("sc_id", UUID.class),
+                            rs.getString("sc_number"),
+                            rs.getObject("sc_product_id", UUID.class),
+                            rs.getString("product_name"),
+                            rs.getObject("rejected_piece_id", UUID.class),
+                            rs.getString("rejected_serial_number"),
+                            rs.getObject("replacement_piece_id", UUID.class),
+                            rs.getString("replacement_serial_number"),
+                            rs.getInt("lineage_depth"),
                             execAt == null ? null : execAt.toInstant(),
                             rs.getObject("executed_by", UUID.class));
                 },
