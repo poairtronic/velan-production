@@ -1,0 +1,76 @@
+package com.velan.production.quality.api;
+
+import com.velan.production.quality.internal.application.QcExceptionService;
+import com.velan.production.quality.internal.domain.QcExceptionRepository;
+import com.velan.production.shared.security.AuthenticatedUser;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/v1/qc/exceptions")
+@Tag(name = "QC Exceptions", description = "Quarantined QC failures and PM disposition decisions (Phase 28)")
+public class QcExceptionController {
+
+    private final QcExceptionService service;
+
+    public QcExceptionController(QcExceptionService service) {
+        this.service = service;
+    }
+
+    public record DispositionRequest(
+            @NotNull PmDispositionType disposition,
+            @NotBlank String reason,
+            Long expectedVersion) {
+    }
+
+    @GetMapping
+    @PreAuthorize("@permissions.has('QC_DISPOSITION_DECIDE') or @permissions.has('PLANNING_VIEW')")
+    @Operation(summary = "List quarantined QC exceptions with filters and paging")
+    public List<QcExceptionRepository.QuarantinedPieceItem> list(
+            @RequestParam(value = "scId", required = false) UUID scId,
+            @RequestParam(value = "scProductId", required = false) UUID scProductId,
+            @RequestParam(value = "snapshotStepId", required = false) UUID snapshotStepId,
+            @RequestParam(value = "status", required = false) QcExceptionStatus status,
+            @RequestParam(value = "page", defaultValue = "0") int page,
+            @RequestParam(value = "size", defaultValue = "50") int size) {
+        return service.listQuarantined(scId, scProductId, snapshotStepId, status, page, size);
+    }
+
+    @GetMapping("/{exceptionId}")
+    @PreAuthorize("@permissions.has('QC_DISPOSITION_DECIDE') or @permissions.has('PLANNING_VIEW')")
+    @Operation(summary = "Get QC exception detail with current disposition")
+    public QcExceptionRecord detail(@PathVariable UUID exceptionId) {
+        return service.getDetail(exceptionId);
+    }
+
+    @PostMapping("/{exceptionId}/disposition")
+    @PreAuthorize("@permissions.has('QC_DISPOSITION_DECIDE')")
+    @Operation(
+            summary = "Record or update PM disposition on an OPEN or DECIDED QC exception (idempotent)",
+            description = "Records CONTINUE, EXTRA_PROCESS, RETURN, or REJECT_AND_RESTART without executing rework/scrap. Requires Idempotency-Key and reason > 10 characters. Rejects with 409 once EXECUTED or on version mismatch.")
+    public DecideQcExceptionResponse decide(
+            @PathVariable UUID exceptionId,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @Valid @RequestBody DispositionRequest request,
+            @AuthenticationPrincipal AuthenticatedUser actor) {
+        return service.decide(
+                new DecideQcExceptionCommand(exceptionId, request.disposition(), request.reason(), request.expectedVersion()),
+                idempotencyKey,
+                actor);
+    }
+}

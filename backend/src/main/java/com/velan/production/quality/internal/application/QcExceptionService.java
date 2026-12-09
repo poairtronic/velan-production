@@ -82,6 +82,26 @@ public class QcExceptionService {
         this.clock = clock != null ? clock : Clock.systemUTC();
     }
 
+    @Transactional(readOnly = true)
+    public List<QcExceptionRepository.QuarantinedPieceItem> listQuarantined(
+            UUID scId,
+            UUID scProductId,
+            UUID snapshotStepId,
+            QcExceptionStatus status,
+            int page,
+            int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(Math.max(1, size), 200);
+        return repository.findQuarantinedForPm(scId, scProductId, snapshotStepId, status, safePage * safeSize, safeSize);
+    }
+
+    @Transactional(readOnly = true)
+    public QcExceptionRecord getDetail(UUID exceptionId) {
+        Objects.requireNonNull(exceptionId, "exceptionId must not be null");
+        return repository.lockExceptionForDecision(exceptionId)
+                .orElseThrow(() -> new NotFoundException("QC exception not found"));
+    }
+
     @Transactional(propagation = Propagation.MANDATORY)
     public List<UUID> createForFailedOperations(List<UUID> pieceOperationIds, UUID actorId, Instant occurredAt) {
         Objects.requireNonNull(actorId, "actorId must not be null");

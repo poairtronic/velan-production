@@ -114,6 +114,7 @@ public class QcExecutionService {
     private final StorageProperties storageProperties;
     private final TransactionTemplate transactionTemplate;
     private final DailyPriorityEntryCompletionPort dailyPriorityEntryCompletionPort;
+    private final QcExceptionService qcExceptionService;
 
     @Autowired
     public QcExecutionService(
@@ -128,7 +129,8 @@ public class QcExecutionService {
             ObjectProvider<FileService> fileServiceProvider,
             ObjectProvider<StorageProperties> storagePropertiesProvider,
             ObjectProvider<PlatformTransactionManager> transactionManagerProvider,
-            ObjectProvider<DailyPriorityEntryCompletionPort> dailyPriorityEntryCompletionPortProvider) {
+            ObjectProvider<DailyPriorityEntryCompletionPort> dailyPriorityEntryCompletionPortProvider,
+            ObjectProvider<QcExceptionService> qcExceptionServiceProvider) {
         this(
                 repository,
                 sectionScopeResolver,
@@ -147,6 +149,9 @@ public class QcExecutionService {
                         : null,
                 dailyPriorityEntryCompletionPortProvider != null
                         ? dailyPriorityEntryCompletionPortProvider.getIfAvailable()
+                        : null,
+                qcExceptionServiceProvider != null
+                        ? qcExceptionServiceProvider.getIfAvailable()
                         : null);
     }
 
@@ -190,6 +195,25 @@ public class QcExecutionService {
             StorageProperties storageProperties,
             TransactionTemplate transactionTemplate,
             DailyPriorityEntryCompletionPort dailyPriorityEntryCompletionPort) {
+        this(repository, sectionScopeResolver, idempotencyService, auditService, objectMapper, clock,
+                stepTolerancesReadPort, fileStorage, fileService, storageProperties, transactionTemplate,
+                dailyPriorityEntryCompletionPort, null);
+    }
+
+    public QcExecutionService(
+            QcExecutionRepository repository,
+            SectionScopeResolver sectionScopeResolver,
+            IdempotencyService idempotencyService,
+            AuditService auditService,
+            ObjectMapper objectMapper,
+            Clock clock,
+            StepTolerancesReadPort stepTolerancesReadPort,
+            FileStoragePort fileStorage,
+            FileService fileService,
+            StorageProperties storageProperties,
+            TransactionTemplate transactionTemplate,
+            DailyPriorityEntryCompletionPort dailyPriorityEntryCompletionPort,
+            QcExceptionService qcExceptionService) {
         this.repository = Objects.requireNonNull(repository, "repository must not be null");
         this.sectionScopeResolver = Objects.requireNonNull(sectionScopeResolver, "sectionScopeResolver must not be null");
         this.idempotencyService = idempotencyService;
@@ -202,6 +226,7 @@ public class QcExecutionService {
         this.storageProperties = storageProperties;
         this.transactionTemplate = transactionTemplate;
         this.dailyPriorityEntryCompletionPort = dailyPriorityEntryCompletionPort;
+        this.qcExceptionService = qcExceptionService;
     }
 
     @Transactional
@@ -1321,6 +1346,9 @@ public class QcExecutionService {
                         actor.userId(),
                         now,
                         null));
+            }
+            if (!failedIds.isEmpty() && qcExceptionService != null) {
+                qcExceptionService.createForFailedOperations(failedIds, actor.userId(), now);
             }
 
             if (!passedIds.isEmpty()) {
