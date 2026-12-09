@@ -19,7 +19,6 @@ import com.velan.production.quality.api.OpenQcPieceOperationsRequest;
 import com.velan.production.quality.api.OpenQcPieceOperationsResponse;
 import com.velan.production.quality.api.ReleaseQcPieceOperationsRequest;
 import com.velan.production.quality.api.ReleaseQcPieceOperationsResponse;
-import com.velan.production.quality.api.ReviewQcPieceOperationsRequest;
 import com.velan.production.quality.api.SaveQcGridRequest;
 import com.velan.production.quality.api.SubmitQcPieceOperationsRequest;
 import com.velan.production.quality.api.SubmitQcPieceOperationsResponse;
@@ -41,13 +40,10 @@ import com.velan.production.shared.security.SectionScopeResolver;
 import com.velan.production.shared.storage.FileService;
 import com.velan.production.shared.storage.InMemoryFileStorage;
 import com.velan.production.shared.storage.StorageProperties;
-import com.velan.production.shared.tolerance.domain.ToleranceFlag;
-import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -73,7 +69,6 @@ import tools.jackson.databind.json.JsonMapper;
 @EnabledIfEnvironmentVariable(named = "REQUIRE_DB_TESTS", matches = "true")
 class QcPhase27IntegrationTests {
 
-    private static final UUID SYSTEM_USER_ID = UUID.fromString("00000000-0000-0000-0000-000000000000");
     private static final JsonMapper MAPPER = JsonMapper.builder().build();
 
     private record Harness(
