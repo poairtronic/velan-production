@@ -38,6 +38,7 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
     }
 
     @Override
+    @SuppressWarnings("deprecation")
     public ExceptionExecutionResult executeExtraProcess(
             ExceptionExecutionCommand command,
             UUID actorId,
@@ -219,7 +220,7 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
             UUID actorId,
             Instant executedAt) {
         JdbcTemplate jdbc = requireJdbc();
-        UUID[] exIds = commands.stream().map(ExceptionExecutionCommand::exceptionId).toArray(UUID[]::new);
+        UUID[] exIds = commands.stream().map(cmd -> Objects.requireNonNull(cmd).exceptionId()).toArray(UUID[]::new);
         UUID targetStepId = commands.get(0).targetSnapshotStepId();
 
         // 1. Load exceptions + pieces + failed steps
