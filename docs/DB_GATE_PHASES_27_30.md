@@ -8,7 +8,7 @@
 ## 1. Preconditions
 
 1. **Database credentials:** `DATABASE_URL` must include the password (or `DB_URL`, `DB_USER`, `DB_PASSWORD` must be exported). `DatabaseTestSupport.loadRequiredConfig()` fails fast if credentials are missing.
-2. **Phase 29.9 merged:** The `29.9` schema-column alignment fix in `JdbcExceptionExecutionRepository` must be merged on `main` before running the Phase 29 and Phase 30 gates.
+2. **Phase 29.9 & 29.10 merged:** The `29.9` schema-column alignment fix in `JdbcExceptionExecutionRepository` and `29.10` (blocker fixes) must be merged on `main` before running the gate.
 3. **Neon `public` schema state:** The persistent Neon `public` schema is still at `V017`, meaning the first staging deploy will apply `V018` through `V036` together. All DB gate tests below run in isolated temporary schemas migrated `V001`..`V036` via `DatabaseTestSupport` (`withMigratedSchema` / `withIsolatedSchema`) and drop those schemas on completion without modifying `public`.
 
 ---
@@ -111,7 +111,7 @@ $env:RUN_PHASE30_VOLUME = "true"
 | --- | --- | --- |
 | **Test bug** | `BadSqlGrammar` or constraint violation caused by outdated fixture `INSERT` columns or wrong seed state in a test class. | Fix the test fixture against the authoritative `V001`..`V036` migration DDL; do not weaken assertions. |
 | **Production bug** | Repository SQL fails against migrated schema, produces wrong state, leaks rejected/unreleased pieces into worklists/capacity, or exceeds SQL budget. | Fix the `Jdbc*Repository` or service logic, add/verify regression coverage, and re-run the phase gate. |
-| **Decision change needed from Po** | Behavior matches neither existing spec nor test expectation due to an open/changed business rule (e.g., `Q30-9`..`Q30-11`). | Stop and present options with consequences and a recommendation to Po before editing production or test logic. |
+| **Decision change needed from Po** | Behavior matches neither existing spec nor test expectation due to an open/changed business rule. | Stop and present options with consequences and a recommendation to Po before editing production or test logic. |
 
 ---
 
@@ -129,4 +129,4 @@ $env:RUN_PHASE30_VOLUME = "true"
 | 30 | `docs/phase-30/30.6-db-gate-plan.md` | `V036` fresh & `V035`-era migration, `chk_pieces_status`, composite FK, `lineage_depth` check/default, `purge_sc` delete order | `Phase30MigrationDbTests#v036FreshSchemaConstraintsCompositeFkLineageDepthAndPurgeSc`, `Phase30MigrationDbTests#v036AppliesCleanlyOnSchemaHoldingV035EraData` |
 | 30 | `docs/phase-30/30.6-db-gate-plan.md` | Bulk `N=1` vs `N=150` constant `10`-SQL volume verification | `Phase30VolumeDbTests#bulkRejectAndRestartOneVs150HasConstant10SqlCount` |
 | 30 | `docs/phase-30/30.6-db-gate-plan.md` | `afterCommit` `RejectAndRestartExecutedEvent` firing verification | **Pending / Not covered in 30.6** — needs a Spring context test with active transaction synchronization. |
-| 30 | `docs/phase-30/30.6-db-gate-plan.md` | REST endpoint wiring (`Q30-9` `/execute`, `Q30-11` awaiting-replacement-release endpoint) | **Pending / Not covered in 30.6** — awaiting Po decisions `Q30-9`..`Q30-11` and controller integration test. |
+| 30 | `docs/phase-30/30.6-db-gate-plan.md` | HTTP controller integration tests (`POST /api/v1/qc/exceptions/execute`, `GET /api/v1/qc/exceptions/awaiting-replacement-release`) | **Not covered in 30.6** — endpoints are built in `30.5` (`9d63d96`), but no HTTP controller integration tests are included in the DB gate. |
