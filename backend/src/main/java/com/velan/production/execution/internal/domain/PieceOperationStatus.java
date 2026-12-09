@@ -10,5 +10,6 @@ public enum PieceOperationStatus {
     FAILED,
     CONCESSION_ACCEPTED,
     BYPASSED,
-    CANCELLED
+    CANCELLED,
+    SUPERSEDED
 }

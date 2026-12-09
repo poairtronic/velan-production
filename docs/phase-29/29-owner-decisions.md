@@ -2,7 +2,23 @@
 
 **Phase:** 29 (Extra Process & Return to Earlier Operation)  
 **Date:** 2026-12-09  
-**Status:** `Q29-1`–`Q29-8` **OPEN** (awaiting Po confirmation)
+**Status:** `Q29-1` (Option B), `Q29-3` (Option B), `Q29-4` (Option A), `Q29-5` (Option X), `Q29-7` (Option A), `Q29-8` (Option A) **CONFIRMED** by Po; `Q29-2`, `Q29-6` **OPEN**.
+
+---
+
+## Confirmed Decisions (Phase 29.2)
+- **`EXTRA_PROCESS`:** Piece-scoped extra step row in `sc_product_template_steps` (`scoped_piece_id = piece.id`), `piece_operations` row for that one piece only.
+- **`RETURN`:** New `piece_operations` row per re-run (`attempt_no + 1`), old row status `SUPERSEDED`, old values and QC history stay untouched.
+- **Target / Extra selection:** Chosen at the **execute** step (`DECIDED -> EXECUTED`), not at `decide`. Execute type must match the decided disposition.
+- **`RETURN` path:** Target at or before the failed operation; blocked when a `VENDOR` operation is in the rewind path.
+- **Piece statuses:** Pieces move to `IN_PRODUCTION_EXTRA_PROCESS` / `IN_PRODUCTION_REWORK` (existing statuses).
+- **Bulk execute (29.3+):** Up to 150 exceptions, same disposition and target, all-or-nothing.
+- **`V035__phase29_execution_foundation.sql` columns:**
+  - `qc_exceptions.executed_at` (`TIMESTAMPTZ NULL`): timestamp when disposition was executed.
+  - `qc_exceptions.executed_by` (`UUID NULL REFERENCES users(id)`): actor who executed disposition.
+  - `qc_exceptions.target_snapshot_step_id` (`UUID NULL`): target `sc_product_template_steps.id` chosen at execute for `RETURN`.
+  - `qc_exceptions.extra_step_id` (`UUID NULL`): piece-scoped `sc_product_template_steps.id` created for `EXTRA_PROCESS`.
+  - `sc_product_template_steps.source_exception_id` (`UUID NULL REFERENCES qc_exceptions(id)`): links piece-scoped extra step back to its `qc_exceptions` row.
 
 ---
 

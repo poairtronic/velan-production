@@ -53,7 +53,7 @@ class MigrationTests {
                     .load();
 
             MigrateResult first = flyway.migrate();
-            assertEquals(34, first.migrationsExecuted, "Expected V001 through V034 migrations executed");
+            assertEquals(35, first.migrationsExecuted, "Expected V001 through V035 migrations executed");
 
             for (String table : EXPECTED_TABLES) {
                 try (PreparedStatement ps = conn.prepareStatement(
@@ -266,7 +266,7 @@ class MigrationTests {
                     UUID excId = UUID.randomUUID();
                     assertThrows(SQLException.class, () -> st.execute(
                             "INSERT INTO qc_exceptions (id, sc_id, piece_id, piece_operation_id, exception_type, reason, status, ecr_status, raised_by) "
-                            + "VALUES ('" + excId + "', '" + sc2Id + "', '" + piece1Id + "', '" + poId + "', 'QC_FAIL', 'bad', 'PENDING_PM_DISPOSITION', 'PENDING', '" + userId + "')"));
+                            + "VALUES ('" + excId + "', '" + sc2Id + "', '" + piece1Id + "', '" + poId + "', 'QC_FAIL', 'bad', 'OPEN', 'PENDING', '" + userId + "')"));
 
                     // 27. Duplicate replacement piece in piece_replacement_lineage rejected
                     UUID piece2Id = UUID.randomUUID();
@@ -276,7 +276,7 @@ class MigrationTests {
                     st.execute("INSERT INTO pieces (id, sc_id, sc_product_id, serial_no, serial_number, status) "
                             + "VALUES ('" + piece3Id + "', '" + sc1Id + "', '" + scProdId + "', 4, 'SN-003', 'CREATED')");
                     st.execute("INSERT INTO qc_exceptions (id, sc_id, piece_id, piece_operation_id, exception_type, reason, status, ecr_status, raised_by) "
-                            + "VALUES ('" + excId + "', '" + sc1Id + "', '" + piece1Id + "', '" + poId + "', 'QC_FAIL', 'bad', 'PENDING_PM_DISPOSITION', 'PENDING', '" + userId + "')");
+                            + "VALUES ('" + excId + "', '" + sc1Id + "', '" + piece1Id + "', '" + poId + "', 'QC_FAIL', 'bad', 'OPEN', 'PENDING', '" + userId + "')");
                     st.execute("INSERT INTO piece_replacement_lineage (id, sc_id, qc_exception_id, original_piece_id, replacement_piece_id, created_by) "
                             + "VALUES ('" + UUID.randomUUID() + "', '" + sc1Id + "', '" + excId + "', '" + piece1Id + "', '" + piece2Id + "', '" + userId + "')");
                     assertThrows(SQLException.class, () -> st.execute(
