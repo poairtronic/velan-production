@@ -2,7 +2,7 @@
 
 **Phase:** 27 (QC Module — Remaining Items: Vendor QC, Return Hook Port, Claim Release, QC Independence, Worklist/Summary)  
 **Date:** 2026-12-09  
-**Status:** `Q27-1`–`Q27-8` **CONFIRMED** by Po (`27.2 Part A` clarifications `1A`–`6A` locked).  
+**Status:** `Q27-1`–`Q27-8` **CONFIRMED** by Po (`27.2 Part A` clarifications `1A`–`6A` locked).
 **Status:** `Q27-1`–`Q27-9` **CONFIRMED** by Po (**Change 2026-12-09 (vendor QC flow)**).
 
 ---
@@ -34,7 +34,7 @@
 | **Q27-8** | Supervisor release permission (`Scope C`) | **Option A:** Reuse `PLANNING_MANAGE` (`PermissionService`) for releasing another user's `QC_IN_PROGRESS` claim; self-release allowed for `qc_started_by`. | **CONFIRMED** |
 | **Branch** | `phase-27` workflow (`1A`) | Phase 27.2 Part A code and docs (`27.2-part-a-prompt.md`, updated `27-owner-decisions.md`) pushed to branch `phase-27`, leaving `main` untouched for later merge. | **CONFIRMED** |
 
-## 2b. Confirmed Decisions (`Q27-1` – `Q27-9`) — Change 2026-12-09 (vendor QC flow)
+## 2. Confirmed Decisions (`Q27-1` – `Q27-9`) — Change 2026-12-09 (vendor QC flow)
 
 | ID | Topic | Confirmed Decision | Status |
 | --- | --- | --- | --- |
