@@ -28,7 +28,7 @@ class Phase30MigrationDbTests {
             JdbcTemplate jdbc = new JdbcTemplate(ds);
 
             Integer v036Applied = jdbc.queryForObject(
-                    "SELECT COUNT(*) FROM flyway_schema_history WHERE version = '36' AND success = TRUE",
+                    "SELECT COUNT(*) FROM flyway_schema_history WHERE version::int = 36 AND success = TRUE",
                     Integer.class);
             assertEquals(1, v036Applied);
 
@@ -208,7 +208,7 @@ class Phase30MigrationDbTests {
                     excId);
             assertNull(replColumn);
             assertNotNull(jdbc.queryForObject(
-                    "SELECT version FROM flyway_schema_history WHERE version = '36' AND success = TRUE",
+                    "SELECT version FROM flyway_schema_history WHERE version::int = 36 AND success = TRUE",
                     String.class));
         });
     }

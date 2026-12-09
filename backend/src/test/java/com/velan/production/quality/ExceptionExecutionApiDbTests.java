@@ -55,6 +55,9 @@ class ExceptionExecutionApiDbTests {
                     .validateOnMigrate(false)
                     .load()
                     .migrate();
+            try (java.sql.Statement st = conn.createStatement()) {
+                st.execute("SET search_path TO " + schema);
+            }
             DataSource ds = new SingleConnectionDataSource(conn, true);
             testBody.accept(ds);
         });

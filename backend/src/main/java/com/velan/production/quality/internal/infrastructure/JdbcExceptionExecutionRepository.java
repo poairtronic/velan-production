@@ -421,7 +421,7 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
                 if (i > 0) {
                     paramValues.append(", ");
                 }
-                paramValues.append("(?::uuid, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?)");
+                paramValues.append("(?::uuid, ?, ?, ?, ?, ?, ?::jsonb, ?::numeric, ?::boolean, ?, ?, ?::integer, ?::boolean)");
                 paramArgs.add(row.get("source_parameter_id"));
                 paramArgs.add(row.get("code"));
                 paramArgs.add(row.get("name"));
@@ -1400,12 +1400,12 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
                     from_status, to_status, actor_id, occurred_at, note
                 )
                 SELECT gen_random_uuid(), qe.sc_id, qe.piece_id, qe.piece_operation_id,
-                       'PIECE_REJECTED', 'ON_HOLD_QC_FAILED', 'REJECTED', ?, ?, NULL
+                       'PIECE_REJECTED', 'ON_HOLD_QC_FAILED', 'REJECTED', ?::uuid, ?::timestamptz, NULL
                 FROM qc_exceptions qe
                 WHERE qe.id = ANY(?)
                 UNION ALL
                 SELECT gen_random_uuid(), qe.sc_id, qe.replacement_piece_id, NULL,
-                       'REPLACEMENT_PIECE_CREATED', NULL, 'AWAITING_REPLACEMENT_RELEASE', ?, ?, NULL
+                       'REPLACEMENT_PIECE_CREATED', NULL, 'AWAITING_REPLACEMENT_RELEASE', ?::uuid, ?::timestamptz, NULL
                 FROM qc_exceptions qe
                 WHERE qe.id = ANY(?)
                 """,

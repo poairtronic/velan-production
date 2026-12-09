@@ -15,6 +15,7 @@ import com.velan.production.quality.internal.application.RejectAndRestartExecuti
 import com.velan.production.quality.internal.application.ReturnExecutionService;
 import com.velan.production.quality.internal.domain.ExceptionExecutionRepository.RejectAndRestartOutcome;
 import com.velan.production.quality.internal.infrastructure.JdbcExceptionExecutionRepository;
+import com.velan.production.quality.internal.infrastructure.JdbcQcExceptionRepository;
 import com.velan.production.shared.audit.AuditService;
 import com.velan.production.shared.error.ConflictException;
 import com.velan.production.shared.persistence.DatabaseTestSupport;
@@ -87,7 +88,7 @@ class RejectAndRestartExecuteDbTests {
         RejectAndRestartExecutionService rejectService = new RejectAndRestartExecutionService(
                 repo, null, null, audit, publisher, null, MAPPER, Clock.systemUTC());
         ExtraProcessExecutionService extraService = new ExtraProcessExecutionService(
-                null, repo, null, null, null, audit, MAPPER, Clock.systemUTC());
+                new JdbcQcExceptionRepository(providerOf(jdbc)), repo, null, null, null, audit, MAPPER, Clock.systemUTC());
         ReturnExecutionService returnService = new ReturnExecutionService(
                 repo, null, null, audit, MAPPER, Clock.systemUTC());
         ExceptionExecutionDispatcherService dispatcher = new ExceptionExecutionDispatcherService(

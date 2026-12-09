@@ -345,7 +345,7 @@ class ReturnExecuteDbTests {
 
             assertThrows(ValidationException.class, () -> f.service().executeBulk(
                     List.of(new ExceptionExecutionCommand(c.exceptionId(), ExecutionType.EXTRA_PROCESS,
-                            f.step1Id(), null, null, 1L)),
+                            f.step1Id(), UUID.randomUUID(), null, 1L)),
                     "ret-bad-type", actor));
 
             PieceCase c2 = f.addFailedPiece(2, 3);

@@ -88,8 +88,8 @@ class ReplacementSafetyDbTests {
                     prodId, "Prod-" + prodId.toString().substring(0, 6), tplId);
             jdbc.update("INSERT INTO sc_headers (id, sc_number, source, status, created_by) VALUES (?, ?, 'MANUAL', 'ACTIVE', ?)",
                     scId, "SC-" + scId.toString().substring(0, 6), pmUserId);
-            jdbc.update("INSERT INTO sc_products (id, sc_id, product_id, quantity, source_template_id) VALUES (?, ?, ?, 3, ?)",
-                    scProductId, scId, prodId, tplId);
+            jdbc.update("INSERT INTO sc_products (id, sc_id, product_id, quantity) VALUES (?, ?, ?, 3)",
+                    scProductId, scId, prodId);
             jdbc.update("INSERT INTO sc_product_template_steps (id, sc_id, sc_product_id, source_template_id, step_order, node_type, operation_id) VALUES (?, ?, ?, ?, 1, 'OPERATION', ?)",
                     step1Id, scId, scProductId, tplId, op1Id);
 

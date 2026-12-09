@@ -134,7 +134,8 @@ class Phase29MigrationDbTests {
 
             String deleteAction = jdbc.queryForObject(
                     "SELECT confdeltype FROM pg_constraint "
-                            + "WHERE conname = 'sc_product_template_steps_source_exception_id_fkey'",
+                            + "WHERE conname = 'sc_product_template_steps_source_exception_id_fkey' "
+                            + "AND conrelid = 'sc_product_template_steps'::regclass",
                     String.class);
             assertEquals("n", deleteAction,
                     "source_exception_id must use ON DELETE SET NULL so purge_sc can delete exceptions first");

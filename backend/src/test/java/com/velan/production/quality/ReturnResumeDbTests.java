@@ -150,8 +150,8 @@ class ReturnResumeDbTests {
                 qcUserId, "qc." + qcUserId.toString().substring(0, 8), "EMP-QC-" + qcUserId.toString().substring(0, 6), DEPT_ID);
         jdbc.update("INSERT INTO users (id, name, login, password_hash, employee_id, department_id) VALUES (?, 'PM1', ?, 'h', ?, ?)",
                 pmUserId, "pm." + pmUserId.toString().substring(0, 8), "EMP-PM-" + pmUserId.toString().substring(0, 6), DEPT_ID);
-        jdbc.update("INSERT INTO user_roles (id, user_id, role_id) SELECT gen_random_uuid(), ?, id FROM roles WHERE code = 'QC'", qcUserId);
-        jdbc.update("INSERT INTO user_roles (id, user_id, role_id) SELECT gen_random_uuid(), ?, id FROM roles WHERE code = 'PM'", pmUserId);
+        jdbc.update("INSERT INTO user_roles (id, user_id, role_id) SELECT gen_random_uuid(), ?, id FROM roles WHERE name = 'QC'", qcUserId);
+        jdbc.update("INSERT INTO user_roles (id, user_id, role_id) SELECT gen_random_uuid(), ?, id FROM roles WHERE name = 'PM'", pmUserId);
         jdbc.update("INSERT INTO user_sections (id, user_id, section_id) VALUES (gen_random_uuid(), ?, ?)", qcUserId, sectionId);
 
         jdbc.update("INSERT INTO operations (id, code, name, section_id, kind) VALUES (?, ?, 'Op 1', ?, 'IN_HOUSE')",
@@ -209,6 +209,9 @@ class ReturnResumeDbTests {
                     .validateOnMigrate(false)
                     .load()
                     .migrate();
+            try (java.sql.Statement st = conn.createStatement()) {
+                st.execute("SET search_path TO " + schema);
+            }
             DataSource ds = new SingleConnectionDataSource(conn, true);
             testBody.accept(ds);
         });
