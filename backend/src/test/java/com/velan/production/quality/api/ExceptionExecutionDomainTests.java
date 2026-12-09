@@ -2,7 +2,6 @@ package com.velan.production.quality.api;
 
 import com.velan.production.quality.api.domain.QcExceptionStatus;
 import com.velan.production.quality.api.domain.ExecutionType;
-import com.velan.production.quality.api.domain.QcExceptionStatus;
 import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;

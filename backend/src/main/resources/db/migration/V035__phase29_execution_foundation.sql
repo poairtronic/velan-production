@@ -11,6 +11,25 @@ CREATE INDEX IF NOT EXISTS idx_qc_exceptions_executed_by
     ON qc_exceptions (executed_by)
     WHERE executed_by IS NOT NULL;
 
+ALTER TABLE piece_operations
+    DROP CONSTRAINT IF EXISTS chk_piece_operations_status;
+
+ALTER TABLE piece_operations
+    ADD CONSTRAINT chk_piece_operations_status
+        CHECK (status IN (
+            'PENDING',
+            'READY',
+            'OPENED',
+            'QC_PENDING',
+            'QC_IN_PROGRESS',
+            'PASSED',
+            'FAILED',
+            'CONCESSION_ACCEPTED',
+            'BYPASSED',
+            'SUPERSEDED',
+            'CANCELLED'
+        ));
+
 ALTER TABLE sc_product_template_steps
     ADD COLUMN IF NOT EXISTS source_exception_id UUID NULL REFERENCES qc_exceptions(id) ON DELETE SET NULL;
 

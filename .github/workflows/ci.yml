@@ -42,7 +42,19 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: maven
-      - run: ./mvnw -B clean verify
+      - name: Cache Maven Wrapper
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/wrapper
+          key: ${{ runner.os }}-maven-wrapper-${{ hashFiles('backend/.mvn/wrapper/maven-wrapper.properties') }}
+      - name: Run Maven verify
+        run: |
+          if ./mvnw --version >/dev/null 2>&1; then
+            ./mvnw -B clean verify
+          else
+            echo "mvnw bootstrap failed; falling back to pre-installed mvn"
+            mvn -B clean verify
+          fi
       - name: Print surefire failure details
         if: failure()
         run: |

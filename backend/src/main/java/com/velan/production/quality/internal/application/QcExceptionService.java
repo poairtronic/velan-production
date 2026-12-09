@@ -3,7 +3,7 @@ package com.velan.production.quality.internal.application;
 import com.velan.production.quality.api.DecideQcExceptionCommand;
 import com.velan.production.quality.api.DecideQcExceptionResponse;
 import com.velan.production.quality.api.QcExceptionRecord;
-import com.velan.production.quality.api.QcExceptionStatus;
+import com.velan.production.quality.api.domain.QcExceptionStatus;
 import com.velan.production.quality.internal.domain.QcExceptionRepository;
 import com.velan.production.shared.audit.AuditAction;
 import com.velan.production.shared.audit.AuditEvent;

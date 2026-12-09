@@ -220,10 +220,10 @@ public class ExtraProcessExecutionService {
         if (!hasMinMax && !hasTargetOnly) {
             throw new ValidationException("Dynamic parameter " + limit.parameterId() + " requires min+max or target");
         }
-        if (hasMinMax && min.compareTo(max) > 0) {
+        if (min != null && max != null && min.compareTo(max) > 0) {
             throw new ValidationException("minValue must be <= maxValue for parameter " + limit.parameterId());
         }
-        if (hasMinMax && target != null && (target.compareTo(min) < 0 || target.compareTo(max) > 0)) {
+        if (min != null && max != null && target != null && (target.compareTo(min) < 0 || target.compareTo(max) > 0)) {
             throw new ValidationException("targetValue must be between minValue and maxValue for parameter " + limit.parameterId());
         }
     }

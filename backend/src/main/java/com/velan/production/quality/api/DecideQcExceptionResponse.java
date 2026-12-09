@@ -1,5 +1,7 @@
 package com.velan.production.quality.api;
 
+import com.velan.production.quality.api.domain.PmDispositionType;
+import com.velan.production.quality.api.domain.QcExceptionStatus;
 import java.time.Instant;
 import java.util.UUID;
 

@@ -1,4 +1,4 @@
-package com.velan.production.quality.api;
+package com.velan.production.quality.api.domain;
 
 public enum QcExceptionStatus {
     OPEN,

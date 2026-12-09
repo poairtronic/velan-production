@@ -34,7 +34,6 @@ import com.velan.production.order.internal.domain.ScStatus;
 import com.velan.production.order.internal.domain.SetHalf;
 import com.velan.production.qcexception.internal.domain.EcrSyncStatus;
 import com.velan.production.qcexception.internal.domain.PmDispositionType;
-import com.velan.production.qcexception.internal.domain.QcExceptionStatus;
 import com.velan.production.qcexception.internal.domain.QcExceptionType;
 import com.velan.production.quality.internal.domain.MeasurementResult;
 import com.velan.production.quality.internal.domain.QcInspectionDecision;
@@ -88,7 +87,7 @@ class EnumToDatabaseTests {
             new EnumCheckMapping("measurement_values", "status", QcValueStatus.class),
             new EnumCheckMapping("measurement_values", "result", MeasurementResult.class),
             new EnumCheckMapping("qc_exceptions", "exception_type", QcExceptionType.class),
-            new EnumCheckMapping("qc_exceptions", "status", QcExceptionStatus.class),
+            new EnumCheckMapping("qc_exceptions", "status", com.velan.production.quality.api.domain.QcExceptionStatus.class),
             new EnumCheckMapping("qc_exceptions", "ecr_status", EcrSyncStatus.class),
             new EnumCheckMapping("pm_dispositions", "disposition", PmDispositionType.class),
             new EnumCheckMapping("vendor_dc_trackers", "status", VendorDcStatus.class),

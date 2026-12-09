@@ -5,8 +5,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
-import com.velan.production.quality.api.PmDispositionType;
-import com.velan.production.quality.api.QcExceptionStatus;
+import com.velan.production.quality.api.domain.PmDispositionType;
+import com.velan.production.quality.api.domain.QcExceptionStatus;
 import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;

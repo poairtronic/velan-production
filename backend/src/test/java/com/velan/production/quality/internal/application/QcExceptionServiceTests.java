@@ -11,9 +11,9 @@ import static org.mockito.Mockito.when;
 
 import com.velan.production.quality.api.DecideQcExceptionCommand;
 import com.velan.production.quality.api.DecideQcExceptionResponse;
-import com.velan.production.quality.api.PmDispositionType;
+import com.velan.production.quality.api.domain.PmDispositionType;
 import com.velan.production.quality.api.QcExceptionRecord;
-import com.velan.production.quality.api.QcExceptionStatus;
+import com.velan.production.quality.api.domain.QcExceptionStatus;
 import com.velan.production.quality.internal.domain.QcExceptionRepository;
 import com.velan.production.shared.audit.AuditService;
 import com.velan.production.shared.error.ConflictException;

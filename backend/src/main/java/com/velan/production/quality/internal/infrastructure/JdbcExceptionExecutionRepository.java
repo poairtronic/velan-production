@@ -286,7 +286,7 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
                 WHERE spts.id = ? AND spts.scoped_piece_id IS NULL
                 """,
                 targetStepId);
-        if (!sharedProductId.equals(target.get("sc_product_id"))) {
+        if (!Objects.requireNonNull(sharedProductId).equals(target.get("sc_product_id"))) {
             throw new ConflictException("Target step does not belong to the product routing");
         }
         int targetOrder = ((Number) target.get("step_order")).intValue();

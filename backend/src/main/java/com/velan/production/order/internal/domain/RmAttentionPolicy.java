@@ -59,7 +59,7 @@ public final class RmAttentionPolicy {
         map.put(RmAttentionReasonCode.INVALID_CONTRACT_PAYLOAD, ReasonGroup.RM_ONLY);
         map.put(RmAttentionReasonCode.MATERIAL_READY, ReasonGroup.RM_ONLY);
 
-        // Production-fixable causes (10, including RM_SC_IDENTITY_CHANGED and MATERIAL_REDUCED which allow dismiss/resolve only)
+        // Production-fixable causes (11, including RM_SC_IDENTITY_CHANGED, MATERIAL_REDUCED, and QC_FAILED_PENDING_DISPOSITION which allow dismiss/resolve only)
         map.put(RmAttentionReasonCode.SC_NUMBER_CLASH, ReasonGroup.PRODUCTION_FIXABLE);
         map.put(RmAttentionReasonCode.INACTIVE_PRODUCT_MATCH, ReasonGroup.PRODUCTION_FIXABLE);
         map.put(RmAttentionReasonCode.EXTENSION_MISMATCH, ReasonGroup.PRODUCTION_FIXABLE);
@@ -70,6 +70,7 @@ public final class RmAttentionPolicy {
         map.put(RmAttentionReasonCode.INTAKE_FAILED, ReasonGroup.PRODUCTION_FIXABLE);
         map.put(RmAttentionReasonCode.RM_SC_IDENTITY_CHANGED, ReasonGroup.PRODUCTION_FIXABLE);
         map.put(RmAttentionReasonCode.MATERIAL_REDUCED, ReasonGroup.PRODUCTION_FIXABLE);
+        map.put(RmAttentionReasonCode.QC_FAILED_PENDING_DISPOSITION, ReasonGroup.PRODUCTION_FIXABLE);
 
         // Phase 18.5 revision/tombstone causes (6)
         map.put(RmAttentionReasonCode.TEMPLATE_OR_DYNAMIC_VALUES_WIPE_REQUIRED, ReasonGroup.REVISION_18_5);
@@ -100,7 +101,8 @@ public final class RmAttentionPolicy {
             return new AllowedActions(false, false, false);
         }
         if (reasonCode == RmAttentionReasonCode.RM_SC_IDENTITY_CHANGED
-                || reasonCode == RmAttentionReasonCode.MATERIAL_REDUCED) {
+                || reasonCode == RmAttentionReasonCode.MATERIAL_REDUCED
+                || reasonCode == RmAttentionReasonCode.QC_FAILED_PENDING_DISPOSITION) {
             return new AllowedActions(true, true, false);
         }
         return switch (groupOf(reasonCode)) {
@@ -146,7 +148,9 @@ public final class RmAttentionPolicy {
         if (group == ReasonGroup.REVISION_18_5) {
             throw new BusinessRuleException(MSG_HANDLED_BY_REVISION_REVIEW);
         }
-        if (reasonCode == RmAttentionReasonCode.RM_SC_IDENTITY_CHANGED) {
+        if (reasonCode == RmAttentionReasonCode.RM_SC_IDENTITY_CHANGED
+                || reasonCode == RmAttentionReasonCode.MATERIAL_REDUCED
+                || reasonCode == RmAttentionReasonCode.QC_FAILED_PENDING_DISPOSITION) {
             throw new BusinessRuleException(MSG_IDENTITY_CHANGE_NO_REEVALUATE);
         }
         requireOpenStatus(currentStatus);

@@ -1,8 +1,8 @@
 package com.velan.production.quality.internal.infrastructure;
 
-import com.velan.production.quality.api.PmDispositionType;
+import com.velan.production.quality.api.domain.PmDispositionType;
 import com.velan.production.quality.api.QcExceptionRecord;
-import com.velan.production.quality.api.QcExceptionStatus;
+import com.velan.production.quality.api.domain.QcExceptionStatus;
 import com.velan.production.quality.internal.domain.QcExceptionRepository;
 import java.sql.Array;
 import java.sql.Timestamp;
@@ -80,7 +80,10 @@ public class JdbcQcExceptionRepository implements QcExceptionRepository {
         if (contexts == null || contexts.isEmpty()) {
             return List.of();
         }
-        UUID[] opIds = contexts.stream().map(FailedPieceOpContext::pieceOperationId).toArray(UUID[]::new);
+        UUID[] opIds = contexts.stream()
+                .filter(ctx -> ctx != null)
+                .map(ctx -> ctx.pieceOperationId())
+                .toArray(UUID[]::new);
         String sql = """
                 INSERT INTO qc_exceptions (
                     id, sc_id, piece_id, piece_operation_id, attempt_no,
@@ -124,22 +127,33 @@ public class JdbcQcExceptionRepository implements QcExceptionRepository {
         }
         String sql = """
                 INSERT INTO rm_intake_attention (
-                    id, sc_id, reason_code, message, status, created_by, created_at
+                    id, reason_code, severity, sc_id, sc_number, detail_json, fingerprint, status, created_at
                 )
                 SELECT gen_random_uuid(),
-                       qe.sc_id,
                        'QC_FAILED_PENDING_DISPOSITION',
-                       'Piece ' || p.serial_number || ' failed QC and is awaiting PM disposition',
+                       'WARN',
+                       qe.sc_id,
+                       sh.sc_number,
+                       jsonb_build_object(
+                           'exceptionId', qe.id,
+                           'pieceId', qe.piece_id,
+                           'serialNumber', p.serial_number,
+                           'pieceOperationId', qe.piece_operation_id,
+                           'raisedBy', ?::text,
+                           'message', 'Piece ' || p.serial_number || ' failed QC and is awaiting PM disposition'
+                       ),
+                       encode(sha256(('QC_FAILED_PENDING_DISPOSITION:' || qe.id::text)::bytea), 'hex'),
                        'OPEN',
-                       ?,
                        ?
                 FROM qc_exceptions qe
                 JOIN pieces p ON p.id = qe.piece_id AND p.sc_id = qe.sc_id
+                JOIN sc_headers sh ON sh.id = qe.sc_id
                 WHERE qe.id = ANY(?)
+                ON CONFLICT DO NOTHING
                 """;
         return jdbc().update(con -> {
             var ps = con.prepareStatement(sql);
-            ps.setObject(1, raisedBy);
+            ps.setString(1, raisedBy != null ? raisedBy.toString() : null);
             ps.setTimestamp(2, Timestamp.from(raisedAt));
             ps.setArray(3, con.createArrayOf("uuid", exceptionIds.toArray()));
             return ps;
@@ -204,7 +218,7 @@ public class JdbcQcExceptionRepository implements QcExceptionRepository {
                             rs.getObject("piece_operation_id", UUID.class),
                             rs.getInt("attempt_no"),
                             QcExceptionStatus.valueOf(rs.getString("status")),
-                            dispStr != null ? PmDispositionType.valueOf(dispStr) : null,
+                            dispStr != null ? fromDbDisposition(dispStr) : null,
                             rs.getString("reason"),
                             rs.getObject("raised_by", UUID.class),
                             rs.getTimestamp("raised_at").toInstant(),
@@ -260,7 +274,7 @@ public class JdbcQcExceptionRepository implements QcExceptionRepository {
                     rs.getObject("raised_by", UUID.class),
                     rs.getTimestamp("raised_at").toInstant(),
                     rs.getLong("version"),
-                    dispStr != null ? PmDispositionType.valueOf(dispStr) : null,
+                    dispStr != null ? fromDbDisposition(dispStr) : null,
                     rs.getObject("decided_by", UUID.class),
                     decidedTs != null ? decidedTs.toInstant() : null);
         }, exceptionId);
@@ -286,7 +300,19 @@ public class JdbcQcExceptionRepository implements QcExceptionRepository {
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """;
         return jdbc().update(sql, dispositionId, scId, exceptionId, pieceId, pieceOperationId,
-                disposition.name(), reason, decidedBy, Timestamp.from(decidedAt));
+                toDbDisposition(disposition), reason, decidedBy, Timestamp.from(decidedAt));
+    }
+
+    private static String toDbDisposition(PmDispositionType disposition) {
+        return disposition == PmDispositionType.RETURN
+                ? "RETURN_TO_EARLIER_OPERATION"
+                : disposition.name();
+    }
+
+    private static PmDispositionType fromDbDisposition(String dbValue) {
+        return "RETURN_TO_EARLIER_OPERATION".equals(dbValue)
+                ? PmDispositionType.RETURN
+                : PmDispositionType.valueOf(dbValue);
     }
 
     @Override

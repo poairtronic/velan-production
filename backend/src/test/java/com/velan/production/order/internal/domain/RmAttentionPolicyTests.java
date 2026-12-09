@@ -18,7 +18,7 @@ class RmAttentionPolicyTests {
 
     @Test
     void everyAttentionReasonCodeHasExplicitGroupAndExpectedCount() {
-        assertEquals(36, RmAttentionReasonCode.values().length,
+        assertEquals(37, RmAttentionReasonCode.values().length,
                 "Update RmAttentionPolicyTests when adding new RmAttentionReasonCode values");
 
         int rmOnly = 0;
@@ -34,7 +34,7 @@ class RmAttentionPolicyTests {
             }
         }
         assertEquals(20, rmOnly);
-        assertEquals(10, prodFixable);
+        assertEquals(11, prodFixable);
         assertEquals(6, revision185);
     }
 
@@ -80,7 +80,8 @@ class RmAttentionPolicyTests {
                         assertThrows(BusinessRuleException.class,
                                 () -> RmAttentionPolicy.validateReEvaluate(code, RmAttentionStatus.OPEN, "rm-1", null))
                                 .getMessage());
-            } else if (code == RmAttentionReasonCode.MATERIAL_REDUCED) {
+            } else if (code == RmAttentionReasonCode.MATERIAL_REDUCED
+                    || code == RmAttentionReasonCode.QC_FAILED_PENDING_DISPOSITION) {
                 assertFalse(openActions.canReEvaluate());
             } else {
                 assertTrue(openActions.canReEvaluate());

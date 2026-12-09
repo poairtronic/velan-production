@@ -233,17 +233,26 @@ class QcPhase27IntegrationTests {
 
         h.jdbc.update("""
                 INSERT INTO sc_product_step_parameters
-                  (id, sc_id, sc_product_id, snapshot_step_id, code, name, kind, data_type, min_value, max_value, param_order, is_optional)
-                VALUES (?, ?, ?, ?, 'DIA', 'Diameter', 'DYNAMIC', 'NUMERIC', 9.5, 10.5, 1, FALSE)
+                  (id, sc_id, sc_product_id, snapshot_step_id, code, name, kind, data_type, param_order, is_optional)
+                VALUES (?, ?, ?, ?, 'DIA', 'Diameter', 'DYNAMIC', 'NUMERIC', 1, FALSE)
                 """, paramId, scId, scProductId, step2Id);
+
+        h.jdbc.update("""
+                INSERT INTO sc_product_dynamic_values
+                  (id, sc_id, sc_product_id, snapshot_step_id, step_parameter_id, min_value, max_value, target_value, updated_by)
+                VALUES (?, ?, ?, ?, ?, 9.5, 10.5, 10.0, ?)
+                """, UUID.randomUUID(), scId, scProductId, step2Id, paramId, h.supervisorId);
 
         h.tolerancesRef.set(Map.of());
 
+        int nextRank = h.jdbc.queryForObject(
+                "SELECT COALESCE(MAX(priority_rank), 0) + 1 FROM daily_priority_entries WHERE priority_date = ? AND operator_id = ?",
+                Integer.class, LocalDate.now(), h.operatorId);
         h.jdbc.update("""
                 INSERT INTO daily_priority_entries
-                  (id, priority_date, sc_id, sc_product_id, section_id, target_qty, status, created_by)
-                VALUES (?, ?, ?, ?, ?, 10, 'ACTIVE', ?)
-                """, entryId, LocalDate.now(), scId, scProductId, h.sectionId, h.supervisorId);
+                  (id, sc_id, sc_product_id, snapshot_step_id, operation_id, operator_id, priority_date, priority_rank, target_quantity, status, created_by)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 10, 'ACTIVE', ?)
+                """, entryId, scId, scProductId, step1Id, h.opInHouseId, h.operatorId, LocalDate.now(), nextRank, h.supervisorId);
 
         return new ScFixture(scId, scProductId, step1Id, step2Id, step3Id, paramId, entryId);
     }
@@ -254,16 +263,16 @@ class QcPhase27IntegrationTests {
         h.jdbc.update("INSERT INTO pieces (id, sc_id, sc_product_id, serial_no, serial_number, status) VALUES (?, ?, ?, ?, ?, ?)",
                 pieceId, sc.scId, sc.scProductId, serialNo, "SN-" + serialNo, pieceStatus);
         if (op1Status != null) {
-            h.jdbc.update("INSERT INTO piece_operations (id, piece_id, snapshot_step_id, operation_id, status, attempt_no) VALUES (?, ?, ?, ?, ?, 1)",
-                    UUID.randomUUID(), pieceId, sc.step1Id, h.opInHouseId, op1Status);
+            h.jdbc.update("INSERT INTO piece_operations (id, sc_id, piece_id, snapshot_step_id, attempt_no, status) VALUES (?, ?, ?, ?, 1, ?)",
+                    UUID.randomUUID(), sc.scId, pieceId, sc.step1Id, op1Status);
         }
         if (op2Status != null) {
-            h.jdbc.update("INSERT INTO piece_operations (id, piece_id, snapshot_step_id, operation_id, status, attempt_no) VALUES (?, ?, ?, ?, ?, 1)",
-                    UUID.randomUUID(), pieceId, sc.step2Id, h.opVendorId, op2Status);
+            h.jdbc.update("INSERT INTO piece_operations (id, sc_id, piece_id, snapshot_step_id, attempt_no, status) VALUES (?, ?, ?, ?, 1, ?)",
+                    UUID.randomUUID(), sc.scId, pieceId, sc.step2Id, op2Status);
         }
         if (op3Status != null && sc.step3Id != null) {
-            h.jdbc.update("INSERT INTO piece_operations (id, piece_id, snapshot_step_id, operation_id, status, attempt_no) VALUES (?, ?, ?, ?, ?, 1)",
-                    UUID.randomUUID(), pieceId, sc.step3Id, h.opInHouseId, op3Status);
+            h.jdbc.update("INSERT INTO piece_operations (id, sc_id, piece_id, snapshot_step_id, attempt_no, status) VALUES (?, ?, ?, ?, 1, ?)",
+                    UUID.randomUUID(), sc.scId, pieceId, sc.step3Id, op3Status);
         }
         return pieceId;
     }
@@ -277,18 +286,18 @@ class QcPhase27IntegrationTests {
     private UUID createTracker(Harness h, UUID scId, String status, String dcNumber) {
         UUID trackerId = UUID.randomUUID();
         h.jdbc.update("""
-                INSERT INTO vendor_dc_trackers (id, sc_id, vendor_id, dc_number, status, created_by)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """, trackerId, scId, h.vendorId, dcNumber, status, h.supervisorId);
+                INSERT INTO vendor_dc_trackers (id, sc_id, vendor_id, dc_number, quantity_sent, status)
+                VALUES (?, ?, ?, ?, 10, ?)
+                """, trackerId, scId, h.vendorId, dcNumber, status);
         return trackerId;
     }
 
     private AuthenticatedUser qcActor(UUID id) {
-        return new AuthenticatedUser(id, "qc", List.of("QC_INSPECTOR"), true);
+        return new AuthenticatedUser(id, "qc", List.of("QC"), true);
     }
 
     private AuthenticatedUser supActor(UUID id) {
-        return new AuthenticatedUser(id, "sup", List.of("PRODUCTION_MANAGER"), true);
+        return new AuthenticatedUser(id, "sup", List.of("PM"), true);
     }
 
     @Test
@@ -326,7 +335,7 @@ class QcPhase27IntegrationTests {
             assertEquals("QC_PENDING", h.jdbc.queryForObject("SELECT status FROM piece_operations WHERE id = ?", String.class, op2));
             assertEquals("QC_PENDING", h.jdbc.queryForObject("SELECT status FROM piece_operations WHERE id = ?", String.class, op2b));
             assertEquals(t1, h.jdbc.queryForObject("SELECT submitted_at FROM piece_operations WHERE id = ?", Instant.class, op2));
-            Integer events = h.jdbc.queryForObject("SELECT COUNT(*) FROM piece_events WHERE piece_id = ? AND event_type = 'VENDOR_RETURNED'", Integer.class, p1);
+            Integer events = h.jdbc.queryForObject("SELECT COUNT(*) FROM piece_events WHERE piece_id = ? AND event_type = 'VENDOR_RETURNED_FOR_QC'", Integer.class, p1);
             assertEquals(1, events);
 
             assertThrows(BusinessRuleException.class, () -> h.vendorReturnService.markReturned(List.of(op2), "RM_GRN", h.supervisorId, t1));
@@ -363,7 +372,7 @@ class QcPhase27IntegrationTests {
             assertEquals(1, resp.openedCount());
             assertEquals("QC_IN_PROGRESS", h.jdbc.queryForObject("SELECT status FROM piece_operations WHERE id = ?", String.class, opPassed));
 
-            ScFixture draftSc = createSc(h, "DRAFT", false);
+            ScFixture draftSc = createSc(h, "DRAFT_INTAKE", false);
             UUID pDraft = createPieceWithOps(h, draftSc, "IN_PRODUCTION", "PASSED", "PENDING", null);
             UUID opDraft = findOpId(h, pDraft, draftSc.step2Id);
             assertThrows(BusinessRuleException.class, () -> h.qcService.open(
@@ -396,14 +405,14 @@ class QcPhase27IntegrationTests {
 
             h.qcService.saveGrid(new SaveQcGridRequest(
                     sc.scProductId, sc.step2Id, List.of(
-                            new SaveQcGridRequest.RowInput(opRm, 1L, List.of(new SaveQcGridRequest.CellInput(sc.paramId, MAPPER.valueToTree(10.0)))),
+                            new SaveQcGridRequest.RowInput(opRm, 2L, List.of(new SaveQcGridRequest.CellInput(sc.paramId, MAPPER.valueToTree(10.0)))),
                             new SaveQcGridRequest.RowInput(opMan, 1L, List.of(new SaveQcGridRequest.CellInput(sc.paramId, MAPPER.valueToTree(10.0)))),
                             new SaveQcGridRequest.RowInput(opFail, 1L, List.of(new SaveQcGridRequest.CellInput(sc.paramId, MAPPER.valueToTree(12.0))))
                     )), qc);
 
             SubmitQcPieceOperationsResponse passResp = h.qcService.submit(new SubmitQcPieceOperationsRequest(
                     sc.scProductId, sc.step2Id, List.of(
-                            new SubmitQcPieceOperationsRequest.SubmitRowRef(opRm, 2L),
+                            new SubmitQcPieceOperationsRequest.SubmitRowRef(opRm, 3L),
                             new SubmitQcPieceOperationsRequest.SubmitRowRef(opMan, 2L))), "flow-sub-pass", qc);
             assertEquals(2, passResp.submittedCount());
 
@@ -479,8 +488,11 @@ class QcPhase27IntegrationTests {
             ScFixture sc = createSc(h, "ACTIVE", false);
             UUID p1 = createPieceWithOps(h, sc, "IN_PRODUCTION", "QC_PENDING", "PENDING", null);
             UUID opIn = findOpId(h, p1, sc.step1Id);
-            h.jdbc.update("INSERT INTO operator_values (id, piece_operation_id, step_parameter_id, status, submitted_by, submitted_at) VALUES (?, ?, ?, 'SUBMITTED', ?, now())",
-                    UUID.randomUUID(), opIn, sc.paramId, h.operatorId);
+            h.jdbc.update("""
+                    INSERT INTO operator_values
+                      (id, sc_id, piece_id, piece_operation_id, snapshot_step_id, step_parameter_id, status, val_numeric, judged_target, result, submitted_by, submitted_at)
+                    VALUES (?, ?, ?, ?, ?, ?, 'SUBMITTED', 10.0, 10.0, 'PASS', ?, now())
+                    """, UUID.randomUUID(), sc.scId, p1, opIn, sc.step1Id, sc.paramId, h.operatorId);
 
             assertThrows(BusinessRuleException.class, () -> h.qcService.open(
                     new OpenQcPieceOperationsRequest(sc.scProductId, sc.step1Id, List.of(opIn)), "ind-1", opUser));
@@ -545,7 +557,7 @@ class QcPhase27IntegrationTests {
                     List.of(new SaveQcGridRequest.RowInput(op2, 1L,
                             List.of(new SaveQcGridRequest.CellInput(sc.paramId, MAPPER.valueToTree(10.0)))))), qc1);
             List<Integer> outcomes2 = runConcurrent(
-                    () -> { h.releaseService.release(new ReleaseQcPieceOperationsRequest(sc.scProductId, sc.step2Id, List.of(op2), "Concurrent release"), "r2-rel", qc1); return 200; },
+                    () -> h.tx.execute(s -> { h.releaseService.release(new ReleaseQcPieceOperationsRequest(sc.scProductId, sc.step2Id, List.of(op2), "Concurrent release"), "r2-rel", qc1); return 200; }),
                     () -> { h.qcService.submit(new SubmitQcPieceOperationsRequest(sc.scProductId, sc.step2Id, List.of(new SubmitQcPieceOperationsRequest.SubmitRowRef(op2, 2L))), "r2-sub", qc1); return 200; });
             assertEquals(1, outcomes2.stream().filter(c -> c == 200).count(), "Exactly one of release/submit must succeed: " + outcomes2);
         });

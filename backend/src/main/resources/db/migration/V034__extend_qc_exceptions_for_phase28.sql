@@ -1,10 +1,11 @@
 -- Phase 28.2: Extend qc_exceptions for PM disposition workflow (DECIDED / EXECUTED, attempt_no, version, one-open-per-piece)
 
 ALTER TABLE qc_exceptions
+    DROP CONSTRAINT IF EXISTS chk_qc_exceptions_status,
     DROP CONSTRAINT IF EXISTS qc_exceptions_status_check;
 
 ALTER TABLE qc_exceptions
-    ADD CONSTRAINT qc_exceptions_status_check
+    ADD CONSTRAINT chk_qc_exceptions_status
         CHECK (status IN ('OPEN', 'DECIDED', 'EXECUTED', 'RESOLVED', 'CANCELLED'));
 
 ALTER TABLE qc_exceptions

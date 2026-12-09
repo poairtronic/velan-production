@@ -460,10 +460,10 @@ class MigrationTests {
                             + "VALUES ('" + UUID.randomUUID() + "', '" + sc2Id + "', '" + pieceSc2Id + "', '" + poSc2Id + "', '" + userId + "', 'PASS')"));
                     assertThrows(SQLException.class, () -> st.execute(
                             "INSERT INTO qc_exceptions (id, sc_id, piece_id, piece_operation_id, exception_type, reason, status, ecr_status, raised_by) "
-                            + "VALUES ('" + UUID.randomUUID() + "', '" + sc2Id + "', '" + pieceSc2Id + "', '" + poSc2Id + "', 'QC_FAIL', 'bad', 'OPEN', 'PENDING', '" + userId + "')"));
+                            + "VALUES ('" + UUID.randomUUID() + "', '" + sc2Id + "', '" + pieceSc2Id + "', '" + poSc2Id + "', 'QC_FAIL', 'bad', 'INVALID_EXC_STATUS', 'PENDING', '" + userId + "')"));
                     UUID excSc2Id = UUID.randomUUID();
                     st.execute("INSERT INTO qc_exceptions (id, sc_id, piece_id, piece_operation_id, exception_type, reason, status, ecr_status, raised_by) "
-                            + "VALUES ('" + excSc2Id + "', '" + sc2Id + "', '" + pieceSc2Id + "', '" + poSc2Id + "', 'QC_FAIL', 'bad', 'PENDING_PM_DISPOSITION', 'PENDING', '" + userId + "')");
+                            + "VALUES ('" + excSc2Id + "', '" + sc2Id + "', '" + pieceSc2Id + "', '" + poSc2Id + "', 'QC_FAIL', 'bad', 'OPEN', 'PENDING', '" + userId + "')");
                     assertThrows(SQLException.class, () -> st.execute(
                             "INSERT INTO pm_dispositions (id, sc_id, qc_exception_id, piece_id, piece_operation_id, disposition, reason, decided_by) "
                             + "VALUES ('" + UUID.randomUUID() + "', '" + sc2Id + "', '" + excSc2Id + "', '" + pieceSc2Id + "', '" + poSc2Id + "', 'RETURN', 'rework', '" + userId + "')"));

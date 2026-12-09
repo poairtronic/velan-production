@@ -1,5 +1,7 @@
 package com.velan.production.quality.api;
 
+import com.velan.production.quality.api.domain.PmDispositionType;
+import com.velan.production.quality.api.domain.QcExceptionStatus;
 import com.velan.production.quality.internal.application.QcExceptionService;
 import com.velan.production.quality.internal.domain.QcExceptionRepository;
 import com.velan.production.shared.security.AuthenticatedUser;

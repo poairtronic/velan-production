@@ -1,8 +1,8 @@
 package com.velan.production.quality.internal.domain;
 
-import com.velan.production.quality.api.PmDispositionType;
+import com.velan.production.quality.api.domain.PmDispositionType;
 import com.velan.production.quality.api.QcExceptionRecord;
-import com.velan.production.quality.api.QcExceptionStatus;
+import com.velan.production.quality.api.domain.QcExceptionStatus;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
