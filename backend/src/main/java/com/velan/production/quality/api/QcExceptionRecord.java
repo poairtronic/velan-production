@@ -1,0 +1,23 @@
+package com.velan.production.quality.api;
+
+import java.time.Instant;
+import java.util.UUID;
+
+public record QcExceptionRecord(
+        UUID id,
+        UUID scId,
+        UUID pieceId,
+        UUID pieceOperationId,
+        int attemptNo,
+        String exceptionType,
+        String reason,
+        QcExceptionStatus status,
+        String ecrStatus,
+        String ecrReference,
+        UUID raisedBy,
+        Instant raisedAt,
+        long version,
+        PmDispositionType currentDisposition,
+        UUID decidedBy,
+        Instant decidedAt) {
+}
