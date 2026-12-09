@@ -19,7 +19,6 @@ import com.velan.production.shared.audit.AuditService;
 import com.velan.production.shared.error.ConflictException;
 import com.velan.production.shared.persistence.DatabaseTestSupport;
 import com.velan.production.shared.security.AuthenticatedUser;
-import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -407,8 +406,8 @@ class RejectAndRestartExecuteDbTests {
                 }
                 assertEquals(10, serialNos.size());
                 assertEquals(10, serialNumbers.size());
-                assertEquals(11, serialNos.stream().mapToInt(Integer::intValue).min().orElseThrow());
-                assertEquals(20, serialNos.stream().mapToInt(Integer::intValue).max().orElseThrow());
+                assertEquals(11, serialNos.stream().mapToInt(i -> i).min().orElseThrow());
+                assertEquals(20, serialNos.stream().mapToInt(i -> i).max().orElseThrow());
             } finally {
                 pool.shutdownNow();
             }
