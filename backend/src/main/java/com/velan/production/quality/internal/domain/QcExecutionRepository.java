@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -24,6 +25,15 @@ public interface QcExecutionRepository {
 
     default int markPieceOperationsQcInProgress(
             List<UUID> pieceOperationIds, String expectedStatus, UUID actorId, Instant now) {
+        return markPieceOperationsQcInProgress(pieceOperationIds, actorId, now);
+    }
+
+    default int markPieceOperationsQcInProgressFromStatuses(
+            List<UUID> pieceOperationIds, Set<String> allowedFromStatuses, UUID actorId, Instant now) {
+        if (allowedFromStatuses != null && allowedFromStatuses.size() == 1) {
+            return markPieceOperationsQcInProgress(
+                    pieceOperationIds, allowedFromStatuses.iterator().next(), actorId, now);
+        }
         return markPieceOperationsQcInProgress(pieceOperationIds, actorId, now);
     }
 
@@ -58,6 +68,34 @@ public interface QcExecutionRepository {
     int markMeasurementValuesSubmitted(List<QcSubmittedValueUpdate> updates, UUID actorId, Instant now);
 
     int markPieceOperationsQcDecided(List<QcPieceOperationDecisionUpdate> updates, UUID actorId, Instant now);
+
+    default int markPieceOperationsQcDecided(
+            List<QcPieceOperationDecisionUpdate> updates,
+            boolean stampVendorSubmittedAt,
+            UUID actorId,
+            Instant now) {
+        return markPieceOperationsQcDecided(updates, actorId, now);
+    }
+
+    default List<VendorReturnOperationRow> lockVendorPieceOperationsForReturn(List<UUID> pieceOperationIds) {
+        return List.of();
+    }
+
+    default int markVendorPieceOperationsQcPending(List<UUID> pieceOperationIds, Instant submittedAt) {
+        return 0;
+    }
+
+    default int deleteAllDraftMeasurementValues(List<UUID> pieceOperationIds) {
+        return 0;
+    }
+
+    default int releaseClaimedQcInspections(List<UUID> pieceOperationIds) {
+        return 0;
+    }
+
+    default int releasePieceOperationsFromQc(List<QcPieceOperationReleaseUpdate> updates) {
+        return 0;
+    }
 
     int markQcInspectionsDecided(List<QcInspectionDecisionUpdate> updates, Instant now);
 
@@ -101,7 +139,37 @@ public interface QcExecutionRepository {
             UUID qcDecidedBy,
             Instant qcDecidedAt,
             long version,
-            UUID activeQcInspectionId) {
+            UUID activeQcInspectionId,
+            UUID vendorDcTrackerId,
+            String vendorDcStatus,
+            String previousOperationStatus,
+            Set<UUID> operatorSubmitterIds) {
+
+        public QcPieceOperationRow {
+            operatorSubmitterIds = operatorSubmitterIds == null ? Set.of() : Set.copyOf(operatorSubmitterIds);
+        }
+
+        public QcPieceOperationRow(
+                UUID id,
+                UUID scId,
+                UUID pieceId,
+                UUID scProductId,
+                UUID snapshotStepId,
+                int stepOrder,
+                String serialNumber,
+                String status,
+                String pieceStatus,
+                UUID qcStartedBy,
+                String qcStartedByName,
+                Instant qcStartedAt,
+                UUID qcDecidedBy,
+                Instant qcDecidedAt,
+                long version,
+                UUID activeQcInspectionId) {
+            this(id, scId, pieceId, scProductId, snapshotStepId, stepOrder, serialNumber, status, pieceStatus,
+                    qcStartedBy, qcStartedByName, qcStartedAt, qcDecidedBy, qcDecidedAt, version,
+                    activeQcInspectionId, null, null, null, Set.of());
+        }
 
         public QcPieceOperationRow(
                 UUID id,
@@ -120,7 +188,8 @@ public interface QcExecutionRepository {
                 Instant qcDecidedAt,
                 long version) {
             this(id, scId, pieceId, scProductId, snapshotStepId, stepOrder, serialNumber, status, pieceStatus,
-                    qcStartedBy, qcStartedByName, qcStartedAt, qcDecidedBy, qcDecidedAt, version, null);
+                    qcStartedBy, qcStartedByName, qcStartedAt, qcDecidedBy, qcDecidedAt, version,
+                    null, null, null, null, Set.of());
         }
 
         public QcPieceOperationRow(
@@ -139,8 +208,31 @@ public interface QcExecutionRepository {
                 Instant qcDecidedAt,
                 long version) {
             this(id, scId, pieceId, scProductId, snapshotStepId, stepOrder, serialNumber, status, pieceStatus,
-                    qcStartedBy, null, qcStartedAt, qcDecidedBy, qcDecidedAt, version, null);
+                    qcStartedBy, null, qcStartedAt, qcDecidedBy, qcDecidedAt, version,
+                    null, null, null, null, Set.of());
         }
+    }
+
+    record VendorReturnOperationRow(
+            UUID id,
+            UUID scId,
+            UUID pieceId,
+            UUID scProductId,
+            UUID snapshotStepId,
+            int stepOrder,
+            String serialNumber,
+            String status,
+            String pieceStatus,
+            String scStatus,
+            String operationKind,
+            UUID vendorDcTrackerId,
+            String vendorDcStatus,
+            long version) {
+    }
+
+    record QcPieceOperationReleaseUpdate(
+            UUID pieceOperationId,
+            String targetStatus) {
     }
 
     record QcInspectionClaimUpsert(

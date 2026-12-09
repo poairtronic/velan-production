@@ -4,13 +4,16 @@ import com.velan.production.quality.internal.domain.QcExecutionRepository;
 import com.velan.production.quality.internal.domain.QcValueStatus;
 import com.velan.production.shared.persistence.MasterDataQuerySupport;
 import java.math.BigDecimal;
+import java.sql.Array;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -93,11 +96,31 @@ public class JdbcQcExecutionRepository implements QcExecutionRepository {
                                    po.qc_decided_by,
                                    po.qc_decided_at,
                                    po.version,
-                                   NULL::uuid AS active_qc_inspection_id
+                                   NULL::uuid AS active_qc_inspection_id,
+                                   po.vendor_dc_tracker_id,
+                                   vdt.status AS vendor_dc_status,
+                                   (SELECT prev_po.status
+                                    FROM piece_operations prev_po
+                                    JOIN sc_product_template_steps prev_spts
+                                      ON prev_spts.id = prev_po.snapshot_step_id AND prev_spts.sc_id = prev_po.sc_id
+                                    WHERE prev_po.piece_id = po.piece_id
+                                      AND prev_po.attempt_no = 1
+                                      AND prev_spts.is_extra_process = FALSE
+                                      AND (prev_spts.step_order < spts.step_order
+                                           OR (prev_spts.step_order = spts.step_order AND prev_po.id < po.id))
+                                    ORDER BY prev_spts.step_order DESC, prev_po.id DESC
+                                    LIMIT 1) AS previous_operation_status,
+                                   COALESCE((SELECT ARRAY_AGG(DISTINCT ov.submitted_by)
+                                             FROM operator_values ov
+                                             WHERE ov.piece_operation_id = po.id
+                                               AND ov.status = 'SUBMITTED'
+                                               AND ov.submitted_by IS NOT NULL), ARRAY[]::uuid[])
+                                       AS operator_submitter_ids
                             FROM piece_operations po
                             JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
                             JOIN sc_product_template_steps spts ON spts.id = po.snapshot_step_id AND spts.sc_id = po.sc_id
                             LEFT JOIN users qcu ON qcu.id = po.qc_started_by
+                            LEFT JOIN vendor_dc_trackers vdt ON vdt.id = po.vendor_dc_tracker_id AND vdt.sc_id = po.sc_id
                             WHERE po.id = ANY(?)
                             ORDER BY pc.id ASC, po.id ASC
                             FOR UPDATE OF pc, po
@@ -135,6 +158,37 @@ public class JdbcQcExecutionRepository implements QcExecutionRepository {
             ps.setObject(2, actorId);
             ps.setArray(3, con.createArrayOf("uuid", pieceOperationIds.toArray(UUID[]::new)));
             ps.setString(4, expectedStatus);
+            return ps;
+        });
+    }
+
+    @Override
+    public int markPieceOperationsQcInProgressFromStatuses(
+            List<UUID> pieceOperationIds, Set<String> allowedFromStatuses, UUID actorId, Instant now) {
+        if (jdbcTemplate == null
+                || pieceOperationIds == null
+                || pieceOperationIds.isEmpty()
+                || allowedFromStatuses == null
+                || allowedFromStatuses.isEmpty()) {
+            return 0;
+        }
+        Timestamp nowTs = Timestamp.from(now);
+        String[] fromArr = allowedFromStatuses.toArray(String[]::new);
+        return jdbcTemplate.update(con -> {
+            PreparedStatement ps = con.prepareStatement(
+                    """
+                    UPDATE piece_operations
+                    SET status = 'QC_IN_PROGRESS',
+                        qc_started_at = ?,
+                        qc_started_by = ?,
+                        version = version + 1
+                    WHERE id = ANY(?)
+                      AND status = ANY(?)
+                    """);
+            ps.setTimestamp(1, nowTs);
+            ps.setObject(2, actorId);
+            ps.setArray(3, con.createArrayOf("uuid", pieceOperationIds.toArray(UUID[]::new)));
+            ps.setArray(4, con.createArrayOf("varchar", fromArr));
             return ps;
         });
     }
@@ -271,7 +325,11 @@ public class JdbcQcExecutionRepository implements QcExecutionRepository {
                        po.qc_decided_by,
                        po.qc_decided_at,
                        po.version,
-                       qi.id AS active_qc_inspection_id
+                       qi.id AS active_qc_inspection_id,
+                       po.vendor_dc_tracker_id,
+                       NULL::varchar AS vendor_dc_status,
+                       NULL::varchar AS previous_operation_status,
+                       ARRAY[]::uuid[] AS operator_submitter_ids
                 FROM piece_operations po
                 JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
                 JOIN sc_product_template_steps spts ON spts.id = po.snapshot_step_id AND spts.sc_id = po.sc_id
@@ -321,12 +379,32 @@ public class JdbcQcExecutionRepository implements QcExecutionRepository {
                        po.qc_decided_by,
                        po.qc_decided_at,
                        po.version,
-                       qi.id AS active_qc_inspection_id
+                       qi.id AS active_qc_inspection_id,
+                       po.vendor_dc_tracker_id,
+                       vdt.status AS vendor_dc_status,
+                       (SELECT prev_po.status
+                        FROM piece_operations prev_po
+                        JOIN sc_product_template_steps prev_spts
+                          ON prev_spts.id = prev_po.snapshot_step_id AND prev_spts.sc_id = prev_po.sc_id
+                        WHERE prev_po.piece_id = po.piece_id
+                          AND prev_po.attempt_no = 1
+                          AND prev_spts.is_extra_process = FALSE
+                          AND (prev_spts.step_order < spts.step_order
+                               OR (prev_spts.step_order = spts.step_order AND prev_po.id < po.id))
+                        ORDER BY prev_spts.step_order DESC, prev_po.id DESC
+                        LIMIT 1) AS previous_operation_status,
+                       COALESCE((SELECT ARRAY_AGG(DISTINCT ov.submitted_by)
+                                 FROM operator_values ov
+                                 WHERE ov.piece_operation_id = po.id
+                                   AND ov.status = 'SUBMITTED'
+                                   AND ov.submitted_by IS NOT NULL), ARRAY[]::uuid[])
+                           AS operator_submitter_ids
                 FROM piece_operations po
                 JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
                 JOIN sc_product_template_steps spts ON spts.id = po.snapshot_step_id AND spts.sc_id = po.sc_id
                 LEFT JOIN users qcu ON qcu.id = po.qc_started_by
                 LEFT JOIN qc_inspections qi ON qi.piece_operation_id = po.id AND qi.decision = 'CLAIMED_IN_PROGRESS'
+                LEFT JOIN vendor_dc_trackers vdt ON vdt.id = po.vendor_dc_tracker_id AND vdt.sc_id = po.sc_id
                 WHERE po.id = ANY(?)
                 ORDER BY pc.id ASC, po.id ASC
                 """ + (forUpdate ? "FOR UPDATE OF pc, po" : "");
@@ -719,6 +797,15 @@ public class JdbcQcExecutionRepository implements QcExecutionRepository {
 
     @Override
     public int markPieceOperationsQcDecided(List<QcPieceOperationDecisionUpdate> updates, UUID actorId, Instant now) {
+        return markPieceOperationsQcDecided(updates, false, actorId, now);
+    }
+
+    @Override
+    public int markPieceOperationsQcDecided(
+            List<QcPieceOperationDecisionUpdate> updates,
+            boolean stampVendorSubmittedAt,
+            UUID actorId,
+            Instant now) {
         if (jdbcTemplate == null || updates == null || updates.isEmpty()) {
             return 0;
         }
@@ -732,27 +819,191 @@ public class JdbcQcExecutionRepository implements QcExecutionRepository {
         }
         Timestamp nowTs = Timestamp.from(now);
         return jdbcTemplate.update(con -> {
+            String sql = stampVendorSubmittedAt
+                    ? """
+                      UPDATE piece_operations po
+                      SET status = u.target_status,
+                          qc_decided_at = ?,
+                          qc_decided_by = ?,
+                          completed_at = ?,
+                          completed_by = ?,
+                          submitted_at = COALESCE(po.submitted_at, ?),
+                          version = po.version + 1
+                      FROM UNNEST(?::uuid[], ?::varchar[]) AS u(piece_operation_id, target_status)
+                      WHERE po.id = ANY(?)
+                        AND po.id = u.piece_operation_id
+                        AND po.status = 'QC_IN_PROGRESS'
+                      """
+                    : """
+                      UPDATE piece_operations po
+                      SET status = u.target_status,
+                          qc_decided_at = ?,
+                          qc_decided_by = ?,
+                          completed_at = ?,
+                          completed_by = ?,
+                          version = po.version + 1
+                      FROM UNNEST(?::uuid[], ?::varchar[]) AS u(piece_operation_id, target_status)
+                      WHERE po.id = ANY(?)
+                        AND po.id = u.piece_operation_id
+                        AND po.status = 'QC_IN_PROGRESS'
+                      """;
+            PreparedStatement ps = con.prepareStatement(sql);
+            ps.setTimestamp(1, nowTs);
+            ps.setObject(2, actorId);
+            ps.setTimestamp(3, nowTs);
+            ps.setObject(4, actorId);
+            int idx = 5;
+            if (stampVendorSubmittedAt) {
+                ps.setTimestamp(idx++, nowTs);
+            }
+            ps.setArray(idx++, con.createArrayOf("uuid", opIds));
+            ps.setArray(idx++, con.createArrayOf("varchar", targetStatuses));
+            ps.setArray(idx, con.createArrayOf("uuid", opIds));
+            return ps;
+        });
+    }
+
+    @Override
+    public List<VendorReturnOperationRow> lockVendorPieceOperationsForReturn(List<UUID> pieceOperationIds) {
+        if (jdbcTemplate == null || pieceOperationIds == null || pieceOperationIds.isEmpty()) {
+            return List.of();
+        }
+        return jdbcTemplate.query(
+                con -> {
+                    PreparedStatement ps = con.prepareStatement(
+                            """
+                            SELECT po.id,
+                                   po.sc_id,
+                                   po.piece_id,
+                                   pc.sc_product_id,
+                                   po.snapshot_step_id,
+                                   spts.step_order,
+                                   pc.serial_number,
+                                   po.status,
+                                   pc.status AS piece_status,
+                                   sh.status AS sc_status,
+                                   o.kind AS operation_kind,
+                                   po.vendor_dc_tracker_id,
+                                   vdt.status AS vendor_dc_status,
+                                   po.version
+                            FROM piece_operations po
+                            JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
+                            JOIN sc_headers sh ON sh.id = po.sc_id
+                            JOIN sc_product_template_steps spts ON spts.id = po.snapshot_step_id AND spts.sc_id = po.sc_id
+                            LEFT JOIN operations o ON o.id = spts.operation_id
+                            LEFT JOIN vendor_dc_trackers vdt ON vdt.id = po.vendor_dc_tracker_id AND vdt.sc_id = po.sc_id
+                            WHERE po.id = ANY(?)
+                            ORDER BY pc.id ASC, po.id ASC
+                            FOR UPDATE OF pc, po
+                            """);
+                    ps.setArray(1, con.createArrayOf("uuid", pieceOperationIds.toArray(UUID[]::new)));
+                    return ps;
+                },
+                (rs, rowNum) -> new VendorReturnOperationRow(
+                        MasterDataQuerySupport.readUuid(rs, "id"),
+                        MasterDataQuerySupport.readUuid(rs, "sc_id"),
+                        MasterDataQuerySupport.readUuid(rs, "piece_id"),
+                        MasterDataQuerySupport.readUuid(rs, "sc_product_id"),
+                        MasterDataQuerySupport.readUuid(rs, "snapshot_step_id"),
+                        rs.getInt("step_order"),
+                        rs.getString("serial_number"),
+                        rs.getString("status"),
+                        rs.getString("piece_status"),
+                        rs.getString("sc_status"),
+                        rs.getString("operation_kind"),
+                        MasterDataQuerySupport.readUuid(rs, "vendor_dc_tracker_id"),
+                        rs.getString("vendor_dc_status"),
+                        rs.getLong("version")));
+    }
+
+    @Override
+    public int markVendorPieceOperationsQcPending(List<UUID> pieceOperationIds, Instant submittedAt) {
+        if (jdbcTemplate == null || pieceOperationIds == null || pieceOperationIds.isEmpty()) {
+            return 0;
+        }
+        Timestamp submittedTs = Timestamp.from(submittedAt);
+        return jdbcTemplate.update(con -> {
+            PreparedStatement ps = con.prepareStatement(
+                    """
+                    UPDATE piece_operations
+                    SET status = 'QC_PENDING',
+                        submitted_at = ?,
+                        version = version + 1
+                    WHERE id = ANY(?)
+                      AND status = 'PENDING'
+                    """);
+            ps.setTimestamp(1, submittedTs);
+            ps.setArray(2, con.createArrayOf("uuid", pieceOperationIds.toArray(UUID[]::new)));
+            return ps;
+        });
+    }
+
+    @Override
+    public int deleteAllDraftMeasurementValues(List<UUID> pieceOperationIds) {
+        if (jdbcTemplate == null || pieceOperationIds == null || pieceOperationIds.isEmpty()) {
+            return 0;
+        }
+        return jdbcTemplate.update(con -> {
+            PreparedStatement ps = con.prepareStatement(
+                    """
+                    DELETE FROM measurement_values
+                    WHERE piece_operation_id = ANY(?)
+                      AND status = 'DRAFT'
+                    """);
+            ps.setArray(1, con.createArrayOf("uuid", pieceOperationIds.toArray(UUID[]::new)));
+            return ps;
+        });
+    }
+
+    @Override
+    public int releaseClaimedQcInspections(List<UUID> pieceOperationIds) {
+        if (jdbcTemplate == null || pieceOperationIds == null || pieceOperationIds.isEmpty()) {
+            return 0;
+        }
+        return jdbcTemplate.update(con -> {
+            PreparedStatement ps = con.prepareStatement(
+                    """
+                    UPDATE qc_inspections
+                    SET decision = 'SCHEDULED',
+                        started_at = NULL,
+                        version = version + 1
+                    WHERE piece_operation_id = ANY(?)
+                      AND decision = 'CLAIMED_IN_PROGRESS'
+                    """);
+            ps.setArray(1, con.createArrayOf("uuid", pieceOperationIds.toArray(UUID[]::new)));
+            return ps;
+        });
+    }
+
+    @Override
+    public int releasePieceOperationsFromQc(List<QcPieceOperationReleaseUpdate> updates) {
+        if (jdbcTemplate == null || updates == null || updates.isEmpty()) {
+            return 0;
+        }
+        int n = updates.size();
+        UUID[] opIds = new UUID[n];
+        String[] targetStatuses = new String[n];
+        for (int i = 0; i < n; i++) {
+            QcPieceOperationReleaseUpdate u = updates.get(i);
+            opIds[i] = u.pieceOperationId();
+            targetStatuses[i] = u.targetStatus();
+        }
+        return jdbcTemplate.update(con -> {
             PreparedStatement ps = con.prepareStatement(
                     """
                     UPDATE piece_operations po
                     SET status = u.target_status,
-                        qc_decided_at = ?,
-                        qc_decided_by = ?,
-                        completed_at = ?,
-                        completed_by = ?,
+                        qc_started_at = NULL,
+                        qc_started_by = NULL,
                         version = po.version + 1
                     FROM UNNEST(?::uuid[], ?::varchar[]) AS u(piece_operation_id, target_status)
                     WHERE po.id = ANY(?)
                       AND po.id = u.piece_operation_id
                       AND po.status = 'QC_IN_PROGRESS'
                     """);
-            ps.setTimestamp(1, nowTs);
-            ps.setObject(2, actorId);
-            ps.setTimestamp(3, nowTs);
-            ps.setObject(4, actorId);
-            ps.setArray(5, con.createArrayOf("uuid", opIds));
-            ps.setArray(6, con.createArrayOf("varchar", targetStatuses));
-            ps.setArray(7, con.createArrayOf("uuid", opIds));
+            ps.setArray(1, con.createArrayOf("uuid", opIds));
+            ps.setArray(2, con.createArrayOf("varchar", targetStatuses));
+            ps.setArray(3, con.createArrayOf("uuid", opIds));
             return ps;
         });
     }
@@ -843,6 +1094,24 @@ public class JdbcQcExecutionRepository implements QcExecutionRepository {
                               AND po.attempt_no = 1
                               AND spts.is_extra_process = FALSE
                               AND po.status = 'PENDING'
+                              AND (
+                                  o.kind = 'VENDOR'
+                                  OR NOT EXISTS (
+                                      SELECT 1
+                                      FROM piece_operations prev_po
+                                      JOIN sc_product_template_steps prev_spts
+                                        ON prev_spts.id = prev_po.snapshot_step_id
+                                       AND prev_spts.sc_id = prev_po.sc_id
+                                      JOIN operations prev_o ON prev_o.id = prev_spts.operation_id
+                                      WHERE prev_po.piece_id = po.piece_id
+                                        AND prev_po.attempt_no = 1
+                                        AND prev_spts.is_extra_process = FALSE
+                                        AND prev_spts.step_order < spts.step_order
+                                        AND prev_o.kind IN ('IN_HOUSE', 'QC')
+                                        AND prev_po.status NOT IN (
+                                            'PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'CANCELLED')
+                                  )
+                              )
                             ORDER BY po.piece_id ASC, spts.step_order ASC, po.id ASC
                             """);
                     ps.setArray(1, con.createArrayOf("uuid", pieceIds.toArray(UUID[]::new)));
@@ -952,6 +1221,30 @@ public class JdbcQcExecutionRepository implements QcExecutionRepository {
                 MasterDataQuerySupport.readUuid(rs, "qc_decided_by"),
                 qcDecidedTs == null ? null : qcDecidedTs.toInstant(),
                 rs.getLong("version"),
-                MasterDataQuerySupport.readUuid(rs, "active_qc_inspection_id"));
+                MasterDataQuerySupport.readUuid(rs, "active_qc_inspection_id"),
+                MasterDataQuerySupport.readUuid(rs, "vendor_dc_tracker_id"),
+                rs.getString("vendor_dc_status"),
+                rs.getString("previous_operation_status"),
+                readUuidSet(rs, "operator_submitter_ids"));
+    }
+
+    private static Set<UUID> readUuidSet(ResultSet rs, String column) throws SQLException {
+        Array sqlArray = rs.getArray(column);
+        if (sqlArray == null) {
+            return Set.of();
+        }
+        Object raw = sqlArray.getArray();
+        if (!(raw instanceof Object[] arr) || arr.length == 0) {
+            return Set.of();
+        }
+        Set<UUID> result = new HashSet<>(arr.length);
+        for (Object item : arr) {
+            if (item instanceof UUID uuid) {
+                result.add(uuid);
+            } else if (item != null) {
+                result.add(UUID.fromString(item.toString()));
+            }
+        }
+        return Set.copyOf(result);
     }
 }

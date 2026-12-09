@@ -22,6 +22,28 @@ public record QcWorklistSummaryResponse(
             String sectionCode,
             long qcPendingCount,
             long qcInProgressCount,
-            long claimedByMeCount) {
+            long claimedByMeCount,
+            String operationKind,
+            long inactiveClaimCount) {
+
+        public QcSummaryItem(
+                UUID scId,
+                String scNumber,
+                UUID scProductId,
+                String productName,
+                UUID snapshotStepId,
+                int stepOrder,
+                UUID operationId,
+                String operationCode,
+                String operationName,
+                UUID sectionId,
+                String sectionCode,
+                long qcPendingCount,
+                long qcInProgressCount,
+                long claimedByMeCount) {
+            this(scId, scNumber, scProductId, productName, snapshotStepId, stepOrder, operationId,
+                    operationCode, operationName, sectionId, sectionCode, qcPendingCount, qcInProgressCount,
+                    claimedByMeCount, null, 0L);
+        }
     }
 }

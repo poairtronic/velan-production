@@ -40,16 +40,12 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -89,15 +85,13 @@ public class QcExecutionService {
     public static final String EVENT_PIECE_ON_HOLD_QC_FAILED = "PIECE_ON_HOLD_QC_FAILED";
 
     private static final Logger log = LoggerFactory.getLogger(QcExecutionService.class);
-    private static final String STATUS_READY = "READY";
-    private static final String STATUS_QC_PENDING = "QC_PENDING";
-    private static final String STATUS_QC_IN_PROGRESS = "QC_IN_PROGRESS";
-    private static final String STATUS_PASSED = "PASSED";
-    private static final String STATUS_FAILED = "FAILED";
-    private static final Set<String> ALLOWED_PIECE_STATUSES = Set.of(
-            "IN_PRODUCTION",
-            "IN_PRODUCTION_REWORK",
-            "IN_PRODUCTION_EXTRA_PROCESS");
+    private static final String STATUS_PENDING = QcExecutionSupport.STATUS_PENDING;
+    private static final String STATUS_READY = QcExecutionSupport.STATUS_READY;
+    private static final String STATUS_QC_PENDING = QcExecutionSupport.STATUS_QC_PENDING;
+    private static final String STATUS_QC_IN_PROGRESS = QcExecutionSupport.STATUS_QC_IN_PROGRESS;
+    private static final String STATUS_PASSED = QcExecutionSupport.STATUS_PASSED;
+    private static final String STATUS_FAILED = QcExecutionSupport.STATUS_FAILED;
+    private static final Set<String> ALLOWED_PIECE_STATUSES = QcExecutionSupport.ALLOWED_PIECE_STATUSES;
     private static final Set<String> SUBMITTED_OP_STATUSES = Set.of(
             "PASSED",
             "FAILED",
@@ -256,17 +250,10 @@ public class QcExecutionService {
                                 + " and snapshotStepId=" + request.snapshotStepId()));
 
         enforceSectionAccess(scope, stepCtx);
-        if (!"ACTIVE".equals(stepCtx.scStatus())) {
-            throw new BusinessRuleException("Size Card is not ACTIVE (status: " + stepCtx.scStatus() + ")");
-        }
-        if ("VENDOR".equals(stepCtx.operationKind())) {
-            throw new BusinessRuleException("VENDOR operations cannot be opened in QC inspection");
-        }
+        QcExecutionSupport.requireSupportedActiveStep(stepCtx);
         boolean isQcKind = "QC".equals(stepCtx.operationKind());
-        if (!"IN_HOUSE".equals(stepCtx.operationKind()) && !isQcKind) {
-            throw new BusinessRuleException(
-                    "Operation kind " + stepCtx.operationKind() + " is not supported for QC open");
-        }
+        boolean isVendorKind = "VENDOR".equals(stepCtx.operationKind());
+        boolean isInHouseKind = "IN_HOUSE".equals(stepCtx.operationKind());
         String expectedOpenStatus = isQcKind ? STATUS_READY : STATUS_QC_PENDING;
 
         List<QcExecutionRepository.QcPieceOperationRow> lockedRows =
@@ -303,11 +290,25 @@ public class QcExecutionService {
                 ruleFailures.add(label(row) + ": piece status is " + row.pieceStatus());
                 continue;
             }
+            if (isInHouseKind && row.operatorSubmitterIds().contains(actor.userId())) {
+                ruleFailures.add(label(row)
+                        + ": QC user cannot inspect an operation because they submitted its operator values");
+                continue;
+            }
             if (STATUS_QC_IN_PROGRESS.equals(row.status())) {
                 if (actor.userId().equals(row.qcStartedBy())) {
+                    if (isVendorKind && !validateVendorOpenEligibility(row, true, ruleFailures)) {
+                        continue;
+                    }
                     alreadyOpenedRows.add(row);
                 } else {
                     claimConflicts.add(label(row) + " (claimed by " + holderLabel(row) + ")");
+                }
+                continue;
+            }
+            if (isVendorKind) {
+                if (validateVendorOpenEligibility(row, false, ruleFailures)) {
+                    newlyOpeningIds.add(id);
                 }
                 continue;
             }
@@ -329,8 +330,11 @@ public class QcExecutionService {
 
         Instant now = Instant.now(clock);
         if (!newlyOpeningIds.isEmpty()) {
-            int updated = repository.markPieceOperationsQcInProgress(
-                    newlyOpeningIds, expectedOpenStatus, actor.userId(), now);
+            int updated = isVendorKind
+                    ? repository.markPieceOperationsQcInProgressFromStatuses(
+                            newlyOpeningIds, Set.of(STATUS_QC_PENDING, STATUS_PENDING), actor.userId(), now)
+                    : repository.markPieceOperationsQcInProgress(
+                            newlyOpeningIds, expectedOpenStatus, actor.userId(), now);
             if (updated != newlyOpeningIds.size()) {
                 throw new ConflictException(
                         ErrorCode.ERR_CONFLICT,
@@ -355,7 +359,7 @@ public class QcExecutionService {
                         row.pieceId(),
                         row.id(),
                         EVENT_QC_INSPECTION_OPENED,
-                        expectedOpenStatus,
+                        row.status(),
                         STATUS_QC_IN_PROGRESS,
                         actor.userId(),
                         now,
@@ -370,7 +374,9 @@ public class QcExecutionService {
                             "QC_PIECE_OPERATION",
                             stepCtx.snapshotStepId().toString(),
                             stepCtx.scId(),
-                            Map.of("status", expectedOpenStatus, "count", newlyOpeningIds.size()),
+                            Map.of(
+                                    "status", isVendorKind ? "PENDING_OR_QC_PENDING" : expectedOpenStatus,
+                                    "count", newlyOpeningIds.size()),
                             Map.of(
                                     "status", STATUS_QC_IN_PROGRESS,
                                     "scProductId", stepCtx.scProductId(),
@@ -439,8 +445,10 @@ public class QcExecutionService {
                         "Step not found for scProductId=" + scProductId
                                 + " and snapshotStepId=" + snapshotStepId));
         enforceSectionAccess(scope, stepCtx);
-        if ("VENDOR".equals(stepCtx.operationKind())) {
-            throw new BusinessRuleException("VENDOR operations do not have a QC measurement grid");
+        if (stepCtx.operationKind() == null
+                || !QcExecutionSupport.SUPPORTED_OPERATION_KINDS.contains(stepCtx.operationKind())) {
+            throw new BusinessRuleException(
+                    "Operation kind " + stepCtx.operationKind() + " is not supported in QC measurement grid");
         }
 
         List<ToleranceParameterResponse> parameters = stepTolerancesReadPort.getStepTolerances(snapshotStepId);
@@ -457,7 +465,7 @@ public class QcExecutionService {
         }
 
         Map<UUID, Map<UUID, QcExecutionRepository.OperatorSubmittedValueRow>> opValuesByOpAndParam = new HashMap<>();
-        if (!openedIds.isEmpty() && !"QC".equals(stepCtx.operationKind())) {
+        if (!openedIds.isEmpty() && "IN_HOUSE".equals(stepCtx.operationKind())) {
             for (QcExecutionRepository.OperatorSubmittedValueRow ov : repository.findSubmittedOperatorValues(openedIds)) {
                 opValuesByOpAndParam
                         .computeIfAbsent(ov.pieceOperationId(), k -> new HashMap<>())
@@ -583,6 +591,17 @@ public class QcExecutionService {
                 stepCtx,
                 actor,
                 expectedVersions);
+
+        if ("IN_HOUSE".equals(stepCtx.operationKind())) {
+            for (UUID id : orderedOpIds) {
+                QcExecutionRepository.QcPieceOperationRow row = lockedById.get(id);
+                if (row.operatorSubmitterIds().contains(actor.userId())) {
+                    throw new BusinessRuleException(
+                            "QC user cannot submit inspection for " + label(row)
+                                    + " because they submitted its operator values");
+                }
+            }
+        }
 
         Map<UUID, QcExecutionRepository.QcStepParameterSpecRow> specsByParamId =
                 loadStepParameterSpecsMap(request.snapshotStepId());
@@ -1015,12 +1034,7 @@ public class QcExecutionService {
                         "Step not found for scProductId=" + request.scProductId()
                                 + " and snapshotStepId=" + request.snapshotStepId()));
         enforceSectionAccess(scope, stepCtx);
-        if (!"ACTIVE".equals(stepCtx.scStatus())) {
-            throw new BusinessRuleException("Size Card is not ACTIVE (status: " + stepCtx.scStatus() + ")");
-        }
-        if ("VENDOR".equals(stepCtx.operationKind())) {
-            throw new BusinessRuleException("VENDOR operations are not supported in QC review");
-        }
+        QcExecutionSupport.requireSupportedActiveStep(stepCtx);
 
         Map<UUID, QcExecutionRepository.QcPieceOperationRow> rowById = validateGridPieceOperations(
                 repository.findPieceOperationsForQcGrid(requestedIds),
@@ -1153,6 +1167,17 @@ public class QcExecutionService {
                 actor,
                 expectedVersions);
 
+        if ("IN_HOUSE".equals(stepCtx.operationKind())) {
+            for (UUID id : orderedOpIds) {
+                QcExecutionRepository.QcPieceOperationRow row = lockedById.get(id);
+                if (row.operatorSubmitterIds().contains(actor.userId())) {
+                    throw new BusinessRuleException(
+                            "QC user cannot submit inspection for " + label(row)
+                                    + " because they submitted its operator values");
+                }
+            }
+        }
+
         Map<UUID, QcExecutionRepository.QcStepParameterSpecRow> specsByParamId =
                 loadStepParameterSpecsMap(request.snapshotStepId());
         Map<UUID, Map<UUID, QcExecutionRepository.MeasurementValueRow>> valuesByOpAndParam =
@@ -1249,7 +1274,9 @@ public class QcExecutionService {
             if (!valueUpdates.isEmpty()) {
                 repository.markMeasurementValuesSubmitted(valueUpdates, actor.userId(), now);
             }
-            int opDecided = repository.markPieceOperationsQcDecided(opDecisionUpdates, actor.userId(), now);
+            boolean isVendorKind = "VENDOR".equals(stepCtx.operationKind());
+            int opDecided = repository.markPieceOperationsQcDecided(
+                    opDecisionUpdates, isVendorKind, actor.userId(), now);
             if (opDecided != completeIds.size()) {
                 throw new ConflictException(
                         ErrorCode.ERR_CONFLICT,
@@ -1453,17 +1480,11 @@ public class QcExecutionService {
     }
 
     private SectionScope resolveFailClosedScope(AuthenticatedUser actor) {
-        SectionScope scope = sectionScopeResolver.resolve(actor.userId(), actor.roles());
-        if (!scope.allSections() && scope.sectionIds().isEmpty()) {
-            throw new AccessDeniedException("User has no assigned sections for QC inspection");
-        }
-        return scope;
+        return QcExecutionSupport.resolveFailClosedScope(sectionScopeResolver, actor);
     }
 
     private static void enforceSectionAccess(SectionScope scope, QcExecutionRepository.QcStepContextRow stepCtx) {
-        if (!scope.allSections() && (stepCtx.sectionId() == null || !scope.sectionIds().contains(stepCtx.sectionId()))) {
-            throw new AccessDeniedException("User does not have access to operation section " + stepCtx.sectionId());
-        }
+        QcExecutionSupport.enforceSectionAccess(scope, stepCtx);
     }
 
     private QcExecutionRepository.QcStepContextRow lockAndValidateActiveStep(
@@ -1474,13 +1495,59 @@ public class QcExecutionService {
                         "Step not found for scProductId=" + scProductId
                                 + " and snapshotStepId=" + snapshotStepId));
         enforceSectionAccess(scope, stepCtx);
-        if (!"ACTIVE".equals(stepCtx.scStatus())) {
-            throw new BusinessRuleException("Size Card is not ACTIVE (status: " + stepCtx.scStatus() + ")");
-        }
-        if ("VENDOR".equals(stepCtx.operationKind())) {
-            throw new BusinessRuleException("VENDOR operations are not supported in QC grid");
-        }
+        QcExecutionSupport.requireSupportedActiveStep(stepCtx);
         return stepCtx;
+    }
+
+    private static boolean validateVendorOpenEligibility(
+            QcExecutionRepository.QcPieceOperationRow row,
+            boolean alreadyInProgress,
+            List<String> ruleFailures) {
+        if (alreadyInProgress) {
+            if (row.vendorDcTrackerId() != null
+                    && !QcExecutionSupport.isVendorTrackerReturned(row.vendorDcStatus())) {
+                ruleFailures.add(label(row) + ": vendor DC tracker status is " + row.vendorDcStatus()
+                        + " (must be RECEIVED or PARTIAL)");
+                return false;
+            }
+            if (row.vendorDcTrackerId() == null
+                    && row.previousOperationStatus() != null
+                    && !STATUS_PASSED.equals(row.previousOperationStatus())) {
+                ruleFailures.add(label(row) + ": previous operation status is " + row.previousOperationStatus()
+                        + " (must be PASSED for MANUAL vendor route)");
+                return false;
+            }
+            return true;
+        }
+        if (STATUS_QC_PENDING.equals(row.status())) {
+            if (row.vendorDcTrackerId() == null) {
+                ruleFailures.add(label(row)
+                        + ": VENDOR operation in QC_PENDING requires a non-null vendor_dc_tracker_id");
+                return false;
+            }
+            if (!QcExecutionSupport.isVendorTrackerReturned(row.vendorDcStatus())) {
+                ruleFailures.add(label(row) + ": vendor DC tracker status is " + row.vendorDcStatus()
+                        + " (must be RECEIVED or PARTIAL)");
+                return false;
+            }
+            return true;
+        }
+        if (STATUS_PENDING.equals(row.status())) {
+            if (row.vendorDcTrackerId() != null) {
+                ruleFailures.add(label(row)
+                        + ": VENDOR operation in PENDING with a DC tracker must be returned via RM before QC");
+                return false;
+            }
+            if (row.previousOperationStatus() != null && !STATUS_PASSED.equals(row.previousOperationStatus())) {
+                ruleFailures.add(label(row) + ": previous operation status is " + row.previousOperationStatus()
+                        + " (must be PASSED for MANUAL vendor route)");
+                return false;
+            }
+            return true;
+        }
+        ruleFailures.add(label(row) + ": VENDOR operation status is " + row.status()
+                + " (must be QC_PENDING with tracker or PENDING without tracker)");
+        return false;
     }
 
     private Map<UUID, QcExecutionRepository.QcPieceOperationRow> validateGridPieceOperations(
@@ -1504,6 +1571,7 @@ public class QcExecutionService {
             throw new NotFoundException("Piece operation(s) not found: " + missingIds);
         }
 
+        boolean isVendorKind = "VENDOR".equals(stepCtx.operationKind());
         for (UUID id : orderedIds) {
             QcExecutionRepository.QcPieceOperationRow row = rowById.get(id);
             if (!stepCtx.scId().equals(row.scId())
@@ -1527,6 +1595,20 @@ public class QcExecutionService {
             if (row.activeQcInspectionId() == null) {
                 throw new BusinessRuleException(
                         "Piece operation " + id + " has no active CLAIMED_IN_PROGRESS qc_inspections row");
+            }
+            if (isVendorKind) {
+                if (row.vendorDcTrackerId() != null) {
+                    if (!QcExecutionSupport.isVendorTrackerReturned(row.vendorDcStatus())) {
+                        throw new BusinessRuleException(
+                                "VENDOR piece operation " + id + " has invalid tracker status: "
+                                        + row.vendorDcStatus());
+                    }
+                } else if (row.previousOperationStatus() != null
+                        && !STATUS_PASSED.equals(row.previousOperationStatus())) {
+                    throw new BusinessRuleException(
+                            "MANUAL VENDOR piece operation " + id + " previous operation status is "
+                                    + row.previousOperationStatus() + " (must be PASSED)");
+                }
             }
             Long expectedVersion = expectedVersions.get(id);
             if (expectedVersion != null && row.version() != expectedVersion) {
@@ -1737,18 +1819,15 @@ public class QcExecutionService {
     }
 
     private static String label(QcExecutionRepository.QcPieceOperationRow row) {
-        return row.serialNumber() != null ? row.serialNumber() + " (" + row.id() + ")" : row.id().toString();
+        return QcExecutionSupport.label(row);
     }
 
     private static String holderLabel(QcExecutionRepository.QcPieceOperationRow row) {
-        if (row.qcStartedByName() != null && !row.qcStartedByName().isBlank()) {
-            return row.qcStartedByName() + " (" + row.qcStartedBy() + ")";
-        }
-        return Objects.toString(row.qcStartedBy(), "unknown");
+        return QcExecutionSupport.holderLabel(row);
     }
 
     private static String primaryRole(AuthenticatedUser actor) {
-        return actor.roles() != null && !actor.roles().isEmpty() ? actor.roles().getFirst() : null;
+        return QcExecutionSupport.primaryRole(actor);
     }
 
     private String serialize(OpenQcPieceOperationsResponse response) {
@@ -1814,12 +1893,6 @@ public class QcExecutionService {
     }
 
     private static String sha256Hex(String value) {
-        try {
-            MessageDigest md = MessageDigest.getInstance("SHA-256");
-            byte[] digest = md.digest(value.getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(digest);
-        } catch (NoSuchAlgorithmException ex) {
-            throw new IllegalStateException("SHA-256 unavailable", ex);
-        }
+        return QcExecutionSupport.sha256Hex(value);
     }
 }

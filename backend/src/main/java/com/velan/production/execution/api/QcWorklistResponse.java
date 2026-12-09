@@ -35,7 +35,43 @@ public record QcWorklistResponse(
             long version,
             Instant submittedAt,
             UUID qcStartedBy,
-            Instant qcStartedAt) {
+            Instant qcStartedAt,
+            String operationKind,
+            UUID vendorDcTrackerId,
+            String dcNumber,
+            String vendorName,
+            String qcRoute,
+            String qcStartedByName,
+            boolean qcStartedByInactive) {
+
+        public QcWorklistItem(
+                UUID pieceOperationId,
+                UUID pieceId,
+                String serialNumber,
+                int serialNo,
+                String pieceStatus,
+                String operationStatus,
+                UUID scId,
+                String scNumber,
+                Instant scCreatedAt,
+                UUID scProductId,
+                String productName,
+                UUID snapshotStepId,
+                int stepOrder,
+                UUID operationId,
+                String operationCode,
+                String operationName,
+                UUID sectionId,
+                String sectionCode,
+                long version,
+                Instant submittedAt,
+                UUID qcStartedBy,
+                Instant qcStartedAt) {
+            this(pieceOperationId, pieceId, serialNumber, serialNo, pieceStatus, operationStatus,
+                    scId, scNumber, scCreatedAt, scProductId, productName, snapshotStepId, stepOrder,
+                    operationId, operationCode, operationName, sectionId, sectionCode, version,
+                    submittedAt, qcStartedBy, qcStartedAt, null, null, null, null, null, null, false);
+        }
 
         public QcWorklistItem(
                 UUID pieceOperationId,

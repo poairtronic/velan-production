@@ -185,6 +185,36 @@ public class JdbcWorklistRepository implements WorklistRepository {
         return countQcWorklistItems(date, null, null, null, null, restrictedSectionIds);
     }
 
+    private static final String QC_WORKLIST_WHERE_CLAUSE = """
+             WHERE sh.status = 'ACTIVE'
+               AND (
+                   (op.kind = 'IN_HOUSE' AND po.status IN ('QC_PENDING', 'QC_IN_PROGRESS'))
+                   OR (op.kind = 'QC' AND po.status IN ('READY', 'QC_IN_PROGRESS'))
+                   OR (op.kind = 'VENDOR' AND (
+                       (po.status IN ('QC_PENDING', 'QC_IN_PROGRESS')
+                        AND (po.vendor_dc_tracker_id IS NOT NULL OR po.status = 'QC_IN_PROGRESS'))
+                       OR (
+                           po.status = 'PENDING'
+                           AND po.vendor_dc_tracker_id IS NULL
+                           AND pc.status IN ('IN_PRODUCTION', 'IN_PRODUCTION_REWORK', 'IN_PRODUCTION_EXTRA_PROCESS')
+                           AND COALESCE((
+                               SELECT prev_po.status
+                               FROM piece_operations prev_po
+                               JOIN sc_product_template_steps prev_spts
+                                 ON prev_spts.id = prev_po.snapshot_step_id AND prev_spts.sc_id = prev_po.sc_id
+                               WHERE prev_po.piece_id = po.piece_id
+                                 AND prev_po.attempt_no = 1
+                                 AND prev_spts.is_extra_process = FALSE
+                                 AND (prev_spts.step_order < spts.step_order
+                                      OR (prev_spts.step_order = spts.step_order AND prev_po.id < po.id))
+                               ORDER BY prev_spts.step_order DESC, prev_po.id DESC
+                               LIMIT 1
+                           ), 'PASSED') = 'PASSED'
+                       )
+                   ))
+               )
+            """;
+
     @Override
     public long countQcWorklistItems(
             LocalDate date,
@@ -200,12 +230,7 @@ public class JdbcWorklistRepository implements WorklistRepository {
                   JOIN sc_headers sh ON sh.id = po.sc_id
                   JOIN sc_product_template_steps spts ON spts.id = po.snapshot_step_id AND spts.sc_id = po.sc_id
                   JOIN operations op ON op.id = spts.operation_id
-                 WHERE sh.status = 'ACTIVE'
-                   AND (
-                       (op.kind = 'IN_HOUSE' AND po.status IN ('QC_PENDING', 'QC_IN_PROGRESS'))
-                       OR (op.kind = 'QC' AND po.status IN ('READY', 'QC_IN_PROGRESS'))
-                   )
-                """);
+                """).append(QC_WORKLIST_WHERE_CLAUSE);
         List<Object> params = new ArrayList<>();
         appendQcFilters(sql, params, date, scId, scProductId, snapshotStepId, status, restrictedSectionIds);
         Long cnt = requireJdbc().queryForObject(sql.toString(), Long.class, params.toArray());
@@ -250,7 +275,18 @@ public class JdbcWorklistRepository implements WorklistRepository {
                        po.version,
                        po.submitted_at,
                        po.qc_started_by,
-                       po.qc_started_at
+                       po.qc_started_at,
+                       op.kind AS operation_kind,
+                       po.vendor_dc_tracker_id,
+                       vdt.dc_number,
+                       v.name AS vendor_name,
+                       CASE
+                           WHEN op.kind = 'VENDOR' AND po.vendor_dc_tracker_id IS NOT NULL THEN 'RM'
+                           WHEN op.kind = 'VENDOR' THEN 'MANUAL'
+                           ELSE NULL
+                       END AS qc_route,
+                       qcu.name AS qc_started_by_name,
+                       COALESCE(po.status = 'QC_IN_PROGRESS' AND qcu.active = FALSE, FALSE) AS qc_started_by_inactive
                   FROM piece_operations po
                   JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
                   JOIN sc_headers sh ON sh.id = po.sc_id
@@ -259,12 +295,10 @@ public class JdbcWorklistRepository implements WorklistRepository {
                   JOIN sc_product_template_steps spts ON spts.id = po.snapshot_step_id AND spts.sc_id = po.sc_id
                   JOIN operations op ON op.id = spts.operation_id
                   JOIN sections sec ON sec.id = op.section_id
-                 WHERE sh.status = 'ACTIVE'
-                   AND (
-                       (op.kind = 'IN_HOUSE' AND po.status IN ('QC_PENDING', 'QC_IN_PROGRESS'))
-                       OR (op.kind = 'QC' AND po.status IN ('READY', 'QC_IN_PROGRESS'))
-                   )
-                """);
+                  LEFT JOIN vendor_dc_trackers vdt ON vdt.id = po.vendor_dc_tracker_id AND vdt.sc_id = po.sc_id
+                  LEFT JOIN vendors v ON v.id = vdt.vendor_id
+                  LEFT JOIN users qcu ON qcu.id = po.qc_started_by
+                """).append(QC_WORKLIST_WHERE_CLAUSE);
         List<Object> params = new ArrayList<>();
         appendQcFilters(sql, params, date, scId, scProductId, snapshotStepId, status, restrictedSectionIds);
         sql.append(" ORDER BY sh.created_at ASC, spts.step_order ASC, pc.serial_no ASC LIMIT ? OFFSET ?");
@@ -299,7 +333,14 @@ public class JdbcWorklistRepository implements WorklistRepository {
                             rs.getLong("version"),
                             submittedTs != null ? submittedTs.toInstant() : null,
                             MasterDataQuerySupport.readUuid(rs, "qc_started_by"),
-                            qcStartedTs != null ? qcStartedTs.toInstant() : null);
+                            qcStartedTs != null ? qcStartedTs.toInstant() : null,
+                            rs.getString("operation_kind"),
+                            MasterDataQuerySupport.readUuid(rs, "vendor_dc_tracker_id"),
+                            rs.getString("dc_number"),
+                            rs.getString("vendor_name"),
+                            rs.getString("qc_route"),
+                            rs.getString("qc_started_by_name"),
+                            rs.getBoolean("qc_started_by_inactive"));
                 },
                 params.toArray());
     }
@@ -319,9 +360,15 @@ public class JdbcWorklistRepository implements WorklistRepository {
                        op.name AS operation_name,
                        sec.id AS section_id,
                        sec.code AS section_code,
-                       SUM(CASE WHEN po.status IN ('QC_PENDING', 'READY') THEN 1 ELSE 0 END) AS qc_pending_count,
+                       SUM(CASE
+                               WHEN po.status IN ('QC_PENDING', 'READY')
+                                 OR (op.kind = 'VENDOR' AND po.status = 'PENDING')
+                               THEN 1 ELSE 0
+                           END) AS qc_pending_count,
                        SUM(CASE WHEN po.status = 'QC_IN_PROGRESS' THEN 1 ELSE 0 END) AS qc_in_progress_count,
-                       SUM(CASE WHEN po.status = 'QC_IN_PROGRESS' AND po.qc_started_by = ? THEN 1 ELSE 0 END) AS claimed_by_me_count
+                       SUM(CASE WHEN po.status = 'QC_IN_PROGRESS' AND po.qc_started_by = ? THEN 1 ELSE 0 END) AS claimed_by_me_count,
+                       op.kind AS operation_kind,
+                       SUM(CASE WHEN po.status = 'QC_IN_PROGRESS' AND qcu.active = FALSE THEN 1 ELSE 0 END) AS inactive_claim_count
                   FROM piece_operations po
                   JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
                   JOIN sc_headers sh ON sh.id = po.sc_id
@@ -330,18 +377,14 @@ public class JdbcWorklistRepository implements WorklistRepository {
                   JOIN sc_product_template_steps spts ON spts.id = po.snapshot_step_id AND spts.sc_id = po.sc_id
                   JOIN operations op ON op.id = spts.operation_id
                   JOIN sections sec ON sec.id = op.section_id
-                 WHERE sh.status = 'ACTIVE'
-                   AND (
-                       (op.kind = 'IN_HOUSE' AND po.status IN ('QC_PENDING', 'QC_IN_PROGRESS'))
-                       OR (op.kind = 'QC' AND po.status IN ('READY', 'QC_IN_PROGRESS'))
-                   )
-                """);
+                  LEFT JOIN users qcu ON qcu.id = po.qc_started_by
+                """).append(QC_WORKLIST_WHERE_CLAUSE);
         List<Object> params = new ArrayList<>();
         params.add(actorUserId);
         appendQcFilters(sql, params, date, null, null, null, null, restrictedSectionIds);
         sql.append("""
                  GROUP BY sh.id, sh.sc_number, sh.created_at, sp.id, p.name,
-                          spts.id, spts.step_order, op.id, op.code, op.name, sec.id, sec.code
+                          spts.id, spts.step_order, op.id, op.code, op.name, op.kind, sec.id, sec.code
                  ORDER BY sh.created_at ASC, sp.id ASC, spts.step_order ASC
                 """);
         return requireJdbc().query(
@@ -360,7 +403,9 @@ public class JdbcWorklistRepository implements WorklistRepository {
                         rs.getString("section_code"),
                         rs.getLong("qc_pending_count"),
                         rs.getLong("qc_in_progress_count"),
-                        rs.getLong("claimed_by_me_count")),
+                        rs.getLong("claimed_by_me_count"),
+                        rs.getString("operation_kind"),
+                        rs.getLong("inactive_claim_count")),
                 params.toArray());
     }
 

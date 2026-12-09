@@ -2,7 +2,7 @@
 
 **Phase:** 27 (QC Module — Remaining Items: Vendor QC, Return Hook Port, Claim Release, QC Independence, Worklist/Summary)  
 **Date:** 2026-12-09  
-**Status:** `Q27-1`–`Q27-8` **OPEN** awaiting Po's decision.
+**Status:** `Q27-1`–`Q27-8` **CONFIRMED** by Po (`27.2 Part A` clarifications `1A`–`6A` locked).
 
 ---
 
@@ -19,7 +19,23 @@
 
 ---
 
-## 2. Open Questions (`Q27-1` – `Q27-8`) — Awaiting Po's Decision
+## 2. Confirmed Decisions (`Q27-1` – `Q27-8` & `27.2 Part A` Notes `1A`–`6A`)
+
+| ID | Topic | Confirmed Decision | Status |
+| --- | --- | --- | --- |
+| **Q27-1** | Vendor return target status (`Scope A/B`) | **Option A + Manual route:** RM route `markReturned` moves `VENDOR` `PENDING -> QC_PENDING`; Manual route `open` moves `VENDOR` `PENDING -> QC_IN_PROGRESS` with no tracker (`vendor_dc_tracker_id IS NULL`) when piece is active (`IN_PRODUCTION`, `IN_PRODUCTION_REWORK`, `IN_PRODUCTION_EXTRA_PROCESS`) and previous op is `PASSED` (or step 1). Route derived from `vendor_dc_tracker_id` (`RM` vs `MANUAL`). | **CONFIRMED** |
+| **Q27-2** | Return hook port contract (`Scope B`) | **Option A (`2A`):** Keep 4-arg `VendorReturnQcPort.markReturned(pieceOperationIds, source, actorId, occurredAt)`. Caller (Phases 34/35) sets `vendor_dc_tracker_id` first; fail with `BusinessRuleException` if `vendor_dc_tracker_id` is null or `vendor_dc_trackers.status` is not in `('RECEIVED', 'PARTIAL')`. | **CONFIRMED** |
+| **Q27-3** | `BR-065` sequencing & `submitted_at` (`Scope A/B`) | **Option A (`3A`):** Out-of-order vendor completion allowed only via RM route; in-house steps stay strictly sequential. `markReturned` stamps `submitted_at = occurredAt`; `QcExecutionService.submit` stamps `submitted_at = COALESCE(submitted_at, now)` when a `VENDOR` operation reaches `PASSED` or `FAILED`. | **CONFIRMED** |
+| **Q27-4** | QC worklist & summary enrichment (`Scope C/E`) | **Option A (`4A`, `6A`):** Include `VENDOR` (RM `QC_PENDING`/`QC_IN_PROGRESS` and eligible Manual `PENDING` with `vendor_dc_tracker_id IS NULL`, active piece, previous op `PASSED` or none) in `/worklists/qc` and `/qc/summary` SQL; add `operationKind`, `vendorDcTrackerId`, `dcNumber`, `vendorName`, `qcRoute` (`null` for `IN_HOUSE`/`QC`, `"RM"`/`"MANUAL"` for `VENDOR`), `qcStartedByName`, `qcStartedByInactive`, `inactiveClaimCount` with backward-compatible constructors. | **CONFIRMED** |
+| **Q27-5** | QC claim release authority (`Scope C`) | **Option A (`5A`):** Dedicated `QcClaimReleaseService` scoped by `(scProductId, snapshotStepId)`, `1..150` `pieceOperationIds`, `Idempotency-Key` required, mandatory `reason.trim().length() > 10`. Self-release by `qc_started_by` or supervisor release (`PLANNING_MANAGE`) for any `QC_IN_PROGRESS` claim; `<= 6` repo SQL + `1` audit row. | **CONFIRMED** |
+| **Q27-6** | Claim release state & draft cleanup (`Scope C`) | **Option A:** Delete `DRAFT` `measurement_values` of released piece operations, reset `qc_inspections` to `SCHEDULED`, clear `qc_started_by`/`qc_started_at`, and restore `READY` (`QC`), `QC_PENDING` (`IN_HOUSE` and RM-route `VENDOR`), or `PENDING` (`MANUAL`-route `VENDOR`). | **CONFIRMED** |
+| **Q27-7** | QC independence (`Scope D`) | **Option A:** For `IN_HOUSE`, `actor.userId()` must not match `operator_values.submitted_by`; enforce at both `open` and `submit` with `422 BusinessRuleException` (no Admin bypass). Not applied to `VENDOR` or `QC`-kind. | **CONFIRMED** |
+| **Q27-8** | Supervisor release permission (`Scope C`) | **Option A:** Reuse `PLANNING_MANAGE` (`PermissionService`) for releasing another user's `QC_IN_PROGRESS` claim; self-release allowed for `qc_started_by`. | **CONFIRMED** |
+| **Branch** | `phase-27` workflow (`1A`) | Phase 27.2 Part A code and docs (`27.2-part-a-prompt.md`, updated `27-owner-decisions.md`) pushed to branch `phase-27`, leaving `main` untouched for later merge. | **CONFIRMED** |
+
+---
+
+## 3. Detailed Question Records (`Q27-1` – `Q27-8` Archive)
 
 ### Q27-1: Target `piece_operations.status` when a vendor-processed piece returns for QC (`Scope A / B`)
 - **Finding:** Today, `QcExecutionService.java:1341-1344` leaves a downstream `VENDOR` operation in `PENDING` (`Q26-5`, `Q26-14 A`). Meanwhile, `QcExecutionService.open` (`lines 265-270`) opens `IN_HOUSE` from `QC_PENDING` and `QC`-kind from `READY`. In `JdbcWorklistRepository.java:374-378`, the PM section board counts `po.status = 'READY'` in `ready_cnt` (operator-ready) and `po.status = 'QC_PENDING'` in `qc_pending_cnt`. Also per `26-owner-decisions.md:45`, Material Gate (`T03`) sets step 1 (`node_type IN ('OPERATION','QC')`) to `READY`, which could affect a step-1 `VENDOR` operation before it has ever gone to a vendor. Per Phase 2 (`2.4-05:143`), inward confirmation unlocks internal QC directly (no `OPENED` / `operator_values` step, `BR-044`).
