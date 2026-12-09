@@ -1,5 +1,6 @@
 package com.velan.production.quality.api;
 
+import com.velan.production.quality.internal.application.QcClaimReleaseService;
 import com.velan.production.quality.internal.application.QcExecutionService;
 import com.velan.production.shared.security.AuthenticatedUser;
 import io.swagger.v3.oas.annotations.Operation;
@@ -26,9 +27,11 @@ import org.springframework.web.multipart.MultipartFile;
 public class QcExecutionController {
 
     private final QcExecutionService service;
+    private final QcClaimReleaseService claimReleaseService;
 
-    public QcExecutionController(QcExecutionService service) {
+    public QcExecutionController(QcExecutionService service, QcClaimReleaseService claimReleaseService) {
         this.service = service;
+        this.claimReleaseService = claimReleaseService;
     }
 
     @PostMapping("/open")
@@ -69,9 +72,7 @@ public class QcExecutionController {
         return service.applyToAll(request, actor);
     }
 
-    @PostMapping(
-            value = "/{pieceOperationId}/parameters/{stepParameterId}/file",
-            consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PostMapping(value = "/{pieceOperationId}/parameters/{stepParameterId}/file", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize("@permissions.has('QC_MEASUREMENTS_WRITE')")
     @Operation(summary = "Upload a PNG/JPEG signature or image for a QC measurement draft cell")
     public QcValueFileUploadResponse uploadValueFile(
@@ -103,5 +104,15 @@ public class QcExecutionController {
             @Valid @RequestBody SubmitQcPieceOperationsRequest request,
             @AuthenticationPrincipal AuthenticatedUser actor) {
         return service.submit(request, idempotencyKey, actor);
+    }
+
+    @PostMapping("/release")
+    @PreAuthorize("@permissions.has('QC_MEASUREMENTS_WRITE') or @permissions.has('PLANNING_MANAGE')")
+    @Operation(summary = "Release claimed QC_IN_PROGRESS piece operations (idempotent)", description = "Releases QC_IN_PROGRESS claims (self-release by qc_started_by with QC_MEASUREMENTS_WRITE, or supervisor release with PLANNING_MANAGE), deletes DRAFT measurement values, resets qc_inspections to SCHEDULED, and restores READY (QC), QC_PENDING (IN_HOUSE / RM VENDOR), or PENDING (MANUAL VENDOR). Requires Idempotency-Key and reason > 10 characters.")
+    public ReleaseQcPieceOperationsResponse release(
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @Valid @RequestBody ReleaseQcPieceOperationsRequest request,
+            @AuthenticationPrincipal AuthenticatedUser actor) {
+        return claimReleaseService.release(request, idempotencyKey, actor);
     }
 }

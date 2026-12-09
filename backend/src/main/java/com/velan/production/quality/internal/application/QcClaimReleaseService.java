@@ -122,7 +122,7 @@ public class QcClaimReleaseService {
         String scopedKey = QcExecutionSupport.sha256Hex(actor.userId() + ":QC_CLAIM_RELEASE:" + trimmedKey);
         String requestHash = QcExecutionSupport.sha256Hex(
                 request.scProductId() + ":" + request.snapshotStepId() + ":" + trimmedReason + ":"
-                        + requestedIds.stream().map(UUID::toString).collect(Collectors.joining(",")));
+                        + requestedIds.stream().map(id -> id.toString()).collect(Collectors.joining(",")));
 
         if (idempotencyService != null) {
             Optional<String> replay = idempotencyService.begin(scopedKey, requestHash);

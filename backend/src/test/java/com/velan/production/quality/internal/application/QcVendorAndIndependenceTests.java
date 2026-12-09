@@ -415,7 +415,7 @@ class QcVendorAndIndependenceTests {
                             && o.scProductId.equals(scProductId)
                             && o.snapshotStepId.equals(snapshotStepId)
                             && (qcStartedBy == null || qcStartedBy.equals(o.qcStartedBy)))
-                    .map(MutableOp::toRow)
+                    .map(op -> op.toRow())
                     .toList();
         }
 
