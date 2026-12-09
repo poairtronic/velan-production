@@ -70,7 +70,7 @@ class ExtraProcessBulkExecutionTests {
         List<ExceptionExecutionResult> res1 = svc1.executeBulk(List.of(cmd(ex1, 1L)), "k-1", actor());
         assertEquals(1, res1.size());
         assertEquals(QcExceptionStatus.EXECUTED, res1.get(0).status());
-        assertEquals(10, h1.sqlCount(), "1-exception bulk EXTRA_PROCESS must be <= 12 SQL (expected 10)");
+        assertEquals(11, h1.sqlCount(), "1-exception bulk EXTRA_PROCESS must be <= 12 SQL (expected 11)");
         verify(audit1, times(1)).record(any(AuditEvent.class));
 
         // 150 exceptions
@@ -87,7 +87,7 @@ class ExtraProcessBulkExecutionTests {
 
         List<ExceptionExecutionResult> res150 = svc150.executeBulk(cmds150, "k-150", actor());
         assertEquals(150, res150.size());
-        assertEquals(10, h150.sqlCount(), "150-exception bulk EXTRA_PROCESS must stay constant at 10 SQL (<= 12)");
+        assertEquals(11, h150.sqlCount(), "150-exception bulk EXTRA_PROCESS must stay constant at 11 SQL (<= 12)");
         verify(audit150, times(1)).record(any(AuditEvent.class));
     }
 
@@ -190,10 +190,12 @@ class ExtraProcessBulkExecutionTests {
 
     private static Map<String, Object> paramRow() {
         Map<String, Object> m = new HashMap<>();
-        m.put("parameter_id", DYN_PARAM_ID);
-        m.put("display_order", 1);
+        m.put("source_parameter_id", DYN_PARAM_ID);
+        m.put("code", "P1");
+        m.put("name", "Dia");
         m.put("kind", "DYNAMIC");
         m.put("data_type", "NUMERIC");
+        m.put("param_order", 1);
         m.put("is_optional", false);
         return m;
     }

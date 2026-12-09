@@ -182,9 +182,13 @@ class ReturnResumeDbTests {
         }
 
         for (UUID sId : hasStep3 ? List.of(step1Id, step2Id, step3Id) : List.of(step1Id, step2Id)) {
-            jdbc.update("INSERT INTO sc_product_step_parameters (id, sc_id, sc_product_id, snapshot_step_id, code, name, kind, data_type, param_order, min_value, max_value, target_value) "
-                            + "VALUES (?, ?, ?, ?, 'P1', 'Dia', 'DYNAMIC', 'NUMERIC', 1, 10.0, 10.5, 10.2)",
-                    UUID.randomUUID(), scId, scProductId, sId);
+            UUID stepParamId = UUID.randomUUID();
+            jdbc.update("INSERT INTO sc_product_step_parameters (id, sc_id, sc_product_id, snapshot_step_id, source_parameter_id, code, name, kind, data_type, param_order, is_optional) "
+                            + "VALUES (?, ?, ?, ?, ?, 'P1', 'Dia', 'DYNAMIC', 'NUMERIC', 1, FALSE)",
+                    stepParamId, scId, scProductId, sId, paramId);
+            jdbc.update("INSERT INTO sc_product_dynamic_values (id, sc_id, sc_product_id, snapshot_step_id, step_parameter_id, min_value, max_value, target_value, updated_by) "
+                            + "VALUES (gen_random_uuid(), ?, ?, ?, ?, 10.0, 10.5, 10.2, ?)",
+                    scId, scProductId, sId, stepParamId, pmUserId);
         }
         // Return the step2 param id for convenience (each step has its own sc_product_step_parameters row)
         spParamId = jdbc.queryForObject(

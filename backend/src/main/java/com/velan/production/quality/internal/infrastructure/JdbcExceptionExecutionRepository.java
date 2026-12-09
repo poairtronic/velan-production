@@ -12,6 +12,8 @@ import com.velan.production.quality.api.domain.QcExceptionStatus;
 import com.velan.production.quality.internal.domain.ExceptionExecutionRepository;
 import com.velan.production.shared.error.ConflictException;
 import com.velan.production.shared.persistence.PageQuery;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.sql.PreparedStatement;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -98,15 +100,22 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
                 pieceId,
                 command.exceptionId());
 
-        // 3. Batch-insert sc_product_step_parameters for the extra operation
+        // 3. Batch-insert sc_product_step_parameters and sc_product_dynamic_values for the extra operation
         List<Map<String, Object>> opParams = jdbc.queryForList(
                 """
-                SELECT op.parameter_id, op.display_order, p.kind, p.data_type,
-                       p.expected_numeric, p.expected_bool, p.expected_text, p.expected_option_code, p.is_optional
+                SELECT p.id AS source_parameter_id, p.code, p.name, p.kind, p.data_type, p.unit,
+                       (SELECT jsonb_agg(jsonb_build_object('code', po.code, 'label', po.label, 'position', po.position) ORDER BY po.position ASC)::text
+                        FROM parameter_options po
+                        WHERE po.parameter_id = p.id AND po.active = TRUE) AS options_json,
+                       p.expected_numeric, p.expected_bool,
+                       exp_opt.code AS expected_option_code, exp_opt.label AS expected_option_label,
+                       op.position AS param_order,
+                       p.is_optional
                 FROM operation_parameters op
                 JOIN parameters p ON p.id = op.parameter_id
+                LEFT JOIN parameter_options exp_opt ON exp_opt.id = p.expected_option_id
                 WHERE op.operation_id = ?
-                ORDER BY op.display_order ASC
+                ORDER BY op.position ASC
                 """,
                 command.extraOperationId());
 
@@ -115,35 +124,67 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
             limitsByParam.put(l.parameterId(), l);
         }
 
-        jdbc.batchUpdate(
-                """
-                INSERT INTO sc_product_step_parameters (
-                    id, sc_id, snapshot_step_id, parameter_id, display_order,
-                    kind, data_type, expected_numeric, expected_bool, expected_text, expected_option_code,
-                    is_optional, min_value, max_value, target_value
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                opParams,
-                opParams.size(),
-                (ps, row) -> {
-                    UUID paramId = (UUID) row.get("parameter_id");
-                    DynamicLimitInput lim = limitsByParam.get(paramId);
-                    ps.setObject(1, UUID.randomUUID());
-                    ps.setObject(2, scId);
-                    ps.setObject(3, extraStepId);
-                    ps.setObject(4, paramId);
-                    ps.setInt(5, ((Number) row.get("display_order")).intValue());
-                    ps.setString(6, (String) row.get("kind"));
-                    ps.setString(7, (String) row.get("data_type"));
-                    ps.setObject(8, row.get("expected_numeric"));
-                    ps.setObject(9, row.get("expected_bool"));
-                    ps.setObject(10, row.get("expected_text"));
-                    ps.setObject(11, row.get("expected_option_code"));
-                    ps.setBoolean(12, Boolean.TRUE.equals(row.get("is_optional")));
-                    ps.setObject(13, lim != null ? lim.minValue() : null);
-                    ps.setObject(14, lim != null ? lim.maxValue() : null);
-                    ps.setObject(15, lim != null ? lim.targetValue() : null);
-                });
+        List<UUID> stepParamIds = new ArrayList<>(opParams.size());
+        for (int i = 0; i < opParams.size(); i++) {
+            stepParamIds.add(UUID.randomUUID());
+        }
+
+        if (!opParams.isEmpty()) {
+            jdbc.batchUpdate(
+                    """
+                    INSERT INTO sc_product_step_parameters (
+                        id, sc_id, sc_product_id, snapshot_step_id, source_parameter_id,
+                        code, name, kind, data_type, unit, options_json,
+                        expected_numeric, expected_bool, expected_option_code, expected_option_label,
+                        param_order, is_optional
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?)
+                    """,
+                    opParams,
+                    opParams.size(),
+                    (ps, row) -> {
+                        int idx = opParams.indexOf(row);
+                        ps.setObject(1, stepParamIds.get(idx));
+                        ps.setObject(2, scId);
+                        ps.setObject(3, scProductId);
+                        ps.setObject(4, extraStepId);
+                        ps.setObject(5, row.get("source_parameter_id"));
+                        ps.setString(6, (String) row.get("code"));
+                        ps.setString(7, (String) row.get("name"));
+                        ps.setString(8, (String) row.get("kind"));
+                        ps.setString(9, (String) row.get("data_type"));
+                        ps.setObject(10, row.get("unit"));
+                        ps.setObject(11, row.get("options_json"));
+                        ps.setObject(12, row.get("expected_numeric"));
+                        ps.setObject(13, row.get("expected_bool"));
+                        ps.setObject(14, row.get("expected_option_code"));
+                        ps.setObject(15, row.get("expected_option_label"));
+                        ps.setInt(16, ((Number) row.get("param_order")).intValue());
+                        ps.setBoolean(17, Boolean.TRUE.equals(row.get("is_optional")));
+                    });
+
+            List<Object[]> dynamicRows = new ArrayList<>();
+            for (int i = 0; i < opParams.size(); i++) {
+                UUID sourceParamId = (UUID) opParams.get(i).get("source_parameter_id");
+                DynamicLimitInput lim = limitsByParam.get(sourceParamId);
+                if (lim != null) {
+                    BigDecimal target = resolveDynamicTarget(lim);
+                    dynamicRows.add(new Object[]{
+                            UUID.randomUUID(), scId, scProductId, extraStepId, stepParamIds.get(i),
+                            lim.minValue(), lim.maxValue(), target, actorId, Timestamp.from(executedAt)
+                    });
+                }
+            }
+            if (!dynamicRows.isEmpty()) {
+                jdbc.batchUpdate(
+                        """
+                        INSERT INTO sc_product_dynamic_values (
+                            id, sc_id, sc_product_id, snapshot_step_id, step_parameter_id,
+                            min_value, max_value, target_value, updated_by, updated_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        dynamicRows);
+            }
+        }
 
         // 4. Insert READY piece_operations row for this piece only
         jdbc.update(
@@ -332,12 +373,19 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
         // 4. Load master operation parameters once
         List<Map<String, Object>> opParams = jdbc.queryForList(
                 """
-                SELECT op.parameter_id, op.display_order, p.kind, p.data_type,
-                       p.expected_numeric, p.expected_bool, p.expected_text, p.expected_option_code, p.is_optional
+                SELECT p.id AS source_parameter_id, p.code, p.name, p.kind, p.data_type, p.unit,
+                       (SELECT jsonb_agg(jsonb_build_object('code', po.code, 'label', po.label, 'position', po.position) ORDER BY po.position ASC)::text
+                        FROM parameter_options po
+                        WHERE po.parameter_id = p.id AND po.active = TRUE) AS options_json,
+                       p.expected_numeric, p.expected_bool,
+                       exp_opt.code AS expected_option_code, exp_opt.label AS expected_option_label,
+                       op.position AS param_order,
+                       p.is_optional
                 FROM operation_parameters op
                 JOIN parameters p ON p.id = op.parameter_id
+                LEFT JOIN parameter_options exp_opt ON exp_opt.id = p.expected_option_id
                 WHERE op.operation_id = ?
-                ORDER BY op.display_order ASC
+                ORDER BY op.position ASC
                 """,
                 extraOperationId);
 
@@ -365,61 +413,101 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
         jdbc.update(stepsSql.toString(), cleanStepArgs);
 
         // 6. Set-based INSERT sc_product_step_parameters across all extra steps x opParams (if any)
+        UUID[] extraStepIds = planned.stream().map(PlannedExtra::extraStepId).toArray(UUID[]::new);
+        UUID[] extraScIds = planned.stream().map(PlannedExtra::scId).toArray(UUID[]::new);
+        UUID[] extraProdIds = planned.stream().map(PlannedExtra::scProductId).toArray(UUID[]::new);
         if (!opParams.isEmpty()) {
-            Map<UUID, DynamicLimitInput> limitsByParam = new HashMap<>();
-            for (DynamicLimitInput l : commands.get(0).dynamicLimits()) {
-                limitsByParam.put(l.parameterId(), l);
-            }
             StringBuilder paramValues = new StringBuilder();
-            List<Object> paramArgs = new ArrayList<>(2 + opParams.size() * 12);
-            UUID[] extraStepIds = planned.stream().map(PlannedExtra::extraStepId).toArray(UUID[]::new);
-            UUID[] extraScIds = planned.stream().map(PlannedExtra::scId).toArray(UUID[]::new);
+            List<Object> paramArgs = new ArrayList<>(opParams.size() * 13);
             for (int i = 0; i < opParams.size(); i++) {
                 Map<String, Object> row = opParams.get(i);
-                UUID paramId = (UUID) row.get("parameter_id");
-                DynamicLimitInput lim = limitsByParam.get(paramId);
                 if (i > 0) {
                     paramValues.append(", ");
                 }
-                paramValues.append("(?::uuid, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-                paramArgs.add(paramId);
-                paramArgs.add(((Number) row.get("display_order")).intValue());
+                paramValues.append("(?::uuid, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?)");
+                paramArgs.add(row.get("source_parameter_id"));
+                paramArgs.add(row.get("code"));
+                paramArgs.add(row.get("name"));
                 paramArgs.add(row.get("kind"));
                 paramArgs.add(row.get("data_type"));
+                paramArgs.add(row.get("unit"));
+                paramArgs.add(row.get("options_json"));
                 paramArgs.add(row.get("expected_numeric"));
                 paramArgs.add(row.get("expected_bool"));
-                paramArgs.add(row.get("expected_text"));
                 paramArgs.add(row.get("expected_option_code"));
+                paramArgs.add(row.get("expected_option_label"));
+                paramArgs.add(((Number) row.get("param_order")).intValue());
                 paramArgs.add(Boolean.TRUE.equals(row.get("is_optional")));
-                paramArgs.add(lim != null ? lim.minValue() : null);
-                paramArgs.add(lim != null ? lim.maxValue() : null);
-                paramArgs.add(lim != null ? lim.targetValue() : null);
             }
             String paramInsertSql = """
                     INSERT INTO sc_product_step_parameters (
-                        id, sc_id, snapshot_step_id, parameter_id, display_order,
-                        kind, data_type, expected_numeric, expected_bool, expected_text, expected_option_code,
-                        is_optional, min_value, max_value, target_value
+                        id, sc_id, sc_product_id, snapshot_step_id, source_parameter_id,
+                        code, name, kind, data_type, unit, options_json,
+                        expected_numeric, expected_bool, expected_option_code, expected_option_label,
+                        param_order, is_optional
                     )
-                    SELECT gen_random_uuid(), es.sc_id, es.extra_step_id, p.parameter_id, p.display_order,
-                           p.kind, p.data_type, p.expected_numeric, p.expected_bool, p.expected_text, p.expected_option_code,
-                           p.is_optional, p.min_value, p.max_value, p.target_value
-                    FROM unnest(?::uuid[], ?::uuid[]) AS es(extra_step_id, sc_id)
+                    SELECT gen_random_uuid(), es.sc_id, es.sc_product_id, es.extra_step_id, p.source_parameter_id,
+                           p.code, p.name, p.kind, p.data_type, p.unit, p.options_json,
+                           p.expected_numeric, p.expected_bool, p.expected_option_code, p.expected_option_label,
+                           p.param_order, p.is_optional
+                    FROM unnest(?::uuid[], ?::uuid[], ?::uuid[]) AS es(extra_step_id, sc_id, sc_product_id)
                     CROSS JOIN (VALUES %s) AS p(
-                        parameter_id, display_order, kind, data_type,
-                        expected_numeric, expected_bool, expected_text, expected_option_code,
-                        is_optional, min_value, max_value, target_value
+                        source_parameter_id, code, name, kind, data_type, unit, options_json,
+                        expected_numeric, expected_bool, expected_option_code, expected_option_label,
+                        param_order, is_optional
                     )
                     """.formatted(paramValues);
             jdbc.update(con -> {
                 PreparedStatement ps = con.prepareStatement(paramInsertSql);
                 ps.setArray(1, con.createArrayOf("uuid", extraStepIds));
                 ps.setArray(2, con.createArrayOf("uuid", extraScIds));
+                ps.setArray(3, con.createArrayOf("uuid", extraProdIds));
                 for (int i = 0; i < paramArgs.size(); i++) {
-                    ps.setObject(3 + i, paramArgs.get(i));
+                    ps.setObject(4 + i, paramArgs.get(i));
                 }
                 return ps;
             });
+
+            // 7. Set-based INSERT sc_product_dynamic_values for dynamic limits (if any)
+            List<DynamicLimitInput> dynLimits = commands.get(0).dynamicLimits();
+            if (!dynLimits.isEmpty()) {
+                StringBuilder dynValues = new StringBuilder();
+                List<Object> dynArgs = new ArrayList<>(dynLimits.size() * 4);
+                for (int i = 0; i < dynLimits.size(); i++) {
+                    DynamicLimitInput lim = dynLimits.get(i);
+                    if (i > 0) {
+                        dynValues.append(", ");
+                    }
+                    dynValues.append("(?::uuid, ?::numeric, ?::numeric, ?::numeric)");
+                    dynArgs.add(lim.parameterId());
+                    dynArgs.add(lim.minValue());
+                    dynArgs.add(lim.maxValue());
+                    dynArgs.add(resolveDynamicTarget(lim));
+                }
+                String dynInsertSql = """
+                        INSERT INTO sc_product_dynamic_values (
+                            id, sc_id, sc_product_id, snapshot_step_id, step_parameter_id,
+                            min_value, max_value, target_value, updated_by, updated_at
+                        )
+                        SELECT gen_random_uuid(), sp.sc_id, sp.sc_product_id, sp.snapshot_step_id, sp.id,
+                               d.min_value, d.max_value, d.target_value, ?, ?
+                        FROM sc_product_step_parameters sp
+                        JOIN (VALUES %s) AS d(source_parameter_id, min_value, max_value, target_value)
+                          ON d.source_parameter_id = sp.source_parameter_id
+                        WHERE sp.snapshot_step_id = ANY(?)
+                        """.formatted(dynValues);
+                jdbc.update(con -> {
+                    PreparedStatement ps = con.prepareStatement(dynInsertSql);
+                    ps.setObject(1, actorId);
+                    ps.setTimestamp(2, executedTs);
+                    int idx = 3;
+                    for (Object arg : dynArgs) {
+                        ps.setObject(idx++, arg);
+                    }
+                    ps.setArray(idx, con.createArrayOf("uuid", extraStepIds));
+                    return ps;
+                });
+            }
         }
 
         // 7. Multi-row INSERT READY piece_operations
@@ -453,7 +541,6 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
 
         // 9. Transition qc_exceptions DECIDED -> EXECUTED with extra_step_id
         UUID[] plannedExIds = planned.stream().map(PlannedExtra::exId).toArray(UUID[]::new);
-        UUID[] extraStepIds = planned.stream().map(PlannedExtra::extraStepId).toArray(UUID[]::new);
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
                     """
@@ -624,6 +711,13 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
         return new PageQuery.PageResult<>(items, page, size, total, totalPages);
     }
 
+    private static BigDecimal resolveDynamicTarget(DynamicLimitInput lim) {
+        if (lim.targetValue() != null) {
+            return lim.targetValue();
+        }
+        return lim.minValue().add(lim.maxValue()).divide(BigDecimal.valueOf(2), 4, RoundingMode.HALF_UP);
+    }
+
     @Override
     public PageQuery.PageResult<AwaitingReplacementReleaseItemResponse> findAwaitingReplacementRelease(
             UUID scId,
@@ -700,6 +794,13 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
                 pageParams.toArray());
 
         return new PageQuery.PageResult<>(items, page, size, total, totalPages);
+    }
+
+    private static BigDecimal resolveDynamicTarget(DynamicLimitInput lim) {
+        if (lim.targetValue() != null) {
+            return lim.targetValue();
+        }
+        return lim.minValue().add(lim.maxValue()).divide(BigDecimal.valueOf(2), 4, RoundingMode.HALF_UP);
     }
 
     @Override

@@ -102,7 +102,7 @@ class ExceptionExecutionApiDbTests {
                 extraOpId, "EX-" + extraOpId.toString().substring(0, 6), sectionId);
         jdbc.update("INSERT INTO parameters (id, code, name, kind, data_type) VALUES (?, ?, 'Dia', 'DYNAMIC', 'NUMERIC')",
                 dynParamId, "DP-" + dynParamId.toString().substring(0, 6));
-        jdbc.update("INSERT INTO operation_parameters (id, operation_id, parameter_id, display_order) VALUES (gen_random_uuid(), ?, ?, 1)",
+        jdbc.update("INSERT INTO operation_parameters (id, operation_id, parameter_id, position) VALUES (gen_random_uuid(), ?, ?, 1)",
                 extraOpId, dynParamId);
         jdbc.update("INSERT INTO products (id, name) VALUES (?, ?)", prodId, "Prod-" + prodId.toString().substring(0, 6));
         jdbc.update("INSERT INTO sc_headers (id, sc_number, source, status, created_by) VALUES (?, ?, 'MANUAL', 'ACTIVE', ?)",
