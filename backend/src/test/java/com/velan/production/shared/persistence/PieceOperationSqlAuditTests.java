@@ -76,6 +76,24 @@ class PieceOperationSqlAuditTests {
     }
 
     @Test
+    void returnResumeQueriesBindToRequestOpIdsAndReturnDisposition() throws IOException {
+        String content = Files.readString(Path.of(
+                "src/main/java/com/velan/production/quality/internal/infrastructure/JdbcExceptionExecutionRepository.java"));
+        int passIdx = content.indexOf("resolveReturnOnQcPass");
+        int failIdx = content.indexOf("resolveReturnOnQcFail");
+        assertTrue(passIdx > 0 && failIdx > passIdx);
+
+        String passBody = content.substring(passIdx, failIdx);
+        assertTrue(passBody.contains("WHERE passed_po.id = ANY(?)"));
+        assertTrue(passBody.contains("failed_po.snapshot_step_id = passed_po.snapshot_step_id"));
+        assertTrue(passBody.contains("pd.disposition = 'RETURN'"));
+
+        String failBody = content.substring(failIdx, content.indexOf("executeRejectAndRestartBulkWithContext", failIdx));
+        assertTrue(failBody.contains("WHERE po.id = ANY(?)"));
+        assertTrue(failBody.contains("pd.disposition = 'RETURN'"));
+    }
+
+    @Test
     void listedRepositoriesFilterSupersededAndScopedStepsOrHaveSpecificAllowList() throws IOException {
         List<Path> repos = List.of(
                 Path.of("src/main/java/com/velan/production/engineering/internal/infrastructure/JdbcTemplateApplyRepository.java"),

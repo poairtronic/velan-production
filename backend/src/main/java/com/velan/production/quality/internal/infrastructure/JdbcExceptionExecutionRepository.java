@@ -13,9 +13,11 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -488,6 +490,75 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
                   AND qe.status = 'EXECUTED'
                 """,
                 (Object) opIds);
+    }
+
+    @Override
+    public Set<UUID> resolveReturnOnQcPass(
+            List<UUID> passedPieceOperationIds,
+            UUID actorId,
+            Instant occurredAt) {
+        if (passedPieceOperationIds == null || passedPieceOperationIds.isEmpty()) {
+            return Set.of();
+        }
+        JdbcTemplate jdbc = requireJdbc();
+        UUID[] opIds = passedPieceOperationIds.toArray(UUID[]::new);
+        List<UUID> resolvedPieceIds = jdbc.query(con -> {
+            PreparedStatement ps = con.prepareStatement(
+                    """
+                    UPDATE qc_exceptions qe
+                    SET status = 'RESOLVED', version = qe.version + 1
+                    FROM piece_operations passed_po
+                    JOIN piece_operations failed_po
+                      ON failed_po.piece_id = passed_po.piece_id
+                     AND failed_po.sc_id = passed_po.sc_id
+                    WHERE passed_po.id = ANY(?)
+                      AND qe.piece_id = passed_po.piece_id
+                      AND qe.sc_id = passed_po.sc_id
+                      AND qe.status = 'EXECUTED'
+                      AND qe.target_snapshot_step_id IS NOT NULL
+                      AND qe.piece_operation_id = failed_po.id
+                      AND failed_po.snapshot_step_id = passed_po.snapshot_step_id
+                      AND EXISTS (
+                          SELECT 1 FROM pm_dispositions pd
+                          WHERE pd.qc_exception_id = qe.id AND pd.disposition = 'RETURN'
+                      )
+                    RETURNING qe.piece_id
+                    """);
+            ps.setArray(1, con.createArrayOf("uuid", opIds));
+            return ps;
+        }, (rs, rowNum) -> rs.getObject("piece_id", UUID.class));
+        return new LinkedHashSet<>(resolvedPieceIds);
+    }
+
+    @Override
+    public int resolveReturnOnQcFail(
+            List<UUID> failedPieceOperationIds,
+            UUID actorId,
+            Instant occurredAt) {
+        if (failedPieceOperationIds == null || failedPieceOperationIds.isEmpty()) {
+            return 0;
+        }
+        JdbcTemplate jdbc = requireJdbc();
+        UUID[] opIds = failedPieceOperationIds.toArray(UUID[]::new);
+        return jdbc.update(con -> {
+            PreparedStatement ps = con.prepareStatement(
+                    """
+                    UPDATE qc_exceptions qe
+                    SET status = 'RESOLVED', version = qe.version + 1
+                    FROM piece_operations po
+                    WHERE po.id = ANY(?)
+                      AND qe.piece_id = po.piece_id
+                      AND qe.sc_id = po.sc_id
+                      AND qe.status = 'EXECUTED'
+                      AND qe.target_snapshot_step_id IS NOT NULL
+                      AND EXISTS (
+                          SELECT 1 FROM pm_dispositions pd
+                          WHERE pd.qc_exception_id = qe.id AND pd.disposition = 'RETURN'
+                      )
+                    """);
+            ps.setArray(1, con.createArrayOf("uuid", opIds));
+            return ps;
+        });
     }
 
     @Override

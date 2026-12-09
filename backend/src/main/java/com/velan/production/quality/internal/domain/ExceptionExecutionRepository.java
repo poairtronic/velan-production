@@ -4,6 +4,7 @@ import com.velan.production.quality.api.ExceptionExecutionCommand;
 import com.velan.production.quality.api.ExceptionExecutionResult;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 public interface ExceptionExecutionRepository {
@@ -57,6 +58,20 @@ public interface ExceptionExecutionRepository {
 
     default int resolveExecutedExtraExceptionsOnQcFail(
             List<UUID> extraPieceOperationIds,
+            UUID actorId,
+            Instant occurredAt) {
+        return 0;
+    }
+
+    default Set<UUID> resolveReturnOnQcPass(
+            List<UUID> passedPieceOperationIds,
+            UUID actorId,
+            Instant occurredAt) {
+        return Set.of();
+    }
+
+    default int resolveReturnOnQcFail(
+            List<UUID> failedPieceOperationIds,
             UUID actorId,
             Instant occurredAt) {
         return 0;

@@ -154,6 +154,9 @@ public class QcExecutionService {
                         : null,
                 qcExceptionServiceProvider != null
                         ? qcExceptionServiceProvider.getIfAvailable()
+                        : null,
+                exceptionExecutionRepositoryProvider != null
+                        ? exceptionExecutionRepositoryProvider.getIfAvailable()
                         : null);
     }
 
@@ -216,7 +219,27 @@ public class QcExecutionService {
             TransactionTemplate transactionTemplate,
             DailyPriorityEntryCompletionPort dailyPriorityEntryCompletionPort,
             QcExceptionService qcExceptionService) {
-        this.exceptionExecutionRepository = null;
+        this(repository, sectionScopeResolver, idempotencyService, auditService, objectMapper, clock,
+                stepTolerancesReadPort, fileStorage, fileService, storageProperties, transactionTemplate,
+                dailyPriorityEntryCompletionPort, qcExceptionService, null);
+    }
+
+    public QcExecutionService(
+            QcExecutionRepository repository,
+            SectionScopeResolver sectionScopeResolver,
+            IdempotencyService idempotencyService,
+            AuditService auditService,
+            ObjectMapper objectMapper,
+            Clock clock,
+            StepTolerancesReadPort stepTolerancesReadPort,
+            FileStoragePort fileStorage,
+            FileService fileService,
+            StorageProperties storageProperties,
+            TransactionTemplate transactionTemplate,
+            DailyPriorityEntryCompletionPort dailyPriorityEntryCompletionPort,
+            QcExceptionService qcExceptionService,
+            com.velan.production.quality.internal.domain.ExceptionExecutionRepository exceptionExecutionRepository) {
+        this.exceptionExecutionRepository = exceptionExecutionRepository;
         this.repository = Objects.requireNonNull(repository, "repository must not be null");
         this.sectionScopeResolver = Objects.requireNonNull(sectionScopeResolver, "sectionScopeResolver must not be null");
         this.idempotencyService = idempotencyService;
@@ -1352,14 +1375,22 @@ public class QcExecutionService {
             }
             if (!failedIds.isEmpty()) {
                 List<UUID> failedExtraIds = new ArrayList<>();
+                List<UUID> failedReturnIds = new ArrayList<>();
                 for (UUID id : failedIds) {
-                    if ("IN_PRODUCTION_EXTRA_PROCESS".equals(lockedById.get(id).pieceStatus())) {
+                    String pieceStatus = lockedById.get(id).pieceStatus();
+                    if ("IN_PRODUCTION_EXTRA_PROCESS".equals(pieceStatus)) {
                         failedExtraIds.add(id);
+                    } else if ("IN_PRODUCTION_REWORK".equals(pieceStatus)) {
+                        failedReturnIds.add(id);
                     }
                 }
                 if (!failedExtraIds.isEmpty() && exceptionExecutionRepository != null) {
                     exceptionExecutionRepository.resolveExecutedExtraExceptionsOnQcFail(
                             failedExtraIds, actor.userId(), now);
+                }
+                if (!failedReturnIds.isEmpty() && exceptionExecutionRepository != null) {
+                    exceptionExecutionRepository.resolveReturnOnQcFail(
+                            failedReturnIds, actor.userId(), now);
                 }
                 if (qcExceptionService != null) {
                     qcExceptionService.createForFailedOperations(failedIds, actor.userId(), now);
@@ -1368,15 +1399,22 @@ public class QcExecutionService {
 
             if (!passedIds.isEmpty()) {
                 List<UUID> passedExtraIds = new ArrayList<>();
+                List<UUID> passedReturnIds = new ArrayList<>();
                 for (UUID id : passedIds) {
-                    if ("IN_PRODUCTION_EXTRA_PROCESS".equals(lockedById.get(id).pieceStatus())) {
+                    String pieceStatus = lockedById.get(id).pieceStatus();
+                    if ("IN_PRODUCTION_EXTRA_PROCESS".equals(pieceStatus)) {
                         passedExtraIds.add(id);
+                    } else if ("IN_PRODUCTION_REWORK".equals(pieceStatus)) {
+                        passedReturnIds.add(id);
                     }
                 }
                 if (!passedExtraIds.isEmpty() && exceptionExecutionRepository != null) {
                     exceptionExecutionRepository.resolveExtraProcessOnQcPass(
                             passedExtraIds, actor.userId(), now);
                 }
+                Set<UUID> resolvedReturnPieceIds = (!passedReturnIds.isEmpty() && exceptionExecutionRepository != null)
+                        ? exceptionExecutionRepository.resolveReturnOnQcPass(passedReturnIds, actor.userId(), now)
+                        : Set.of();
 
                 List<UUID> passedPieceIds = new ArrayList<>(passedIds.size());
                 for (UUID id : passedIds) {
@@ -1417,9 +1455,10 @@ public class QcExecutionService {
                             null));
 
                     QcExecutionRepository.NextOperationCandidateRow next = nextByPieceId.get(op.pieceId());
-                    boolean isExtraProcessPiece = "IN_PRODUCTION_EXTRA_PROCESS".equals(op.pieceStatus());
+                    boolean isResumeToInProduction = "IN_PRODUCTION_EXTRA_PROCESS".equals(op.pieceStatus())
+                            || resolvedReturnPieceIds.contains(op.pieceId());
                     if (next != null) {
-                        if (isExtraProcessPiece) {
+                        if (isResumeToInProduction) {
                             pieceStatusUpdates.add(new QcExecutionRepository.QcPieceStatusUpdate(
                                     op.pieceId(), "IN_PRODUCTION"));
                             resultingPieceStatusByPieceId.put(op.pieceId(), "IN_PRODUCTION");
@@ -1446,7 +1485,7 @@ public class QcExecutionService {
                                 now,
                                 null));
                     } else {
-                        if (isExtraProcessPiece) {
+                        if (isResumeToInProduction) {
                             pieceStatusUpdates.add(new QcExecutionRepository.QcPieceStatusUpdate(
                                     op.pieceId(), "IN_PRODUCTION"));
                             resultingPieceStatusByPieceId.put(op.pieceId(), "IN_PRODUCTION");
