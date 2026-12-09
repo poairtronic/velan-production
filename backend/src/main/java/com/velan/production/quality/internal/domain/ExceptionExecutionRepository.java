@@ -24,4 +24,18 @@ public interface ExceptionExecutionRepository {
             List<ExceptionExecutionCommand> commands,
             UUID actorId,
             Instant executedAt);
+
+    default int resolveExtraProcessOnQcPass(
+            List<UUID> extraPieceOperationIds,
+            UUID actorId,
+            Instant occurredAt) {
+        return 0;
+    }
+
+    default int resolveExecutedExtraExceptionsOnQcFail(
+            List<UUID> extraPieceOperationIds,
+            UUID actorId,
+            Instant occurredAt) {
+        return 0;
+    }
 }

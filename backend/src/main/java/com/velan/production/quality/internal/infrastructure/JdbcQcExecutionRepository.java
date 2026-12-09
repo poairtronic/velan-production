@@ -1141,7 +1141,7 @@ public class JdbcQcExecutionRepository implements QcExecutionRepository {
                             FROM piece_operations po
                             WHERE po.piece_id = ANY(?)
                               AND NOT (po.id = ANY(?))
-                              AND po.status NOT IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'CANCELLED', 'SUPERSEDED')
+                              AND po.status NOT IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'CANCELLED', 'SUPERSEDED', 'RESOLVED_BY_EXTRA')
                             """);
                     ps.setArray(1, con.createArrayOf("uuid", pieceIds.toArray(UUID[]::new)));
                     ps.setArray(2, con.createArrayOf("uuid", excludeArr));

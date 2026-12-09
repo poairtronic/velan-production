@@ -771,7 +771,7 @@ public class JdbcOperatorExecutionRepository implements OperatorExecutionReposit
                     WHERE pc.sc_product_id = ?
                       AND po.snapshot_step_id = ?
                       AND po.status <> 'SUPERSEDED'
-                      AND po.status NOT IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED')
+                      AND po.status NOT IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'RESOLVED_BY_EXTRA')
                 )
                 """,
                 Boolean.class,

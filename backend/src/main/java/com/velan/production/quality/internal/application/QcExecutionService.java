@@ -115,6 +115,7 @@ public class QcExecutionService {
     private final TransactionTemplate transactionTemplate;
     private final DailyPriorityEntryCompletionPort dailyPriorityEntryCompletionPort;
     private final QcExceptionService qcExceptionService;
+    private final com.velan.production.quality.internal.domain.ExceptionExecutionRepository exceptionExecutionRepository;
 
     @Autowired
     public QcExecutionService(
@@ -130,7 +131,8 @@ public class QcExecutionService {
             ObjectProvider<StorageProperties> storagePropertiesProvider,
             ObjectProvider<PlatformTransactionManager> transactionManagerProvider,
             ObjectProvider<DailyPriorityEntryCompletionPort> dailyPriorityEntryCompletionPortProvider,
-            ObjectProvider<QcExceptionService> qcExceptionServiceProvider) {
+            ObjectProvider<QcExceptionService> qcExceptionServiceProvider,
+            ObjectProvider<com.velan.production.quality.internal.domain.ExceptionExecutionRepository> exceptionExecutionRepositoryProvider) {
         this(
                 repository,
                 sectionScopeResolver,
@@ -152,6 +154,9 @@ public class QcExecutionService {
                         : null,
                 qcExceptionServiceProvider != null
                         ? qcExceptionServiceProvider.getIfAvailable()
+                        : null,
+                exceptionExecutionRepositoryProvider != null
+                        ? exceptionExecutionRepositoryProvider.getIfAvailable()
                         : null);
     }
 
@@ -214,6 +219,30 @@ public class QcExecutionService {
             TransactionTemplate transactionTemplate,
             DailyPriorityEntryCompletionPort dailyPriorityEntryCompletionPort,
             QcExceptionService qcExceptionService) {
+        this(
+                repository,
+                masterDataAccess,
+                dailyPriorityCompletionPort,
+                permissionService,
+                idempotencyService,
+                auditService,
+                objectMapper,
+                clock,
+                qcExceptionService,
+                null);
+    }
+
+    public QcExecutionService(
+            QcExecutionRepository repository,
+            QcMasterDataAccess masterDataAccess,
+            DailyPriorityEntryCompletionPort dailyPriorityCompletionPort,
+            PermissionService permissionService,
+            IdempotencyService idempotencyService,
+            AuditService auditService,
+            ObjectMapper objectMapper,
+            Clock clock,
+            QcExceptionService qcExceptionService,
+            com.velan.production.quality.internal.domain.ExceptionExecutionRepository exceptionExecutionRepository) {
         this.repository = Objects.requireNonNull(repository, "repository must not be null");
         this.sectionScopeResolver = Objects.requireNonNull(sectionScopeResolver, "sectionScopeResolver must not be null");
         this.idempotencyService = idempotencyService;
@@ -227,6 +256,7 @@ public class QcExecutionService {
         this.transactionTemplate = transactionTemplate;
         this.dailyPriorityEntryCompletionPort = dailyPriorityEntryCompletionPort;
         this.qcExceptionService = qcExceptionService;
+        this.exceptionExecutionRepository = exceptionExecutionRepository;
     }
 
     @Transactional
@@ -1347,8 +1377,20 @@ public class QcExecutionService {
                         now,
                         null));
             }
-            if (!failedIds.isEmpty() && qcExceptionService != null) {
-                qcExceptionService.createForFailedOperations(failedIds, actor.userId(), now);
+            if (!failedIds.isEmpty()) {
+                List<UUID> failedExtraIds = new ArrayList<>();
+                for (UUID id : failedIds) {
+                    if ("IN_PRODUCTION_EXTRA_PROCESS".equals(lockedById.get(id).pieceStatus())) {
+                        failedExtraIds.add(id);
+                    }
+                }
+                if (!failedExtraIds.isEmpty() && exceptionExecutionRepository != null) {
+                    exceptionExecutionRepository.resolveExecutedExtraExceptionsOnQcFail(
+                            failedExtraIds, actor.userId(), now);
+                }
+                if (qcExceptionService != null) {
+                    qcExceptionService.createForFailedOperations(failedIds, actor.userId(), now);
+                }
             }
 
             if (!passedIds.isEmpty()) {
@@ -1391,8 +1433,15 @@ public class QcExecutionService {
                             null));
 
                     QcExecutionRepository.NextOperationCandidateRow next = nextByPieceId.get(op.pieceId());
+                    boolean isExtraProcessPiece = "IN_PRODUCTION_EXTRA_PROCESS".equals(op.pieceStatus());
                     if (next != null) {
-                        resultingPieceStatusByPieceId.put(op.pieceId(), op.pieceStatus());
+                        if (isExtraProcessPiece) {
+                            pieceStatusUpdates.add(new QcExecutionRepository.QcPieceStatusUpdate(
+                                    op.pieceId(), "IN_PRODUCTION"));
+                            resultingPieceStatusByPieceId.put(op.pieceId(), "IN_PRODUCTION");
+                        } else {
+                            resultingPieceStatusByPieceId.put(op.pieceId(), op.pieceStatus());
+                        }
                         if ("IN_HOUSE".equals(next.nextOperationKind()) || "QC".equals(next.nextOperationKind())) {
                             nextReadyOpIds.add(next.nextPieceOperationId());
                             nextReadyOpByPieceId.put(op.pieceId(), next.nextPieceOperationId());
@@ -1413,8 +1462,25 @@ public class QcExecutionService {
                                 now,
                                 null));
                     } else {
-                        resultingPieceStatusByPieceId.put(op.pieceId(), op.pieceStatus());
+                        if (isExtraProcessPiece) {
+                            pieceStatusUpdates.add(new QcExecutionRepository.QcPieceStatusUpdate(
+                                    op.pieceId(), "IN_PRODUCTION"));
+                            resultingPieceStatusByPieceId.put(op.pieceId(), "IN_PRODUCTION");
+                        } else {
+                            resultingPieceStatusByPieceId.put(op.pieceId(), op.pieceStatus());
+                        }
                     }
+                }
+
+                List<UUID> passedExtraIds = new ArrayList<>();
+                for (UUID id : passedIds) {
+                    if ("IN_PRODUCTION_EXTRA_PROCESS".equals(lockedById.get(id).pieceStatus())) {
+                        passedExtraIds.add(id);
+                    }
+                }
+                if (!passedExtraIds.isEmpty() && exceptionExecutionRepository != null) {
+                    exceptionExecutionRepository.resolveExtraProcessOnQcPass(
+                            passedExtraIds, actor.userId(), now);
                 }
 
                 if (!nextReadyOpIds.isEmpty()) {

@@ -220,4 +220,82 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
             Instant executedAt) {
         throw new UnsupportedOperationException("Bulk execution is implemented in Phase 29.7");
     }
+
+    @Override
+    public int resolveExtraProcessOnQcPass(
+            List<UUID> extraPieceOperationIds,
+            UUID actorId,
+            Instant occurredAt) {
+        if (extraPieceOperationIds == null || extraPieceOperationIds.isEmpty()) {
+            return 0;
+        }
+        JdbcTemplate jdbc = requireJdbc();
+        UUID[] opIds = extraPieceOperationIds.toArray(UUID[]::new);
+
+        jdbc.update(
+                """
+                UPDATE piece_operations failed_po
+                SET status = 'RESOLVED_BY_EXTRA', version = failed_po.version + 1
+                FROM qc_exceptions qe
+                JOIN piece_operations extra_po ON extra_po.snapshot_step_id = qe.extra_step_id
+                                               AND extra_po.piece_id = qe.piece_id
+                WHERE extra_po.id = ANY(?)
+                  AND qe.status = 'EXECUTED'
+                  AND failed_po.id = qe.piece_operation_id
+                  AND failed_po.status = 'FAILED'
+                """,
+                (Object) opIds);
+
+        int resolved = jdbc.update(
+                """
+                UPDATE qc_exceptions qe
+                SET status = 'RESOLVED', version = qe.version + 1
+                FROM piece_operations extra_po
+                WHERE extra_po.id = ANY(?)
+                  AND qe.extra_step_id = extra_po.snapshot_step_id
+                  AND qe.piece_id = extra_po.piece_id
+                  AND qe.status = 'EXECUTED'
+                """,
+                (Object) opIds);
+
+        jdbc.update(
+                """
+                INSERT INTO piece_events (
+                    id, sc_id, piece_id, piece_operation_id, event_type,
+                    from_status, to_status, actor_id, occurred_at, note
+                )
+                SELECT gen_random_uuid(), extra_po.sc_id, extra_po.piece_id, extra_po.id,
+                       'EXTRA_PROCESS_RESOLVED', 'IN_PRODUCTION_EXTRA_PROCESS', 'IN_PRODUCTION', ?, ?, NULL
+                FROM piece_operations extra_po
+                WHERE extra_po.id = ANY(?)
+                """,
+                actorId,
+                Timestamp.from(occurredAt),
+                (Object) opIds);
+
+        return resolved;
+    }
+
+    @Override
+    public int resolveExecutedExtraExceptionsOnQcFail(
+            List<UUID> extraPieceOperationIds,
+            UUID actorId,
+            Instant occurredAt) {
+        if (extraPieceOperationIds == null || extraPieceOperationIds.isEmpty()) {
+            return 0;
+        }
+        JdbcTemplate jdbc = requireJdbc();
+        UUID[] opIds = extraPieceOperationIds.toArray(UUID[]::new);
+        return jdbc.update(
+                """
+                UPDATE qc_exceptions qe
+                SET status = 'RESOLVED', version = qe.version + 1
+                FROM piece_operations extra_po
+                WHERE extra_po.id = ANY(?)
+                  AND qe.extra_step_id = extra_po.snapshot_step_id
+                  AND qe.piece_id = extra_po.piece_id
+                  AND qe.status = 'EXECUTED'
+                """,
+                (Object) opIds);
+    }
 }
