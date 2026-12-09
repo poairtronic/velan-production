@@ -2,7 +2,8 @@
 
 **Phase:** 27 (QC Module — Remaining Items: Vendor QC, Return Hook Port, Claim Release, QC Independence, Worklist/Summary)  
 **Date:** 2026-12-09  
-**Status:** `Q27-1`–`Q27-8` **CONFIRMED** by Po (`27.2 Part A` clarifications `1A`–`6A` locked).
+**Status:** `Q27-1`–`Q27-8` **CONFIRMED** by Po (`27.2 Part A` clarifications `1A`–`6A` locked).  
+**Status:** `Q27-1`–`Q27-9` **CONFIRMED** by Po (**Change 2026-12-09 (vendor QC flow)**).
 
 ---
 
@@ -32,6 +33,20 @@
 | **Q27-7** | QC independence (`Scope D`) | **Option A:** For `IN_HOUSE`, `actor.userId()` must not match `operator_values.submitted_by`; enforce at both `open` and `submit` with `422 BusinessRuleException` (no Admin bypass). Not applied to `VENDOR` or `QC`-kind. | **CONFIRMED** |
 | **Q27-8** | Supervisor release permission (`Scope C`) | **Option A:** Reuse `PLANNING_MANAGE` (`PermissionService`) for releasing another user's `QC_IN_PROGRESS` claim; self-release allowed for `qc_started_by`. | **CONFIRMED** |
 | **Branch** | `phase-27` workflow (`1A`) | Phase 27.2 Part A code and docs (`27.2-part-a-prompt.md`, updated `27-owner-decisions.md`) pushed to branch `phase-27`, leaving `main` untouched for later merge. | **CONFIRMED** |
+
+## 2b. Confirmed Decisions (`Q27-1` – `Q27-9`) — Change 2026-12-09 (vendor QC flow)
+
+| ID | Topic | Confirmed Decision | Status |
+| --- | --- | --- | --- |
+| **Q27-1** *(revised)* | Vendor QC two routes (`Scope A/B`) | Two routes onto the same single QC check sheet, no `V034`: **(1) RM route** (`VendorReturnQcPort.markReturned`: `PENDING -> QC_PENDING`), **(2) Manual fallback** (`open`: `PENDING -> QC_IN_PROGRESS` with `vendor_dc_tracker_id = NULL`). | **CONFIRMED** |
+| **Q27-2** *(revised)* | `vendor_dc_tracker_id` / `BR-041` (`Scope A/B`) | `vendor_dc_tracker_id` (`RECEIVED` or `PARTIAL`) is required **only on the RM route** (`VendorReturnQcPort` and RM `open`/`submit`); manual fallback opens with `vendor_dc_tracker_id = NULL`. | **CONFIRMED** |
+| **Q27-3** | `BR-065` sequencing & `submitted_at` (`Scope A/B`) | **Option A:** Out-of-order vendor completion allowed only via RM route; in-house steps stay sequential. `markReturned` stamps `submitted_at = occurredAt`; `submit` stamps `submitted_at = COALESCE(submitted_at, now)` on `VENDOR` `PASSED`/`FAILED`. | **CONFIRMED** |
+| **Q27-4** | QC worklist & summary enrichment (`Scope C/E`) | **Option A:** Include `VENDOR` (RM `QC_PENDING`/`QC_IN_PROGRESS` and eligible Manual `PENDING` rows) in `/worklists/qc` and `/qc/summary`; add `operationKind`, `vendorDcTrackerId`, `dcNumber`, `vendorName`, `qcRoute` (`RM`/`MANUAL`/null), `qcStartedByName`, `qcStartedByInactive`, `inactiveClaimCount` with backward-compatible constructors. | **CONFIRMED** |
+| **Q27-5** | QC claim release authority (`Scope C`) | **Option A:** Dedicated `QcClaimReleaseService` (`1..150` ops, `Idempotency-Key` required, `reason > 10` chars); self-release by `qc_started_by` or supervisor (`PLANNING_MANAGE`) for any `QC_IN_PROGRESS` claim. | **CONFIRMED** |
+| **Q27-6** | Claim release state & draft cleanup (`Scope C`) | **Option A:** Delete `DRAFT` `measurement_values`, reset `qc_inspections` to `SCHEDULED`, clear `qc_started_*`, restore `READY` (`QC`), `QC_PENDING` (`IN_HOUSE` and RM `VENDOR`), or `PENDING` (Manual `VENDOR`). | **CONFIRMED** |
+| **Q27-7** | QC independence (`Scope D`) | **Option A:** Enforce `QC user != operator submitter` on `IN_HOUSE` at both `open` and `submit` (`422 BusinessRuleException`, no Admin bypass); not applied to `VENDOR` or `QC`-kind. | **CONFIRMED** |
+| **Q27-8** | Supervisor release permission (`Scope C`) | **Option A:** Reuse `PLANNING_MANAGE` (`PermissionService`) for releasing another user's `QC_IN_PROGRESS` claim. | **CONFIRMED** |
+| **Q27-9** | Manual vendor open precondition (`Scope A`) | **Option A:** Manual route (`PENDING -> QC_IN_PROGRESS`, `vendor_dc_tracker_id = NULL`) is allowed **only** when the previous operation of that piece is `PASSED` (or no previous operation exists once the piece is active: `IN_PRODUCTION`, `IN_PRODUCTION_REWORK`, `IN_PRODUCTION_EXTRA_PROCESS`) and the Size Card is `ACTIVE`. | **CONFIRMED** |
 
 ---
 

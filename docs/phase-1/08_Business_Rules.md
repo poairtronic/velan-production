@@ -43,11 +43,11 @@ Updated 2026-11-24 — decisions D-01 to D-19 (see 00_DECISION_LOG.md)
 | BR-037 | Reject and restart scraps the piece and creates a replacement piece that starts at operation 1; history is preserved. |
 | BR-038 | Additional process requires QC inspection. |
 | BR-039 | ECR owns responsibility and costing; Production sends exceptions to ECR only and stores the returned report number. |
-| BR-040 | RM owns vendor DC creation, dispatch and inward; Production reads DC details and return status only. |
-| BR-041 | Only pieces covered by an RM return status of received or partial are eligible for QC after vendor return. |
+| BR-040 | RM owns vendor DC creation, dispatch and inward; Production reads DC details and return status only. *(Change 2026-12-09 (vendor QC flow): RM-linked route reads DC/inward and links `vendor_dc_tracker_id`; when RM is down, QC uses manual fallback with `vendor_dc_tracker_id = NULL`.)* |
+| BR-041 | Only pieces covered by an RM return status of received or partial are eligible for QC after vendor return. *(Change 2026-12-09 (vendor QC flow): applies to the RM-linked route via `VendorReturnQcPort`; manual fallback opens `PENDING -> QC_IN_PROGRESS` directly when the previous operation is `PASSED`.)* |
 | BR-042 | Production user enters internal QC values for returned vendor quantity. |
 | BR-043 | A partial return leaves the remaining pieces at the vendor. |
-| BR-044 | Vendor has no Production login and does not enter measurements. |
+| BR-044 | Vendor has no Production login and does not enter measurements. *(Change 2026-12-09 (vendor QC flow): vendor operations have a single QC check sheet filled only by QC — no operator values.)* |
 | BR-045 | [REMOVED: Packing verification per set eliminated per D-10] |
 | BR-046 | [REMOVED: Dispatch Pending status eliminated per D-10] |
 | BR-047 | [REMOVED: Dispatch confirmation workflow eliminated per D-10] |
@@ -68,7 +68,7 @@ Updated 2026-11-24 — decisions D-01 to D-19 (see 00_DECISION_LOG.md)
 | BR-062 | Each exception is sent to ECR once; Production never waits for ECR and never auto-resends after an ambiguous timeout. |
 | BR-063 | Manual, Excel and RM-sourced SCs follow identical rules after creation. |
 | BR-064 | RM revisions after submit (quantity changes, deleted lines) are applied by diff and audited. *(updated 2026-12-02, Phase 18.1)* Pre-start (`DRAFT_INTAKE`, zero pieces/started ops) applies safe additions/quantity edits and re-links regenerated `rm_item_id` by normalized name with audit, but never wipes a selected template or dynamic values silently (`17.7` confirmation required) and treats product swaps as delete + add; post-start stores the proposed diff and flags PM/Admin; deleted SCs/items and post-intake `REJECTED` flag PM/Admin only and never auto-cancel or auto-delete. |
-| BR-065 | A piece returned from a vendor may complete any pending operation (usually the next); in-house operations stay sequential. |
+| BR-065 | A piece returned from a vendor may complete any pending operation (usually the next); in-house operations stay sequential. *(Change 2026-12-09 (vendor QC flow): out-of-order vendor completion is allowed only on the RM-linked route; manual fallback requires the previous operation to be `PASSED`.)* |
 | BR-066 | QC is required on every operation. |
 | BR-067 | Production never writes to RM; it writes to ECR only to send exceptions. |
 | BR-068 | Quantities and statuses are derived from piece records, never edited by hand. |
