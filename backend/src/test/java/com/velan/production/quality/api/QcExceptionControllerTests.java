@@ -4,6 +4,7 @@ import com.velan.production.quality.internal.application.QcExceptionService;
 import com.velan.production.quality.internal.domain.QcExceptionRepository;
 import com.velan.production.shared.error.ConflictException;
 import com.velan.production.shared.error.GlobalExceptionHandler;
+import com.velan.production.shared.error.NotFoundException;
 import com.velan.production.shared.error.ValidationException;
 import com.velan.production.shared.security.AuthenticatedUser;
 import java.lang.reflect.Method;
@@ -156,6 +157,24 @@ class QcExceptionControllerTests {
                                 { "disposition": "CONTINUE", "reason": "Concession approved by PM" }
                                 """))
                 .andExpect(status().isForbidden());
+
+        doThrow(new NotFoundException("QC exception not found"))
+                .when(service).decide(any(), eq("k-404"), any());
+        mockMvc.perform(post("/api/v1/qc/exceptions/{id}/disposition", excId)
+                        .header("Idempotency-Key", "k-404")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                { "disposition": "CONTINUE", "reason": "Concession approved by PM" }
+                                """))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(post("/api/v1/qc/exceptions/{id}/disposition", excId)
+                        .header("Idempotency-Key", "k-bad-disp")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                { "disposition": "INVALID_OPT", "reason": "Concession approved by PM" }
+                                """))
+                .andExpect(status().isBadRequest());
 
         doThrow(new ConflictException("Version mismatch or EXECUTED"))
                 .when(service).decide(any(), eq("k-409"), any());

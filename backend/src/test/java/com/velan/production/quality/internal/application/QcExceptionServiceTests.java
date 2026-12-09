@@ -84,6 +84,20 @@ class QcExceptionServiceTests {
     }
 
     @Test
+    void createForFailedOperations_singlePiece_passesAttemptNo() {
+        UUID opId = UUID.randomUUID();
+        QcExceptionRepository.FailedPieceOpContext ctx = new QcExceptionRepository.FailedPieceOpContext(
+                opId, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), 3, false);
+        when(repository.loadFailedPieceOpContexts(List.of(opId))).thenReturn(List.of(ctx));
+        when(repository.createExceptionsForFailedPieceOperations(eq(List.of(ctx)), any(), eq(pmActor.userId()), eq(NOW)))
+                .thenReturn(List.of(UUID.randomUUID()));
+
+        List<UUID> result = service.createForFailedOperations(List.of(opId), pmActor.userId(), NOW);
+        assertEquals(1, result.size());
+        assertEquals(3, ctx.attemptNo());
+    }
+
+    @Test
     void createForFailedOperations_secondOpenExceptionOnSamePiece_rejectedWith409() {
         UUID opId = UUID.randomUUID();
         when(repository.loadFailedPieceOpContexts(List.of(opId))).thenReturn(List.of(
@@ -129,6 +143,47 @@ class QcExceptionServiceTests {
         assertEquals(PmDispositionType.REJECT_AND_RESTART, changed.disposition());
         assertEquals(2, changed.historyCount());
         verify(auditService, times(2)).record(any());
+    }
+
+    @Test
+    void decide_extraProcessAndReturnDispositions_succeed() {
+        UUID excId = UUID.randomUUID();
+        QcExceptionRecord openRecord = new QcExceptionRecord(
+                excId, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), 1, "QC_FAIL", "QC fail",
+                QcExceptionStatus.OPEN, "PENDING", null, UUID.randomUUID(), NOW, 1L, null, null, null);
+        when(repository.lockExceptionForDecision(excId)).thenReturn(Optional.of(openRecord));
+        when(repository.recordDisposition(excId, 1L)).thenReturn(1);
+        when(repository.countDispositionHistory(excId)).thenReturn(1);
+
+        DecideQcExceptionResponse extra = service.decide(
+                new DecideQcExceptionCommand(excId, PmDispositionType.EXTRA_PROCESS, "Add grinding operation", 1L),
+                "k-ep", pmActor);
+        assertEquals(PmDispositionType.EXTRA_PROCESS, extra.disposition());
+
+        DecideQcExceptionResponse ret = service.decide(
+                new DecideQcExceptionCommand(excId, PmDispositionType.RETURN, "Return to OP10 machining", 1L),
+                "k-ret", pmActor);
+        assertEquals(PmDispositionType.RETURN, ret.disposition());
+    }
+
+    @Test
+    void decide_wrongStatusAndVersionMismatch_rejectedWith409() {
+        UUID excId = UUID.randomUUID();
+        QcExceptionRecord cancelled = new QcExceptionRecord(
+                excId, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), 1, "QC_FAIL", "QC fail",
+                QcExceptionStatus.CANCELLED, "PENDING", null, UUID.randomUUID(), NOW, 1L, null, null, null);
+        when(repository.lockExceptionForDecision(excId)).thenReturn(Optional.of(cancelled));
+        assertThrows(ConflictException.class, () -> service.decide(
+                new DecideQcExceptionCommand(excId, PmDispositionType.CONTINUE, "Valid reason > 10 chars", 1L),
+                "k-can", pmActor));
+
+        QcExceptionRecord open = new QcExceptionRecord(
+                excId, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), 1, "QC_FAIL", "QC fail",
+                QcExceptionStatus.OPEN, "PENDING", null, UUID.randomUUID(), NOW, 5L, null, null, null);
+        when(repository.lockExceptionForDecision(excId)).thenReturn(Optional.of(open));
+        assertThrows(ConflictException.class, () -> service.decide(
+                new DecideQcExceptionCommand(excId, PmDispositionType.CONTINUE, "Valid reason > 10 chars", 4L),
+                "k-ver", pmActor));
     }
 
     @Test
