@@ -1,0 +1,55 @@
+# Phase 29 — Owner Decisions (Po)
+
+**Phase:** 29 (Extra Process & Return to Earlier Operation)  
+**Date:** 2026-12-09  
+**Status:** `Q29-1`–`Q29-8` **OPEN** (awaiting Po confirmation)
+
+---
+
+### Q29-1: Where is an `EXTRA_PROCESS` operation stored?
+- **Options:**
+  - **Option A (Recommended):** Per-piece row in `piece_operations` only (`is_extra_operation = true`, `snapshot_step_id = NULL`, `operation_id` + `instructions` + `source_exception_id`), leaving `sc_product_template_steps` untouched.
+  - **Option B:** Insert a new step into `sc_product_template_steps` and mark it for one piece.
+- **Consequences:** Option A keeps the product's frozen template clean and prevents sibling pieces from ever seeing the ad-hoc step; Option B pollutes the product template.
+
+### Q29-2: Which operations can be chosen for `EXTRA_PROCESS`?
+- **Options:**
+  - **Option A (Recommended):** Any active `IN_HOUSE` operation from master data (`operations`), with optional PM instructions.
+  - **Option B:** Allow `VENDOR` operations or free-text operation names not in master data.
+- **Consequences:** Option A guarantees valid master-data operation/station/tolerance linkage and avoids vendor DC dependencies (deferred to Phases 34/35).
+
+### Q29-3: Piece status during `EXTRA_PROCESS` and `RETURN`
+- **Options:**
+  - **Option A (Recommended):** Use `IN_PRODUCTION` (matching existing `piece_operations` worklist queries) and distinguish rework via `piece_operations.is_extra_operation` / `attempt_no` and `piece_events`.
+  - **Option B:** Add `IN_PRODUCTION_REWORK` and `IN_PRODUCTION_EXTRA_PROCESS` to `pieces.status` (as in Phase 2 docs) and update all worklist/execution queries.
+- **Consequences:** Option A avoids touching every existing worklist/operator/QC status filter; Option B requires updating all `pieces.status = 'IN_PRODUCTION'` checks across modules.
+
+### Q29-4: Which earlier operation can be chosen for `RETURN`?
+- **Options:**
+  - **Option A (Recommended):** Any `IN_HOUSE` operation on the same piece with `sequence_order <= failed_op.sequence_order`.
+  - **Option B:** Strictly `< failed_op.sequence_order` (cannot return to the same failed operation).
+- **Consequences:** Option A allows re-running the failed operation itself (e.g. re-machining on the same step) as well as any earlier step.
+
+### Q29-5: How are attempt numbers and old measurements handled on `RETURN`?
+- **Options:**
+  - **Option A (Recommended):** Keep all prior `operation_measurements`, `measurement_values`, and `qc_inspections` rows immutable; increment `attempt_no` on `piece_operations` (and `qc_exceptions`) when resetting target op to `READY` and downstream ops to `PENDING`.
+  - **Option B:** Soft-delete or overwrite prior measurements on the reset operation.
+- **Consequences:** Option A preserves full ISO/quality audit history per attempt; Option B loses historical failure data.
+
+### Q29-6: `daily_priority_entries` when `RETURN` or `EXTRA_PROCESS` executes
+- **Options:**
+  - **Option A (Recommended):** Keep existing `ACTIVE` `daily_priority_entries` untouched; PM can reassign if the target/extra operation belongs to a different operator/station.
+  - **Option B:** Automatically close `daily_priority_entries` on `RETURN` / `EXTRA_PROCESS`.
+- **Consequences:** Option A matches `Q28-5` and avoids dropping the piece from the active priority list mid-rework.
+
+### Q29-7: `VENDOR` operations in the `RETURN` path
+- **Options:**
+  - **Option A (Recommended):** Block `RETURN` if the target operation or any intermediate operation to be re-run is `VENDOR` (until Phases 34/35 vendor tracking is built).
+  - **Option B:** Allow `RETURN` across `VENDOR` operations and leave them `PENDING` for manual QC fallback.
+- **Consequences:** Option A prevents pieces from getting stuck on vendor DC steps that do not exist yet; Option B is easy to enable later if needed.
+
+### Q29-8: Execution API shape (`DECIDED -> EXECUTED`)
+- **Options:**
+  - **Option A (Recommended):** Single `POST /api/v1/qc/exceptions/{id}/execute` endpoint accepting disposition-specific payload (`targetPieceOperationId` for `RETURN`; `operationId` + `instructions` for `EXTRA_PROCESS`), requiring `QC_DISPOSITION_DECIDE`, `Idempotency-Key`, and `expectedVersion`.
+  - **Option B:** Execute `EXTRA_PROCESS` and `RETURN` immediately inside `QcExceptionService.decide` (Phase 28) without a separate `DECIDED -> EXECUTED` step.
+- **Consequences:** Option A preserves Phase 28's `DECIDED -> EXECUTED` state machine in `V034` and keeps decision vs. execution cleanly separated.
