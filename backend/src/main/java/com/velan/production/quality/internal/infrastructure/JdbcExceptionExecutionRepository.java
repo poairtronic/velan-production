@@ -210,7 +210,7 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
             ExceptionExecutionCommand command,
             UUID actorId,
             Instant executedAt) {
-        throw new UnsupportedOperationException("RETURN execution is implemented in Phase 29.6");
+        return executeBulk(List.of(command), actorId, executedAt).get(0);
     }
 
     @Override
@@ -218,7 +218,194 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
             List<ExceptionExecutionCommand> commands,
             UUID actorId,
             Instant executedAt) {
-        throw new UnsupportedOperationException("Bulk execution is implemented in Phase 29.7");
+        JdbcTemplate jdbc = requireJdbc();
+        UUID[] exIds = commands.stream().map(ExceptionExecutionCommand::exceptionId).toArray(UUID[]::new);
+        UUID targetStepId = commands.get(0).targetSnapshotStepId();
+
+        // 1. Load exceptions + pieces + failed steps
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                """
+                SELECT qe.id AS ex_id, qe.sc_id, qe.piece_id, qe.status AS ex_status, qe.version,
+                       p.sc_product_id, p.status AS piece_status,
+                       spts.step_order AS failed_step_order,
+                       (SELECT pd.disposition FROM pm_dispositions pd
+                        WHERE pd.qc_exception_id = qe.id ORDER BY pd.decided_at DESC LIMIT 1) AS disposition
+                FROM qc_exceptions qe
+                JOIN pieces p ON p.id = qe.piece_id AND p.sc_id = qe.sc_id
+                JOIN piece_operations po ON po.id = qe.piece_operation_id AND po.sc_id = qe.sc_id
+                JOIN sc_product_template_steps spts ON spts.id = po.snapshot_step_id AND spts.sc_id = po.sc_id
+                WHERE qe.id = ANY(?)
+                """,
+                (Object) exIds);
+        if (rows.size() != commands.size()) {
+            throw new ConflictException("One or more QC exceptions were not found");
+        }
+
+        UUID sharedProductId = null;
+        int minFailedOrder = Integer.MAX_VALUE;
+        int maxFailedOrder = Integer.MIN_VALUE;
+        Map<UUID, Long> expectedVersions = new HashMap<>();
+        for (ExceptionExecutionCommand cmd : commands) {
+            if (cmd.expectedVersion() != null) {
+                expectedVersions.put(cmd.exceptionId(), cmd.expectedVersion());
+            }
+        }
+
+        for (Map<String, Object> r : rows) {
+            UUID exId = (UUID) r.get("ex_id");
+            if (!"DECIDED".equals(r.get("ex_status"))) {
+                throw new ConflictException("QC exception " + exId + " must be DECIDED");
+            }
+            if (!"RETURN".equals(r.get("disposition"))) {
+                throw new ConflictException("QC exception " + exId + " disposition must be RETURN");
+            }
+            if (!"ON_HOLD_QC_FAILED".equals(r.get("piece_status"))) {
+                throw new ConflictException("Piece for exception " + exId + " must be ON_HOLD_QC_FAILED");
+            }
+            long ver = ((Number) r.get("version")).longValue();
+            if (expectedVersions.containsKey(exId) && !expectedVersions.get(exId).equals(ver)) {
+                throw new ConflictException("Version mismatch for QC exception " + exId);
+            }
+            UUID prodId = (UUID) r.get("sc_product_id");
+            if (sharedProductId == null) {
+                sharedProductId = prodId;
+            } else if (!sharedProductId.equals(prodId)) {
+                throw new ConflictException("All exceptions in a bulk RETURN must belong to the same product");
+            }
+            int fo = ((Number) r.get("failed_step_order")).intValue();
+            minFailedOrder = Math.min(minFailedOrder, fo);
+            maxFailedOrder = Math.max(maxFailedOrder, fo);
+        }
+
+        // 2. Validate target step
+        Map<String, Object> target = jdbc.queryForMap(
+                """
+                SELECT spts.sc_product_id, spts.step_order, o.kind
+                FROM sc_product_template_steps spts
+                JOIN operations o ON o.id = spts.operation_id
+                WHERE spts.id = ? AND spts.scoped_piece_id IS NULL
+                """,
+                targetStepId);
+        if (!sharedProductId.equals(target.get("sc_product_id"))) {
+            throw new ConflictException("Target step does not belong to the product routing");
+        }
+        int targetOrder = ((Number) target.get("step_order")).intValue();
+        String targetKind = (String) target.get("kind");
+        if (!"IN_HOUSE".equals(targetKind) && !"QC".equals(targetKind)) {
+            throw new ConflictException("Target step must be IN_HOUSE or QC kind");
+        }
+        if (targetOrder > minFailedOrder) {
+            throw new ConflictException("Target step cannot be after the failed step");
+        }
+
+        // 3. Check for VENDOR step in rewind range
+        Boolean hasVendor = jdbc.queryForObject(
+                """
+                SELECT EXISTS(
+                    SELECT 1 FROM sc_product_template_steps spts
+                    JOIN operations o ON o.id = spts.operation_id
+                    WHERE spts.sc_product_id = ?
+                      AND spts.scoped_piece_id IS NULL
+                      AND spts.is_extra_process = FALSE
+                      AND spts.step_order BETWEEN ? AND ?
+                      AND o.kind = 'VENDOR'
+                )
+                """,
+                Boolean.class,
+                sharedProductId,
+                targetOrder,
+                maxFailedOrder);
+        if (Boolean.TRUE.equals(hasVendor)) {
+            throw new ConflictException("RETURN_VENDOR_IN_PATH: VENDOR operation in rewind range");
+        }
+
+        // 4. Supersede latest normal piece_operations in rewind range & insert attempt_no + 1
+        jdbc.update(
+                """
+                WITH target_ops AS (
+                    SELECT po.id, po.sc_id, po.piece_id, po.snapshot_step_id, po.attempt_no,
+                           spts.step_order
+                    FROM piece_operations po
+                    JOIN qc_exceptions qe ON qe.piece_id = po.piece_id AND qe.sc_id = po.sc_id
+                    JOIN sc_product_template_steps spts ON spts.id = po.snapshot_step_id AND spts.sc_id = po.sc_id
+                    WHERE qe.id = ANY(?)
+                      AND po.status <> 'SUPERSEDED'
+                      AND spts.is_extra_process = FALSE
+                      AND spts.step_order BETWEEN ? AND ?
+                ),
+                superseded AS (
+                    UPDATE piece_operations po
+                    SET status = 'SUPERSEDED', version = po.version + 1
+                    FROM target_ops t
+                    WHERE po.id = t.id
+                    RETURNING t.sc_id, t.piece_id, t.snapshot_step_id, t.attempt_no
+                )
+                INSERT INTO piece_operations (id, sc_id, piece_id, snapshot_step_id, attempt_no, status)
+                SELECT gen_random_uuid(), s.sc_id, s.piece_id, s.snapshot_step_id, s.attempt_no + 1,
+                       CASE WHEN s.snapshot_step_id = ? THEN 'READY' ELSE 'PENDING' END
+                FROM superseded s
+                """,
+                (Object) exIds,
+                targetOrder,
+                maxFailedOrder,
+                targetStepId);
+
+        // 5. Transition pieces -> IN_PRODUCTION_REWORK
+        jdbc.update(
+                """
+                UPDATE pieces p
+                SET status = 'IN_PRODUCTION_REWORK', version = p.version + 1, updated_at = ?
+                FROM qc_exceptions qe
+                WHERE qe.id = ANY(?) AND p.id = qe.piece_id AND p.status = 'ON_HOLD_QC_FAILED'
+                """,
+                Timestamp.from(executedAt),
+                (Object) exIds);
+
+        // 6. Transition qc_exceptions -> EXECUTED
+        jdbc.update(
+                """
+                UPDATE qc_exceptions
+                SET status = 'EXECUTED',
+                    executed_at = ?,
+                    executed_by = ?,
+                    target_snapshot_step_id = ?,
+                    version = version + 1
+                WHERE id = ANY(?) AND status = 'DECIDED'
+                """,
+                Timestamp.from(executedAt),
+                actorId,
+                targetStepId,
+                (Object) exIds);
+
+        // 7. Insert piece_events
+        jdbc.update(
+                """
+                INSERT INTO piece_events (
+                    id, sc_id, piece_id, piece_operation_id, event_type,
+                    from_status, to_status, actor_id, occurred_at, note
+                )
+                SELECT gen_random_uuid(), qe.sc_id, qe.piece_id, qe.piece_operation_id,
+                       'RETURN_TO_OPERATION_EXECUTED', 'ON_HOLD_QC_FAILED', 'IN_PRODUCTION_REWORK', ?, ?, NULL
+                FROM qc_exceptions qe
+                WHERE qe.id = ANY(?)
+                """,
+                actorId,
+                Timestamp.from(executedAt),
+                (Object) exIds);
+
+        return rows.stream()
+                .map(r -> new ExceptionExecutionResult(
+                        (UUID) r.get("ex_id"),
+                        (UUID) r.get("piece_id"),
+                        ExecutionType.RETURN,
+                        QcExceptionStatus.EXECUTED,
+                        targetStepId,
+                        null,
+                        null,
+                        actorId,
+                        executedAt,
+                        ((Number) r.get("version")).longValue() + 1))
+                .toList();
     }
 
     @Override

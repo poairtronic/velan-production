@@ -154,9 +154,6 @@ public class QcExecutionService {
                         : null,
                 qcExceptionServiceProvider != null
                         ? qcExceptionServiceProvider.getIfAvailable()
-                        : null,
-                exceptionExecutionRepositoryProvider != null
-                        ? exceptionExecutionRepositoryProvider.getIfAvailable()
                         : null);
     }
 
@@ -219,30 +216,7 @@ public class QcExecutionService {
             TransactionTemplate transactionTemplate,
             DailyPriorityEntryCompletionPort dailyPriorityEntryCompletionPort,
             QcExceptionService qcExceptionService) {
-        this(
-                repository,
-                masterDataAccess,
-                dailyPriorityCompletionPort,
-                permissionService,
-                idempotencyService,
-                auditService,
-                objectMapper,
-                clock,
-                qcExceptionService,
-                null);
-    }
-
-    public QcExecutionService(
-            QcExecutionRepository repository,
-            QcMasterDataAccess masterDataAccess,
-            DailyPriorityEntryCompletionPort dailyPriorityCompletionPort,
-            PermissionService permissionService,
-            IdempotencyService idempotencyService,
-            AuditService auditService,
-            ObjectMapper objectMapper,
-            Clock clock,
-            QcExceptionService qcExceptionService,
-            com.velan.production.quality.internal.domain.ExceptionExecutionRepository exceptionExecutionRepository) {
+        this.exceptionExecutionRepository = null;
         this.repository = Objects.requireNonNull(repository, "repository must not be null");
         this.sectionScopeResolver = Objects.requireNonNull(sectionScopeResolver, "sectionScopeResolver must not be null");
         this.idempotencyService = idempotencyService;
@@ -256,7 +230,6 @@ public class QcExecutionService {
         this.transactionTemplate = transactionTemplate;
         this.dailyPriorityEntryCompletionPort = dailyPriorityEntryCompletionPort;
         this.qcExceptionService = qcExceptionService;
-        this.exceptionExecutionRepository = exceptionExecutionRepository;
     }
 
     @Transactional

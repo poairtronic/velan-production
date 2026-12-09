@@ -16,6 +16,7 @@
 - **`Q29-12` (Confirmed 29.4):** Static parameters are copied from the master operation; every `DYNAMIC` parameter requires `min+max` (optional `target`) or `target` only at execute (`min <= target <= max`); limits on `STATIC` parameters are rejected.
 - **Step placement (29.4):** Extra step uses `step_order = failedStep.stepOrder` with `is_extra_process = TRUE` and `scoped_piece_id = piece.id`, avoiding any sibling renumbering.
 - **`Q29-11` (Confirmed 29.5):** On extra-operation QC `PASS`, the originally failed `piece_operations` row becomes `RESOLVED_BY_EXTRA`, `qc_exceptions` transitions `EXECUTED -> RESOLVED`, `piece_events` records `EXTRA_PROCESS_RESOLVED`, and the piece resumes `IN_PRODUCTION` (or `COMPLETED` if no unresolved ops remain). On extra-operation QC `FAIL`, the previous `EXECUTED` exception transitions `EXECUTED -> RESOLVED` and a new `OPEN` exception (`attempt_no + 1`) is created.
+- **`Q29-13` (Confirmed 29.6):** Extra-process steps in the `RETURN` rewind range are **not** re-run; their rows stay as history, and only normal steps (`is_extra_process = FALSE`) are superseded and re-created with `attempt_no + 1`.
 - **`V035__phase29_execution_foundation.sql` columns:**
   - `qc_exceptions.executed_at` (`TIMESTAMPTZ NULL`): timestamp when disposition was executed.
   - `qc_exceptions.executed_by` (`UUID NULL REFERENCES users(id)`): actor who executed disposition.
