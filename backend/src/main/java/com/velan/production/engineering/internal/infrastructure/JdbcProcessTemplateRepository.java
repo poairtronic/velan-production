@@ -214,7 +214,7 @@ public class JdbcProcessTemplateRepository implements ProcessTemplateRepository 
                         + "  ) "
                         + "  AND ("
                         + "      NOT EXISTS (SELECT 1 FROM pieces p WHERE p.sc_product_id = sp.id) "
-                        + "      OR EXISTS (SELECT 1 FROM pieces p WHERE p.sc_product_id = sp.id AND p.status NOT IN ('COMPLETED', 'SCRAPPED'))"
+                        + "      OR EXISTS (SELECT 1 FROM pieces p WHERE p.sc_product_id = sp.id AND p.status NOT IN ('COMPLETED', 'SCRAPPED', 'REJECTED', 'CANCELLED'))"
                         + "  )"
                         + ")",
                 Boolean.class,

@@ -80,9 +80,11 @@ class PieceReadMapperTests {
                 Map.of("AWAITING_MATERIAL", 10),
                 Map.of("PENDING", 30));
 
-        assertEquals(9, summary.piecesByStatus().size());
+        assertEquals(11, summary.piecesByStatus().size());
         assertEquals(10, summary.piecesByStatus().get("AWAITING_MATERIAL"));
         assertEquals(0, summary.piecesByStatus().get("COMPLETED"));
+        assertEquals(0, summary.piecesByStatus().get("REJECTED"));
+        assertEquals(0, summary.piecesByStatus().get("AWAITING_REPLACEMENT_RELEASE"));
         assertEquals(10, summary.operationsByStatus().size());
         assertEquals(30, summary.operationsByStatus().get("PENDING"));
         assertEquals(0, summary.operationsByStatus().get("PASSED"));

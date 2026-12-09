@@ -764,6 +764,7 @@ public class JdbcOperatorExecutionRepository implements OperatorExecutionReposit
                     WHERE pc.sc_product_id = ?
                       AND po.snapshot_step_id = ?
                       AND po.status <> 'SUPERSEDED'
+                      AND pc.status NOT IN ('REJECTED', 'CANCELLED')
                 ) AND NOT EXISTS(
                     SELECT 1
                     FROM piece_operations po
@@ -771,6 +772,7 @@ public class JdbcOperatorExecutionRepository implements OperatorExecutionReposit
                     WHERE pc.sc_product_id = ?
                       AND po.snapshot_step_id = ?
                       AND po.status <> 'SUPERSEDED'
+                      AND pc.status NOT IN ('REJECTED', 'CANCELLED')
                       AND po.status NOT IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'RESOLVED_BY_EXTRA')
                 )
                 """,

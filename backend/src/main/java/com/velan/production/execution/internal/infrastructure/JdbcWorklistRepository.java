@@ -187,6 +187,7 @@ public class JdbcWorklistRepository implements WorklistRepository {
 
     private static final String QC_WORKLIST_WHERE_CLAUSE = """
              WHERE sh.status = 'ACTIVE'
+               AND pc.status NOT IN ('REJECTED', 'CANCELLED', 'AWAITING_REPLACEMENT_RELEASE')
                AND (
                    (op.kind = 'IN_HOUSE' AND po.status IN ('QC_PENDING', 'QC_IN_PROGRESS'))
                    OR (op.kind = 'QC' AND po.status IN ('READY', 'QC_IN_PROGRESS'))
@@ -429,6 +430,7 @@ public class JdbcWorklistRepository implements WorklistRepository {
                      WHERE sh.status = 'ACTIVE'
                        AND spts.node_type = 'OPERATION'
                        AND spts.scoped_piece_id IS NULL
+                       AND (pc.id IS NULL OR pc.status NOT IN ('REJECTED', 'CANCELLED', 'AWAITING_REPLACEMENT_RELEASE'))
                      GROUP BY spts.id
                 ),
                 step_entries AS (
@@ -521,6 +523,7 @@ public class JdbcWorklistRepository implements WorklistRepository {
                   JOIN operations op ON op.id = spts.operation_id
                  WHERE sh.status = 'ACTIVE'
                    AND op.kind = 'IN_HOUSE'
+                   AND pc.status NOT IN ('REJECTED', 'CANCELLED', 'AWAITING_REPLACEMENT_RELEASE')
                 """);
         List<Object> params = new ArrayList<>();
         appendBoardPieceFilters(sql, params, sectionId, operationId, status);
@@ -569,6 +572,7 @@ public class JdbcWorklistRepository implements WorklistRepository {
                   LEFT JOIN users u ON u.id = d.operator_id
                  WHERE sh.status = 'ACTIVE'
                    AND op.kind = 'IN_HOUSE'
+                   AND pc.status NOT IN ('REJECTED', 'CANCELLED', 'AWAITING_REPLACEMENT_RELEASE')
                 """);
         List<Object> params = new ArrayList<>();
         params.add(Date.valueOf(date));

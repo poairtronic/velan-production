@@ -24,8 +24,10 @@ public final class PieceReadMapper {
             "ON_HOLD_QC_FAILED",
             "IN_PRODUCTION_REWORK",
             "IN_PRODUCTION_EXTRA_PROCESS",
+            "AWAITING_REPLACEMENT_RELEASE",
             "COMPLETED",
             "SCRAPPED",
+            "REJECTED",
             "CANCELLED");
 
     public static final List<String> ALL_OPERATION_STATUSES = List.of(

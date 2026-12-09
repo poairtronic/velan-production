@@ -63,6 +63,19 @@ class PieceOperationSqlAuditTests {
     }
 
     @Test
+    void completionAndWorklistRepositoriesExcludeRejectedPieces() throws IOException {
+        String opExec = Files.readString(Path.of(
+                "src/main/java/com/velan/production/execution/internal/infrastructure/JdbcOperatorExecutionRepository.java"));
+        assertTrue(opExec.contains("pc.status NOT IN ('REJECTED', 'CANCELLED')"),
+                "areAllPieceOperationsQcCompleted must exclude REJECTED and CANCELLED pieces");
+
+        String worklist = Files.readString(Path.of(
+                "src/main/java/com/velan/production/execution/internal/infrastructure/JdbcWorklistRepository.java"));
+        assertTrue(worklist.contains("NOT IN ('REJECTED', 'CANCELLED', 'AWAITING_REPLACEMENT_RELEASE')"),
+                "QC worklist and PM board must exclude REJECTED, CANCELLED, and AWAITING_REPLACEMENT_RELEASE");
+    }
+
+    @Test
     void listedRepositoriesFilterSupersededAndScopedStepsOrHaveSpecificAllowList() throws IOException {
         List<Path> repos = List.of(
                 Path.of("src/main/java/com/velan/production/engineering/internal/infrastructure/JdbcTemplateApplyRepository.java"),

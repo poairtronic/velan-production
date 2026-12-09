@@ -37,7 +37,7 @@ public class JdbcTemplateApplyRepository implements TemplateApplyRepository {
                     + "  ) "
                     + "  AND ("
                     + "      NOT EXISTS (SELECT 1 FROM pieces p WHERE p.sc_product_id = sp.id) "
-                    + "      OR EXISTS (SELECT 1 FROM pieces p WHERE p.sc_product_id = sp.id AND p.status NOT IN ('COMPLETED', 'SCRAPPED'))"
+                    + "      OR EXISTS (SELECT 1 FROM pieces p WHERE p.sc_product_id = sp.id AND p.status NOT IN ('COMPLETED', 'SCRAPPED', 'REJECTED', 'CANCELLED'))"
                     + "  ) "
                     + "ORDER BY sh.sc_number ASC, pr.name ASC";
 
@@ -59,7 +59,7 @@ public class JdbcTemplateApplyRepository implements TemplateApplyRepository {
                     + "      WHERE sh.status IN ('DRAFT_INTAKE', 'ACTIVE') "
                     + "        AND EXISTS (SELECT 1 FROM sc_product_template_steps s2 WHERE s2.sc_product_id = sp.id AND s2.source_template_id = ?) "
                     + "        AND (NOT EXISTS (SELECT 1 FROM pieces p WHERE p.sc_product_id = sp.id) "
-                    + "             OR EXISTS (SELECT 1 FROM pieces p WHERE p.sc_product_id = sp.id AND p.status NOT IN ('COMPLETED', 'SCRAPPED')))"
+                    + "             OR EXISTS (SELECT 1 FROM pieces p WHERE p.sc_product_id = sp.id AND p.status NOT IN ('COMPLETED', 'SCRAPPED', 'REJECTED', 'CANCELLED')))"
                     + "  ) "
                     + "ORDER BY s.sc_product_id, s.step_order ASC";
 
@@ -132,7 +132,7 @@ public class JdbcTemplateApplyRepository implements TemplateApplyRepository {
                         + "WHERE sp.id = ? "
                         + "  AND sh.status IN ('DRAFT_INTAKE', 'ACTIVE') "
                         + "  AND (NOT EXISTS (SELECT 1 FROM pieces p WHERE p.sc_product_id = sp.id) "
-                        + "       OR EXISTS (SELECT 1 FROM pieces p WHERE p.sc_product_id = sp.id AND p.status NOT IN ('COMPLETED', 'SCRAPPED'))) "
+                        + "       OR EXISTS (SELECT 1 FROM pieces p WHERE p.sc_product_id = sp.id AND p.status NOT IN ('COMPLETED', 'SCRAPPED', 'REJECTED', 'CANCELLED'))) "
                         + "FOR UPDATE OF sp",
                 (rs, rowNum) -> new ProductHeader(
                         MasterDataQuerySupport.readUuid(rs, "sc_id"),
@@ -291,7 +291,7 @@ public class JdbcTemplateApplyRepository implements TemplateApplyRepository {
                             + "SELECT gen_random_uuid(), ?, p.id, v.snap_id, 1, 'PENDING' "
                             + "FROM pieces p "
                             + "CROSS JOIN (VALUES " + snapValues + ") AS v(snap_id) "
-                            + "WHERE p.sc_product_id = ? AND p.status <> 'SCRAPPED'",
+                            + "WHERE p.sc_product_id = ? AND p.status NOT IN ('SCRAPPED', 'REJECTED', 'CANCELLED')",
                     poParams.toArray());
         }
     }

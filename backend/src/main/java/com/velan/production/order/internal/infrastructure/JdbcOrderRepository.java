@@ -1605,7 +1605,7 @@ public class JdbcOrderRepository implements OrderRepository {
                         + "SELECT gen_random_uuid(), sc_id, id, NULL, 'PIECE_CANCELLED', status, 'CANCELLED', ?, ?, ? "
                         + "FROM pieces "
                         + "WHERE sc_id = ? "
-                        + "  AND status NOT IN ('COMPLETED', 'SCRAPPED', 'CANCELLED')",
+                        + "  AND status NOT IN ('COMPLETED', 'SCRAPPED', 'REJECTED', 'CANCELLED')",
                 actorId,
                 ts,
                 reason,
@@ -1617,7 +1617,7 @@ public class JdbcOrderRepository implements OrderRepository {
                         + "FROM pieces p "
                         + "WHERE po.piece_id = p.id "
                         + "  AND p.sc_id = ? "
-                        + "  AND p.status NOT IN ('COMPLETED', 'SCRAPPED', 'CANCELLED') "
+                        + "  AND p.status NOT IN ('COMPLETED', 'SCRAPPED', 'REJECTED', 'CANCELLED') "
                         + "  AND po.status NOT IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'FAILED', 'CANCELLED', 'SUPERSEDED', 'RESOLVED_BY_EXTRA')",
                 scId);
         // (a) Cancel non-terminal pieces
@@ -1625,7 +1625,7 @@ public class JdbcOrderRepository implements OrderRepository {
                 "UPDATE pieces "
                         + "SET status = 'CANCELLED', version = version + 1, updated_at = ? "
                         + "WHERE sc_id = ? "
-                        + "  AND status NOT IN ('COMPLETED', 'SCRAPPED', 'CANCELLED')",
+                        + "  AND status NOT IN ('COMPLETED', 'SCRAPPED', 'REJECTED', 'CANCELLED')",
                 ts,
                 scId);
     }
