@@ -27,6 +27,7 @@ ALTER TABLE piece_operations
             'CONCESSION_ACCEPTED',
             'BYPASSED',
             'SUPERSEDED',
+            'RESOLVED_BY_EXTRA',
             'CANCELLED'
         ));
 
