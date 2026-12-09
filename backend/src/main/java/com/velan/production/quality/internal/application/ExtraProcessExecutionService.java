@@ -1,0 +1,246 @@
+package com.velan.production.quality.internal.application;
+
+import com.velan.production.quality.api.DynamicLimitInput;
+import com.velan.production.quality.api.ExceptionExecutionCommand;
+import com.velan.production.quality.api.ExceptionExecutionResult;
+import com.velan.production.quality.api.domain.ExecutionType;
+import com.velan.production.quality.api.QcExceptionRecord;
+import com.velan.production.quality.api.domain.PmDispositionType;
+import com.velan.production.quality.api.domain.QcExceptionStatus;
+import com.velan.production.quality.internal.domain.ExceptionExecutionRepository;
+import com.velan.production.quality.internal.domain.QcExceptionRepository;
+import com.velan.production.shared.audit.AuditAction;
+import com.velan.production.shared.audit.AuditEvent;
+import com.velan.production.shared.audit.AuditService;
+import com.velan.production.shared.error.ConflictException;
+import com.velan.production.shared.error.NotFoundException;
+import com.velan.production.shared.error.ValidationException;
+import com.velan.production.shared.idempotency.IdempotencyService;
+import com.velan.production.shared.security.AuthenticatedUser;
+import com.velan.production.shared.security.PermissionService;
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+
+@Service
+public class ExtraProcessExecutionService {
+
+    public static final String PERMISSION_QC_DISPOSITION_DECIDE = "QC_DISPOSITION_DECIDE";
+
+    public record MasterOperationInfo(UUID id, String kind, boolean active) {
+    }
+
+    public record MasterParameterInfo(UUID id, String kind, String dataType) {
+    }
+
+    public interface MasterOperationLookup {
+        Optional<MasterOperationInfo> findOperation(UUID operationId);
+
+        List<MasterParameterInfo> findOperationParameters(UUID operationId);
+    }
+
+    private final QcExceptionRepository exceptionRepository;
+    private final ExceptionExecutionRepository executionRepository;
+    private final MasterOperationLookup operationLookup;
+    private final PermissionService permissionService;
+    private final IdempotencyService idempotencyService;
+    private final AuditService auditService;
+    private final ObjectMapper objectMapper;
+    private final Clock clock;
+
+    @Autowired
+    public ExtraProcessExecutionService(
+            QcExceptionRepository exceptionRepository,
+            ExceptionExecutionRepository executionRepository,
+            ObjectProvider<MasterOperationLookup> operationLookupProvider,
+            ObjectProvider<PermissionService> permissionServiceProvider,
+            ObjectProvider<IdempotencyService> idempotencyServiceProvider,
+            AuditService auditService,
+            ObjectProvider<ObjectMapper> objectMapperProvider,
+            ObjectProvider<Clock> clockProvider) {
+        this(
+                exceptionRepository,
+                executionRepository,
+                operationLookupProvider != null ? operationLookupProvider.getIfAvailable() : null,
+                permissionServiceProvider != null ? permissionServiceProvider.getIfAvailable() : null,
+                idempotencyServiceProvider != null ? idempotencyServiceProvider.getIfAvailable() : null,
+                auditService,
+                objectMapperProvider != null
+                        ? objectMapperProvider.getIfAvailable(() -> JsonMapper.builder().build())
+                        : JsonMapper.builder().build(),
+                clockProvider != null ? clockProvider.getIfAvailable(Clock::systemUTC) : Clock.systemUTC());
+    }
+
+    public ExtraProcessExecutionService(
+            QcExceptionRepository exceptionRepository,
+            ExceptionExecutionRepository executionRepository,
+            MasterOperationLookup operationLookup,
+            PermissionService permissionService,
+            IdempotencyService idempotencyService,
+            AuditService auditService,
+            ObjectMapper objectMapper,
+            Clock clock) {
+        this.exceptionRepository = Objects.requireNonNull(exceptionRepository, "exceptionRepository must not be null");
+        this.executionRepository = Objects.requireNonNull(executionRepository, "executionRepository must not be null");
+        this.operationLookup = operationLookup;
+        this.permissionService = permissionService;
+        this.idempotencyService = idempotencyService;
+        this.auditService = Objects.requireNonNull(auditService, "auditService must not be null");
+        this.objectMapper = objectMapper != null ? objectMapper : JsonMapper.builder().build();
+        this.clock = clock != null ? clock : Clock.systemUTC();
+    }
+
+    @Transactional
+    public ExceptionExecutionResult execute(
+            ExceptionExecutionCommand command,
+            String idempotencyKey,
+            AuthenticatedUser actor) {
+        Objects.requireNonNull(command, "command must not be null");
+        Objects.requireNonNull(actor, "actor must not be null");
+
+        if (permissionService != null && !permissionService.has(PERMISSION_QC_DISPOSITION_DECIDE)) {
+            throw new AccessDeniedException("Missing permission: " + PERMISSION_QC_DISPOSITION_DECIDE);
+        }
+        String trimmedKey = idempotencyKey == null ? "" : idempotencyKey.trim();
+        if (trimmedKey.isEmpty()) {
+            throw new ValidationException("Idempotency-Key header is required");
+        }
+        if (command.executionType() != ExecutionType.EXTRA_PROCESS) {
+            throw new ValidationException("ExecutionType must be EXTRA_PROCESS");
+        }
+
+        String scopedKey = QcExecutionSupport.sha256Hex(actor.userId() + ":QC_EXEC_EXTRA:" + trimmedKey);
+        String requestHash = QcExecutionSupport.sha256Hex(
+                command.exceptionId() + ":" + command.extraOperationId() + ":" + command.dynamicLimits().size());
+
+        if (idempotencyService != null) {
+            Optional<String> replay = idempotencyService.begin(scopedKey, requestHash);
+            if (replay.isPresent()) {
+                return deserialize(replay.get());
+            }
+        }
+
+        QcExceptionRecord current = exceptionRepository.lockExceptionForDecision(command.exceptionId())
+                .orElseThrow(() -> new NotFoundException("QC exception not found"));
+
+        if (current.status() != QcExceptionStatus.DECIDED) {
+            throw new ConflictException("QC exception must be in DECIDED status, was " + current.status());
+        }
+        if (current.currentDisposition() != PmDispositionType.EXTRA_PROCESS) {
+            throw new ConflictException("QC exception disposition must be EXTRA_PROCESS, was " + current.currentDisposition());
+        }
+        if (command.expectedVersion() != null && !command.expectedVersion().equals(current.version())) {
+            throw new ConflictException(
+                    "QC exception version mismatch: expected " + command.expectedVersion() + " but was " + current.version());
+        }
+
+        if (operationLookup != null) {
+            MasterOperationInfo op = operationLookup.findOperation(command.extraOperationId())
+                    .orElseThrow(() -> new NotFoundException("Extra operation not found"));
+            if (!op.active()) {
+                throw new ValidationException("Extra operation must be active");
+            }
+            if (!"IN_HOUSE".equals(op.kind()) && !"QC".equals(op.kind())) {
+                throw new ValidationException("Extra operation must be IN_HOUSE or QC kind");
+            }
+            List<MasterParameterInfo> params = operationLookup.findOperationParameters(op.id());
+            if (params.isEmpty()) {
+                throw new ValidationException("Extra operation must have at least one parameter");
+            }
+            validateDynamicLimits(params, command.dynamicLimits());
+        }
+
+        Instant now = Instant.now(clock);
+        ExceptionExecutionResult result = executionRepository.executeExtraProcess(command, actor.userId(), now);
+
+        auditService.record(new AuditEvent(
+                AuditAction.STATUS_CHANGE,
+                "QC_EXCEPTION",
+                current.id().toString(),
+                actor.userId(),
+                Map.of("status", current.status().name()),
+                Map.of(
+                        "status", result.status().name(),
+                        "extraStepId", String.valueOf(result.extraStepId()),
+                        "createdPieceOperationId", String.valueOf(result.createdPieceOperationId())),
+                "Executed EXTRA_PROCESS"));
+
+        if (idempotencyService != null) {
+            idempotencyService.complete(scopedKey, serialize(result));
+        }
+        return result;
+    }
+
+    private static void validateDynamicLimits(
+            List<MasterParameterInfo> params,
+            List<DynamicLimitInput> limits) {
+        Map<UUID, MasterParameterInfo> byId = new HashMap<>();
+        for (MasterParameterInfo p : params) {
+            byId.put(p.id(), p);
+        }
+        Map<UUID, DynamicLimitInput> limitsByParam = new HashMap<>();
+        for (DynamicLimitInput limit : limits) {
+            MasterParameterInfo param = byId.get(limit.parameterId());
+            if (param == null) {
+                throw new ValidationException("Limit provided for unknown parameter " + limit.parameterId());
+            }
+            if (!"DYNAMIC".equals(param.kind())) {
+                throw new ValidationException("Dynamic limits cannot be provided for STATIC parameter " + param.id());
+            }
+            validateLimitValues(limit);
+            limitsByParam.put(limit.parameterId(), limit);
+        }
+        for (MasterParameterInfo p : params) {
+            if ("DYNAMIC".equals(p.kind()) && !limitsByParam.containsKey(p.id())) {
+                throw new ValidationException("Missing dynamic limits for parameter " + p.id());
+            }
+        }
+    }
+
+    private static void validateLimitValues(DynamicLimitInput limit) {
+        BigDecimal min = limit.minValue();
+        BigDecimal max = limit.maxValue();
+        BigDecimal target = limit.targetValue();
+        boolean hasMinMax = min != null && max != null;
+        boolean hasTargetOnly = min == null && max == null && target != null;
+        if (!hasMinMax && !hasTargetOnly) {
+            throw new ValidationException("Dynamic parameter " + limit.parameterId() + " requires min+max or target");
+        }
+        if (hasMinMax && min.compareTo(max) > 0) {
+            throw new ValidationException("minValue must be <= maxValue for parameter " + limit.parameterId());
+        }
+        if (hasMinMax && target != null && (target.compareTo(min) < 0 || target.compareTo(max) > 0)) {
+            throw new ValidationException("targetValue must be between minValue and maxValue for parameter " + limit.parameterId());
+        }
+    }
+
+    private String serialize(ExceptionExecutionResult result) {
+        try {
+            return objectMapper.writeValueAsString(result);
+        } catch (JacksonException e) {
+            throw new IllegalStateException("Failed to serialize ExceptionExecutionResult", e);
+        }
+    }
+
+    private ExceptionExecutionResult deserialize(String json) {
+        try {
+            return objectMapper.readValue(json, ExceptionExecutionResult.class);
+        } catch (JacksonException e) {
+            throw new IllegalStateException("Failed to deserialize ExceptionExecutionResult", e);
+        }
+    }
+}

@@ -13,6 +13,8 @@
 - **`RETURN` path:** Target at or before the failed operation; blocked when a `VENDOR` operation is in the rewind path.
 - **Piece statuses:** Pieces move to `IN_PRODUCTION_EXTRA_PROCESS` / `IN_PRODUCTION_REWORK` (existing statuses).
 - **Bulk execute (29.3+):** Up to 150 exceptions, same disposition and target, all-or-nothing.
+- **`Q29-12` (Confirmed 29.4):** Static parameters are copied from the master operation; every `DYNAMIC` parameter requires `min+max` (optional `target`) or `target` only at execute (`min <= target <= max`); limits on `STATIC` parameters are rejected.
+- **Step placement (29.4):** Extra step uses `step_order = failedStep.stepOrder` with `is_extra_process = TRUE` and `scoped_piece_id = piece.id`, avoiding any sibling renumbering.
 - **`V035__phase29_execution_foundation.sql` columns:**
   - `qc_exceptions.executed_at` (`TIMESTAMPTZ NULL`): timestamp when disposition was executed.
   - `qc_exceptions.executed_by` (`UUID NULL REFERENCES users(id)`): actor who executed disposition.
