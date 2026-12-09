@@ -613,7 +613,7 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
                     WHERE pd.qc_exception_id = qe.id
                     ORDER BY pd.decided_at DESC
                     LIMIT 1
-                ) pd ON pd.disposition IN ('EXTRA_PROCESS', 'RETURN')
+                ) pd ON pd.disposition IN ('EXTRA_PROCESS', 'RETURN_TO_EARLIER_OPERATION')
                 JOIN pieces p ON p.id = qe.piece_id AND p.sc_id = qe.sc_id
                 JOIN sc_headers sh ON sh.id = qe.sc_id
                 JOIN sc_products sp ON sp.id = p.sc_product_id AND sp.sc_id = p.sc_id
@@ -624,7 +624,7 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
                  AND po.status = 'READY'
                  AND (
                      (pd.disposition = 'EXTRA_PROCESS' AND po.snapshot_step_id = qe.extra_step_id)
-                     OR (pd.disposition = 'RETURN' AND po.snapshot_step_id = qe.target_snapshot_step_id)
+                     OR (pd.disposition = 'RETURN_TO_EARLIER_OPERATION' AND po.snapshot_step_id = qe.target_snapshot_step_id)
                  )
                 JOIN sc_product_template_steps spts ON spts.id = po.snapshot_step_id AND spts.sc_id = po.sc_id
                 JOIN operations op ON op.id = spts.operation_id
@@ -649,7 +649,7 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
         if (reasonCode != null) {
             String disp = reasonCode == AwaitingAssignmentReasonCode.EXTRA_PROCESS_AWAITING_ASSIGNMENT
                     ? "EXTRA_PROCESS"
-                    : "RETURN";
+                    : "RETURN_TO_EARLIER_OPERATION";
             filters.append(" AND pd.disposition = ?");
             params.add(disp);
         }
@@ -682,7 +682,9 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
                 """ + baseFrom + filters + " ORDER BY qe.executed_at ASC, po.id ASC LIMIT ? OFFSET ?",
                 (rs, rn) -> {
                     String disp = rs.getString("execute_type");
-                    ExecutionType execType = ExecutionType.valueOf(disp);
+                    ExecutionType execType = "RETURN_TO_EARLIER_OPERATION".equals(disp)
+                            ? ExecutionType.RETURN
+                            : ExecutionType.valueOf(disp);
                     AwaitingAssignmentReasonCode rc = execType == ExecutionType.EXTRA_PROCESS
                             ? AwaitingAssignmentReasonCode.EXTRA_PROCESS_AWAITING_ASSIGNMENT
                             : AwaitingAssignmentReasonCode.RETURN_AWAITING_ASSIGNMENT;
@@ -829,8 +831,8 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
             if (!"DECIDED".equals(r.get("ex_status"))) {
                 throw new ConflictException("QC exception " + exId + " must be DECIDED");
             }
-            if (!"RETURN".equals(r.get("disposition"))) {
-                throw new ConflictException("QC exception " + exId + " disposition must be RETURN");
+            if (!"RETURN_TO_EARLIER_OPERATION".equals(r.get("disposition"))) {
+                throw new ConflictException("QC exception " + exId + " disposition must be RETURN_TO_EARLIER_OPERATION");
             }
             if (!"ON_HOLD_QC_FAILED".equals(r.get("piece_status"))) {
                 throw new ConflictException("Piece for exception " + exId + " must be ON_HOLD_QC_FAILED");
@@ -1087,7 +1089,7 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
                       AND failed_po.snapshot_step_id = passed_po.snapshot_step_id
                       AND EXISTS (
                           SELECT 1 FROM pm_dispositions pd
-                          WHERE pd.qc_exception_id = qe.id AND pd.disposition = 'RETURN'
+                          WHERE pd.qc_exception_id = qe.id AND pd.disposition = 'RETURN_TO_EARLIER_OPERATION'
                       )
                     RETURNING qe.piece_id
                     """);
@@ -1120,7 +1122,7 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
                       AND qe.target_snapshot_step_id IS NOT NULL
                       AND EXISTS (
                           SELECT 1 FROM pm_dispositions pd
-                          WHERE pd.qc_exception_id = qe.id AND pd.disposition = 'RETURN'
+                          WHERE pd.qc_exception_id = qe.id AND pd.disposition = 'RETURN_TO_EARLIER_OPERATION'
                       )
                     """);
             ps.setArray(1, con.createArrayOf("uuid", opIds));

@@ -1104,12 +1104,12 @@ public class JdbcQcExecutionRepository implements QcExecutionRepository {
                                        AND prev_spts.sc_id = prev_po.sc_id
                                       JOIN operations prev_o ON prev_o.id = prev_spts.operation_id
                                       WHERE prev_po.piece_id = po.piece_id
-                                        AND prev_po.attempt_no = 1
                                         AND prev_spts.is_extra_process = FALSE
                                         AND prev_spts.step_order < spts.step_order
                                         AND prev_o.kind IN ('IN_HOUSE', 'QC')
                                         AND prev_po.status NOT IN (
-                                            'PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'CANCELLED')
+                                            'PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'CANCELLED',
+                                            'SUPERSEDED', 'RESOLVED_BY_EXTRA')
                                   )
                               )
                             ORDER BY po.piece_id ASC, spts.step_order ASC, po.id ASC

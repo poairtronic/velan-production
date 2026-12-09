@@ -289,21 +289,21 @@ public class JdbcMaterialGateRepository implements MaterialGateRepository {
         params.addAll(ids);
         jdbcTemplate.update(
                 "WITH first_ops AS ( "
-                        + "  SELECT DISTINCT ON (po.piece_id) po.id "
+                        + "  SELECT DISTINCT ON (po.piece_id) po.id, po.attempt_no "
                         + "  FROM piece_operations po "
                         + "  JOIN sc_product_template_steps s ON s.id = po.snapshot_step_id "
                         + "  WHERE po.sc_id = ? "
                         + "    AND po.piece_id IN (" + placeholders + ") "
                         + "    AND po.status = 'PENDING' "
-                        + "    AND po.attempt_no = 1 "
                         + "    AND s.node_type IN ('OPERATION', 'QC') "
                         + "    AND s.is_extra_process = FALSE "
-                        + "  ORDER BY po.piece_id ASC, s.step_order ASC "
+                        + "  ORDER BY po.piece_id ASC, s.step_order ASC, po.attempt_no DESC "
                         + ") "
                         + "UPDATE piece_operations po "
                         + "SET status = 'READY', version = version + 1 "
                         + "FROM first_ops f "
-                        + "WHERE po.id = f.id",
+                        + "WHERE po.id = f.id "
+                        + "  AND f.attempt_no = 1",
                 params.toArray());
     }
 

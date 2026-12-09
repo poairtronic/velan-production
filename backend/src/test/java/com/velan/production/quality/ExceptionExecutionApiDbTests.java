@@ -171,7 +171,7 @@ class ExceptionExecutionApiDbTests {
             assertEquals(0L, afterAssign.totalElements());
 
             // RETURN with DONE daily_priority_entries still appears; ACTIVE hides it
-            SeedContext ctxRet = seedExceptions(ds, 2, "RETURN");
+            SeedContext ctxRet = seedExceptions(ds, 2, "RETURN_TO_EARLIER_OPERATION");
             ctxRet.jdbc().update("INSERT INTO daily_priority_entries (id, sc_id, sc_product_id, snapshot_step_id, operation_id, operator_id, priority_date, priority_rank, status, created_by) "
                             + "VALUES (gen_random_uuid(), ?, ?, ?, (SELECT operation_id FROM sc_product_template_steps WHERE id = ?), ?, CURRENT_DATE, 1, 'DONE', ?)",
                     ctxRet.scId(), ctxRet.scProductId(), ctxRet.step1Id(), ctxRet.step1Id(), ctxRet.pmUserId(), ctxRet.pmUserId());
@@ -213,7 +213,7 @@ class ExceptionExecutionApiDbTests {
                     "SELECT COUNT(*) FROM qc_exceptions WHERE sc_id = ? AND status = 'EXECUTED'",
                     Integer.class, extra150.scId()) == 150);
 
-            SeedContext ret150 = seedExceptions(ds, 150, "RETURN");
+            SeedContext ret150 = seedExceptions(ds, 150, "RETURN_TO_EARLIER_OPERATION");
             List<ExceptionExecutionCommand> retCmds = ret150.exceptionIds().stream()
                     .map(id -> new ExceptionExecutionCommand(id, ExecutionType.RETURN, ret150.step1Id(), null, null, 1L))
                     .toList();

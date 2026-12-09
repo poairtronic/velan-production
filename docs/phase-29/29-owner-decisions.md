@@ -2,7 +2,17 @@
 
 **Phase:** 29 (Extra Process & Return to Earlier Operation)  
 **Date:** 2026-12-09  
-**Status:** `Q29-1` (Option B), `Q29-3` (Option B), `Q29-4` (Option A), `Q29-5` (Option X), `Q29-7` (Option A), `Q29-8` (Option A) **CONFIRMED** by Po; `Q29-2`, `Q29-6` **OPEN**.
+**Status:** `Q29-1` (Option B), `Q29-2` (Option A), `Q29-3` (Option B), `Q29-4` (Option A), `Q29-5` (Option X), `Q29-6` (Option A), `Q29-7` (Option A), `Q29-8` (Option A) **CONFIRMED** by Po.
+
+---
+
+## Confirmed Decisions (Phase 29.10 — Blocker Alignment & Closure)
+- **`Q29-2` (Confirmed 29.10):** Keep implemented default — `EXTRA_PROCESS` allows active `IN_HOUSE` or `QC`-kind master operations (Option A).
+- **`Q29-6` (Confirmed 29.10):** Keep implemented default — existing `ACTIVE` `daily_priority_entries` stay untouched on `EXTRA_PROCESS` / `RETURN` execute (Option A); `RETURN` remains blocked when a `VENDOR` operation is in the rewind path (`Q29-7`).
+- **Blocker 1 (`RETURN_TO_EARLIER_OPERATION`):** `V017` `chk_pm_dispositions_disposition` is the source of truth; all SQL literals, Java disposition checks, and Phase 29 DB fixtures use `'RETURN_TO_EARLIER_OPERATION'`, while the REST `ExecutionType` keeps `'RETURN'`.
+- **Blocker 2 (Extra-process `FAIL` `attempt_no`):** `createExceptionsForFailedPieceOperations` sets `attempt_no = GREATEST(po.attempt_no, COALESCE((SELECT MAX(prev.attempt_no) FROM qc_exceptions prev WHERE prev.piece_id = po.piece_id), 0) + 1)`.
+- **Blocker 3 (`findNextPendingOperationsForPieces`):** Removes `prev_po.attempt_no = 1` and excludes `'SUPERSEDED'` and `'RESOLVED_BY_EXTRA'` alongside `'PASSED'`, `'CONCESSION_ACCEPTED'`, `'BYPASSED'`, `'CANCELLED'`.
+- **Blocker 4 (`readyFirstPendingOperations`):** Selects latest attempt per `(piece_id, step_order)` (`ORDER BY po.piece_id ASC, s.step_order ASC, po.attempt_no DESC`) and guards `f.attempt_no = 1` on `UPDATE` so rewound pieces are not skipped to step 2.
 
 ---
 

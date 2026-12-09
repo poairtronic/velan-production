@@ -86,11 +86,11 @@ class PieceOperationSqlAuditTests {
         String passBody = content.substring(passIdx, failIdx);
         assertTrue(passBody.contains("WHERE passed_po.id = ANY(?)"));
         assertTrue(passBody.contains("failed_po.snapshot_step_id = passed_po.snapshot_step_id"));
-        assertTrue(passBody.contains("pd.disposition = 'RETURN'"));
+        assertTrue(passBody.contains("pd.disposition = 'RETURN_TO_EARLIER_OPERATION'"));
 
         String failBody = content.substring(failIdx, content.indexOf("executeRejectAndRestartBulkWithContext", failIdx));
         assertTrue(failBody.contains("WHERE po.id = ANY(?)"));
-        assertTrue(failBody.contains("pd.disposition = 'RETURN'"));
+        assertTrue(failBody.contains("pd.disposition = 'RETURN_TO_EARLIER_OPERATION'"));
 
         int extraBulkIdx = content.indexOf("executeExtraProcessBulk");
         assertTrue(extraBulkIdx > 0);

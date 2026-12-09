@@ -238,7 +238,7 @@ class ReturnResumeDbTests {
             h.jdbc().update("INSERT INTO qc_exceptions (id, sc_id, piece_id, piece_operation_id, attempt_no, exception_type, reason, status, ecr_status, raised_by, target_snapshot_step_id, executed_by, executed_at) "
                             + "VALUES (?, ?, ?, ?, 1, 'QC_FAIL', 'out of spec', 'EXECUTED', 'PENDING', ?, ?, ?, NOW())",
                     exId, h.scId(), pieceId, failedOpId, h.qcUserId(), h.step2Id(), h.pmUserId());
-            h.jdbc().update("INSERT INTO pm_dispositions (id, sc_id, qc_exception_id, piece_id, piece_operation_id, disposition, reason, decided_by) VALUES (gen_random_uuid(), ?, ?, ?, ?, 'RETURN', 'rework step 2', ?)",
+            h.jdbc().update("INSERT INTO pm_dispositions (id, sc_id, qc_exception_id, piece_id, piece_operation_id, disposition, reason, decided_by) VALUES (gen_random_uuid(), ?, ?, ?, ?, 'RETURN_TO_EARLIER_OPERATION', 'rework step 2', ?)",
                     h.scId(), exId, pieceId, failedOpId, h.pmUserId());
 
             AuthenticatedUser qc = new AuthenticatedUser(h.qcUserId(), "qc1", List.of("QC"), false);
@@ -276,7 +276,7 @@ class ReturnResumeDbTests {
             h.jdbc().update("INSERT INTO qc_exceptions (id, sc_id, piece_id, piece_operation_id, attempt_no, exception_type, reason, status, ecr_status, raised_by, target_snapshot_step_id, executed_by, executed_at) "
                             + "VALUES (?, ?, ?, ?, 1, 'QC_FAIL', 'out', 'EXECUTED', 'PENDING', ?, ?, ?, NOW())",
                     exVendor, h.scId(), pVendor, failedVendorOp, h.qcUserId(), h.step2Id(), h.pmUserId());
-            h.jdbc().update("INSERT INTO pm_dispositions (id, sc_id, qc_exception_id, piece_id, piece_operation_id, disposition, reason, decided_by) VALUES (gen_random_uuid(), ?, ?, ?, ?, 'RETURN', 'rework', ?)",
+            h.jdbc().update("INSERT INTO pm_dispositions (id, sc_id, qc_exception_id, piece_id, piece_operation_id, disposition, reason, decided_by) VALUES (gen_random_uuid(), ?, ?, ?, ?, 'RETURN_TO_EARLIER_OPERATION', 'rework', ?)",
                     h.scId(), exVendor, pVendor, failedVendorOp, h.pmUserId());
 
             AuthenticatedUser qc = new AuthenticatedUser(h.qcUserId(), "qc1", List.of("QC"), false);
@@ -309,7 +309,7 @@ class ReturnResumeDbTests {
             h.jdbc().update("INSERT INTO qc_exceptions (id, sc_id, piece_id, piece_operation_id, attempt_no, exception_type, reason, status, ecr_status, raised_by, target_snapshot_step_id, executed_by, executed_at) "
                             + "VALUES (?, ?, ?, ?, 1, 'QC_FAIL', 'out', 'EXECUTED', 'PENDING', ?, ?, ?, NOW())",
                     exId, h.scId(), p1, failedOp, h.qcUserId(), h.step1Id(), h.pmUserId());
-            h.jdbc().update("INSERT INTO pm_dispositions (id, sc_id, qc_exception_id, piece_id, piece_operation_id, disposition, reason, decided_by) VALUES (gen_random_uuid(), ?, ?, ?, ?, 'RETURN', 'rework', ?)",
+            h.jdbc().update("INSERT INTO pm_dispositions (id, sc_id, qc_exception_id, piece_id, piece_operation_id, disposition, reason, decided_by) VALUES (gen_random_uuid(), ?, ?, ?, ?, 'RETURN_TO_EARLIER_OPERATION', 'rework', ?)",
                     h.scId(), exId, p1, failedOp, h.pmUserId());
 
             AuthenticatedUser qc = new AuthenticatedUser(h.qcUserId(), "qc1", List.of("QC"), false);

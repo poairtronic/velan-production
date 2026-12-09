@@ -93,7 +93,9 @@ public class JdbcQcExceptionRepository implements QcExceptionRepository {
                        p.sc_id,
                        po.piece_id,
                        po.id,
-                       po.attempt_no,
+                       GREATEST(
+                               po.attempt_no,
+                               COALESCE((SELECT MAX(prev.attempt_no) FROM qc_exceptions prev WHERE prev.piece_id = po.piece_id), 0) + 1),
                        'QC_FAIL',
                        ?,
                        'OPEN',
