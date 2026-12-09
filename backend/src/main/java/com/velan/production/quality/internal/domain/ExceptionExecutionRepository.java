@@ -25,7 +25,23 @@ public interface ExceptionExecutionRepository {
             UUID actorId,
             Instant executedAt);
 
+    record RejectAndRestartOutcome(
+            ExceptionExecutionResult result,
+            UUID scId,
+            UUID scProductId,
+            UUID snapshotStepId) {
+    }
+
     default List<ExceptionExecutionResult> executeRejectAndRestartBulk(
+            List<ExceptionExecutionCommand> commands,
+            UUID actorId,
+            Instant executedAt) {
+        return executeRejectAndRestartBulkWithContext(commands, actorId, executedAt).stream()
+                .map(RejectAndRestartOutcome::result)
+                .toList();
+    }
+
+    default List<RejectAndRestartOutcome> executeRejectAndRestartBulkWithContext(
             List<ExceptionExecutionCommand> commands,
             UUID actorId,
             Instant executedAt) {

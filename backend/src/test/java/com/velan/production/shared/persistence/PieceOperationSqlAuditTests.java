@@ -50,6 +50,19 @@ class PieceOperationSqlAuditTests {
     }
 
     @Test
+    void rejectAndRestartRepositoryWritesAreBoundToRequestIds() throws IOException {
+        Path repo = Path.of("src/main/java/com/velan/production/quality/internal/infrastructure/JdbcExceptionExecutionRepository.java");
+        String content = Files.readString(repo);
+        int idx = content.indexOf("executeRejectAndRestartBulkWithContext");
+        assertTrue(idx > 0, "executeRejectAndRestartBulkWithContext must exist");
+        String methodBody = content.substring(idx);
+        assertTrue(methodBody.contains("WHERE qe.id = ANY(?)"), "Reject/cancel updates must bind to qe.id = ANY(?)");
+        assertTrue(methodBody.contains("WHERE qe.id = m.ex_id"), "qc_exceptions update must bind to request exception ids");
+        assertTrue(methodBody.contains("spts.scoped_piece_id IS NULL"), "Replacement ops must copy unscoped template steps only");
+        assertFalse(methodBody.contains("outbox_events"), "Phase 30 must not write outbox_events");
+    }
+
+    @Test
     void listedRepositoriesFilterSupersededAndScopedStepsOrHaveSpecificAllowList() throws IOException {
         List<Path> repos = List.of(
                 Path.of("src/main/java/com/velan/production/engineering/internal/infrastructure/JdbcTemplateApplyRepository.java"),
@@ -59,6 +72,7 @@ class PieceOperationSqlAuditTests {
                 Path.of("src/main/java/com/velan/production/order/internal/infrastructure/JdbcImportBatchRepository.java"),
                 Path.of("src/main/java/com/velan/production/order/internal/infrastructure/JdbcMaterialGateRepository.java"),
                 Path.of("src/main/java/com/velan/production/order/internal/infrastructure/JdbcOrderRepository.java"),
+                Path.of("src/main/java/com/velan/production/quality/internal/infrastructure/JdbcExceptionExecutionRepository.java"),
                 Path.of("src/main/java/com/velan/production/quality/internal/infrastructure/JdbcQcExceptionRepository.java"),
                 Path.of("src/main/java/com/velan/production/quality/internal/infrastructure/JdbcQcExecutionRepository.java")
         );

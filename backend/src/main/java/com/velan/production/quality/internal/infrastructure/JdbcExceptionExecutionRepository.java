@@ -1,5 +1,6 @@
 package com.velan.production.quality.internal.infrastructure;
 
+import com.velan.production.order.api.ReplacementSerialFormatter;
 import com.velan.production.quality.api.DynamicLimitInput;
 import com.velan.production.quality.api.ExceptionExecutionCommand;
 import com.velan.production.quality.api.ExceptionExecutionResult;
@@ -7,8 +8,10 @@ import com.velan.production.quality.api.domain.ExecutionType;
 import com.velan.production.quality.api.domain.QcExceptionStatus;
 import com.velan.production.quality.internal.domain.ExceptionExecutionRepository;
 import com.velan.production.shared.error.ConflictException;
+import java.sql.PreparedStatement;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -485,5 +488,311 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
                   AND qe.status = 'EXECUTED'
                 """,
                 (Object) opIds);
+    }
+
+    @Override
+    public List<RejectAndRestartOutcome> executeRejectAndRestartBulkWithContext(
+            List<ExceptionExecutionCommand> commands,
+            UUID actorId,
+            Instant executedAt) {
+        JdbcTemplate jdbc = requireJdbc();
+        UUID[] exIds = commands.stream().map(cmd -> Objects.requireNonNull(cmd).exceptionId()).toArray(UUID[]::new);
+        Timestamp executedTs = Timestamp.from(executedAt);
+
+        // 1. Lock sc_products in ascending id order and read current MAX(serial_no)
+        Map<UUID, Integer> maxSerialByProduct = new HashMap<>();
+        jdbc.query(
+                """
+                SELECT sp.id AS sc_product_id,
+                       COALESCE((SELECT MAX(p2.serial_no) FROM pieces p2 WHERE p2.sc_product_id = sp.id), 0) AS max_serial_no
+                FROM sc_products sp
+                WHERE sp.id IN (
+                    SELECT DISTINCT p.sc_product_id
+                    FROM qc_exceptions qe
+                    JOIN pieces p ON p.id = qe.piece_id AND p.sc_id = qe.sc_id
+                    WHERE qe.id = ANY(?)
+                )
+                ORDER BY sp.id ASC
+                FOR UPDATE
+                """,
+                rs -> {
+                    maxSerialByProduct.put(
+                            rs.getObject("sc_product_id", UUID.class),
+                            rs.getInt("max_serial_no"));
+                },
+                (Object) exIds);
+
+        // 2. Lock sc_headers in ascending id order
+        jdbc.queryForList(
+                """
+                SELECT sh.id
+                FROM sc_headers sh
+                WHERE sh.id IN (SELECT DISTINCT qe.sc_id FROM qc_exceptions qe WHERE qe.id = ANY(?))
+                ORDER BY sh.id ASC
+                FOR UPDATE
+                """,
+                UUID.class,
+                (Object) exIds);
+
+        // 3. Load and lock qc_exceptions + pieces + failed op + parent lineage + disposition + started op check
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                """
+                SELECT qe.id AS ex_id,
+                       qe.sc_id,
+                       qe.piece_id,
+                       qe.status AS ex_status,
+                       qe.version,
+                       p.sc_product_id,
+                       p.serial_number,
+                       p.status AS piece_status,
+                       sh.status AS sc_status,
+                       po.snapshot_step_id,
+                       COALESCE(parent.lineage_depth, 0) AS parent_depth,
+                       (SELECT pd.disposition FROM pm_dispositions pd
+                        WHERE pd.qc_exception_id = qe.id ORDER BY pd.decided_at DESC LIMIT 1) AS disposition,
+                       EXISTS(
+                           SELECT 1 FROM piece_operations active_po
+                           WHERE active_po.piece_id = p.id
+                             AND active_po.sc_id = p.sc_id
+                             AND active_po.status IN ('OPENED', 'QC_PENDING', 'QC_IN_PROGRESS')
+                       ) AS has_started_op
+                FROM qc_exceptions qe
+                JOIN pieces p ON p.id = qe.piece_id AND p.sc_id = qe.sc_id
+                JOIN sc_headers sh ON sh.id = qe.sc_id
+                JOIN piece_operations po ON po.id = qe.piece_operation_id AND po.sc_id = qe.sc_id
+                LEFT JOIN piece_replacement_lineage parent ON parent.replacement_piece_id = p.id
+                WHERE qe.id = ANY(?)
+                ORDER BY p.sc_product_id ASC, qe.id ASC
+                FOR UPDATE OF qe, p
+                """,
+                (Object) exIds);
+        if (rows.size() != commands.size()) {
+            throw new ConflictException("One or more QC exceptions were not found");
+        }
+
+        Map<UUID, Long> expectedVersions = new HashMap<>();
+        for (ExceptionExecutionCommand cmd : commands) {
+            if (cmd.expectedVersion() != null) {
+                expectedVersions.put(cmd.exceptionId(), cmd.expectedVersion());
+            }
+        }
+
+        record PlannedReplacement(
+                UUID exId,
+                UUID scId,
+                UUID scProductId,
+                UUID snapshotStepId,
+                UUID originalPieceId,
+                UUID replacementPieceId,
+                int serialNo,
+                String serialNumber,
+                int lineageDepth,
+                long newExVersion) {
+        }
+
+        List<PlannedReplacement> planned = new ArrayList<>(rows.size());
+        for (Map<String, Object> r : rows) {
+            UUID exId = (UUID) r.get("ex_id");
+            if (!"DECIDED".equals(r.get("ex_status"))) {
+                throw new ConflictException("QC exception " + exId + " must be DECIDED");
+            }
+            if (!"REJECT_AND_RESTART".equals(r.get("disposition"))) {
+                throw new ConflictException("QC exception " + exId + " disposition must be REJECT_AND_RESTART");
+            }
+            if (!"ACTIVE".equals(r.get("sc_status"))) {
+                throw new ConflictException("Size Card for QC exception " + exId + " must be ACTIVE");
+            }
+            if (!"ON_HOLD_QC_FAILED".equals(r.get("piece_status"))) {
+                throw new ConflictException("Piece for exception " + exId + " must be ON_HOLD_QC_FAILED");
+            }
+            if (Boolean.TRUE.equals(r.get("has_started_op"))) {
+                throw new ConflictException("Piece for exception " + exId + " has an active/started operation");
+            }
+            long ver = ((Number) r.get("version")).longValue();
+            if (expectedVersions.containsKey(exId) && !expectedVersions.get(exId).equals(ver)) {
+                throw new ConflictException("Version mismatch for QC exception " + exId);
+            }
+
+            UUID scId = (UUID) r.get("sc_id");
+            UUID scProductId = (UUID) r.get("sc_product_id");
+            UUID pieceId = (UUID) r.get("piece_id");
+            UUID snapshotStepId = (UUID) r.get("snapshot_step_id");
+            int depth = ((Number) r.get("parent_depth")).intValue() + 1;
+            String replacementSerial = ReplacementSerialFormatter.formatReplacement((String) r.get("serial_number"), depth);
+            int nextSerialNo = maxSerialByProduct.merge(scProductId, 1, Integer::sum);
+
+            planned.add(new PlannedReplacement(
+                    exId,
+                    scId,
+                    scProductId,
+                    snapshotStepId,
+                    pieceId,
+                    UUID.randomUUID(),
+                    nextSerialNo,
+                    replacementSerial,
+                    depth,
+                    ver + 1));
+        }
+
+        // 4. Multi-row INSERT replacement pieces in AWAITING_REPLACEMENT_RELEASE
+        StringBuilder piecesSql = new StringBuilder(
+                "INSERT INTO pieces "
+                        + "(id, sc_id, sc_product_id, serial_no, serial_number, status, is_replacement, version, created_at, updated_at) "
+                        + "VALUES ");
+        Object[] cleanPieceArgs = new Object[planned.size() * 7];
+        for (int i = 0; i < planned.size(); i++) {
+            if (i > 0) {
+                piecesSql.append(", ");
+            }
+            piecesSql.append("(?, ?, ?, ?, ?, 'AWAITING_REPLACEMENT_RELEASE', TRUE, 0, ?, ?)");
+            PlannedReplacement p = planned.get(i);
+            int base = i * 7;
+            cleanPieceArgs[base] = p.replacementPieceId();
+            cleanPieceArgs[base + 1] = p.scId();
+            cleanPieceArgs[base + 2] = p.scProductId();
+            cleanPieceArgs[base + 3] = p.serialNo();
+            cleanPieceArgs[base + 4] = p.serialNumber();
+            cleanPieceArgs[base + 5] = executedTs;
+            cleanPieceArgs[base + 6] = executedTs;
+        }
+        jdbc.update(piecesSql.toString(), cleanPieceArgs);
+
+        // 5. Set-based INSERT piece_operations for replacement pieces from frozen OPERATION/QC template steps
+        UUID[] replPieceIds = planned.stream().map(PlannedReplacement::replacementPieceId).toArray(UUID[]::new);
+        UUID[] replScIds = planned.stream().map(PlannedReplacement::scId).toArray(UUID[]::new);
+        UUID[] replProdIds = planned.stream().map(PlannedReplacement::scProductId).toArray(UUID[]::new);
+        jdbc.update(con -> {
+            PreparedStatement ps = con.prepareStatement(
+                    """
+                    INSERT INTO piece_operations (id, sc_id, piece_id, snapshot_step_id, attempt_no, status, version)
+                    SELECT gen_random_uuid(), r.sc_id, r.replacement_piece_id, spts.id, 1, 'PENDING', 0
+                    FROM unnest(?::uuid[], ?::uuid[], ?::uuid[]) AS r(replacement_piece_id, sc_id, sc_product_id)
+                    JOIN sc_product_template_steps spts
+                      ON spts.sc_id = r.sc_id AND spts.sc_product_id = r.sc_product_id
+                    WHERE spts.node_type IN ('OPERATION', 'QC')
+                      AND spts.is_extra_process = FALSE
+                      AND spts.scoped_piece_id IS NULL
+                    """);
+            ps.setArray(1, con.createArrayOf("uuid", replPieceIds));
+            ps.setArray(2, con.createArrayOf("uuid", replScIds));
+            ps.setArray(3, con.createArrayOf("uuid", replProdIds));
+            return ps;
+        });
+
+        // 6. Multi-row INSERT piece_replacement_lineage
+        StringBuilder lineageSql = new StringBuilder(
+                "INSERT INTO piece_replacement_lineage "
+                        + "(id, sc_id, qc_exception_id, original_piece_id, replacement_piece_id, lineage_depth, created_by, created_at) "
+                        + "VALUES ");
+        Object[] lineageArgs = new Object[planned.size() * 8];
+        for (int i = 0; i < planned.size(); i++) {
+            if (i > 0) {
+                lineageSql.append(", ");
+            }
+            lineageSql.append("(?, ?, ?, ?, ?, ?, ?, ?)");
+            PlannedReplacement p = planned.get(i);
+            int base = i * 8;
+            lineageArgs[base] = UUID.randomUUID();
+            lineageArgs[base + 1] = p.scId();
+            lineageArgs[base + 2] = p.exId();
+            lineageArgs[base + 3] = p.originalPieceId();
+            lineageArgs[base + 4] = p.replacementPieceId();
+            lineageArgs[base + 5] = p.lineageDepth();
+            lineageArgs[base + 6] = actorId;
+            lineageArgs[base + 7] = executedTs;
+        }
+        jdbc.update(lineageSql.toString(), lineageArgs);
+
+        // 7. Cancel PENDING and READY piece_operations on rejected pieces (FAILED and PASSED untouched)
+        jdbc.update(
+                """
+                UPDATE piece_operations po
+                SET status = 'CANCELLED', version = po.version + 1
+                FROM qc_exceptions qe
+                WHERE qe.id = ANY(?)
+                  AND po.piece_id = qe.piece_id
+                  AND po.sc_id = qe.sc_id
+                  AND po.status IN ('PENDING', 'READY')
+                """,
+                (Object) exIds);
+
+        // 8. Transition rejected pieces ON_HOLD_QC_FAILED -> REJECTED
+        jdbc.update(
+                """
+                UPDATE pieces p
+                SET status = 'REJECTED', version = p.version + 1, updated_at = ?
+                FROM qc_exceptions qe
+                WHERE qe.id = ANY(?)
+                  AND p.id = qe.piece_id
+                  AND p.sc_id = qe.sc_id
+                  AND p.status = 'ON_HOLD_QC_FAILED'
+                """,
+                executedTs,
+                (Object) exIds);
+
+        // 9. Transition qc_exceptions DECIDED -> EXECUTED with replacement_piece_id
+        UUID[] plannedExIds = planned.stream().map(PlannedReplacement::exId).toArray(UUID[]::new);
+        jdbc.update(con -> {
+            PreparedStatement ps = con.prepareStatement(
+                    """
+                    UPDATE qc_exceptions qe
+                    SET status = 'EXECUTED',
+                        executed_at = ?,
+                        executed_by = ?,
+                        replacement_piece_id = m.replacement_piece_id,
+                        version = qe.version + 1
+                    FROM unnest(?::uuid[], ?::uuid[]) AS m(ex_id, replacement_piece_id)
+                    WHERE qe.id = m.ex_id
+                      AND qe.status = 'DECIDED'
+                    """);
+            ps.setTimestamp(1, executedTs);
+            ps.setObject(2, actorId);
+            ps.setArray(3, con.createArrayOf("uuid", plannedExIds));
+            ps.setArray(4, con.createArrayOf("uuid", replPieceIds));
+            return ps;
+        });
+
+        // 10. Set-based INSERT piece_events for rejection and replacement creation
+        jdbc.update(
+                """
+                INSERT INTO piece_events (
+                    id, sc_id, piece_id, piece_operation_id, event_type,
+                    from_status, to_status, actor_id, occurred_at, note
+                )
+                SELECT gen_random_uuid(), qe.sc_id, qe.piece_id, qe.piece_operation_id,
+                       'PIECE_REJECTED', 'ON_HOLD_QC_FAILED', 'REJECTED', ?, ?, NULL
+                FROM qc_exceptions qe
+                WHERE qe.id = ANY(?)
+                UNION ALL
+                SELECT gen_random_uuid(), qe.sc_id, qe.replacement_piece_id, NULL,
+                       'REPLACEMENT_PIECE_CREATED', NULL, 'AWAITING_REPLACEMENT_RELEASE', ?, ?, NULL
+                FROM qc_exceptions qe
+                WHERE qe.id = ANY(?)
+                """,
+                actorId,
+                executedTs,
+                (Object) exIds,
+                actorId,
+                executedTs,
+                (Object) exIds);
+
+        return planned.stream()
+                .map(p -> new RejectAndRestartOutcome(
+                        new ExceptionExecutionResult(
+                                p.exId(),
+                                p.originalPieceId(),
+                                ExecutionType.REJECT_AND_RESTART,
+                                QcExceptionStatus.EXECUTED,
+                                null,
+                                null,
+                                null,
+                                p.replacementPieceId(),
+                                actorId,
+                                executedAt,
+                                p.newExVersion()),
+                        p.scId(),
+                        p.scProductId(),
+                        p.snapshotStepId()))
+                .toList();
     }
 }
