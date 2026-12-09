@@ -11,6 +11,7 @@ import com.velan.production.quality.internal.domain.ExceptionExecutionRepository
 import com.velan.production.quality.internal.domain.QcExceptionRepository;
 import com.velan.production.shared.audit.AuditEvent;
 import com.velan.production.shared.audit.AuditService;
+import com.velan.production.shared.error.BusinessRuleException;
 import com.velan.production.shared.error.ConflictException;
 import com.velan.production.shared.error.ValidationException;
 import com.velan.production.shared.security.AuthenticatedUser;
@@ -153,6 +154,17 @@ class ExtraProcessExecutionServiceTests {
                 true,
                 Mockito.mock(AuditService.class));
         assertThrows(ValidationException.class, () -> staticLimitSvc.execute(limitOnStatic, "key-1", actor()));
+
+        // Q29-17: missing targetValue (even with min+max) -> 422 BusinessRuleException naming parameter; target-only succeeds
+        ExceptionExecutionCommand missingTarget = new ExceptionExecutionCommand(
+                EX_ID, ExecutionType.EXTRA_PROCESS, null, OP_ID, null, 1L,
+                List.of(new DynamicLimitInput(DYN_PARAM_ID, BigDecimal.ONE, BigDecimal.TEN, null)));
+        assertThrows(BusinessRuleException.class, () -> missingDynLimit.execute(missingTarget, "key-no-tgt", actor()));
+
+        ExceptionExecutionCommand targetOnly = new ExceptionExecutionCommand(
+                EX_ID, ExecutionType.EXTRA_PROCESS, null, OP_ID, null, 1L,
+                List.of(new DynamicLimitInput(DYN_PARAM_ID, null, null, new BigDecimal("5.5"))));
+        assertEquals(QcExceptionStatus.EXECUTED, missingDynLimit.execute(targetOnly, "key-tgt-only", actor()).status());
     }
 
     private static AuthenticatedUser actor() {

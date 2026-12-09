@@ -12,6 +12,7 @@ import com.velan.production.quality.internal.domain.QcExceptionRepository;
 import com.velan.production.shared.audit.AuditAction;
 import com.velan.production.shared.audit.AuditEvent;
 import com.velan.production.shared.audit.AuditService;
+import com.velan.production.shared.error.BusinessRuleException;
 import com.velan.production.shared.error.ConflictException;
 import com.velan.production.shared.error.NotFoundException;
 import com.velan.production.shared.error.ValidationException;
@@ -311,16 +312,17 @@ public class ExtraProcessExecutionService {
         BigDecimal min = limit.minValue();
         BigDecimal max = limit.maxValue();
         BigDecimal target = limit.targetValue();
-        boolean hasMinMax = min != null && max != null;
-        boolean hasTargetOnly = min == null && max == null && target != null;
-        if (!hasMinMax && !hasTargetOnly) {
-            throw new ValidationException("Dynamic parameter " + limit.parameterId() + " requires min+max or target");
+        if (target == null) {
+            throw new BusinessRuleException("Dynamic parameter " + limit.parameterId() + " requires targetValue");
         }
         if (min != null && max != null && min.compareTo(max) > 0) {
-            throw new ValidationException("minValue must be <= maxValue for parameter " + limit.parameterId());
+            throw new BusinessRuleException("minValue must be <= maxValue for parameter " + limit.parameterId());
         }
-        if (min != null && max != null && target != null && (target.compareTo(min) < 0 || target.compareTo(max) > 0)) {
-            throw new ValidationException("targetValue must be between minValue and maxValue for parameter " + limit.parameterId());
+        if (min != null && target.compareTo(min) < 0) {
+            throw new BusinessRuleException("targetValue must be >= minValue for parameter " + limit.parameterId());
+        }
+        if (max != null && target.compareTo(max) > 0) {
+            throw new BusinessRuleException("targetValue must be <= maxValue for parameter " + limit.parameterId());
         }
     }
 

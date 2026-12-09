@@ -12,8 +12,6 @@ import com.velan.production.quality.api.domain.QcExceptionStatus;
 import com.velan.production.quality.internal.domain.ExceptionExecutionRepository;
 import com.velan.production.shared.error.ConflictException;
 import com.velan.production.shared.persistence.PageQuery;
-import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.sql.PreparedStatement;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -167,10 +165,9 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
                 UUID sourceParamId = (UUID) opParams.get(i).get("source_parameter_id");
                 DynamicLimitInput lim = limitsByParam.get(sourceParamId);
                 if (lim != null) {
-                    BigDecimal target = resolveDynamicTarget(lim);
                     dynamicRows.add(new Object[]{
                             UUID.randomUUID(), scId, scProductId, extraStepId, stepParamIds.get(i),
-                            lim.minValue(), lim.maxValue(), target, actorId, Timestamp.from(executedAt)
+                            lim.minValue(), lim.maxValue(), lim.targetValue(), actorId, Timestamp.from(executedAt)
                     });
                 }
             }
@@ -482,7 +479,7 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
                     dynArgs.add(lim.parameterId());
                     dynArgs.add(lim.minValue());
                     dynArgs.add(lim.maxValue());
-                    dynArgs.add(resolveDynamicTarget(lim));
+                    dynArgs.add(lim.targetValue());
                 }
                 String dynInsertSql = """
                         INSERT INTO sc_product_dynamic_values (
@@ -711,13 +708,6 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
         return new PageQuery.PageResult<>(items, page, size, total, totalPages);
     }
 
-    private static BigDecimal resolveDynamicTarget(DynamicLimitInput lim) {
-        if (lim.targetValue() != null) {
-            return lim.targetValue();
-        }
-        return lim.minValue().add(lim.maxValue()).divide(BigDecimal.valueOf(2), 4, RoundingMode.HALF_UP);
-    }
-
     @Override
     public PageQuery.PageResult<AwaitingReplacementReleaseItemResponse> findAwaitingReplacementRelease(
             UUID scId,
@@ -794,13 +784,6 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
                 pageParams.toArray());
 
         return new PageQuery.PageResult<>(items, page, size, total, totalPages);
-    }
-
-    private static BigDecimal resolveDynamicTarget(DynamicLimitInput lim) {
-        if (lim.targetValue() != null) {
-            return lim.targetValue();
-        }
-        return lim.minValue().add(lim.maxValue()).divide(BigDecimal.valueOf(2), 4, RoundingMode.HALF_UP);
     }
 
     @Override
