@@ -1091,8 +1091,8 @@ public class JdbcQcExecutionRepository implements QcExecutionRepository {
                             JOIN sc_product_template_steps spts ON spts.id = po.snapshot_step_id AND spts.sc_id = po.sc_id
                             JOIN operations o ON o.id = spts.operation_id
                             WHERE po.piece_id = ANY(?)
-                              AND po.attempt_no = 1
-                              AND spts.is_extra_process = FALSE
+                              AND po.status <> 'SUPERSEDED'
+                              AND (spts.scoped_piece_id IS NULL OR spts.scoped_piece_id = po.piece_id)
                               AND po.status = 'PENDING'
                               AND (
                                   o.kind = 'VENDOR'
@@ -1141,7 +1141,7 @@ public class JdbcQcExecutionRepository implements QcExecutionRepository {
                             FROM piece_operations po
                             WHERE po.piece_id = ANY(?)
                               AND NOT (po.id = ANY(?))
-                              AND po.status NOT IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'CANCELLED')
+                              AND po.status NOT IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'CANCELLED', 'SUPERSEDED')
                             """);
                     ps.setArray(1, con.createArrayOf("uuid", pieceIds.toArray(UUID[]::new)));
                     ps.setArray(2, con.createArrayOf("uuid", excludeArr));
