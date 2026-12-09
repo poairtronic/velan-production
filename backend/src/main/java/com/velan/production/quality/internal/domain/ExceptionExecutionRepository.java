@@ -1,7 +1,10 @@
 package com.velan.production.quality.internal.domain;
 
+import com.velan.production.quality.api.AwaitingAssignmentItemResponse;
 import com.velan.production.quality.api.ExceptionExecutionCommand;
 import com.velan.production.quality.api.ExceptionExecutionResult;
+import com.velan.production.quality.api.domain.AwaitingAssignmentReasonCode;
+import com.velan.production.shared.persistence.PageQuery;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
@@ -47,6 +50,22 @@ public interface ExceptionExecutionRepository {
             UUID actorId,
             Instant executedAt) {
         throw new UnsupportedOperationException("Implemented in Phase 30.3");
+    }
+
+    default List<ExceptionExecutionResult> executeExtraProcessBulk(
+            List<ExceptionExecutionCommand> commands,
+            UUID actorId,
+            Instant executedAt) {
+        throw new UnsupportedOperationException("Implemented in Phase 29.7");
+    }
+
+    default PageQuery.PageResult<AwaitingAssignmentItemResponse> findAwaitingAssignment(
+            UUID scId,
+            UUID scProductId,
+            AwaitingAssignmentReasonCode reasonCode,
+            int page,
+            int size) {
+        return new PageQuery.PageResult<>(List.of(), page, size, 0L, 0);
     }
 
     default int resolveExtraProcessOnQcPass(

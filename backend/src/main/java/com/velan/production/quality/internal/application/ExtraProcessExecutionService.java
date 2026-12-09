@@ -22,10 +22,12 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -33,6 +35,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -185,6 +188,99 @@ public class ExtraProcessExecutionService {
         return result;
     }
 
+    @Transactional
+    public List<ExceptionExecutionResult> executeBulk(
+            List<ExceptionExecutionCommand> commands,
+            String idempotencyKey,
+            AuthenticatedUser actor) {
+        Objects.requireNonNull(actor, "actor must not be null");
+        if (permissionService != null && !permissionService.has(PERMISSION_QC_DISPOSITION_DECIDE)) {
+            throw new AccessDeniedException("Missing permission: " + PERMISSION_QC_DISPOSITION_DECIDE);
+        }
+        String trimmedKey = idempotencyKey == null ? "" : idempotencyKey.trim();
+        if (trimmedKey.isEmpty()) {
+            throw new ValidationException("Idempotency-Key header is required");
+        }
+        if (commands == null || commands.isEmpty()) {
+            throw new ValidationException("At least one exception command is required");
+        }
+        if (commands.size() > ExceptionExecutionRepository.MAX_BULK_EXECUTE) {
+            throw new ValidationException(
+                    "At most " + ExceptionExecutionRepository.MAX_BULK_EXECUTE + " exceptions may be executed at once");
+        }
+
+        UUID sharedOperationId = commands.get(0).extraOperationId();
+        List<DynamicLimitInput> sharedLimits = commands.get(0).dynamicLimits();
+        Set<UUID> seenIds = new HashSet<>(commands.size());
+        StringBuilder hashInput = new StringBuilder();
+        for (ExceptionExecutionCommand cmd : commands) {
+            if (cmd == null) {
+                throw new ValidationException("Command entry must not be null");
+            }
+            if (cmd.executionType() != ExecutionType.EXTRA_PROCESS) {
+                throw new ValidationException("ExecutionType must be EXTRA_PROCESS");
+            }
+            if (!seenIds.add(cmd.exceptionId())) {
+                throw new ValidationException("Duplicate exceptionId in bulk request: " + cmd.exceptionId());
+            }
+            if (!Objects.equals(sharedOperationId, cmd.extraOperationId())) {
+                throw new ValidationException("All exceptions in a bulk EXTRA_PROCESS must share extraOperationId");
+            }
+            if (!Objects.equals(sharedLimits, cmd.dynamicLimits())) {
+                throw new ValidationException("All exceptions in a bulk EXTRA_PROCESS must share dynamicLimits");
+            }
+            hashInput.append(cmd.exceptionId()).append(':').append(cmd.expectedVersion()).append(';');
+        }
+        hashInput.append(sharedOperationId).append(':').append(sharedLimits.size());
+
+        String scopedKey = QcExecutionSupport.sha256Hex(actor.userId() + ":QC_EXEC_EXTRA_BULK:" + trimmedKey);
+        String requestHash = QcExecutionSupport.sha256Hex(hashInput.toString());
+
+        if (idempotencyService != null) {
+            Optional<String> replay = idempotencyService.begin(scopedKey, requestHash);
+            if (replay.isPresent()) {
+                return deserializeList(replay.get());
+            }
+        }
+
+        if (operationLookup != null) {
+            MasterOperationInfo op = operationLookup.findOperation(sharedOperationId)
+                    .orElseThrow(() -> new NotFoundException("Extra operation not found"));
+            if (!op.active()) {
+                throw new ValidationException("Extra operation must be active");
+            }
+            if (!"IN_HOUSE".equals(op.kind()) && !"QC".equals(op.kind())) {
+                throw new ValidationException("Extra operation must be IN_HOUSE or QC kind");
+            }
+            List<MasterParameterInfo> params = operationLookup.findOperationParameters(op.id());
+            if (params.isEmpty()) {
+                throw new ValidationException("Extra operation must have at least one parameter");
+            }
+            validateDynamicLimits(params, sharedLimits);
+        }
+
+        Instant now = Instant.now(clock);
+        List<ExceptionExecutionResult> results =
+                executionRepository.executeExtraProcessBulk(commands, actor.userId(), now);
+
+        auditService.record(new AuditEvent(
+                AuditAction.STATUS_CHANGE,
+                "QC_EXCEPTION",
+                results.size() == 1 ? results.get(0).exceptionId().toString() : "BATCH:" + results.size(),
+                actor.userId(),
+                Map.of("status", "DECIDED"),
+                Map.of(
+                        "status", "EXECUTED",
+                        "exceptionIds", results.stream().map(r -> r.exceptionId().toString()).toList(),
+                        "extraStepIds", results.stream().map(r -> String.valueOf(r.extraStepId())).toList()),
+                "Executed EXTRA_PROCESS (" + results.size() + ")"));
+
+        if (idempotencyService != null) {
+            idempotencyService.complete(scopedKey, serializeList(results));
+        }
+        return results;
+    }
+
     private static void validateDynamicLimits(
             List<MasterParameterInfo> params,
             List<DynamicLimitInput> limits) {
@@ -241,6 +337,22 @@ public class ExtraProcessExecutionService {
             return objectMapper.readValue(json, ExceptionExecutionResult.class);
         } catch (JacksonException e) {
             throw new IllegalStateException("Failed to deserialize ExceptionExecutionResult", e);
+        }
+    }
+
+    private String serializeList(List<ExceptionExecutionResult> results) {
+        try {
+            return objectMapper.writeValueAsString(results);
+        } catch (JacksonException e) {
+            throw new IllegalStateException("Failed to serialize ExceptionExecutionResult list", e);
+        }
+    }
+
+    private List<ExceptionExecutionResult> deserializeList(String json) {
+        try {
+            return objectMapper.readValue(json, new TypeReference<List<ExceptionExecutionResult>>() {});
+        } catch (JacksonException e) {
+            throw new IllegalStateException("Failed to deserialize ExceptionExecutionResult list", e);
         }
     }
 }

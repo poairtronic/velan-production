@@ -1,13 +1,16 @@
 package com.velan.production.quality.internal.infrastructure;
 
 import com.velan.production.order.api.ReplacementSerialFormatter;
+import com.velan.production.quality.api.AwaitingAssignmentItemResponse;
 import com.velan.production.quality.api.DynamicLimitInput;
 import com.velan.production.quality.api.ExceptionExecutionCommand;
 import com.velan.production.quality.api.ExceptionExecutionResult;
+import com.velan.production.quality.api.domain.AwaitingAssignmentReasonCode;
 import com.velan.production.quality.api.domain.ExecutionType;
 import com.velan.production.quality.api.domain.QcExceptionStatus;
 import com.velan.production.quality.internal.domain.ExceptionExecutionRepository;
 import com.velan.production.shared.error.ConflictException;
+import com.velan.production.shared.persistence.PageQuery;
 import java.sql.PreparedStatement;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -217,6 +220,407 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
             UUID actorId,
             Instant executedAt) {
         return executeBulk(List.of(command), actorId, executedAt).get(0);
+    }
+
+    @Override
+    public List<ExceptionExecutionResult> executeExtraProcessBulk(
+            List<ExceptionExecutionCommand> commands,
+            UUID actorId,
+            Instant executedAt) {
+        JdbcTemplate jdbc = requireJdbc();
+        UUID[] exIds = commands.stream().map(cmd -> Objects.requireNonNull(cmd).exceptionId()).toArray(UUID[]::new);
+        UUID extraOperationId = commands.get(0).extraOperationId();
+        String instructions = commands.get(0).instructions();
+        Timestamp executedTs = Timestamp.from(executedAt);
+
+        // 1. Lock sc_products in ascending id order
+        jdbc.queryForList(
+                """
+                SELECT sp.id
+                FROM sc_products sp
+                WHERE sp.id IN (
+                    SELECT DISTINCT p.sc_product_id
+                    FROM qc_exceptions qe
+                    JOIN pieces p ON p.id = qe.piece_id AND p.sc_id = qe.sc_id
+                    WHERE qe.id = ANY(?)
+                )
+                ORDER BY sp.id ASC
+                FOR UPDATE
+                """,
+                UUID.class,
+                (Object) exIds);
+
+        // 2. Lock sc_headers in ascending id order
+        jdbc.queryForList(
+                """
+                SELECT sh.id
+                FROM sc_headers sh
+                WHERE sh.id IN (SELECT DISTINCT qe.sc_id FROM qc_exceptions qe WHERE qe.id = ANY(?))
+                ORDER BY sh.id ASC
+                FOR UPDATE
+                """,
+                UUID.class,
+                (Object) exIds);
+
+        // 3. Load and lock qc_exceptions + pieces + failed step + disposition
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                """
+                SELECT qe.id AS ex_id, qe.sc_id, qe.piece_id, qe.status AS ex_status, qe.version,
+                       p.sc_product_id, p.status AS piece_status,
+                       spts.step_order AS failed_step_order,
+                       (SELECT pd.disposition FROM pm_dispositions pd
+                        WHERE pd.qc_exception_id = qe.id ORDER BY pd.decided_at DESC LIMIT 1) AS disposition
+                FROM qc_exceptions qe
+                JOIN pieces p ON p.id = qe.piece_id AND p.sc_id = qe.sc_id
+                JOIN piece_operations po ON po.id = qe.piece_operation_id AND po.sc_id = qe.sc_id
+                JOIN sc_product_template_steps spts ON spts.id = po.snapshot_step_id AND spts.sc_id = po.sc_id
+                WHERE qe.id = ANY(?)
+                ORDER BY p.sc_product_id ASC, qe.id ASC
+                FOR UPDATE OF qe, p
+                """,
+                (Object) exIds);
+        if (rows.size() != commands.size()) {
+            throw new ConflictException("One or more QC exceptions were not found");
+        }
+
+        Map<UUID, Long> expectedVersions = new HashMap<>();
+        for (ExceptionExecutionCommand cmd : commands) {
+            if (cmd.expectedVersion() != null) {
+                expectedVersions.put(cmd.exceptionId(), cmd.expectedVersion());
+            }
+        }
+
+        record PlannedExtra(
+                UUID exId,
+                UUID scId,
+                UUID scProductId,
+                UUID pieceId,
+                int failedStepOrder,
+                UUID extraStepId,
+                UUID createdPieceOpId,
+                long newExVersion) {
+        }
+
+        List<PlannedExtra> planned = new ArrayList<>(rows.size());
+        for (Map<String, Object> r : rows) {
+            UUID exId = (UUID) r.get("ex_id");
+            if (!"DECIDED".equals(r.get("ex_status"))) {
+                throw new ConflictException("QC exception " + exId + " must be DECIDED");
+            }
+            if (!"EXTRA_PROCESS".equals(r.get("disposition"))) {
+                throw new ConflictException("QC exception " + exId + " disposition must be EXTRA_PROCESS");
+            }
+            if (!"ON_HOLD_QC_FAILED".equals(r.get("piece_status"))) {
+                throw new ConflictException("Piece for exception " + exId + " must be ON_HOLD_QC_FAILED");
+            }
+            long ver = ((Number) r.get("version")).longValue();
+            if (expectedVersions.containsKey(exId) && !expectedVersions.get(exId).equals(ver)) {
+                throw new ConflictException("Version mismatch for QC exception " + exId);
+            }
+            planned.add(new PlannedExtra(
+                    exId,
+                    (UUID) r.get("sc_id"),
+                    (UUID) r.get("sc_product_id"),
+                    (UUID) r.get("piece_id"),
+                    ((Number) r.get("failed_step_order")).intValue(),
+                    UUID.randomUUID(),
+                    UUID.randomUUID(),
+                    ver + 1));
+        }
+
+        // 4. Load master operation parameters once
+        List<Map<String, Object>> opParams = jdbc.queryForList(
+                """
+                SELECT op.parameter_id, op.display_order, p.kind, p.data_type,
+                       p.expected_numeric, p.expected_bool, p.expected_text, p.expected_option_code, p.is_optional
+                FROM operation_parameters op
+                JOIN parameters p ON p.id = op.parameter_id
+                WHERE op.operation_id = ?
+                ORDER BY op.display_order ASC
+                """,
+                extraOperationId);
+
+        // 5. Multi-row INSERT piece-scoped extra steps
+        StringBuilder stepsSql = new StringBuilder(
+                "INSERT INTO sc_product_template_steps "
+                        + "(id, sc_id, sc_product_id, source_template_id, step_order, "
+                        + "node_type, operation_id, is_extra_process, scoped_piece_id, source_exception_id) VALUES ");
+        Object[] cleanStepArgs = new Object[planned.size() * 7];
+        for (int i = 0; i < planned.size(); i++) {
+            if (i > 0) {
+                stepsSql.append(", ");
+            }
+            stepsSql.append("(?, ?, ?, NULL, ?, 'OPERATION', ?, TRUE, ?, ?)");
+            PlannedExtra p = planned.get(i);
+            int base = i * 7;
+            cleanStepArgs[base] = p.extraStepId();
+            cleanStepArgs[base + 1] = p.scId();
+            cleanStepArgs[base + 2] = p.scProductId();
+            cleanStepArgs[base + 3] = p.failedStepOrder();
+            cleanStepArgs[base + 4] = extraOperationId;
+            cleanStepArgs[base + 5] = p.pieceId();
+            cleanStepArgs[base + 6] = p.exId();
+        }
+        jdbc.update(stepsSql.toString(), cleanStepArgs);
+
+        // 6. Set-based INSERT sc_product_step_parameters across all extra steps x opParams (if any)
+        if (!opParams.isEmpty()) {
+            Map<UUID, DynamicLimitInput> limitsByParam = new HashMap<>();
+            for (DynamicLimitInput l : commands.get(0).dynamicLimits()) {
+                limitsByParam.put(l.parameterId(), l);
+            }
+            StringBuilder paramValues = new StringBuilder();
+            List<Object> paramArgs = new ArrayList<>(2 + opParams.size() * 12);
+            UUID[] extraStepIds = planned.stream().map(PlannedExtra::extraStepId).toArray(UUID[]::new);
+            UUID[] extraScIds = planned.stream().map(PlannedExtra::scId).toArray(UUID[]::new);
+            for (int i = 0; i < opParams.size(); i++) {
+                Map<String, Object> row = opParams.get(i);
+                UUID paramId = (UUID) row.get("parameter_id");
+                DynamicLimitInput lim = limitsByParam.get(paramId);
+                if (i > 0) {
+                    paramValues.append(", ");
+                }
+                paramValues.append("(?::uuid, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                paramArgs.add(paramId);
+                paramArgs.add(((Number) row.get("display_order")).intValue());
+                paramArgs.add(row.get("kind"));
+                paramArgs.add(row.get("data_type"));
+                paramArgs.add(row.get("expected_numeric"));
+                paramArgs.add(row.get("expected_bool"));
+                paramArgs.add(row.get("expected_text"));
+                paramArgs.add(row.get("expected_option_code"));
+                paramArgs.add(Boolean.TRUE.equals(row.get("is_optional")));
+                paramArgs.add(lim != null ? lim.minValue() : null);
+                paramArgs.add(lim != null ? lim.maxValue() : null);
+                paramArgs.add(lim != null ? lim.targetValue() : null);
+            }
+            String paramInsertSql = """
+                    INSERT INTO sc_product_step_parameters (
+                        id, sc_id, snapshot_step_id, parameter_id, display_order,
+                        kind, data_type, expected_numeric, expected_bool, expected_text, expected_option_code,
+                        is_optional, min_value, max_value, target_value
+                    )
+                    SELECT gen_random_uuid(), es.sc_id, es.extra_step_id, p.parameter_id, p.display_order,
+                           p.kind, p.data_type, p.expected_numeric, p.expected_bool, p.expected_text, p.expected_option_code,
+                           p.is_optional, p.min_value, p.max_value, p.target_value
+                    FROM unnest(?::uuid[], ?::uuid[]) AS es(extra_step_id, sc_id)
+                    CROSS JOIN (VALUES %s) AS p(
+                        parameter_id, display_order, kind, data_type,
+                        expected_numeric, expected_bool, expected_text, expected_option_code,
+                        is_optional, min_value, max_value, target_value
+                    )
+                    """.formatted(paramValues);
+            jdbc.update(con -> {
+                PreparedStatement ps = con.prepareStatement(paramInsertSql);
+                ps.setArray(1, con.createArrayOf("uuid", extraStepIds));
+                ps.setArray(2, con.createArrayOf("uuid", extraScIds));
+                for (int i = 0; i < paramArgs.size(); i++) {
+                    ps.setObject(3 + i, paramArgs.get(i));
+                }
+                return ps;
+            });
+        }
+
+        // 7. Multi-row INSERT READY piece_operations
+        StringBuilder opsSql = new StringBuilder(
+                "INSERT INTO piece_operations (id, sc_id, piece_id, snapshot_step_id, attempt_no, status) VALUES ");
+        Object[] opArgs = new Object[planned.size() * 4];
+        for (int i = 0; i < planned.size(); i++) {
+            if (i > 0) {
+                opsSql.append(", ");
+            }
+            opsSql.append("(?, ?, ?, ?, 1, 'READY')");
+            PlannedExtra p = planned.get(i);
+            int base = i * 4;
+            opArgs[base] = p.createdPieceOpId();
+            opArgs[base + 1] = p.scId();
+            opArgs[base + 2] = p.pieceId();
+            opArgs[base + 3] = p.extraStepId();
+        }
+        jdbc.update(opsSql.toString(), opArgs);
+
+        // 8. Transition pieces ON_HOLD_QC_FAILED -> IN_PRODUCTION_EXTRA_PROCESS
+        jdbc.update(
+                """
+                UPDATE pieces p
+                SET status = 'IN_PRODUCTION_EXTRA_PROCESS', version = p.version + 1, updated_at = ?
+                FROM qc_exceptions qe
+                WHERE qe.id = ANY(?) AND p.id = qe.piece_id AND p.sc_id = qe.sc_id AND p.status = 'ON_HOLD_QC_FAILED'
+                """,
+                executedTs,
+                (Object) exIds);
+
+        // 9. Transition qc_exceptions DECIDED -> EXECUTED with extra_step_id
+        UUID[] plannedExIds = planned.stream().map(PlannedExtra::exId).toArray(UUID[]::new);
+        UUID[] extraStepIds = planned.stream().map(PlannedExtra::extraStepId).toArray(UUID[]::new);
+        jdbc.update(con -> {
+            PreparedStatement ps = con.prepareStatement(
+                    """
+                    UPDATE qc_exceptions qe
+                    SET status = 'EXECUTED',
+                        executed_at = ?,
+                        executed_by = ?,
+                        extra_step_id = m.extra_step_id,
+                        version = qe.version + 1
+                    FROM unnest(?::uuid[], ?::uuid[]) AS m(ex_id, extra_step_id)
+                    WHERE qe.id = m.ex_id AND qe.status = 'DECIDED'
+                    """);
+            ps.setTimestamp(1, executedTs);
+            ps.setObject(2, actorId);
+            ps.setArray(3, con.createArrayOf("uuid", plannedExIds));
+            ps.setArray(4, con.createArrayOf("uuid", extraStepIds));
+            return ps;
+        });
+
+        // 10. Set-based INSERT piece_events
+        UUID[] createdOpIds = planned.stream().map(PlannedExtra::createdPieceOpId).toArray(UUID[]::new);
+        UUID[] pieceIds = planned.stream().map(PlannedExtra::pieceId).toArray(UUID[]::new);
+        UUID[] scIds = planned.stream().map(PlannedExtra::scId).toArray(UUID[]::new);
+        jdbc.update(con -> {
+            PreparedStatement ps = con.prepareStatement(
+                    """
+                    INSERT INTO piece_events (
+                        id, sc_id, piece_id, piece_operation_id, event_type,
+                        from_status, to_status, actor_id, occurred_at, note
+                    )
+                    SELECT gen_random_uuid(), e.sc_id, e.piece_id, e.op_id,
+                           'EXTRA_PROCESS_STARTED', 'ON_HOLD_QC_FAILED', 'IN_PRODUCTION_EXTRA_PROCESS', ?, ?, ?
+                    FROM unnest(?::uuid[], ?::uuid[], ?::uuid[]) AS e(sc_id, piece_id, op_id)
+                    """);
+            ps.setObject(1, actorId);
+            ps.setTimestamp(2, executedTs);
+            ps.setString(3, instructions);
+            ps.setArray(4, con.createArrayOf("uuid", scIds));
+            ps.setArray(5, con.createArrayOf("uuid", pieceIds));
+            ps.setArray(6, con.createArrayOf("uuid", createdOpIds));
+            return ps;
+        });
+
+        return planned.stream()
+                .map(p -> new ExceptionExecutionResult(
+                        p.exId(),
+                        p.pieceId(),
+                        ExecutionType.EXTRA_PROCESS,
+                        QcExceptionStatus.EXECUTED,
+                        null,
+                        p.extraStepId(),
+                        p.createdPieceOpId(),
+                        null,
+                        actorId,
+                        executedAt,
+                        p.newExVersion()))
+                .toList();
+    }
+
+    @Override
+    public PageQuery.PageResult<AwaitingAssignmentItemResponse> findAwaitingAssignment(
+            UUID scId,
+            UUID scProductId,
+            AwaitingAssignmentReasonCode reasonCode,
+            int page,
+            int size) {
+        JdbcTemplate jdbc = requireJdbc();
+        String baseFrom = """
+                FROM qc_exceptions qe
+                JOIN LATERAL (
+                    SELECT pd.disposition
+                    FROM pm_dispositions pd
+                    WHERE pd.qc_exception_id = qe.id
+                    ORDER BY pd.decided_at DESC
+                    LIMIT 1
+                ) pd ON pd.disposition IN ('EXTRA_PROCESS', 'RETURN')
+                JOIN pieces p ON p.id = qe.piece_id AND p.sc_id = qe.sc_id
+                JOIN sc_headers sh ON sh.id = qe.sc_id
+                JOIN sc_products sp ON sp.id = p.sc_product_id AND sp.sc_id = p.sc_id
+                JOIN products pr ON pr.id = sp.product_id
+                JOIN piece_operations po
+                  ON po.piece_id = qe.piece_id
+                 AND po.sc_id = qe.sc_id
+                 AND po.status = 'READY'
+                 AND (
+                     (pd.disposition = 'EXTRA_PROCESS' AND po.snapshot_step_id = qe.extra_step_id)
+                     OR (pd.disposition = 'RETURN' AND po.snapshot_step_id = qe.target_snapshot_step_id)
+                 )
+                JOIN sc_product_template_steps spts ON spts.id = po.snapshot_step_id AND spts.sc_id = po.sc_id
+                JOIN operations op ON op.id = spts.operation_id
+                WHERE qe.status = 'EXECUTED'
+                  AND NOT EXISTS (
+                      SELECT 1 FROM daily_priority_entries d
+                      WHERE d.sc_product_id = p.sc_product_id
+                        AND d.snapshot_step_id = po.snapshot_step_id
+                        AND d.status = 'ACTIVE'
+                  )
+                """;
+        StringBuilder filters = new StringBuilder();
+        List<Object> params = new ArrayList<>();
+        if (scId != null) {
+            filters.append(" AND qe.sc_id = ?");
+            params.add(scId);
+        }
+        if (scProductId != null) {
+            filters.append(" AND p.sc_product_id = ?");
+            params.add(scProductId);
+        }
+        if (reasonCode != null) {
+            String disp = reasonCode == AwaitingAssignmentReasonCode.EXTRA_PROCESS_AWAITING_ASSIGNMENT
+                    ? "EXTRA_PROCESS"
+                    : "RETURN";
+            filters.append(" AND pd.disposition = ?");
+            params.add(disp);
+        }
+
+        Long totalObj = jdbc.queryForObject("SELECT COUNT(*) " + baseFrom + filters, Long.class, params.toArray());
+        long total = totalObj == null ? 0L : totalObj;
+        int totalPages = total == 0 ? 0 : (int) ((total + size - 1) / size);
+        if (total == 0) {
+            return new PageQuery.PageResult<>(List.of(), page, size, 0L, 0);
+        }
+
+        List<Object> pageParams = new ArrayList<>(params);
+        pageParams.add(size);
+        pageParams.add((long) page * size);
+        List<AwaitingAssignmentItemResponse> items = jdbc.query(
+                """
+                SELECT qe.id AS exception_id,
+                       qe.sc_id,
+                       sh.sc_number,
+                       p.sc_product_id,
+                       pr.name AS product_name,
+                       p.id AS piece_id,
+                       p.serial_number,
+                       po.id AS piece_operation_id,
+                       po.snapshot_step_id,
+                       op.name AS operation_name,
+                       pd.disposition AS execute_type,
+                       qe.executed_at,
+                       qe.executed_by
+                """ + baseFrom + filters + " ORDER BY qe.executed_at ASC, po.id ASC LIMIT ? OFFSET ?",
+                (rs, rn) -> {
+                    String disp = rs.getString("execute_type");
+                    ExecutionType execType = ExecutionType.valueOf(disp);
+                    AwaitingAssignmentReasonCode rc = execType == ExecutionType.EXTRA_PROCESS
+                            ? AwaitingAssignmentReasonCode.EXTRA_PROCESS_AWAITING_ASSIGNMENT
+                            : AwaitingAssignmentReasonCode.RETURN_AWAITING_ASSIGNMENT;
+                    Timestamp execAt = rs.getTimestamp("executed_at");
+                    return new AwaitingAssignmentItemResponse(
+                            rs.getObject("exception_id", UUID.class),
+                            rs.getObject("sc_id", UUID.class),
+                            rs.getString("sc_number"),
+                            rs.getObject("sc_product_id", UUID.class),
+                            rs.getString("product_name"),
+                            rs.getObject("piece_id", UUID.class),
+                            rs.getString("serial_number"),
+                            rs.getObject("piece_operation_id", UUID.class),
+                            rs.getObject("snapshot_step_id", UUID.class),
+                            rs.getString("operation_name"),
+                            execType,
+                            rc,
+                            execAt == null ? null : execAt.toInstant(),
+                            rs.getObject("executed_by", UUID.class));
+                },
+                pageParams.toArray());
+
+        return new PageQuery.PageResult<>(items, page, size, total, totalPages);
     }
 
     @Override

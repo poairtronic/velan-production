@@ -91,6 +91,17 @@ class PieceOperationSqlAuditTests {
         String failBody = content.substring(failIdx, content.indexOf("executeRejectAndRestartBulkWithContext", failIdx));
         assertTrue(failBody.contains("WHERE po.id = ANY(?)"));
         assertTrue(failBody.contains("pd.disposition = 'RETURN'"));
+
+        int extraBulkIdx = content.indexOf("executeExtraProcessBulk");
+        assertTrue(extraBulkIdx > 0);
+        String extraBulkBody = content.substring(extraBulkIdx, content.indexOf("findAwaitingAssignment", extraBulkIdx));
+        assertTrue(extraBulkBody.contains("WHERE qe.id = ANY(?)"));
+        assertTrue(extraBulkBody.contains("WHERE qe.id = m.ex_id"));
+
+        String awaitingBody = content.substring(content.indexOf("findAwaitingAssignment"));
+        assertTrue(awaitingBody.contains("po.status = 'READY'"));
+        assertTrue(awaitingBody.contains("daily_priority_entries"));
+        assertTrue(awaitingBody.contains("d.status = 'ACTIVE'"));
     }
 
     @Test
