@@ -1,5 +1,6 @@
 package com.velan.production.order.internal.domain;
 
+import com.velan.production.shared.error.BusinessRuleException;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -44,5 +45,22 @@ class PieceSerialFormatterTests {
         String tooLongSc = "S".repeat(100);
         String tooLongProduct = "P".repeat(155);
         assertThrows(IllegalArgumentException.class, () -> PieceSerialFormatter.format(tooLongSc, tooLongProduct, 1));
+    }
+
+    @Test
+    void formatsReplacementFromPlainLabelAndStripsExistingSuffix() {
+        assertEquals("SC-001/Flange/005-R1", PieceSerialFormatter.formatReplacement("SC-001/Flange/005", 1));
+        assertEquals("SC-001/Flange/005-R2", PieceSerialFormatter.formatReplacement("SC-001/Flange/005-R1", 2));
+        assertEquals("SC-001/Flange/005-R3", PieceSerialFormatter.formatReplacement("SC-001/Flange/005-R2", 3));
+        assertEquals("SC-001/Flange/005-R2", PieceSerialFormatter.formatReplacement("  SC-001/Flange/005  ", 2));
+    }
+
+    @Test
+    void rejectsReplacementLabelOver255OrInvalidInputs() {
+        String maxBase = "S".repeat(253);
+        assertThrows(BusinessRuleException.class, () -> PieceSerialFormatter.formatReplacement(maxBase, 1));
+        assertThrows(BusinessRuleException.class, () -> PieceSerialFormatter.formatReplacement("SC-001/Flange/005", 0));
+        assertThrows(BusinessRuleException.class, () -> PieceSerialFormatter.formatReplacement("   ", 1));
+        assertThrows(BusinessRuleException.class, () -> PieceSerialFormatter.formatReplacement(null, 1));
     }
 }

@@ -14,9 +14,35 @@ public record ExceptionExecutionResult(
         UUID targetSnapshotStepId,
         UUID extraStepId,
         UUID createdPieceOperationId,
+        UUID replacementPieceId,
         UUID executedBy,
         Instant executedAt,
         long version) {
+
+    public ExceptionExecutionResult(
+            UUID exceptionId,
+            UUID pieceId,
+            ExecutionType executionType,
+            QcExceptionStatus status,
+            UUID targetSnapshotStepId,
+            UUID extraStepId,
+            UUID createdPieceOperationId,
+            UUID executedBy,
+            Instant executedAt,
+            long version) {
+        this(
+                exceptionId,
+                pieceId,
+                executionType,
+                status,
+                targetSnapshotStepId,
+                extraStepId,
+                createdPieceOperationId,
+                null,
+                executedBy,
+                executedAt,
+                version);
+    }
 
     public ExceptionExecutionResult {
         Objects.requireNonNull(exceptionId, "exceptionId must not be null");

@@ -25,6 +25,13 @@ public interface ExceptionExecutionRepository {
             UUID actorId,
             Instant executedAt);
 
+    default List<ExceptionExecutionResult> executeRejectAndRestartBulk(
+            List<ExceptionExecutionCommand> commands,
+            UUID actorId,
+            Instant executedAt) {
+        throw new UnsupportedOperationException("Implemented in Phase 30.3");
+    }
+
     default int resolveExtraProcessOnQcPass(
             List<UUID> extraPieceOperationIds,
             UUID actorId,
