@@ -1394,6 +1394,17 @@ public class QcExecutionService {
             }
 
             if (!passedIds.isEmpty()) {
+                List<UUID> passedExtraIds = new ArrayList<>();
+                for (UUID id : passedIds) {
+                    if ("IN_PRODUCTION_EXTRA_PROCESS".equals(lockedById.get(id).pieceStatus())) {
+                        passedExtraIds.add(id);
+                    }
+                }
+                if (!passedExtraIds.isEmpty() && exceptionExecutionRepository != null) {
+                    exceptionExecutionRepository.resolveExtraProcessOnQcPass(
+                            passedExtraIds, actor.userId(), now);
+                }
+
                 List<UUID> passedPieceIds = new ArrayList<>(passedIds.size());
                 for (UUID id : passedIds) {
                     passedPieceIds.add(lockedById.get(id).pieceId());
@@ -1470,17 +1481,6 @@ public class QcExecutionService {
                             resultingPieceStatusByPieceId.put(op.pieceId(), op.pieceStatus());
                         }
                     }
-                }
-
-                List<UUID> passedExtraIds = new ArrayList<>();
-                for (UUID id : passedIds) {
-                    if ("IN_PRODUCTION_EXTRA_PROCESS".equals(lockedById.get(id).pieceStatus())) {
-                        passedExtraIds.add(id);
-                    }
-                }
-                if (!passedExtraIds.isEmpty() && exceptionExecutionRepository != null) {
-                    exceptionExecutionRepository.resolveExtraProcessOnQcPass(
-                            passedExtraIds, actor.userId(), now);
                 }
 
                 if (!nextReadyOpIds.isEmpty()) {
