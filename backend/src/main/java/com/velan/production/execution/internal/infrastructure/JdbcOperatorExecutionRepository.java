@@ -763,12 +763,14 @@ public class JdbcOperatorExecutionRepository implements OperatorExecutionReposit
                     JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
                     WHERE pc.sc_product_id = ?
                       AND po.snapshot_step_id = ?
+                      AND po.status <> 'SUPERSEDED'
                 ) AND NOT EXISTS(
                     SELECT 1
                     FROM piece_operations po
                     JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
                     WHERE pc.sc_product_id = ?
                       AND po.snapshot_step_id = ?
+                      AND po.status <> 'SUPERSEDED'
                       AND po.status NOT IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED')
                 )
                 """,

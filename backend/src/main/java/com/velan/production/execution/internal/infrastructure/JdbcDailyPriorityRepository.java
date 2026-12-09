@@ -283,7 +283,7 @@ public class JdbcDailyPriorityRepository implements DailyPriorityRepository {
                   JOIN products p ON p.id = sp.product_id
                   LEFT JOIN operations op ON op.id = spts.operation_id
                   LEFT JOIN sc_product_material spm ON spm.sc_product_id = sp.id AND spm.sc_id = sp.sc_id
-                  LEFT JOIN piece_operations po ON po.snapshot_step_id = spts.id AND po.sc_id = spts.sc_id
+                  LEFT JOIN piece_operations po ON po.snapshot_step_id = spts.id AND po.sc_id = spts.sc_id AND po.status <> 'SUPERSEDED'
                   LEFT JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
                  WHERE spts.id = ?
                    AND spts.sc_product_id = ?
@@ -361,7 +361,7 @@ public class JdbcDailyPriorityRepository implements DailyPriorityRepository {
                   JOIN sc_product_template_steps spts ON spts.id = d.snapshot_step_id AND spts.sc_id = d.sc_id
                   LEFT JOIN operations op ON op.id = spts.operation_id
                   LEFT JOIN sc_product_material spm ON spm.sc_product_id = sp.id AND spm.sc_id = sp.sc_id
-                  LEFT JOIN piece_operations po ON po.snapshot_step_id = spts.id AND po.sc_id = spts.sc_id
+                  LEFT JOIN piece_operations po ON po.snapshot_step_id = spts.id AND po.sc_id = spts.sc_id AND po.status <> 'SUPERSEDED'
                   LEFT JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
                  WHERE d.id = ?
                  GROUP BY d.id, d.sc_id, d.sc_product_id, d.snapshot_step_id, d.operation_id, d.operator_id,
@@ -751,7 +751,7 @@ public class JdbcDailyPriorityRepository implements DailyPriorityRepository {
                   JOIN operations op ON op.id = spts.operation_id
                   JOIN user_sections us ON us.section_id = op.section_id AND us.user_id = ?
                   LEFT JOIN sc_product_material spm ON spm.sc_product_id = sp.id AND spm.sc_id = sp.sc_id
-                  LEFT JOIN piece_operations po ON po.snapshot_step_id = spts.id AND po.sc_id = spts.sc_id
+                  LEFT JOIN piece_operations po ON po.snapshot_step_id = spts.id AND po.sc_id = spts.sc_id AND po.status <> 'SUPERSEDED'
                   LEFT JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
                  WHERE sh.status = 'ACTIVE'
                    AND spts.node_type = 'OPERATION'
@@ -795,7 +795,7 @@ public class JdbcDailyPriorityRepository implements DailyPriorityRepository {
                   JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
                  WHERE pc.sc_product_id = ?
                    AND po.snapshot_step_id = ?
-                   AND po.status NOT IN ('PENDING', 'READY', 'CANCELLED')
+                   AND po.status NOT IN ('PENDING', 'READY', 'CANCELLED', 'SUPERSEDED')
                 """,
                 Long.class,
                 scProductId,

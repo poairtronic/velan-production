@@ -12,7 +12,7 @@ CREATE INDEX IF NOT EXISTS idx_qc_exceptions_executed_by
     WHERE executed_by IS NOT NULL;
 
 ALTER TABLE sc_product_template_steps
-    ADD COLUMN IF NOT EXISTS source_exception_id UUID NULL REFERENCES qc_exceptions(id) ON DELETE RESTRICT;
+    ADD COLUMN IF NOT EXISTS source_exception_id UUID NULL REFERENCES qc_exceptions(id) ON DELETE SET NULL;
 
 CREATE INDEX IF NOT EXISTS idx_sc_pts_source_exception_id
     ON sc_product_template_steps (source_exception_id)
