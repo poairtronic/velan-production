@@ -71,6 +71,7 @@
 | **30.6** | Phase 30 DB & volume gate | `PARTIAL` | **Untracked** in working tree (`docs/phase-30/30.6-db-gate-plan.md`, `5` DB classes) | Not on `main` | **WRITTEN NOT RUN** (`5` untracked classes, `8` methods) | Must be committed to `main` & executed on Neon; `afterCommit` Spring event listener test pending |
 
 ### `docs/MASTER_PHASE_LIST.md` vs Reality Mismatches
+
 1. **Phases 25 & 26:** Marked `DONE` in the `MASTER_PHASE_LIST.md` table, but the **Change Log stops at Phase 24.4 (`2026-12-08`)** with no entries for Phases 25–30.
 2. **Phase 27:** Marked `IN PROGRESS` in `MASTER_PHASE_LIST.md`, matching reality (`27.1`–`27.3` on `main`, `27.4` DB gate not run).
 3. **Phases 28, 29, 30:** Marked `NOT STARTED` in `MASTER_PHASE_LIST.md`, even though Phases `28.1`–`28.4`, `29.1`–`29.9b`, and `30.1`–`30.5` are committed on `main` (and `30.6` is untracked in the working tree). Real status for Phases 28, 29, and 30 is **`PARTIAL`** (code + offline tests complete, DB gates unexecuted, plus `29.8` §4 blockers).
@@ -202,12 +203,14 @@ Command: `.\mvnw.cmd -B test-compile surefire:test "-Dtest=ModuleBoundaryTests,S
 ## 9. Readiness Verdict
 
 ### Consolidated DB Gate (Phases 27–30) — **NOT READY**
+
 - **Must be true before running:**
   1. `DATABASE_URL` / `DATABASE_DIRECT_URL` with valid password + `REQUIRE_DB_TESTS=true` configured for isolated schema execution (`public` remains at `V017`).
   2. The **4 production blockers** in `docs/phase-29/29.8-db-gate-plan.md` §4 and the `'RETURN'` fixture bug in `29.8b` (`ReturnResumeDbTests`, `ExceptionExecutionApiDbTests`) are fixed.
   3. The `5` untracked Phase 30.6 DB test files + `30.6-db-gate-plan.md` + `DB_GATE_PHASES_27_30.md` are reviewed and committed to `main`.
 
 ### First Staging Deploy — **NOT READY**
+
 - **Missing today:**
   1. Consolidated DB gate for Phases 27–30 (`16` DB test classes + `V034`–`V036`) has not passed.
   2. Persistent database schema is still at `V017` (`V018`–`V036` must all be applied cleanly).

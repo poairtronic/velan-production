@@ -42,7 +42,7 @@ public interface ExceptionExecutionRepository {
             UUID actorId,
             Instant executedAt) {
         return executeRejectAndRestartBulkWithContext(commands, actorId, executedAt).stream()
-                .map(RejectAndRestartOutcome::result)
+                .map(o -> o.result())
                 .toList();
     }
 

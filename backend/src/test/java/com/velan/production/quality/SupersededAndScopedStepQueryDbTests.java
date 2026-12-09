@@ -157,7 +157,7 @@ class SupersededAndScopedStepQueryDbTests {
     }
 
     private static Map<UUID, NextOperationCandidateRow> nextByPiece(List<NextOperationCandidateRow> rows) {
-        return rows.stream().collect(Collectors.toMap(NextOperationCandidateRow::pieceId, Function.identity(), (a, b) -> a));
+        return rows.stream().collect(Collectors.toMap(r -> r.pieceId(), Function.identity(), (a, b) -> a));
     }
 
     @Test

@@ -41,7 +41,7 @@ class V036Phase30StaticSqlTests {
         }
 
         Set<String> enumStatuses = Arrays.stream(PieceStatus.values())
-                .map(Enum::name)
+                .map(s -> s.name())
                 .collect(Collectors.toSet());
         assertEquals(enumStatuses, sqlStatuses, "V036 chk_pieces_status must match PieceStatus enum values");
 

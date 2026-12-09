@@ -144,7 +144,7 @@ class RejectAndRestartApiTests {
                         .content("""
                                 { "executionType": "REJECT_AND_RESTART", "targetSnapshotStepId": "%s" }
                                 """.formatted(UUID.randomUUID())))
-                .andExpect(status().isUnprocessableEntity())
+                .andExpect(status().is(422))
                 .andExpect(jsonPath("$.message", containsString("targetSnapshotStepId")));
 
         mockMvc.perform(post("/api/v1/qc/exceptions/{id}/execute", exId)
@@ -153,7 +153,7 @@ class RejectAndRestartApiTests {
                         .content("""
                                 { "executionType": "REJECT_AND_RESTART", "extraOperationId": "%s" }
                                 """.formatted(UUID.randomUUID())))
-                .andExpect(status().isUnprocessableEntity())
+                .andExpect(status().is(422))
                 .andExpect(jsonPath("$.message", containsString("extraOperationId")));
 
         mockMvc.perform(post("/api/v1/qc/exceptions/{id}/execute", exId)
@@ -162,7 +162,7 @@ class RejectAndRestartApiTests {
                         .content("""
                                 { "executionType": "REJECT_AND_RESTART", "instructions": "not allowed" }
                                 """))
-                .andExpect(status().isUnprocessableEntity())
+                .andExpect(status().is(422))
                 .andExpect(jsonPath("$.message", containsString("instructions")));
 
         mockMvc.perform(post("/api/v1/qc/exceptions/{id}/execute", exId)
@@ -171,7 +171,7 @@ class RejectAndRestartApiTests {
                         .content("""
                                 { "executionType": "REJECT_AND_RESTART", "dynamicLimits": [{"parameterId": "%s"}] }
                                 """.formatted(UUID.randomUUID())))
-                .andExpect(status().isUnprocessableEntity())
+                .andExpect(status().is(422))
                 .andExpect(jsonPath("$.message", containsString("dynamicLimits")));
 
         // 151 rejected -> 400

@@ -410,9 +410,9 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
         jdbc.update(stepsSql.toString(), cleanStepArgs);
 
         // 6. Set-based INSERT sc_product_step_parameters across all extra steps x opParams (if any)
-        UUID[] extraStepIds = planned.stream().map(PlannedExtra::extraStepId).toArray(UUID[]::new);
-        UUID[] extraScIds = planned.stream().map(PlannedExtra::scId).toArray(UUID[]::new);
-        UUID[] extraProdIds = planned.stream().map(PlannedExtra::scProductId).toArray(UUID[]::new);
+        UUID[] extraStepIds = planned.stream().map(p -> p.extraStepId()).toArray(UUID[]::new);
+        UUID[] extraScIds = planned.stream().map(p -> p.scId()).toArray(UUID[]::new);
+        UUID[] extraProdIds = planned.stream().map(p -> p.scProductId()).toArray(UUID[]::new);
         if (!opParams.isEmpty()) {
             StringBuilder paramValues = new StringBuilder();
             List<Object> paramArgs = new ArrayList<>(opParams.size() * 13);
@@ -537,7 +537,7 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
                 (Object) exIds);
 
         // 9. Transition qc_exceptions DECIDED -> EXECUTED with extra_step_id
-        UUID[] plannedExIds = planned.stream().map(PlannedExtra::exId).toArray(UUID[]::new);
+        UUID[] plannedExIds = planned.stream().map(p -> p.exId()).toArray(UUID[]::new);
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
                     """
@@ -558,9 +558,9 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
         });
 
         // 10. Set-based INSERT piece_events
-        UUID[] createdOpIds = planned.stream().map(PlannedExtra::createdPieceOpId).toArray(UUID[]::new);
-        UUID[] pieceIds = planned.stream().map(PlannedExtra::pieceId).toArray(UUID[]::new);
-        UUID[] scIds = planned.stream().map(PlannedExtra::scId).toArray(UUID[]::new);
+        UUID[] createdOpIds = planned.stream().map(p -> p.createdPieceOpId()).toArray(UUID[]::new);
+        UUID[] pieceIds = planned.stream().map(p -> p.pieceId()).toArray(UUID[]::new);
+        UUID[] scIds = planned.stream().map(p -> p.scId()).toArray(UUID[]::new);
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
                     """
@@ -1257,7 +1257,7 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
             UUID snapshotStepId = (UUID) r.get("snapshot_step_id");
             int depth = ((Number) r.get("parent_depth")).intValue() + 1;
             String replacementSerial = ReplacementSerialFormatter.formatReplacement((String) r.get("serial_number"), depth);
-            int nextSerialNo = maxSerialByProduct.merge(scProductId, 1, Integer::sum);
+            int nextSerialNo = maxSerialByProduct.merge(scProductId, 1, (a, b) -> a + b);
 
             planned.add(new PlannedReplacement(
                     exId,
@@ -1296,9 +1296,9 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
         jdbc.update(piecesSql.toString(), cleanPieceArgs);
 
         // 5. Set-based INSERT piece_operations for replacement pieces from frozen OPERATION/QC template steps
-        UUID[] replPieceIds = planned.stream().map(PlannedReplacement::replacementPieceId).toArray(UUID[]::new);
-        UUID[] replScIds = planned.stream().map(PlannedReplacement::scId).toArray(UUID[]::new);
-        UUID[] replProdIds = planned.stream().map(PlannedReplacement::scProductId).toArray(UUID[]::new);
+        UUID[] replPieceIds = planned.stream().map(p -> p.replacementPieceId()).toArray(UUID[]::new);
+        UUID[] replScIds = planned.stream().map(p -> p.scId()).toArray(UUID[]::new);
+        UUID[] replProdIds = planned.stream().map(p -> p.scProductId()).toArray(UUID[]::new);
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
                     """
@@ -1369,7 +1369,7 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
                 (Object) exIds);
 
         // 9. Transition qc_exceptions DECIDED -> EXECUTED with replacement_piece_id
-        UUID[] plannedExIds = planned.stream().map(PlannedReplacement::exId).toArray(UUID[]::new);
+        UUID[] plannedExIds = planned.stream().map(p -> p.exId()).toArray(UUID[]::new);
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
                     """

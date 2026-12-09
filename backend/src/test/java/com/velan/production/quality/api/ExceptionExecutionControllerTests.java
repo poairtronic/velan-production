@@ -8,7 +8,6 @@ import com.velan.production.quality.internal.application.ExtraProcessExecutionSe
 import com.velan.production.quality.internal.application.ReturnExecutionService;
 import com.velan.production.quality.internal.domain.ExceptionExecutionRepository;
 import com.velan.production.quality.internal.infrastructure.JdbcExceptionExecutionRepository;
-import com.velan.production.shared.error.BusinessRuleException;
 import com.velan.production.shared.error.ConflictException;
 import com.velan.production.shared.error.GlobalExceptionHandler;
 import com.velan.production.shared.error.ValidationException;
@@ -172,7 +171,7 @@ class ExceptionExecutionControllerTests {
                         .content("""
                                 { "executionType": "REJECT_AND_RESTART", "instructions": "bad", "expectedVersion": 1 }
                                 """))
-                .andExpect(status().isUnprocessableEntity());
+                .andExpect(status().is(422));
 
         realMvc.perform(post("/api/v1/qc/exceptions/execute")
                         .header("Idempotency-Key", "k-rej-bulk")
@@ -184,7 +183,7 @@ class ExceptionExecutionControllerTests {
                                   "targetSnapshotStepId": "%s"
                                 }
                                 """.formatted(exId, stepId)))
-                .andExpect(status().isUnprocessableEntity());
+                .andExpect(status().is(422));
     }
 
     @Test

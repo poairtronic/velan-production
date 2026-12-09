@@ -3,7 +3,6 @@ package com.velan.production.quality;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.velan.production.quality.api.DynamicLimitInput;
 import com.velan.production.quality.api.ExceptionExecutionCommand;
@@ -546,7 +545,7 @@ class ExtraProcessExecuteDbTests {
                     Integer.class));
             assertEquals(3, f.jdbc().queryForObject(
                     "SELECT COUNT(*) FROM pieces WHERE status = 'IN_PRODUCTION_EXTRA_PROCESS'", Integer.class));
-            assertEquals(3, results.stream().map(ExceptionExecutionResult::extraStepId).distinct().count());
+            assertEquals(3, results.stream().map(r -> r.extraStepId()).distinct().count());
         });
     }
 }

@@ -207,7 +207,7 @@ class ReturnResumeTests {
                 NOW);
         verify(execRepo, never()).resolveReturnOnQcFail(List.of(siblingOp), ACTOR_ID, NOW);
         assertFalse(res.submittedPieces().stream()
-                .map(SubmitQcPieceOperationsResponse.SubmittedPieceItem::pieceId)
+                .map(item -> item.pieceId())
                 .toList()
                 .contains(siblingPiece));
     }

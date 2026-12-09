@@ -167,7 +167,7 @@ public class RejectAndRestartExecutionService {
         }
 
         List<ExceptionExecutionResult> results = outcomes.stream()
-                .map(RejectAndRestartOutcome::result)
+                .map(o -> o.result())
                 .toList();
 
         List<String> exceptionIds = results.stream().map(r -> r.exceptionId().toString()).toList();
