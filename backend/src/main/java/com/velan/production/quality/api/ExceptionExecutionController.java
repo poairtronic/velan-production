@@ -24,7 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/v1/qc/exceptions")
-@Tag(name = "QC Exception Execution", description = "Execute EXTRA_PROCESS/RETURN dispositions and read awaiting-assignment items (Phase 29.7)")
+@Tag(name = "QC Exception Execution", description = "Execute EXTRA_PROCESS, RETURN, REJECT_AND_RESTART, and CONTINUE dispositions and read awaiting-assignment items")
 public class ExceptionExecutionController {
 
     private final ExceptionExecutionDispatcherService dispatcher;
@@ -35,7 +35,7 @@ public class ExceptionExecutionController {
 
     @PostMapping("/{exceptionId}/execute")
     @PreAuthorize("@permissions.has('QC_DISPOSITION_DECIDE')")
-    @Operation(summary = "Execute a decided PM disposition (EXTRA_PROCESS, RETURN, or REJECT_AND_RESTART)")
+    @Operation(summary = "Execute a decided PM disposition (EXTRA_PROCESS, RETURN, REJECT_AND_RESTART, or CONTINUE)")
     public ExceptionExecutionResult executeSingle(
             @PathVariable UUID exceptionId,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,

@@ -13,9 +13,21 @@ public record ReleaseReplacementResult(
         UUID scId,
         String serialNumber,
         UUID readiedPieceOperationId,
+        String readiedOperationName,
         UUID releasedBy,
         Instant releasedAt,
         long version) {
+
+    public ReleaseReplacementResult(
+            UUID pieceId,
+            UUID scId,
+            String serialNumber,
+            UUID readiedPieceOperationId,
+            UUID releasedBy,
+            Instant releasedAt,
+            long version) {
+        this(pieceId, scId, serialNumber, readiedPieceOperationId, null, releasedBy, releasedAt, version);
+    }
 
     public ReleaseReplacementResult {
         Objects.requireNonNull(pieceId, "pieceId must not be null");

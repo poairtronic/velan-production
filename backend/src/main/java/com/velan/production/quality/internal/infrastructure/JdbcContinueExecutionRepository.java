@@ -41,6 +41,8 @@ public class JdbcContinueExecutionRepository implements ContinueExecutionPort {
             UUID scId,
             UUID pieceId,
             UUID pieceOperationId,
+            UUID scProductId,
+            UUID snapshotStepId,
             String exceptionStatus,
             long exceptionVersion,
             String pieceStatus,
@@ -66,6 +68,16 @@ public class JdbcContinueExecutionRepository implements ContinueExecutionPort {
             List<ExceptionExecutionCommand> commands,
             UUID actorId,
             Instant now) {
+        return executeContinueBulkWithContext(commands, actorId, now).stream()
+                .map(ContinueOutcome::result)
+                .toList();
+    }
+
+    @Override
+    public List<ContinueOutcome> executeContinueBulkWithContext(
+            List<ExceptionExecutionCommand> commands,
+            UUID actorId,
+            Instant now) {
         if (commands == null || commands.isEmpty()) {
             return List.of();
         }
@@ -88,6 +100,8 @@ public class JdbcContinueExecutionRepository implements ContinueExecutionPort {
                                    qe.sc_id,
                                    qe.piece_id,
                                    qe.piece_operation_id,
+                                   p.sc_product_id,
+                                   po.snapshot_step_id,
                                    qe.status AS exception_status,
                                    qe.version AS exception_version,
                                    p.status AS piece_status,
@@ -118,6 +132,8 @@ public class JdbcContinueExecutionRepository implements ContinueExecutionPort {
                         rs.getObject("sc_id", UUID.class),
                         rs.getObject("piece_id", UUID.class),
                         rs.getObject("piece_operation_id", UUID.class),
+                        rs.getObject("sc_product_id", UUID.class),
+                        rs.getObject("snapshot_step_id", UUID.class),
                         rs.getString("exception_status"),
                         rs.getLong("exception_version"),
                         rs.getString("piece_status"),
@@ -295,22 +311,25 @@ public class JdbcContinueExecutionRepository implements ContinueExecutionPort {
             return ps;
         });
 
-        List<ExceptionExecutionResult> results = new ArrayList<>(commands.size());
+        List<ContinueOutcome> outcomes = new ArrayList<>(commands.size());
         for (ExceptionExecutionCommand cmd : commands) {
             LockedContinueRow row = byId.get(cmd.exceptionId());
-            results.add(new ExceptionExecutionResult(
-                    row.exceptionId(),
-                    row.pieceId(),
-                    ExecutionType.CONTINUE,
-                    QcExceptionStatus.RESOLVED,
-                    null,
-                    null,
-                    null,
-                    null,
-                    actorId,
-                    now,
-                    row.exceptionVersion() + 1));
+            outcomes.add(new ContinueOutcome(
+                    new ExceptionExecutionResult(
+                            row.exceptionId(),
+                            row.pieceId(),
+                            ExecutionType.CONTINUE,
+                            QcExceptionStatus.RESOLVED,
+                            null,
+                            null,
+                            null,
+                            null,
+                            actorId,
+                            now,
+                            row.exceptionVersion() + 1),
+                    row.scProductId(),
+                    row.snapshotStepId()));
         }
-        return List.copyOf(results);
+        return List.copyOf(outcomes);
     }
 }

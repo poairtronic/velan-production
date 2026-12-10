@@ -98,7 +98,10 @@ public class ExceptionExecutionDispatcherService {
                 validateRejectFieldsAbsent(command);
                 yield requireRejectService().execute(command, idempotencyKey, actor);
             }
-            case CONTINUE -> requireContinueService().execute(command, idempotencyKey, actor);
+            case CONTINUE -> {
+                validateRejectFieldsAbsent(command);
+                yield requireContinueService().execute(command, idempotencyKey, actor);
+            }
         };
     }
 
@@ -114,7 +117,7 @@ public class ExceptionExecutionDispatcherService {
             if (cmd.executionType() != type) {
                 throw new ValidationException("All commands in a bulk execute request must share the same executionType");
             }
-            if (type == ExecutionType.REJECT_AND_RESTART) {
+            if (type == ExecutionType.REJECT_AND_RESTART || type == ExecutionType.CONTINUE) {
                 validateRejectFieldsAbsent(cmd);
             }
         }
@@ -159,17 +162,18 @@ public class ExceptionExecutionDispatcherService {
     }
 
     private static void validateRejectFieldsAbsent(ExceptionExecutionCommand cmd) {
+        String label = cmd.executionType().name();
         if (cmd.targetSnapshotStepId() != null) {
-            throw new BusinessRuleException("targetSnapshotStepId is not allowed for REJECT_AND_RESTART");
+            throw new BusinessRuleException("targetSnapshotStepId is not allowed for " + label);
         }
         if (cmd.extraOperationId() != null) {
-            throw new BusinessRuleException("extraOperationId is not allowed for REJECT_AND_RESTART");
+            throw new BusinessRuleException("extraOperationId is not allowed for " + label);
         }
         if (cmd.instructions() != null && !cmd.instructions().isBlank()) {
-            throw new BusinessRuleException("instructions is not allowed for REJECT_AND_RESTART");
+            throw new BusinessRuleException("instructions is not allowed for " + label);
         }
         if (cmd.dynamicLimits() != null && !cmd.dynamicLimits().isEmpty()) {
-            throw new BusinessRuleException("dynamicLimits is not allowed for REJECT_AND_RESTART");
+            throw new BusinessRuleException("dynamicLimits is not allowed for " + label);
         }
     }
 

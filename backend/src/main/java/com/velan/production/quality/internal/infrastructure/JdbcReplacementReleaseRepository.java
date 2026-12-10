@@ -130,14 +130,16 @@ public class JdbcReplacementReleaseRepository implements ReplacementReleasePort 
         });
 
         // SQL 3: Ready first PENDING operation per piece (identical WHERE/ORDER BY to readyFirstPendingOperations)
-        Map<UUID, UUID> readiedOpByPiece = new LinkedHashMap<>();
+        record ReadiedOp(UUID pieceOperationId, String operationName) {}
+        Map<UUID, ReadiedOp> readiedOpByPiece = new LinkedHashMap<>();
         jdbc.query(
                 con -> {
                     PreparedStatement ps = con.prepareStatement("""
                             WITH first_ops AS (
-                                SELECT DISTINCT ON (po.piece_id) po.id, po.piece_id, po.attempt_no
+                                SELECT DISTINCT ON (po.piece_id) po.id, po.piece_id, po.attempt_no, o.name AS operation_name
                                 FROM piece_operations po
                                 JOIN sc_product_template_steps s ON s.id = po.snapshot_step_id
+                                JOIN operations o ON o.id = s.operation_id
                                 WHERE po.piece_id = ANY(?)
                                   AND po.status = 'PENDING'
                                   AND s.node_type IN ('OPERATION', 'QC')
@@ -150,7 +152,7 @@ public class JdbcReplacementReleaseRepository implements ReplacementReleasePort 
                             FROM first_ops f
                             WHERE po.id = f.id
                               AND f.attempt_no = 1
-                            RETURNING po.piece_id, po.id AS piece_operation_id
+                            RETURNING po.piece_id, po.id AS piece_operation_id, f.operation_name
                             """);
                     ps.setArray(1, con.createArrayOf("uuid", pieceIdArray));
                     return ps;
@@ -158,7 +160,9 @@ public class JdbcReplacementReleaseRepository implements ReplacementReleasePort 
                 rs -> {
                     readiedOpByPiece.put(
                             rs.getObject("piece_id", UUID.class),
-                            rs.getObject("piece_operation_id", UUID.class));
+                            new ReadiedOp(
+                                    rs.getObject("piece_operation_id", UUID.class),
+                                    rs.getString("operation_name")));
                 });
 
         if (readiedOpByPiece.size() != command.pieceIds().size()) {
@@ -169,7 +173,7 @@ public class JdbcReplacementReleaseRepository implements ReplacementReleasePort 
         }
 
         UUID[] opIds = command.pieceIds().stream()
-                .map(readiedOpByPiece::get)
+                .map(id -> readiedOpByPiece.get(id).pieceOperationId())
                 .toArray(UUID[]::new);
 
         // SQL 4: Set-based INSERT piece_events (REPLACEMENT_RELEASED)
@@ -203,15 +207,16 @@ public class JdbcReplacementReleaseRepository implements ReplacementReleasePort 
         List<ReleaseReplacementResult> results = new ArrayList<>(command.pieceIds().size());
         for (UUID pieceId : command.pieceIds()) {
             LockedPieceRow row = byId.get(pieceId);
-            UUID readiedOpId = readiedOpByPiece.get(pieceId);
-            if (readiedOpId == null) {
+            ReadiedOp readiedOp = readiedOpByPiece.get(pieceId);
+            if (readiedOp == null) {
                 throw new ConflictException("Replacement piece has no eligible PENDING first operation: " + pieceId);
             }
             results.add(new ReleaseReplacementResult(
                     row.id(),
                     row.scId(),
                     row.serialNumber(),
-                    readiedOpId,
+                    readiedOp.pieceOperationId(),
+                    readiedOp.operationName(),
                     actorId,
                     now,
                     row.version() + 1));

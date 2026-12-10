@@ -11,8 +11,23 @@ import java.util.UUID;
  */
 public interface ContinueExecutionPort {
 
+    record ContinueOutcome(
+            ExceptionExecutionResult result,
+            UUID scProductId,
+            UUID snapshotStepId) {
+    }
+
     List<ExceptionExecutionResult> executeContinueBulk(
             List<ExceptionExecutionCommand> commands,
             UUID actorId,
             Instant now);
+
+    default List<ContinueOutcome> executeContinueBulkWithContext(
+            List<ExceptionExecutionCommand> commands,
+            UUID actorId,
+            Instant now) {
+        return executeContinueBulk(commands, actorId, now).stream()
+                .map(r -> new ContinueOutcome(r, null, null))
+                .toList();
+    }
 }

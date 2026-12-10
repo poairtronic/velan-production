@@ -341,4 +341,106 @@ class ExceptionExecutionControllerTests {
         assertEquals(2, sqlCount.get());
         assertTrue(sqlCount.get() <= 2);
     }
+
+    @Test
+    void continueSingleReturns200() throws Exception {
+        UUID exId = UUID.randomUUID();
+        UUID pieceId = UUID.randomUUID();
+        UUID actorId = UUID.randomUUID();
+        Instant now = Instant.parse("2026-12-10T11:45:00Z");
+
+        ExceptionExecutionResult contRes = new ExceptionExecutionResult(
+                exId, pieceId, ExecutionType.CONTINUE, QcExceptionStatus.RESOLVED,
+                null, null, null, null, actorId, now, 2L);
+        when(dispatcher.execute(any(), eq("k-cont-1"), any())).thenReturn(contRes);
+
+        mockMvc.perform(post("/api/v1/qc/exceptions/{id}/execute", exId)
+                        .header("Idempotency-Key", "k-cont-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                { "executionType": "CONTINUE", "expectedVersion": 1 }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.exceptionId").value(exId.toString()))
+                .andExpect(jsonPath("$.executionType").value("CONTINUE"))
+                .andExpect(jsonPath("$.status").value("RESOLVED"));
+    }
+
+    @Test
+    void continueBulkReturns200() throws Exception {
+        UUID exId = UUID.randomUUID();
+        UUID pieceId = UUID.randomUUID();
+        UUID actorId = UUID.randomUUID();
+        Instant now = Instant.parse("2026-12-10T11:45:00Z");
+
+        ExceptionExecutionResult contRes = new ExceptionExecutionResult(
+                exId, pieceId, ExecutionType.CONTINUE, QcExceptionStatus.RESOLVED,
+                null, null, null, null, actorId, now, 2L);
+        when(dispatcher.executeBulk(anyList(), eq("k-cont-bulk"), any())).thenReturn(List.of(contRes));
+
+        mockMvc.perform(post("/api/v1/qc/exceptions/execute")
+                        .header("Idempotency-Key", "k-cont-bulk")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "exceptions": [{ "exceptionId": "%s", "expectedVersion": 1 }],
+                                  "executionType": "CONTINUE"
+                                }
+                                """.formatted(exId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.executedCount").value(1))
+                .andExpect(jsonPath("$.executionType").value("CONTINUE"))
+                .andExpect(jsonPath("$.results[0].status").value("RESOLVED"));
+    }
+
+    @Test
+    void continueWithExtraFieldsReturns422() throws Exception {
+        UUID exId = UUID.randomUUID();
+        ExtraProcessExecutionService extraSvc = Mockito.mock(ExtraProcessExecutionService.class);
+        ReturnExecutionService returnSvc = Mockito.mock(ReturnExecutionService.class);
+        ExceptionExecutionRepository execRepo = Mockito.mock(ExceptionExecutionRepository.class);
+        PermissionService perm = Mockito.mock(PermissionService.class);
+        ExceptionExecutionDispatcherService realDispatcher =
+                new ExceptionExecutionDispatcherService(extraSvc, returnSvc, execRepo, perm);
+
+        MockMvc realMvc = MockMvcBuilders.standaloneSetup(new ExceptionExecutionController(realDispatcher))
+                .setCustomArgumentResolvers(authUserResolver)
+                .setControllerAdvice(new GlobalExceptionHandler())
+                .build();
+
+        realMvc.perform(post("/api/v1/qc/exceptions/{id}/execute", exId)
+                        .header("Idempotency-Key", "k-cont-bad")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                { "executionType": "CONTINUE", "instructions": "bad", "expectedVersion": 1 }
+                                """))
+                .andExpect(status().is(422));
+
+        realMvc.perform(post("/api/v1/qc/exceptions/execute")
+                        .header("Idempotency-Key", "k-cont-bulk-bad")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "exceptions": [{ "exceptionId": "%s", "expectedVersion": 1 }],
+                                  "executionType": "CONTINUE",
+                                  "targetSnapshotStepId": "%s"
+                                }
+                                """.formatted(exId, UUID.randomUUID())))
+                .andExpect(status().is(422));
+    }
+
+    @Test
+    void continueByNonPmReturns403() throws Exception {
+        UUID exId = UUID.randomUUID();
+        doThrow(new AccessDeniedException("Missing permission: QC_DISPOSITION_DECIDE"))
+                .when(dispatcher).execute(any(), eq("k-cont-403"), any());
+
+        mockMvc.perform(post("/api/v1/qc/exceptions/{id}/execute", exId)
+                        .header("Idempotency-Key", "k-cont-403")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                { "executionType": "CONTINUE", "expectedVersion": 1 }
+                                """))
+                .andExpect(status().isForbidden());
+    }
 }

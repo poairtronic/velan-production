@@ -12,11 +12,13 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.velan.production.execution.api.DailyPriorityEntryCompletionPort;
 import com.velan.production.quality.api.ExceptionExecutionCommand;
 import com.velan.production.quality.api.ExceptionExecutionResult;
 import com.velan.production.quality.api.domain.ExecutionType;
 import com.velan.production.quality.api.domain.QcExceptionStatus;
 import com.velan.production.quality.internal.application.ContinueExecutionService;
+import com.velan.production.quality.internal.domain.ContinueExecutionPort;
 import com.velan.production.quality.internal.domain.QcExecutionRepository;
 import com.velan.production.quality.internal.domain.QcExecutionRepository.NextOperationCandidateRow;
 import com.velan.production.quality.internal.domain.QcExecutionRepository.QcPieceStatusUpdate;
@@ -62,9 +64,11 @@ class ContinueExecutionServiceTests {
             String scStatus, String disp, String reason) throws Exception {
         var ctor = Class.forName(JdbcContinueExecutionRepository.class.getName() + "$LockedContinueRow")
                 .getDeclaredConstructor(UUID.class, UUID.class, UUID.class, UUID.class,
+                        UUID.class, UUID.class,
                         String.class, long.class, String.class, String.class, String.class, String.class, String.class);
         ctor.setAccessible(true);
-        return ctor.newInstance(excId, scId, pieceId, opId, excStatus, ver, pieceStatus, opStatus, scStatus, disp, reason);
+        return ctor.newInstance(excId, scId, pieceId, opId, UUID.randomUUID(), UUID.randomUUID(),
+                excStatus, ver, pieceStatus, opStatus, scStatus, disp, reason);
     }
 
     @Test
@@ -285,5 +289,41 @@ class ContinueExecutionServiceTests {
         assertTrue(!svcSrc.contains("ApplicationEventPublisher"));
         assertTrue(repoSrc.contains("WHERE qe.id = ANY(?)"));
         assertTrue(repoSrc.contains("WHERE id = ANY(?)"));
+    }
+
+    @Test
+    void continueCallsDailyPriorityCompletionPortOncePerDistinctProductStepPair() {
+        ContinueExecutionPort port = mock(ContinueExecutionPort.class);
+        PermissionService perms = mock(PermissionService.class);
+        when(perms.has("QC_DISPOSITION_DECIDE")).thenReturn(true);
+        AuditService audit = mock(AuditService.class);
+        DailyPriorityEntryCompletionPort dpPort = mock(DailyPriorityEntryCompletionPort.class);
+
+        UUID exc1 = UUID.randomUUID();
+        UUID exc2 = UUID.randomUUID();
+        UUID scProductId = UUID.randomUUID();
+        UUID snapshotStepId = UUID.randomUUID();
+
+        when(port.executeContinueBulkWithContext(anyList(), eq(PM.userId()), eq(NOW))).thenReturn(List.of(
+                new ContinueExecutionPort.ContinueOutcome(
+                        new ExceptionExecutionResult(exc1, UUID.randomUUID(), ExecutionType.CONTINUE,
+                                QcExceptionStatus.RESOLVED, null, null, null, null, PM.userId(), NOW, 2L),
+                        scProductId, snapshotStepId),
+                new ContinueExecutionPort.ContinueOutcome(
+                        new ExceptionExecutionResult(exc2, UUID.randomUUID(), ExecutionType.CONTINUE,
+                                QcExceptionStatus.RESOLVED, null, null, null, null, PM.userId(), NOW, 2L),
+                        scProductId, snapshotStepId)));
+
+        ContinueExecutionService service = new ContinueExecutionService(
+                port, perms, null, audit, dpPort, JsonMapper.builder().build(), FIXED_CLOCK);
+
+        service.executeBulk(
+                List.of(
+                        new ExceptionExecutionCommand(exc1, ExecutionType.CONTINUE, null, null, null, 1L),
+                        new ExceptionExecutionCommand(exc2, ExecutionType.CONTINUE, null, null, null, 1L)),
+                "k-dp-done",
+                PM);
+
+        verify(dpPort, times(1)).markDoneIfCompleted(scProductId, snapshotStepId, PM.userId(), NOW);
     }
 }

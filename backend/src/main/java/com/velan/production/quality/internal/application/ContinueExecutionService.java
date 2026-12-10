@@ -1,5 +1,6 @@
 package com.velan.production.quality.internal.application;
 
+import com.velan.production.execution.api.DailyPriorityEntryCompletionPort;
 import com.velan.production.quality.api.ExceptionExecutionCommand;
 import com.velan.production.quality.api.ExceptionExecutionResult;
 import com.velan.production.quality.api.domain.ExecutionType;
@@ -15,6 +16,7 @@ import com.velan.production.shared.security.PermissionService;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -44,6 +46,7 @@ public class ContinueExecutionService {
     private final PermissionService permissionService;
     private final IdempotencyService idempotencyService;
     private final AuditService auditService;
+    private final DailyPriorityEntryCompletionPort dailyPriorityCompletionPort;
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
@@ -53,6 +56,7 @@ public class ContinueExecutionService {
             ObjectProvider<PermissionService> permissionServiceProvider,
             ObjectProvider<IdempotencyService> idempotencyServiceProvider,
             AuditService auditService,
+            ObjectProvider<DailyPriorityEntryCompletionPort> dailyPriorityCompletionPortProvider,
             ObjectProvider<ObjectMapper> objectMapperProvider,
             ObjectProvider<Clock> clockProvider) {
         this(
@@ -60,6 +64,9 @@ public class ContinueExecutionService {
                 permissionServiceProvider != null ? permissionServiceProvider.getIfAvailable() : null,
                 idempotencyServiceProvider != null ? idempotencyServiceProvider.getIfAvailable() : null,
                 auditService,
+                dailyPriorityCompletionPortProvider != null
+                        ? dailyPriorityCompletionPortProvider.getIfAvailable()
+                        : null,
                 objectMapperProvider != null
                         ? objectMapperProvider.getIfAvailable(() -> JsonMapper.builder().build())
                         : JsonMapper.builder().build(),
@@ -73,10 +80,22 @@ public class ContinueExecutionService {
             AuditService auditService,
             ObjectMapper objectMapper,
             Clock clock) {
+        this(continuePort, permissionService, idempotencyService, auditService, null, objectMapper, clock);
+    }
+
+    public ContinueExecutionService(
+            ContinueExecutionPort continuePort,
+            PermissionService permissionService,
+            IdempotencyService idempotencyService,
+            AuditService auditService,
+            DailyPriorityEntryCompletionPort dailyPriorityCompletionPort,
+            ObjectMapper objectMapper,
+            Clock clock) {
         this.continuePort = Objects.requireNonNull(continuePort, "continuePort must not be null");
         this.permissionService = permissionService;
         this.idempotencyService = idempotencyService;
         this.auditService = Objects.requireNonNull(auditService, "auditService must not be null");
+        this.dailyPriorityCompletionPort = dailyPriorityCompletionPort;
         this.objectMapper = objectMapper != null ? objectMapper : JsonMapper.builder().build();
         this.clock = clock != null ? clock : Clock.systemUTC();
     }
@@ -137,7 +156,26 @@ public class ContinueExecutionService {
         }
 
         Instant now = Instant.now(clock);
-        List<ExceptionExecutionResult> results = continuePort.executeContinueBulk(commands, actor.userId(), now);
+        List<ContinueExecutionPort.ContinueOutcome> outcomes =
+                continuePort.executeContinueBulkWithContext(commands, actor.userId(), now);
+
+        if (dailyPriorityCompletionPort != null) {
+            record ProductStepPair(UUID scProductId, UUID snapshotStepId) {}
+            Set<ProductStepPair> pairs = new LinkedHashSet<>();
+            for (ContinueExecutionPort.ContinueOutcome o : outcomes) {
+                if (o.scProductId() != null && o.snapshotStepId() != null) {
+                    pairs.add(new ProductStepPair(o.scProductId(), o.snapshotStepId()));
+                }
+            }
+            for (ProductStepPair pair : pairs) {
+                dailyPriorityCompletionPort.markDoneIfCompleted(
+                        pair.scProductId(), pair.snapshotStepId(), actor.userId(), now);
+            }
+        }
+
+        List<ExceptionExecutionResult> results = outcomes.stream()
+                .map(ContinueExecutionPort.ContinueOutcome::result)
+                .toList();
 
         List<String> exceptionIds = results.stream().map(r -> r.exceptionId().toString()).toList();
         auditService.record(new AuditEvent(
