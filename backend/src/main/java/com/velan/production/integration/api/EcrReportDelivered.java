@@ -8,7 +8,7 @@ import java.util.UUID;
  * reaches {@code PUBLISHED} (either via live/fake dispatch or manual Admin resolution)
  * with a confirmed ECR {@code reportNumber}.
  * <p>
- * Phase 31 listens to this event to persist {@code ecr_reference} on {@code qc_exceptions}.
+ * Phase 31 listens to this event to persist {@code ecr_report_number} on {@code qc_exceptions}.
  */
 public record EcrReportDelivered(
         UUID outboxEventId,

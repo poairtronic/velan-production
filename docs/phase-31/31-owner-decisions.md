@@ -105,3 +105,22 @@
 - `RejectAndRestartExecutedEvent` remains per-exception.
 - `ExtraProcessExecutedEvent` and `ReturnExecutedEvent` remain per execute call (`List<UUID> exceptionIds`).
 - The Part 31.4 listener will handle both shapes.
+
+---
+
+## Q31-12. Phase 31.2 Carry-Overs & `defectDescription` Format
+
+**Status:** `DECIDED`
+
+- `JdbcQcExceptionRepository.createExceptionsForFailedPieceOperations` writes `ecr_status = NULL` (no outbox row yet per `Q31-10`).
+- `V037` clears all pre-Phase-31 `qc_exceptions.ecr_status` values to `NULL` (`UPDATE qc_exceptions SET ecr_status = NULL WHERE ecr_status IS NOT NULL;`) since no outbox producer existed before Phase 31.
+- `defectDescription` format: `("[ADDITIONAL PROCESS] " only for EXTRA_PROCESS) + "Ref <exceptionId> | SC <scNumber> | <productName> | Piece <serial> | Op <operationName> | Failed: <param> <value> (<min>–<max>)"` for up to 5 parameters, then `"+N more"` (truncating only the `Failed:` part if needed, never the prefix or `Ref`).
+
+---
+
+## Q31-13. `qc_exceptions.ecr_reference` (V009) vs `ecr_report_number` (V037)
+
+**Status:** `DECIDED` — **Option A (Rename `ecr_reference` → `ecr_report_number`, keep `VARCHAR(128) NULL`)**
+
+- `V037` renames `qc_exceptions.ecr_reference` to `ecr_report_number` (`ALTER TABLE qc_exceptions RENAME COLUMN ecr_reference TO ecr_report_number;`) keeping `VARCHAR(128) NULL`, and omits `ecr_report_number` from `ADD COLUMN`.
+- `QcExceptionRecord.ecrReference` → `ecrReportNumber`; `JdbcQcExceptionRepository` updated to select/map `ecr_report_number`; `EcrReportDelivered` Javadoc updated.

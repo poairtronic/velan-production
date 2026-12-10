@@ -15,7 +15,7 @@ public record QcExceptionRecord(
         String reason,
         QcExceptionStatus status,
         String ecrStatus,
-        String ecrReference,
+        String ecrReportNumber,
         UUID raisedBy,
         Instant raisedAt,
         long version,

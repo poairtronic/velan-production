@@ -14,19 +14,17 @@ ALTER TABLE qc_exceptions
     ALTER COLUMN ecr_status DROP NOT NULL,
     ALTER COLUMN ecr_status DROP DEFAULT;
 
--- 3. Convert any legacy V009 ecr_status values ('FAILED' has no 1:1 mapping -> NULL; 'PENDING'/'SENT' kept)
+-- 3. Clear any legacy V009 ecr_status values (no outbox producer existed before Phase 31)
 UPDATE qc_exceptions
-SET ecr_status = CASE
-    WHEN ecr_status IN ('PENDING', 'SENT') THEN ecr_status
-    ELSE NULL
-END
-WHERE ecr_status IS NOT NULL
-  AND ecr_status NOT IN ('PENDING', 'SENT');
+SET ecr_status = NULL
+WHERE ecr_status IS NOT NULL;
 
--- 4. Add new nullable ECR delivery tracking columns to qc_exceptions (ecr_status & ecr_reference already exist from V009)
+-- 4. Rename V009 ecr_reference -> ecr_report_number (keeping VARCHAR(128) NULL) and add new nullable ECR columns
+ALTER TABLE qc_exceptions
+    RENAME COLUMN ecr_reference TO ecr_report_number;
+
 ALTER TABLE qc_exceptions
     ADD COLUMN ecr_outbox_event_id UUID NULL REFERENCES outbox_events(id) ON DELETE SET NULL,
-    ADD COLUMN ecr_report_number VARCHAR(100) NULL,
     ADD COLUMN ecr_report_id VARCHAR(64) NULL,
     ADD COLUMN ecr_sent_at TIMESTAMPTZ NULL;
 

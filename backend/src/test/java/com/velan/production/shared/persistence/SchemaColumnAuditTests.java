@@ -96,7 +96,8 @@ class SchemaColumnAuditTests {
         List<Path> repoFiles = List.of(
                 Path.of("src/main/java/com/velan/production/quality/internal/infrastructure/JdbcExceptionExecutionRepository.java"),
                 Path.of("src/main/java/com/velan/production/quality/internal/infrastructure/JdbcQcExceptionRepository.java"),
-                Path.of("src/main/java/com/velan/production/quality/internal/infrastructure/JdbcQcExecutionRepository.java")
+                Path.of("src/main/java/com/velan/production/quality/internal/infrastructure/JdbcQcExecutionRepository.java"),
+                Path.of("src/main/java/com/velan/production/integration/internal/infrastructure/JdbcEcrExceptionPayloadQuery.java")
         );
 
         List<String> errors = new ArrayList<>();
@@ -167,8 +168,25 @@ class SchemaColumnAuditTests {
         while (addCol.find()) {
             String col = addCol.group(1).toLowerCase(Locale.ROOT);
             assertTrue(
-                    !"ecr_status".equals(col) && !"ecr_reference".equals(col),
-                    "V037 must not ADD COLUMN for pre-existing column '" + col + "'");
+                    !"ecr_status".equals(col) && !"ecr_reference".equals(col) && !"ecr_report_number".equals(col),
+                    "V037 must not ADD COLUMN for pre-existing or renamed column '" + col + "'");
+        }
+
+        assertTrue(
+                !qcExceptions.columns.contains("ecr_reference"),
+                "ecr_reference must be renamed to ecr_report_number by V037");
+
+        for (Path javaFile : List.of(
+                Path.of("src/main/java/com/velan/production/quality/internal/infrastructure/JdbcExceptionExecutionRepository.java"),
+                Path.of("src/main/java/com/velan/production/quality/internal/infrastructure/JdbcQcExceptionRepository.java"),
+                Path.of("src/main/java/com/velan/production/quality/internal/infrastructure/JdbcQcExecutionRepository.java"),
+                Path.of("src/main/java/com/velan/production/integration/internal/infrastructure/JdbcEcrExceptionPayloadQuery.java"))) {
+            String javaSrc = Files.readString(javaFile);
+            for (String sql : extractSqlBlocks(javaSrc)) {
+                assertTrue(
+                        !sql.toLowerCase(Locale.ROOT).contains("ecr_reference"),
+                        javaFile.getFileName() + " SQL must not reference legacy ecr_reference after V037");
+            }
         }
 
         assertTrue(
