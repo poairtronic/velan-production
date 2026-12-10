@@ -51,7 +51,8 @@ class ReplacementReleaseDbTests {
         jdbc.update(
                 "INSERT INTO users (id, name, login, password_hash, employee_id, department_id) VALUES (?, ?, ?, 'h', ?, ?)",
                 userId, "PM " + tag, "pm." + tag, "E-" + tag, DEPT_ID);
-        jdbc.update("INSERT INTO user_sections (user_id, section_id) VALUES (?, ?)", userId, sectionId);
+        jdbc.update("INSERT INTO user_sections (id, user_id, section_id) VALUES (?, ?, ?)",
+                UUID.randomUUID(), userId, sectionId);
         UUID op1Id = UUID.randomUUID();
         jdbc.update("INSERT INTO operations (id, code, name, section_id, kind) VALUES (?, ?, ?, ?, 'IN_HOUSE')",
                 op1Id, "OP1-" + tag, "Cutting " + tag, sectionId);
@@ -59,14 +60,19 @@ class ReplacementReleaseDbTests {
         jdbc.update("INSERT INTO operations (id, code, name, section_id, kind) VALUES (?, ?, ?, ?, 'IN_HOUSE')",
                 op2Id, "OP2-" + tag, "Grinding " + tag, sectionId);
         UUID productId = UUID.randomUUID();
-        jdbc.update("INSERT INTO products (id, code, name) VALUES (?, ?, ?)", productId, "PR-" + tag, "Prod " + tag);
+        jdbc.update("INSERT INTO products (id, name) VALUES (?, ?)", productId, "Prod " + tag);
         return new SeedCtx(userId, sectionId, op1Id, op2Id, productId);
     }
 
     private static UUID insertSc(JdbcTemplate jdbc, UUID userId, String scNum, String status) {
         UUID scId = UUID.randomUUID();
-        jdbc.update("INSERT INTO sc_headers (id, sc_number, po_number, status, created_by) VALUES (?, ?, 'PO-32', ?, ?)",
-                scId, scNum, status, userId);
+        if ("CANCELLED".equals(status)) {
+            jdbc.update("INSERT INTO sc_headers (id, sc_number, source, status, created_by, cancelled_at, cancelled_by, cancel_reason) VALUES (?, ?, 'MANUAL', ?, ?, NOW(), ?, 'test cancel')",
+                    scId, scNum, status, userId, userId);
+        } else {
+            jdbc.update("INSERT INTO sc_headers (id, sc_number, source, status, created_by) VALUES (?, ?, 'MANUAL', ?, ?)",
+                    scId, scNum, status, userId);
+        }
         return scId;
     }
 
@@ -258,9 +264,9 @@ class ReplacementReleaseDbTests {
             SeedCtx ctx = seedBase(jdbc, "sel");
             UUID scId = insertSc(jdbc, ctx.userId(), "SC-SEL", "ACTIVE");
             UUID sp = insertScProduct(jdbc, scId, ctx.productId());
-            UUID extraStep = insertStep(jdbc, scId, sp, 0, ctx.op1Id(), true);
-            UUID firstNormalStep = insertStep(jdbc, scId, sp, 1, ctx.op2Id(), false);
             UUID pieceId = insertPiece(jdbc, scId, sp, 1, "SC-SEL/P/1-R1", "AWAITING_REPLACEMENT_RELEASE", true);
+            UUID extraStep = insertStep(jdbc, scId, sp, 1, ctx.op1Id(), true);
+            UUID firstNormalStep = insertStep(jdbc, scId, sp, 2, ctx.op2Id(), false);
             UUID extraPo = insertPieceOp(jdbc, scId, pieceId, extraStep, 1, "PENDING");
             UUID normalPo = insertPieceOp(jdbc, scId, pieceId, firstNormalStep, 1, "PENDING");
 
@@ -308,17 +314,17 @@ class ReplacementReleaseDbTests {
             UUID sp = insertScProduct(jdbc, scId, ctx.productId());
             UUID s1 = insertStep(jdbc, scId, sp, 1, ctx.op1Id(), false);
 
-            UUID origPiece = insertPiece(jdbc, scId, sp, 1, "SC-LST/P/1", "SCRAPPED", false);
+            UUID origPiece = insertPiece(jdbc, scId, sp, 1, "SC-LST/P/1", "REJECTED", false);
             UUID origPo = insertPieceOp(jdbc, scId, origPiece, s1, 1, "FAILED");
             UUID excId = UUID.randomUUID();
             jdbc.update(
-                    "INSERT INTO qc_exceptions (id, sc_id, piece_id, piece_operation_id, exception_type, status, raised_by, executed_at, executed_by) VALUES (?, ?, ?, ?, 'MEASUREMENT_OUT_OF_TOLERANCE', 'EXECUTED', ?, NOW(), ?)",
+                    "INSERT INTO qc_exceptions (id, sc_id, piece_id, piece_operation_id, attempt_no, exception_type, reason, status, raised_by, executed_at, executed_by, version) VALUES (?, ?, ?, ?, 1, 'QC_FAIL', 'test reason', 'EXECUTED', ?, NOW(), ?, 1)",
                     excId, scId, origPiece, origPo, ctx.userId(), ctx.userId());
             UUID repPiece = insertPiece(jdbc, scId, sp, 2, "SC-LST/P/1-R1", "AWAITING_REPLACEMENT_RELEASE", true);
             insertPieceOp(jdbc, scId, repPiece, s1, 1, "PENDING");
             jdbc.update(
-                    "INSERT INTO piece_replacement_lineage (id, sc_id, original_piece_id, replacement_piece_id, qc_exception_id, lineage_depth) VALUES (?, ?, ?, ?, ?, 1)",
-                    UUID.randomUUID(), scId, origPiece, repPiece, excId);
+                    "INSERT INTO piece_replacement_lineage (id, sc_id, original_piece_id, replacement_piece_id, qc_exception_id, created_by, lineage_depth) VALUES (?, ?, ?, ?, ?, ?, 1)",
+                    UUID.randomUUID(), scId, origPiece, repPiece, excId, ctx.userId());
 
             JdbcExceptionExecutionRepository execRepo = new JdbcExceptionExecutionRepository(providerOf(jdbc));
             List<AwaitingReplacementReleaseItemResponse> before = execRepo.findAwaitingReplacementRelease(scId, sp, 0, 50).items();
