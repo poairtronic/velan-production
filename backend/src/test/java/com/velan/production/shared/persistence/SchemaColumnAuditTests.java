@@ -274,13 +274,13 @@ class SchemaColumnAuditTests {
             }
         }
 
-        // (c) alias.column checks for known audited tables
+        // (c) alias.column and table.column checks against all tables in V001-V037
         Map<String, String> aliasToTable = new HashMap<>();
         Matcher aliasMatcher = TABLE_ALIAS.matcher(sql);
         while (aliasMatcher.find()) {
             String tbl = aliasMatcher.group(1).toLowerCase(Locale.ROOT);
             String alias = aliasMatcher.group(2).toLowerCase(Locale.ROOT);
-            if (AUDITED_TABLES.contains(tbl) && !Set.of("set", "where", "on", "join", "values", "select").contains(alias)) {
+            if (schema.containsKey(tbl) && !Set.of("set", "where", "on", "join", "values", "select").contains(alias)) {
                 aliasToTable.put(alias, tbl);
             }
         }
@@ -289,6 +289,9 @@ class SchemaColumnAuditTests {
             String alias = colRef.group(1).toLowerCase(Locale.ROOT);
             String col = colRef.group(2).toLowerCase(Locale.ROOT);
             String tbl = aliasToTable.get(alias);
+            if (tbl == null && schema.containsKey(alias)) {
+                tbl = alias;
+            }
             if (tbl != null) {
                 TableSchema ts = schema.get(tbl);
                 if (ts != null && !ts.columns.contains(col)) {
@@ -296,6 +299,20 @@ class SchemaColumnAuditTests {
                 }
             }
         }
+    }
+
+    @Test
+    void catchesNonExistentColumnOnNonCoreTableLikeScHeadersPoNumber() throws IOException {
+        Map<String, TableSchema> schema = buildSchemaFromMigrations();
+        List<String> errors = new ArrayList<>();
+        auditSqlStatement(
+                "SyntheticTest.java",
+                "SELECT sh.po_number FROM sc_headers sh WHERE sh.id = ?",
+                schema,
+                errors);
+        assertTrue(
+                errors.stream().anyMatch(e -> e.contains("sc_headers") && e.contains("po_number")),
+                "Expected audit to catch sh.po_number on sc_headers, got: " + errors);
     }
 
     private static List<String> extractSqlBlocks(String javaSrc) {
@@ -331,9 +348,6 @@ class SchemaColumnAuditTests {
             Matcher ct = CREATE_TABLE.matcher(sql);
             while (ct.find()) {
                 String table = ct.group(1).toLowerCase(Locale.ROOT);
-                if (!AUDITED_TABLES.contains(table)) {
-                    continue;
-                }
                 int bodyStart = ct.end();
                 int bodyEnd = findMatchingParen(sql, bodyStart - 1);
                 if (bodyEnd > bodyStart) {
