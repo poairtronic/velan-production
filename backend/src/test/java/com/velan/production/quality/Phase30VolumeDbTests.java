@@ -57,7 +57,7 @@ class Phase30VolumeDbTests {
             UUID prod2Id = insertProduct(setupJdbc);
             UUID scId = insertScHeader(setupJdbc, userId, "SC-P30-VOL");
             UUID scProdOne = insertScProduct(setupJdbc, scId, prod1Id, 10);
-            UUID scProd150 = insertScProduct(setupJdbc, scId, prod2Id, 200);
+            UUID scProd150 = insertScProduct(setupJdbc, scId, prod2Id, 150);
 
             List<ExceptionExecutionCommand> oneCmd = seedDecidedExceptions(
                     setupJdbc, userId, scId, scProdOne, opInHouseId, opQcId, "SC-P30-VOL-ONE", 1);
@@ -146,7 +146,7 @@ class Phase30VolumeDbTests {
                     null,
                     null,
                     null,
-                    1L));
+                    0L));
         }
         return cmds;
     }

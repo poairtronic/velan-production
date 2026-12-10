@@ -86,11 +86,14 @@ class Phase32VolumeDbTests {
             UUID opId = UUID.randomUUID();
             setup.update("INSERT INTO operations (id, code, name, section_id, kind) VALUES (?, 'OP-V32R', 'Cutting', ?, 'IN_HOUSE')", opId, sectionId);
             UUID prodId = UUID.randomUUID();
-            setup.update("INSERT INTO products (id, code, name) VALUES (?, 'PR-V32R', 'Prod')", prodId);
+            setup.update("INSERT INTO products (id, name) VALUES (?, 'Prod')", prodId);
+            UUID poOrderId = UUID.randomUUID();
+            setup.update("INSERT INTO purchase_orders (id, po_number, source, created_by) VALUES (?, 'PO-V32R', 'MANUAL', ?)",
+                    poOrderId, userId);
             UUID scId = UUID.randomUUID();
-            setup.update("INSERT INTO sc_headers (id, sc_number, po_number, status, created_by) VALUES (?, 'SC-V32R', 'PO-V32R', 'ACTIVE', ?)", scId, userId);
+            setup.update("INSERT INTO sc_headers (id, sc_number, po_id, source, status, created_by) VALUES (?, 'SC-V32R', ?, 'MANUAL', 'ACTIVE', ?)", scId, poOrderId, userId);
             UUID sp = UUID.randomUUID();
-            setup.update("INSERT INTO sc_products (id, sc_id, product_id, quantity) VALUES (?, ?, ?, 200)", sp, scId, prodId);
+            setup.update("INSERT INTO sc_products (id, sc_id, product_id, quantity) VALUES (?, ?, ?, 150)", sp, scId, prodId);
             UUID s1 = UUID.randomUUID();
             setup.update("INSERT INTO sc_product_template_steps (id, sc_id, sc_product_id, step_order, node_type, operation_id) VALUES (?, ?, ?, 1, 'OPERATION', ?)",
                     s1, scId, sp, opId);
@@ -137,11 +140,14 @@ class Phase32VolumeDbTests {
             UUID op2 = UUID.randomUUID();
             setup.update("INSERT INTO operations (id, code, name, section_id, kind) VALUES (?, 'OP-V32C2', 'Grinding', ?, 'IN_HOUSE')", op2, sectionId);
             UUID prodId = UUID.randomUUID();
-            setup.update("INSERT INTO products (id, code, name) VALUES (?, 'PR-V32C', 'Prod')", prodId);
+            setup.update("INSERT INTO products (id, name) VALUES (?, 'Prod')", prodId);
+            UUID poOrderId = UUID.randomUUID();
+            setup.update("INSERT INTO purchase_orders (id, po_number, source, created_by) VALUES (?, 'PO-V32C', 'MANUAL', ?)",
+                    poOrderId, userId);
             UUID scId = UUID.randomUUID();
-            setup.update("INSERT INTO sc_headers (id, sc_number, po_number, status, created_by) VALUES (?, 'SC-V32C', 'PO-V32C', 'ACTIVE', ?)", scId, userId);
+            setup.update("INSERT INTO sc_headers (id, sc_number, po_id, source, status, created_by) VALUES (?, 'SC-V32C', ?, 'MANUAL', 'ACTIVE', ?)", scId, poOrderId, userId);
             UUID sp = UUID.randomUUID();
-            setup.update("INSERT INTO sc_products (id, sc_id, product_id, quantity) VALUES (?, ?, ?, 200)", sp, scId, prodId);
+            setup.update("INSERT INTO sc_products (id, sc_id, product_id, quantity) VALUES (?, ?, ?, 150)", sp, scId, prodId);
             UUID s1 = UUID.randomUUID();
             setup.update("INSERT INTO sc_product_template_steps (id, sc_id, sc_product_id, step_order, node_type, operation_id) VALUES (?, ?, ?, 1, 'OPERATION', ?)",
                     s1, scId, sp, op1);
@@ -160,10 +166,10 @@ class Phase32VolumeDbTests {
                 setup.update("INSERT INTO piece_operations (id, sc_id, piece_id, snapshot_step_id, attempt_no, status, version) VALUES (?, ?, ?, ?, 1, 'PENDING', 0)",
                         UUID.randomUUID(), scId, pid, s2);
                 UUID excId = UUID.randomUUID();
-                setup.update("INSERT INTO qc_exceptions (id, sc_id, piece_id, piece_operation_id, exception_type, status, raised_by, version) VALUES (?, ?, ?, ?, 'MEASUREMENT_OUT_OF_TOLERANCE', 'DECIDED', ?, 1)",
+                setup.update("INSERT INTO qc_exceptions (id, sc_id, piece_id, piece_operation_id, attempt_no, exception_type, reason, status, raised_by, version) VALUES (?, ?, ?, ?, 1, 'QC_FAIL', 'fail', 'DECIDED', ?, 1)",
                         excId, scId, pid, po1, userId);
-                setup.update("INSERT INTO pm_dispositions (id, sc_id, qc_exception_id, disposition, reason, decided_by, decided_at) VALUES (?, ?, ?, 'CONTINUE', 'Bulk concession accepted', ?, NOW())",
-                        UUID.randomUUID(), scId, excId, userId);
+                setup.update("INSERT INTO pm_dispositions (id, sc_id, qc_exception_id, piece_id, piece_operation_id, disposition, reason, decided_by, decided_at) VALUES (?, ?, ?, ?, ?, 'CONTINUE', 'Bulk concession accepted', ?, NOW())",
+                        UUID.randomUUID(), scId, excId, pid, po1, userId);
                 cmds.add(new ExceptionExecutionCommand(excId, ExecutionType.CONTINUE, null, null, null, 1L));
             }
 

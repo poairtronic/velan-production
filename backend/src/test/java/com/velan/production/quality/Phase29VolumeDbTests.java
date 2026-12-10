@@ -99,7 +99,7 @@ class Phase29VolumeDbTests {
         jdbc.update("INSERT INTO sc_headers (id, sc_number, source, status, created_by) VALUES (?, ?, 'MANUAL', 'ACTIVE', ?)",
                 scId, "SC-" + scId.toString().substring(0, 8), pmId);
         jdbc.update("INSERT INTO sc_products (id, sc_id, product_id, quantity) VALUES (?, ?, ?, ?)",
-                scProductId, scId, productId, pieceCount + 1);
+                scProductId, scId, productId, Math.min(150, pieceCount + 1));
 
         UUID failedOpId = UUID.randomUUID();
         UUID extraOpId = UUID.randomUUID();
@@ -186,7 +186,7 @@ class Phase29VolumeDbTests {
         jdbc.update("INSERT INTO sc_headers (id, sc_number, source, status, created_by) VALUES (?, ?, 'MANUAL', 'ACTIVE', ?)",
                 scId, "SC-" + scId.toString().substring(0, 8), pmId);
         jdbc.update("INSERT INTO sc_products (id, sc_id, product_id, quantity) VALUES (?, ?, ?, ?)",
-                scProductId, scId, productId, pieceCount);
+                scProductId, scId, productId, Math.min(150, pieceCount));
 
         UUID[] operations = new UUID[3];
         UUID[] steps = new UUID[3];
@@ -260,20 +260,7 @@ class Phase29VolumeDbTests {
 
     private void runWithV035Schema(String prefix, DatabaseTestSupport.SchemaAction testBody) throws Exception {
         var cfg = DatabaseTestSupport.requireDirectOrPooledUrl();
-        DatabaseTestSupport.withIsolatedSchema(cfg, prefix, (conn, schema) -> {
-            Flyway.configure()
-                    .dataSource(cfg.jdbcUrl(), cfg.username(), cfg.password())
-                    .schemas(schema)
-                    .locations("classpath:db/migration")
-                    .target("35")
-                    .validateOnMigrate(false)
-                    .load()
-                    .migrate();
-            try (Statement st = conn.createStatement()) {
-                st.execute("SET search_path TO " + schema);
-            }
-            testBody.execute(conn, schema);
-        });
+        DatabaseTestSupport.withMigratedSchema(cfg, prefix, testBody);
     }
 
     private static DataSource wrapCountingDataSource(DataSource delegate, AtomicInteger counter) {

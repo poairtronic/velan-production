@@ -58,20 +58,23 @@ class Phase31VolumeDbTests {
             setupJdbc.update("INSERT INTO operations (id, code, name, section_id, kind) VALUES (?, 'OP-V31', 'Boring', ?, 'IN_HOUSE')",
                     opId, sectionId);
             UUID prodId = UUID.randomUUID();
-            setupJdbc.update("INSERT INTO products (id, code, name) VALUES (?, 'PR-V31', 'ProdVol')", prodId);
+            setupJdbc.update("INSERT INTO products (id, name) VALUES (?, 'ProdVol')", prodId);
+            UUID poOrderId = UUID.randomUUID();
+            setupJdbc.update("INSERT INTO purchase_orders (id, po_number, source, created_by) VALUES (?, 'PO-V31', 'MANUAL', ?)",
+                    poOrderId, userId);
             UUID scId = UUID.randomUUID();
-            setupJdbc.update("INSERT INTO sc_headers (id, sc_number, po_number, status, created_by) VALUES (?, 'SC-P31-VOL', 'PO-V31', 'ACTIVE', ?)",
-                    scId, userId);
+            setupJdbc.update("INSERT INTO sc_headers (id, sc_number, po_id, source, status, created_by) VALUES (?, 'SC-P31-VOL', ?, 'MANUAL', 'ACTIVE', ?)",
+                    scId, poOrderId, userId);
             UUID scProdId = UUID.randomUUID();
-            setupJdbc.update("INSERT INTO sc_products (id, sc_id, product_id, quantity) VALUES (?, ?, ?, 200)", scProdId, scId, prodId);
+            setupJdbc.update("INSERT INTO sc_products (id, sc_id, product_id, quantity) VALUES (?, ?, ?, 150)", scProdId, scId, prodId);
             UUID stepId = UUID.randomUUID();
-            setupJdbc.update("INSERT INTO sc_product_template_steps (id, sc_id, sc_product_id, step_order, step_type, operation_id) VALUES (?, ?, ?, 1, 'OPERATION', ?)",
+            setupJdbc.update("INSERT INTO sc_product_template_steps (id, sc_id, sc_product_id, step_order, node_type, operation_id, is_extra_process, scoped_piece_id) VALUES (?, ?, ?, 1, 'OPERATION', ?, FALSE, NULL)",
                     stepId, scId, scProdId, opId);
             UUID paramId = UUID.randomUUID();
             setupJdbc.update("INSERT INTO parameters (id, code, name, kind, data_type) VALUES (?, 'PRM-V31', 'BoreDia', 'DYNAMIC', 'NUMERIC')", paramId);
             UUID stepParamId = UUID.randomUUID();
-            setupJdbc.update("INSERT INTO sc_product_step_parameters (id, sc_id, snapshot_step_id, source_parameter_id, code, name, kind, data_type, param_order) VALUES (?, ?, ?, ?, 'PRM-V31', 'BoreDia', 'DYNAMIC', 'NUMERIC', 1)",
-                    stepParamId, scId, stepId, paramId);
+            setupJdbc.update("INSERT INTO sc_product_step_parameters (id, sc_id, sc_product_id, snapshot_step_id, code, name, kind, data_type, param_order, is_optional) VALUES (?, ?, ?, ?, 'PRM-V31', 'BoreDia', 'DYNAMIC', 'NUMERIC', 1, FALSE)",
+                    stepParamId, scId, scProdId, stepId);
 
             List<UUID> ids150 = new ArrayList<>(150);
             Instant now = Instant.now();
@@ -85,8 +88,8 @@ class Phase31VolumeDbTests {
                 UUID qiId = UUID.randomUUID();
                 setupJdbc.update("INSERT INTO qc_inspections (id, sc_id, piece_id, piece_operation_id, decision, inspector_id) VALUES (?, ?, ?, ?, 'FAILED', ?)",
                         qiId, scId, pieceId, poId, userId);
-                setupJdbc.update("INSERT INTO measurement_values (id, sc_id, qc_inspection_id, piece_operation_id, step_parameter_id, status, val_numeric, result) VALUES (?, ?, ?, ?, ?, 'SUBMITTED', 12.5, 'FAIL')",
-                        UUID.randomUUID(), scId, qiId, poId, stepParamId);
+                setupJdbc.update("INSERT INTO measurement_values (id, sc_id, piece_id, qc_inspection_id, piece_operation_id, snapshot_step_id, step_parameter_id, status, val_numeric, result, submitted_by, submitted_at, judged_target) VALUES (?, ?, ?, ?, ?, ?, ?, 'SUBMITTED', 12.5, 'FAIL', ?, ?, 10.0)",
+                        UUID.randomUUID(), scId, pieceId, qiId, poId, stepId, stepParamId, userId, Timestamp.from(now));
                 UUID excId = UUID.randomUUID();
                 setupJdbc.update("INSERT INTO qc_exceptions (id, sc_id, piece_id, piece_operation_id, attempt_no, exception_type, reason, status, ecr_status, raised_by, executed_at, executed_by, version) VALUES (?, ?, ?, ?, 1, 'QC_FAIL', 'fail', 'EXECUTED', NULL, ?, ?, ?, 1)",
                         excId, scId, pieceId, poId, userId, Timestamp.from(now), userId);

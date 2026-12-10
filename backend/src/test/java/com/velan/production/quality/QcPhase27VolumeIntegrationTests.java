@@ -133,8 +133,8 @@ class QcPhase27VolumeIntegrationTests {
             jdbc.update("INSERT INTO sc_products (id, sc_id, product_id, quantity) VALUES (?, ?, ?, 150)", scProductId, scId, productId);
             jdbc.update("INSERT INTO sc_product_template_steps (id, sc_id, sc_product_id, step_order, node_type, operation_id) VALUES (?, ?, ?, 1, 'OPERATION', ?)",
                     stepId, scId, scProductId, opVendorId);
-            jdbc.update("INSERT INTO daily_priority_entries (id, priority_date, sc_id, sc_product_id, section_id, target_qty, status, created_by) VALUES (?, ?, ?, ?, ?, 150, 'ACTIVE', ?)",
-                    UUID.randomUUID(), LocalDate.now(), scId, scProductId, sectionId, qcUserId);
+            jdbc.update("INSERT INTO daily_priority_entries (id, priority_date, sc_id, sc_product_id, snapshot_step_id, operation_id, operator_id, priority_rank, target_quantity, status, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 150, 'ACTIVE', ?)",
+                    UUID.randomUUID(), LocalDate.now(), scId, scProductId, stepId, opVendorId, qcUserId, qcUserId);
 
             List<UUID> paramIds = new ArrayList<>(15);
             for (int p = 1; p <= 15; p++) {
