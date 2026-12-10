@@ -244,7 +244,10 @@ public record IntegrationProperties(
             @NotNull Duration pollInterval,
             @NotEmpty List<Duration> retryDelays,
             @Min(1) @Max(200) int batchSize,
-            @NotNull Duration staleInFlightAfter) {
+            @NotNull Duration staleInFlightAfter,
+            @NotNull Duration enqueueSweepInterval,
+            boolean enqueueSweepEnabled,
+            @Min(1) @Max(150) int enqueueSweepBatchSize) {
 
         public static final Duration DEFAULT_CONNECT_TIMEOUT = Duration.ofSeconds(5);
         public static final Duration DEFAULT_READ_TIMEOUT = Duration.ofSeconds(20);
@@ -256,9 +259,31 @@ public record IntegrationProperties(
                 Duration.ofMinutes(5));
         public static final int DEFAULT_BATCH_SIZE = 5;
         public static final Duration DEFAULT_STALE_IN_FLIGHT_AFTER = Duration.ofMinutes(2);
+        public static final Duration DEFAULT_ENQUEUE_SWEEP_INTERVAL = Duration.ofMinutes(5);
+        public static final boolean DEFAULT_ENQUEUE_SWEEP_ENABLED = true;
+        public static final int DEFAULT_ENQUEUE_SWEEP_BATCH_SIZE = 150;
+        public static final int MAX_ENQUEUE_SWEEP_BATCH_SIZE = 150;
         public static final double MAX_DISPATCH_RATE_PER_MINUTE = 50.0;
         public static final Duration STALE_SAFETY_MARGIN = Duration.ofSeconds(10);
 
+        public EcrProperties(
+                boolean enabled,
+                EcrConnectorMode mode,
+                String baseUrl,
+                String internalSecret,
+                Duration connectTimeout,
+                Duration readTimeout,
+                Duration pollInterval,
+                List<Duration> retryDelays,
+                int batchSize,
+                Duration staleInFlightAfter) {
+            this(
+                    enabled, mode, baseUrl, internalSecret, connectTimeout, readTimeout,
+                    pollInterval, retryDelays, batchSize, staleInFlightAfter,
+                    DEFAULT_ENQUEUE_SWEEP_INTERVAL, DEFAULT_ENQUEUE_SWEEP_ENABLED, DEFAULT_ENQUEUE_SWEEP_BATCH_SIZE);
+        }
+
+        @ConstructorBinding
         public EcrProperties {
             if (mode == null) {
                 mode = enabled ? EcrConnectorMode.LIVE : EcrConnectorMode.DISABLED;
@@ -280,20 +305,28 @@ public record IntegrationProperties(
             if (staleInFlightAfter == null) {
                 staleInFlightAfter = DEFAULT_STALE_IN_FLIGHT_AFTER;
             }
+            if (enqueueSweepInterval == null) {
+                enqueueSweepInterval = DEFAULT_ENQUEUE_SWEEP_INTERVAL;
+            }
+            if (enqueueSweepBatchSize == 0) {
+                enqueueSweepBatchSize = DEFAULT_ENQUEUE_SWEEP_BATCH_SIZE;
+            }
         }
 
         public static EcrProperties disabledDefaults() {
             return new EcrProperties(
                     false, EcrConnectorMode.DISABLED, null, null,
                     DEFAULT_CONNECT_TIMEOUT, DEFAULT_READ_TIMEOUT, DEFAULT_POLL_INTERVAL,
-                    DEFAULT_RETRY_DELAYS, DEFAULT_BATCH_SIZE, DEFAULT_STALE_IN_FLIGHT_AFTER);
+                    DEFAULT_RETRY_DELAYS, DEFAULT_BATCH_SIZE, DEFAULT_STALE_IN_FLIGHT_AFTER,
+                    DEFAULT_ENQUEUE_SWEEP_INTERVAL, DEFAULT_ENQUEUE_SWEEP_ENABLED, DEFAULT_ENQUEUE_SWEEP_BATCH_SIZE);
         }
 
         public static EcrProperties liveDefaults() {
             return new EcrProperties(
                     true, EcrConnectorMode.LIVE, null, null,
                     DEFAULT_CONNECT_TIMEOUT, DEFAULT_READ_TIMEOUT, DEFAULT_POLL_INTERVAL,
-                    DEFAULT_RETRY_DELAYS, DEFAULT_BATCH_SIZE, DEFAULT_STALE_IN_FLIGHT_AFTER);
+                    DEFAULT_RETRY_DELAYS, DEFAULT_BATCH_SIZE, DEFAULT_STALE_IN_FLIGHT_AFTER,
+                    DEFAULT_ENQUEUE_SWEEP_INTERVAL, DEFAULT_ENQUEUE_SWEEP_ENABLED, DEFAULT_ENQUEUE_SWEEP_BATCH_SIZE);
         }
 
         public EcrConnectorMode effectiveMode() {
@@ -318,6 +351,16 @@ public record IntegrationProperties(
         @AssertTrue(message = "ECR batchSize must be between 1 and 200")
         public boolean isBatchSizeValid() {
             return batchSize >= 1 && batchSize <= 200;
+        }
+
+        @AssertTrue(message = "ECR enqueueSweepInterval must be positive")
+        public boolean isEnqueueSweepIntervalPositive() {
+            return isPositive(enqueueSweepInterval);
+        }
+
+        @AssertTrue(message = "ECR enqueueSweepBatchSize must be between 1 and 150")
+        public boolean isEnqueueSweepBatchSizeValid() {
+            return enqueueSweepBatchSize >= 1 && enqueueSweepBatchSize <= MAX_ENQUEUE_SWEEP_BATCH_SIZE;
         }
 
         @AssertTrue(message = "ECR baseUrl must be a valid http(s) URL when provided")

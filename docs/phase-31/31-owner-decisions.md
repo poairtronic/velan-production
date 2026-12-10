@@ -124,3 +124,21 @@
 
 - `V037` renames `qc_exceptions.ecr_reference` to `ecr_report_number` (`ALTER TABLE qc_exceptions RENAME COLUMN ecr_reference TO ecr_report_number;`) keeping `VARCHAR(128) NULL`, and omits `ecr_report_number` from `ADD COLUMN`.
 - `QcExceptionRecord.ecrReference` → `ecrReportNumber`; `JdbcQcExceptionRepository` updated to select/map `ecr_report_number`; `EcrReportDelivered` Javadoc updated.
+
+---
+
+## Q31-14. Sendable Exception Definition (`EXECUTED` / `RESOLVED` with `executed_at != null`)
+
+**Status:** `DECIDED`
+
+- An exception is sendable when `executed_at IS NOT NULL AND status IN ('EXECUTED', 'RESOLVED')`.
+- `SKIPPED_NOT_EXECUTED` means "never executed" (`executed_at IS NULL`, e.g., `OPEN`, `DECIDED`).
+
+---
+
+## Q31-15. Executed-then-`CANCELLED` Exception Sending
+
+**Status:** `DECIDED` — **Option B (Executed-then-`CANCELLED` exceptions are NOT sent to ECR)**
+
+- Sendable stays `executed_at IS NOT NULL AND status IN ('EXECUTED', 'RESOLVED')`.
+- Reason: a cancelled Size Card must not trigger replacement material in RM via ECR.

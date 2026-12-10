@@ -11,7 +11,12 @@ public interface EcrOutboxEnqueuePort {
     record EnqueueResult(
             int enqueued,
             int skippedAlreadyQueued,
-            int skippedMissingPo) {
+            int skippedMissingPo,
+            int skippedNotExecuted) {
+
+        public EnqueueResult(int enqueued, int skippedAlreadyQueued, int skippedMissingPo) {
+            this(enqueued, skippedAlreadyQueued, skippedMissingPo, 0);
+        }
     }
 
     EnqueueResult enqueue(List<UUID> exceptionIds);

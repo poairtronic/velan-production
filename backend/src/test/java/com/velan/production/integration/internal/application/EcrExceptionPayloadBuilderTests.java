@@ -13,6 +13,7 @@ import com.velan.production.integration.internal.infrastructure.EcrRequestMapper
 import com.velan.production.integration.internal.infrastructure.JdbcEcrExceptionPayloadQuery.ExceptionPayloadSourceRow;
 import com.velan.production.integration.internal.infrastructure.JdbcEcrExceptionPayloadQuery.FailedParameterRow;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -172,6 +173,42 @@ class EcrExceptionPayloadBuilderTests {
         BuildOutcome outcome = builder.build(baseRow(id, "DECIDED", "REJECT_AND_RESTART", "PO-1001", null, List.of()));
         assertEquals(BuildStatus.SKIPPED_NOT_EXECUTED, outcome.status());
         assertEquals("DECIDED", assertInstanceOf(BuildOutcome.SkippedNotExecuted.class, outcome).actualStatus());
+    }
+
+    @Test
+    void resolvedExecutedExceptionIsBuilt() {
+        UUID id = UUID.randomUUID();
+        ExceptionPayloadSourceRow resolved = new ExceptionPayloadSourceRow(
+                id, "RESOLVED", Instant.parse("2026-12-10T09:00:00Z"),
+                "EXTRA_PROCESS", "SC-2026-0042", "PO-1001", "Hydraulic Body",
+                "SC-2026-0042-P001", "Boring", "Honing", "Ravi QC", "QC_FAIL",
+                "Bore oversize", List.of(param(1)));
+        BuildOutcome outcome = builder.build(resolved);
+        assertEquals(BuildStatus.BUILT, outcome.status());
+    }
+
+    @Test
+    void executedStatusWithNullExecutedAtIsSkippedAsNeverExecuted() {
+        UUID id = UUID.randomUUID();
+        ExceptionPayloadSourceRow neverExecuted = new ExceptionPayloadSourceRow(
+                id, "EXECUTED", null,
+                "REJECT_AND_RESTART", "SC-2026-0042", "PO-1001", "Hydraulic Body",
+                "SC-2026-0042-P001", "Boring", null, "Ravi QC", "QC_FAIL",
+                "Bore oversize", List.of());
+        BuildOutcome outcome = builder.build(neverExecuted);
+        assertEquals(BuildStatus.SKIPPED_NOT_EXECUTED, outcome.status());
+    }
+
+    @Test
+    void executedThenCancelledExceptionIsSkipped() {
+        UUID id = UUID.randomUUID();
+        ExceptionPayloadSourceRow cancelled = new ExceptionPayloadSourceRow(
+                id, "CANCELLED", Instant.parse("2026-12-10T09:00:00Z"),
+                "REJECT_AND_RESTART", "SC-2026-0042", "PO-1001", "Hydraulic Body",
+                "SC-2026-0042-P001", "Boring", null, "Ravi QC", "QC_FAIL",
+                "Bore oversize", List.of());
+        BuildOutcome outcome = builder.build(cancelled);
+        assertEquals(BuildStatus.SKIPPED_NOT_EXECUTED, outcome.status());
     }
 
     @Test

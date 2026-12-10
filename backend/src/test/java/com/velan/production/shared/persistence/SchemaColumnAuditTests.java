@@ -97,7 +97,9 @@ class SchemaColumnAuditTests {
                 Path.of("src/main/java/com/velan/production/quality/internal/infrastructure/JdbcExceptionExecutionRepository.java"),
                 Path.of("src/main/java/com/velan/production/quality/internal/infrastructure/JdbcQcExceptionRepository.java"),
                 Path.of("src/main/java/com/velan/production/quality/internal/infrastructure/JdbcQcExecutionRepository.java"),
-                Path.of("src/main/java/com/velan/production/integration/internal/infrastructure/JdbcEcrExceptionPayloadQuery.java")
+                Path.of("src/main/java/com/velan/production/integration/internal/infrastructure/JdbcEcrExceptionPayloadQuery.java"),
+                Path.of("src/main/java/com/velan/production/integration/internal/infrastructure/JdbcEcrOutboxEnqueueRepository.java"),
+                Path.of("src/main/java/com/velan/production/integration/internal/infrastructure/EcrExceptionEnqueueSweepJob.java")
         );
 
         List<String> errors = new ArrayList<>();
@@ -180,7 +182,9 @@ class SchemaColumnAuditTests {
                 Path.of("src/main/java/com/velan/production/quality/internal/infrastructure/JdbcExceptionExecutionRepository.java"),
                 Path.of("src/main/java/com/velan/production/quality/internal/infrastructure/JdbcQcExceptionRepository.java"),
                 Path.of("src/main/java/com/velan/production/quality/internal/infrastructure/JdbcQcExecutionRepository.java"),
-                Path.of("src/main/java/com/velan/production/integration/internal/infrastructure/JdbcEcrExceptionPayloadQuery.java"))) {
+                Path.of("src/main/java/com/velan/production/integration/internal/infrastructure/JdbcEcrExceptionPayloadQuery.java"),
+                Path.of("src/main/java/com/velan/production/integration/internal/infrastructure/JdbcEcrOutboxEnqueueRepository.java"),
+                Path.of("src/main/java/com/velan/production/integration/internal/infrastructure/EcrExceptionEnqueueSweepJob.java"))) {
             String javaSrc = Files.readString(javaFile);
             for (String sql : extractSqlBlocks(javaSrc)) {
                 assertTrue(

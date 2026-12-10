@@ -9,6 +9,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.velan.production.integration.internal.infrastructure.JdbcEcrExceptionPayloadQuery.ExceptionPayloadSourceRow;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.IntStream;
@@ -54,5 +56,15 @@ class JdbcEcrExceptionPayloadQueryTests {
         JdbcEcrExceptionPayloadQuery query = new JdbcEcrExceptionPayloadQuery(provider);
         assertTrue(query.load(List.of()).isEmpty());
         verify(jdbc, times(0)).query(any(PreparedStatementCreator.class), any(RowMapper.class));
+    }
+
+    @Test
+    void sql2ScopesMeasurementValuesToExceptionPieceOperationIdOnly() throws Exception {
+        String src = Files.readString(Path.of(
+                "src/main/java/com/velan/production/integration/internal/infrastructure/JdbcEcrExceptionPayloadQuery.java"));
+        assertTrue(src.contains("JOIN measurement_values mv ON mv.piece_operation_id = qe.piece_operation_id"));
+        assertTrue(src.contains("AND qe.executed_at IS NOT NULL"));
+        assertTrue(src.contains("AND qe.status IN ('EXECUTED', 'RESOLVED')"));
+        assertTrue(src.contains("AND mv.result = 'FAIL'"));
     }
 }

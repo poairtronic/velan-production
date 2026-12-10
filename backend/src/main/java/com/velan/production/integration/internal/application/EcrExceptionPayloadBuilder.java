@@ -57,7 +57,7 @@ public class EcrExceptionPayloadBuilder {
     public BuildOutcome build(ExceptionPayloadSourceRow row) {
         Objects.requireNonNull(row, "row must not be null");
 
-        if (!"EXECUTED".equals(row.status())) {
+        if (!isSendable(row)) {
             return new BuildOutcome.SkippedNotExecuted(row.exceptionId(), row.status());
         }
 
@@ -102,6 +102,16 @@ public class EcrExceptionPayloadBuilder {
                 rejectionDescription);
 
         return new BuildOutcome.Built(row.exceptionId(), payload);
+    }
+
+    /**
+     * An exception is sendable once it has been executed ({@code executed_at != null}) and is
+     * in {@code EXECUTED} or {@code RESOLVED}. {@link BuildStatus#SKIPPED_NOT_EXECUTED} means
+     * never executed.
+     */
+    public static boolean isSendable(ExceptionPayloadSourceRow row) {
+        return row.executedAt() != null
+                && ("EXECUTED".equals(row.status()) || "RESOLVED".equals(row.status()));
     }
 
     private static String buildReasonBody(ExceptionPayloadSourceRow row, boolean isExtraProcess) {
