@@ -341,7 +341,11 @@ class RejectAndRestartExecutionServiceTests {
             }).when(jdbc).query(anyString(), any(RowCallbackHandler.class), any(Object[].class));
 
             when(jdbc.queryForList(anyString(), Mockito.eq(UUID.class), any(Object[].class))).thenAnswer(inv -> {
-                sqlStatements.add(inv.getArgument(0));
+                String sql = inv.getArgument(0);
+                sqlStatements.add(sql);
+                if (sql.contains("FROM sc_products")) {
+                    return List.copyOf(maxSerials.keySet());
+                }
                 return List.of();
             });
 
