@@ -141,15 +141,20 @@ class QcPhase27VolumeIntegrationTests {
                 UUID pid = UUID.randomUUID();
                 jdbc.update("""
                         INSERT INTO sc_product_step_parameters
-                          (id, sc_id, sc_product_id, snapshot_step_id, code, name, kind, data_type, min_value, max_value, param_order, is_optional)
-                        VALUES (?, ?, ?, ?, ?, ?, 'DYNAMIC', 'NUMERIC', 9.5, 10.5, ?, FALSE)
+                          (id, sc_id, sc_product_id, snapshot_step_id, code, name, kind, data_type, param_order, is_optional)
+                        VALUES (?, ?, ?, ?, ?, ?, 'DYNAMIC', 'NUMERIC', ?, FALSE)
                         """, pid, scId, scProductId, stepId, "P" + p, "Param " + p, p);
+                jdbc.update("""
+                        INSERT INTO sc_product_dynamic_values
+                          (id, sc_id, sc_product_id, snapshot_step_id, step_parameter_id, min_value, max_value, target_value, updated_by)
+                        VALUES (?, ?, ?, ?, ?, 9.5, 10.5, 10.0, ?)
+                        """, UUID.randomUUID(), scId, scProductId, stepId, pid, qcUserId);
                 paramIds.add(pid);
             }
 
             UUID trackerId = UUID.randomUUID();
-            jdbc.update("INSERT INTO vendor_dc_trackers (id, sc_id, vendor_id, dc_number, status, created_by) VALUES (?, ?, ?, 'DC-VOL-150', 'RECEIVED', ?)",
-                    trackerId, scId, vendorId, qcUserId);
+            jdbc.update("INSERT INTO vendor_dc_trackers (id, sc_id, vendor_id, dc_number, quantity_sent, status) VALUES (?, ?, ?, 'DC-VOL-150', 150, 'RECEIVED')",
+                    trackerId, scId, vendorId);
 
             List<UUID> opIds = new ArrayList<>(150);
             for (int i = 1; i <= 150; i++) {
@@ -157,19 +162,19 @@ class QcPhase27VolumeIntegrationTests {
                 UUID opId = UUID.randomUUID();
                 jdbc.update("INSERT INTO pieces (id, sc_id, sc_product_id, serial_no, serial_number, status) VALUES (?, ?, ?, ?, ?, 'IN_PRODUCTION')",
                         pieceId, scId, scProductId, i, "SN-VOL-" + i);
-                jdbc.update("INSERT INTO piece_operations (id, piece_id, snapshot_step_id, operation_id, status, attempt_no, vendor_dc_tracker_id) VALUES (?, ?, ?, ?, 'PENDING', 1, ?)",
-                        opId, pieceId, stepId, opVendorId, trackerId);
+                jdbc.update("INSERT INTO piece_operations (id, sc_id, piece_id, snapshot_step_id, status, attempt_no, vendor_dc_tracker_id) VALUES (?, ?, ?, ?, 'PENDING', 1, ?)",
+                        opId, scId, pieceId, stepId, trackerId);
                 opIds.add(opId);
             }
 
             // 200k background piece_operations for worklist/summary volume
             jdbc.update("""
-                    INSERT INTO piece_operations (id, piece_id, snapshot_step_id, operation_id, status, attempt_no)
-                    SELECT gen_random_uuid(), p.id, ?, ?, 'PASSED', 1
+                    INSERT INTO piece_operations (id, sc_id, piece_id, snapshot_step_id, status, attempt_no)
+                    SELECT gen_random_uuid(), p.sc_id, p.id, ?, 'PASSED', g + 1
                     FROM pieces p, generate_series(1, 1334) g
                     WHERE p.sc_id = '%s'
                     LIMIT 200000
-                    """.formatted(scId), stepId, opVendorId);
+                    """.formatted(scId), stepId);
             jdbc.execute("ANALYZE");
 
             long tMark0 = System.nanoTime();
@@ -187,8 +192,8 @@ class QcPhase27VolumeIntegrationTests {
                 for (UUID pid : paramIds) {
                     cells.add(new SaveQcGridRequest.CellInput(pid, MAPPER.valueToTree(10.0)));
                 }
-                rows.add(new SaveQcGridRequest.RowInput(opId, 1L, cells));
-                refs.add(new SubmitQcPieceOperationsRequest.SubmitRowRef(opId, 2L));
+                rows.add(new SaveQcGridRequest.RowInput(opId, 2L, cells));
+                refs.add(new SubmitQcPieceOperationsRequest.SubmitRowRef(opId, 3L));
             }
 
             long tSave0 = System.nanoTime();
@@ -218,8 +223,8 @@ class QcPhase27VolumeIntegrationTests {
                 UUID opId = UUID.randomUUID();
                 jdbc.update("INSERT INTO pieces (id, sc_id, sc_product_id, serial_no, serial_number, status) VALUES (?, ?, ?, ?, ?, 'IN_PRODUCTION')",
                         pid, scId, scProductId, i, "SN-VOL-" + i);
-                jdbc.update("INSERT INTO piece_operations (id, piece_id, snapshot_step_id, operation_id, status, attempt_no) VALUES (?, ?, ?, ?, 'PENDING', 1)",
-                        opId, pid, stepId, opVendorId);
+                jdbc.update("INSERT INTO piece_operations (id, sc_id, piece_id, snapshot_step_id, status, attempt_no) VALUES (?, ?, ?, ?, 'PENDING', 1)",
+                        opId, scId, pid, stepId);
                 relOps.add(opId);
             }
             qcService.open(new OpenQcPieceOperationsRequest(scProductId, stepId, relOps), "vol-rel-open", qc);
