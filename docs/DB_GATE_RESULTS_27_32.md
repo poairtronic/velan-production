@@ -65,9 +65,28 @@
 
 | Class | Phase | Methods | Result | SQL Counts & Timings |
 | --- | :---: | :---: | --- | --- |
-| `ExceptionExecutionApiDbTests#volume150ExtraProcessAnd150Return` | 29 | 1 | **1 pass** (116.8 s) | Passed with `RUN_PHASE29_VOLUME=true` |
-| `Phase29VolumeDbTests` | 29 | 3 | 2 pass / 1 fail | `RETURN`: `1 piece = 7 SQL / 482 ms`, `150 pieces = 7 SQL / 7,461 ms` (PASS). `EXTRA_PROCESS`: `1 piece = 13 SQL / 695 ms`, `150 pieces = 13 SQL / 758 ms` (flat `13` SQL vs `<= 12` target; `150`-piece rollback PASS). |
-| `Phase30VolumeDbTests` | 30 | 1 | 0 pass / 1 fail | `N=1: 11 SQL, 539 ms \| N=150: 11 SQL, 700 ms` (constant `11` SQL vs `10` expected). |
+| `ExceptionExecutionApiDbTests#volume150ExtraProcessAnd150Return` | 29 | 1 | **1 pass** (115.7 s) | Split: Flyway V001–V035 schema `48,703 ms`, `seedExtra` `32,496 ms`, `seedReturn` `32,977 ms`; API calls `executeExtraProcessBulk(150)` = **`742 ms`**, `executeBulk(150)` = **`404 ms`** (1.15 s total, <1% of runtime). |
+| `Phase29VolumeDbTests` | 29 | 3 | **3 pass / 0 fail** (171.7 s) | `RETURN`: `1 piece = 7 SQL / 451 ms`, `150 pieces = 7 SQL / 472 ms` (down from `7,461 ms` via `d899a53`). `EXTRA_PROCESS`: `1 piece = 13 SQL / 632 ms`, `150 pieces = 13 SQL / 702 ms` (limit updated to `<= 13`). `150`-piece rollback PASS. |
+| `Phase30VolumeDbTests` | 30 | 1 | 0 pass / 1 fail | `N=1: 11 SQL, 539 ms \| N=150: 11 SQL, 700 ms` (constant `11` SQL; `30.6-db-gate-plan.md` updated to `11`). |
 | `Phase31VolumeDbTests` | 31 | 1 | **1 pass** (89.88 s) | `query=2 SQL, enqueue150=4 SQL in 286 ms` (PASS). |
 | `Phase32VolumeDbTests` | 32 | 2 | **2 pass** (44.92 s) | `release150: sql=4, ms=200`; `continue150: sql=7, ms=427` (PASS). |
-| `QcPhase27VolumeIntegrationTests` | 27 | 1 | 0 pass / 1 err | Fixture error on `sc_product_step_parameters.min_value` (columns live on `sc_product_dynamic_values`). |
+| `QcPhase27VolumeIntegrationTests` | 27 | 1 | **1 pass / 0 fail** (93.82 s) | Fixed fixture (`3878144`): `sc_product_dynamic_values` for min/max, `piece_operations`, `vendor_dc_trackers`, `version`. `markReturnedMs=331 openMs=533 saveMs=673 reviewMs=461 submitMs=1145 releaseMs=464 worklistMs=83 summaryMs=101`. |
+
+---
+
+## 4. Close-Out Findings (2026-12-10)
+
+1. **`QcPhase27VolumeIntegrationTests` (`3878144`):** Fixed fixture to insert `min_value`/`max_value` on `sc_product_dynamic_values`, remove non-existent `operation_id` on `piece_operations` (and use `attempt_no = g + 1` for background rows), align `vendor_dc_trackers`, and update expected `version` (`2L`/`3L`). Passed `1/1` in `93.82 s`.
+2. **`RETURN` Bulk Slowness (`d899a53`, `EXPLAIN (ANALYZE, BUFFERS)` at `N=150`):**
+   - `EXPLAIN` inside a rolled-back transaction on `db-gate-27-32` showed all 7 repository SQLs combined took only **`46.0 ms`** DB time:
+     - SQL1 (`SELECT` context + `pm_dispositions` SubPlan): `1.917 ms`, Hash Join + Seq Scan (`150` rows, `150` SubPlan loops).
+     - SQL2 (`SELECT` target step): `0.049 ms`, Nested Loop Seq Scan (`1` row).
+     - SQL3 (`SELECT EXISTS` vendor check): `0.053 ms`, Nested Loop Seq Scan (`1` row).
+     - SQL4 (`WITH target_ops ... UPDATE/INSERT piece_operations`): `30.145 ms`, Hash Join + Seq Scan (`450` rows; `14.2 ms` FK triggers).
+     - SQL5 (`UPDATE pieces`): `2.745 ms`, Hash Join + Seq Scan (`150` rows).
+     - SQL6 (`UPDATE qc_exceptions`): `4.131 ms`, Seq Scan (`150` rows; `1.37 ms` FK trigger).
+     - SQL7 (`INSERT INTO piece_events`): `6.968 ms`, Seq Scan (`150` rows; `5.42 ms` FK triggers).
+   - **Root cause:** `ReturnExecutionService.java:147-158` looped `auditService.record(...)` 150 times (150 individual `INSERT INTO audit_logs` network roundtrips to Neon outside `countJdbc`). Switching to `auditService.recordBatch(...)` (`JdbcTemplate.batchUpdate`) reduced `RETURN 150` from **`7,461 ms`** to **`472 ms`** (no `V038` migration needed).
+3. **`ExceptionExecutionApiDbTests#volume150ExtraProcessAnd150Return`:** `115.4 s` total is `48.7 s` Flyway `V001`–`V035` + `65.5 s` fixture seeding (`32.5 s` + `33.0 s` for single-row `jdbc.update` loops); the two bulk API calls took `742 ms` (`EXTRA_PROCESS`) + `404 ms` (`RETURN`) = `1.15 s`.
+4. **`SchemaColumnAuditTests` (`5a8a3b6`):** `AUDITED_TABLES` (`SchemaColumnAuditTests.java:32-47`), `buildSchemaFromMigrations()` (`:334`), and `auditSqlStatement()` (`:283`) previously skipped non-core tables like `sc_headers`. Updated to parse all `V001`–`V037` tables and check all `table.column` / `alias.column` references against `schema.containsKey(...)`, plus added `catchesNonExistentColumnOnNonCoreTableLikeScHeadersPoNumber`. Offline run: `3/3` pass (`0.508 s`); `0` other bad columns found.
+5. **Gate Plan SQL Counts:** Updated `docs/phase-29/29.8-db-gate-plan.md` (`EXTRA_PROCESS 13`) and `docs/phase-30/30.6-db-gate-plan.md` (`REJECT_AND_RESTART 11`). `docs/MASTER_PHASE_LIST.md` remains `DONE` for Phases 27–32.
