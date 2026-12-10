@@ -77,7 +77,7 @@ class EcrAttentionDbTests {
             jdbc.update("INSERT INTO operations (id, code, name, section_id, kind) VALUES (?, 'OP-AT', 'Op', ?, 'IN_HOUSE')",
                     opId, sectionId);
             UUID prodId = UUID.randomUUID();
-            jdbc.update("INSERT INTO products (id, code, name) VALUES (?, 'PR-AT', 'ProdAtt')", prodId);
+            jdbc.update("INSERT INTO products (id, name) VALUES (?, 'ProdAtt')", prodId);
 
             UUID activeSc = insertSc(jdbc, userId, "SC-ATT-ACT", "PO-1", "ACTIVE");
             UUID noPoSc = insertSc(jdbc, userId, "SC-ATT-NOPO", null, "ACTIVE");
@@ -99,20 +99,41 @@ class EcrAttentionDbTests {
     }
 
     private static UUID insertSc(JdbcTemplate jdbc, UUID userId, String scNumber, String poNumber, String status) {
+        UUID poId = null;
+        if (poNumber != null) {
+            poId = UUID.randomUUID();
+            jdbc.update("INSERT INTO purchase_orders (id, po_number, source, created_by) VALUES (?, ?, 'MANUAL', ?)",
+                    poId, poNumber, userId);
+        }
         UUID id = UUID.randomUUID();
-        jdbc.update("INSERT INTO sc_headers (id, sc_number, po_number, status, created_by) VALUES (?, ?, ?, ?, ?)",
-                id, scNumber, poNumber, status, userId);
+        if ("CANCELLED".equals(status)) {
+            jdbc.update("INSERT INTO sc_headers (id, sc_number, po_id, source, status, created_by, cancelled_at, cancelled_by, cancel_reason) VALUES (?, ?, ?, 'MANUAL', ?, ?, NOW(), ?, 'test cancel')",
+                    id, scNumber, poId, status, userId, userId);
+        } else {
+            jdbc.update("INSERT INTO sc_headers (id, sc_number, po_id, source, status, created_by) VALUES (?, ?, ?, 'MANUAL', ?, ?)",
+                    id, scNumber, poId, status, userId);
+        }
         return id;
     }
 
     private static void seedException(
             JdbcTemplate jdbc, UUID userId, UUID opId, UUID prodId, UUID scId,
             int serialNo, String outboxStatus, String lastError, String ecrStatus, Instant executedAt) {
-        UUID scProdId = UUID.randomUUID();
-        jdbc.update("INSERT INTO sc_products (id, sc_id, product_id, quantity) VALUES (?, ?, ?, 1)", scProdId, scId, prodId);
-        UUID stepId = UUID.randomUUID();
-        jdbc.update("INSERT INTO sc_product_template_steps (id, sc_id, sc_product_id, step_order, step_type, operation_id) VALUES (?, ?, ?, 1, 'OPERATION', ?)",
-                stepId, scId, scProdId, opId);
+        UUID scProdId = jdbc.query(
+                "SELECT id FROM sc_products WHERE sc_id = ? AND product_id = ?",
+                rs -> rs.next() ? rs.getObject(1, UUID.class) : null, scId, prodId);
+        if (scProdId == null) {
+            scProdId = UUID.randomUUID();
+            jdbc.update("INSERT INTO sc_products (id, sc_id, product_id, quantity) VALUES (?, ?, ?, 10)", scProdId, scId, prodId);
+        }
+        UUID stepId = jdbc.query(
+                "SELECT id FROM sc_product_template_steps WHERE sc_id = ? AND sc_product_id = ? AND step_order = 1 AND is_extra_process = FALSE",
+                rs -> rs.next() ? rs.getObject(1, UUID.class) : null, scId, scProdId);
+        if (stepId == null) {
+            stepId = UUID.randomUUID();
+            jdbc.update("INSERT INTO sc_product_template_steps (id, sc_id, sc_product_id, step_order, node_type, operation_id, is_extra_process, scoped_piece_id) VALUES (?, ?, ?, 1, 'OPERATION', ?, FALSE, NULL)",
+                    stepId, scId, scProdId, opId);
+        }
         UUID pieceId = UUID.randomUUID();
         jdbc.update("INSERT INTO pieces (id, sc_id, sc_product_id, serial_no, serial_number, status, is_replacement) VALUES (?, ?, ?, ?, ?, 'ON_HOLD_QC_FAILED', FALSE)",
                 pieceId, scId, scProdId, serialNo, "SN-" + scId.toString().substring(0, 4) + "-" + serialNo);
