@@ -1,9 +1,9 @@
 # Phase 31 — Carry-Over Items for Phase 32 & Operations
 
-1. **Phase 32 (`Replacement release gate`):**
-   - Match RM material issue records by `qc_exceptions.ecr_report_number` (renamed from `ecr_reference` in `V037`, `VARCHAR(128) NULL`).
-   - Both `ecr_status = 'SENT'` and `ecr_status = 'RESOLVED_MANUALLY'` count as valid ECR report numbers for replacement release matching.
-   - OPEN for phase 32 (Po to decide): what happens to a replacement piece in `AWAITING_REPLACEMENT_RELEASE` when its ECR report is `DEAD_LETTER` or `AMBIGUOUS_TIMEOUT` for a long time. Current rule (Po): a replacement is released only when RM reports the ECR-module material as issued, matched by `qc_exceptions.ecr_report_number` (`SENT` or `RESOLVED_MANUALLY`). No manual PM release exists or is decided.
+1. **Phase 32 (`Replacement release` — PO RULE 2026-12-10):**
+   - ECR is send-only. Nothing comes back from ECR or RM to drive production. `qc_exceptions.ecr_status` (`SENT`, `DEAD_LETTER`, `AMBIGUOUS_TIMEOUT`, `RESOLVED_MANUALLY`, etc.) and `ecr_report_number` are information only and never block or release a piece.
+   - The old rule ("replacement released when RM issues ECR-module material, matched by `ecr_report_number`") is **DROPPED**.
+   - Replacement pieces in `AWAITING_REPLACEMENT_RELEASE` are released manually by the PM (or PM adds `EXTRA_PROCESS`/`RETURN` manually).
 2. **Pre-Go-Live Cancelled SC + Existing Outbox Row (`Q31-15` / `Q31-16`):**
    - Exceptions whose SC is `CANCELLED` are never newly enqueued (`sh.status <> 'CANCELLED'`). If an outbox row was already enqueued *before* the SC was cancelled, the dispatcher still sends it as-is (no cancellation hook on `outbox_events` in Phase 31).
 3. **Database Gate Execution (`31.6`):**

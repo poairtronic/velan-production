@@ -366,7 +366,7 @@ When a non-conforming piece is scrapped via PM disposition `REJECT_AND_RESTART`:
    - Incremented `replacement_sequence = 1` (e.g., `-R1`).
    - Foreign key linkage: `pieces.replaced_piece_id` pointing to the scrapped parent.
 3. **Quantity Neutrality:** **A replacement piece replaces the retired parent 1:1. It never increases the contract's required set quantity or the required BOM component demand.**
-4. **Material Gate for Replacements (`BR-061`):** A replacement piece does not automatically unlock for machining. It enters `status = 'AWAITING_MATERIAL'` until RM Stores confirms raw material has been issued against the ECR scrap requisition, or the PM releases it manually with a written reason.
+4. **Replacement Release Gate (`BR-061`, updated 2026-12-10):** A replacement piece enters `status = 'AWAITING_REPLACEMENT_RELEASE'` (Phase 30). ECR is send-only and never blocks or releases a piece; the PM manually releases the replacement piece.
 
 ---
 
@@ -905,7 +905,7 @@ The following catalogue consolidates all 70 foundational Business Rules (`BR-001
 
 - **BR-012:** A replacement piece receives a new serial number linked directly to the scrapped parent via `pieces.replaced_piece_id`; serials are never reused or erased.
 - **BR-037:** A `REJECT_AND_RESTART` disposition permanently retires the piece as `SCRAPPED` and instantiates a replacement piece starting at Operation 10.
-- **BR-061:** A newly spawned replacement piece is blocked in `AWAITING_MATERIAL` until RM confirms material issuance against the scrap ECR ticket, or the PM releases it manually with written reason.
+- **BR-061 (updated 2026-12-10):** A newly spawned replacement piece is blocked in `AWAITING_REPLACEMENT_RELEASE` until the PM manually releases it. ECR is send-only and never blocks or releases a piece.
 - **Quantity Invariant:** Replacement pieces maintain 1:1 slot substitution; they never increase contract target set demand.
 
 ### 13.9 External RM & ECR Integration Rules
