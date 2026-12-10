@@ -33,6 +33,7 @@ public class ExceptionExecutionDispatcherService {
     private final ExtraProcessExecutionService extraProcessService;
     private final ReturnExecutionService returnService;
     private final RejectAndRestartExecutionService rejectAndRestartService;
+    private final ContinueExecutionService continueService;
     private final ExceptionExecutionRepository executionRepository;
     private final PermissionService permissionService;
 
@@ -41,12 +42,14 @@ public class ExceptionExecutionDispatcherService {
             ExtraProcessExecutionService extraProcessService,
             ReturnExecutionService returnService,
             ObjectProvider<RejectAndRestartExecutionService> rejectAndRestartServiceProvider,
+            ObjectProvider<ContinueExecutionService> continueServiceProvider,
             ExceptionExecutionRepository executionRepository,
             ObjectProvider<PermissionService> permissionServiceProvider) {
         this(
                 extraProcessService,
                 returnService,
                 rejectAndRestartServiceProvider != null ? rejectAndRestartServiceProvider.getIfAvailable() : null,
+                continueServiceProvider != null ? continueServiceProvider.getIfAvailable() : null,
                 executionRepository,
                 permissionServiceProvider != null ? permissionServiceProvider.getIfAvailable() : null);
     }
@@ -56,7 +59,7 @@ public class ExceptionExecutionDispatcherService {
             ReturnExecutionService returnService,
             ExceptionExecutionRepository executionRepository,
             PermissionService permissionService) {
-        this(extraProcessService, returnService, null, executionRepository, permissionService);
+        this(extraProcessService, returnService, null, null, executionRepository, permissionService);
     }
 
     public ExceptionExecutionDispatcherService(
@@ -65,9 +68,20 @@ public class ExceptionExecutionDispatcherService {
             RejectAndRestartExecutionService rejectAndRestartService,
             ExceptionExecutionRepository executionRepository,
             PermissionService permissionService) {
+        this(extraProcessService, returnService, rejectAndRestartService, null, executionRepository, permissionService);
+    }
+
+    public ExceptionExecutionDispatcherService(
+            ExtraProcessExecutionService extraProcessService,
+            ReturnExecutionService returnService,
+            RejectAndRestartExecutionService rejectAndRestartService,
+            ContinueExecutionService continueService,
+            ExceptionExecutionRepository executionRepository,
+            PermissionService permissionService) {
         this.extraProcessService = Objects.requireNonNull(extraProcessService, "extraProcessService must not be null");
         this.returnService = Objects.requireNonNull(returnService, "returnService must not be null");
         this.rejectAndRestartService = rejectAndRestartService;
+        this.continueService = continueService;
         this.executionRepository = Objects.requireNonNull(executionRepository, "executionRepository must not be null");
         this.permissionService = permissionService;
     }
@@ -84,6 +98,7 @@ public class ExceptionExecutionDispatcherService {
                 validateRejectFieldsAbsent(command);
                 yield requireRejectService().execute(command, idempotencyKey, actor);
             }
+            case CONTINUE -> requireContinueService().execute(command, idempotencyKey, actor);
         };
     }
 
@@ -107,6 +122,7 @@ public class ExceptionExecutionDispatcherService {
             case EXTRA_PROCESS -> extraProcessService.executeBulk(commands, idempotencyKey, actor);
             case RETURN -> returnService.executeBulk(commands, idempotencyKey, actor);
             case REJECT_AND_RESTART -> requireRejectService().executeBulk(commands, idempotencyKey, actor);
+            case CONTINUE -> requireContinueService().executeBulk(commands, idempotencyKey, actor);
         };
     }
 
@@ -180,5 +196,12 @@ public class ExceptionExecutionDispatcherService {
             throw new ValidationException("size must be between 1 and " + MAX_PAGE_SIZE);
         }
         return s;
+    }
+
+    private ContinueExecutionService requireContinueService() {
+        if (continueService == null) {
+            throw new IllegalStateException("ContinueExecutionService is not available");
+        }
+        return continueService;
     }
 }
