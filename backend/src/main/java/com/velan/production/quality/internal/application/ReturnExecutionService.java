@@ -144,17 +144,20 @@ public class ReturnExecutionService {
         Instant now = Instant.now(clock);
         List<ExceptionExecutionResult> results = executionRepository.executeBulk(commands, actor.userId(), now);
 
-        for (ExceptionExecutionResult res : results) {
-            auditService.record(new AuditEvent(
-                    AuditAction.STATUS_CHANGE,
-                    "QC_EXCEPTION",
-                    res.exceptionId().toString(),
-                    actor.userId(),
-                    Map.of("status", "DECIDED"),
-                    Map.of(
-                            "status", res.status().name(),
-                            "targetSnapshotStepId", String.valueOf(res.targetSnapshotStepId())),
-                    "Executed RETURN"));
+        if (!results.isEmpty()) {
+            List<AuditEvent> auditEvents = results.stream()
+                    .map(res -> new AuditEvent(
+                            AuditAction.STATUS_CHANGE,
+                            "QC_EXCEPTION",
+                            res.exceptionId().toString(),
+                            actor.userId(),
+                            Map.of("status", "DECIDED"),
+                            Map.of(
+                                    "status", res.status().name(),
+                                    "targetSnapshotStepId", String.valueOf(res.targetSnapshotStepId())),
+                            "Executed RETURN"))
+                    .toList();
+            auditService.recordBatch(auditEvents, actor.userId(), null);
         }
 
         if (idempotencyService != null) {
