@@ -129,10 +129,16 @@ class RejectAndRestartExecuteDbTests {
 
         jdbc.update("INSERT INTO products (id, name) VALUES (?, ?)", prod1Id, "Prod1-" + prod1Id.toString().substring(0, 6));
         jdbc.update("INSERT INTO products (id, name) VALUES (?, ?)", prod2Id, "Prod2-" + prod2Id.toString().substring(0, 6));
-        jdbc.update("INSERT INTO sc_headers (id, sc_number, source, status, created_by) VALUES (?, ?, 'MANUAL', ?, ?)",
-                scId, "SC-" + scId.toString().substring(0, 6), scStatus, pmUserId);
+        if ("CANCELLED".equals(scStatus)) {
+            jdbc.update("INSERT INTO sc_headers (id, sc_number, source, status, created_by, cancel_reason, cancelled_by, cancelled_at) "
+                            + "VALUES (?, ?, 'MANUAL', ?, ?, 'Cancelled for test rollback check', ?, NOW())",
+                    scId, "SC-" + scId.toString().substring(0, 6), scStatus, pmUserId, pmUserId);
+        } else {
+            jdbc.update("INSERT INTO sc_headers (id, sc_number, source, status, created_by) VALUES (?, ?, 'MANUAL', ?, ?)",
+                    scId, "SC-" + scId.toString().substring(0, 6), scStatus, pmUserId);
+        }
         jdbc.update("INSERT INTO sc_products (id, sc_id, product_id, quantity) VALUES (?, ?, ?, ?)",
-                scProductId, scId, prod1Id, count + 1);
+                scProductId, scId, prod1Id, Math.min(150, count + 1));
         jdbc.update("INSERT INTO sc_products (id, sc_id, product_id, quantity) VALUES (?, ?, ?, 1)",
                 otherProductId, scId, prod2Id);
 
@@ -152,6 +158,7 @@ class RejectAndRestartExecuteDbTests {
 
         List<UUID> pieceIds = new ArrayList<>(count);
         List<UUID> exceptionIds = new ArrayList<>(count);
+        String scTag = "SC-" + scId.toString().substring(0, 6);
         for (int i = 1; i <= count; i++) {
             UUID pieceId = UUID.randomUUID();
             UUID po1Id = UUID.randomUUID();
@@ -160,7 +167,7 @@ class RejectAndRestartExecuteDbTests {
             UUID exId = UUID.randomUUID();
 
             jdbc.update("INSERT INTO pieces (id, sc_id, sc_product_id, serial_no, serial_number, status, is_replacement) VALUES (?, ?, ?, ?, ?, ?, FALSE)",
-                    pieceId, scId, scProductId, i, "SC/PROD1/" + String.format("%03d", i), pieceStatus);
+                    pieceId, scId, scProductId, i, scTag + "/PROD1/" + String.format("%03d", i), pieceStatus);
             jdbc.update("INSERT INTO piece_operations (id, sc_id, piece_id, snapshot_step_id, attempt_no, status, version) VALUES (?, ?, ?, ?, 1, 'PASSED', 0)",
                     po1Id, scId, pieceId, op1StepId);
             jdbc.update("INSERT INTO piece_operations (id, sc_id, piece_id, snapshot_step_id, attempt_no, status, version) VALUES (?, ?, ?, ?, 1, 'FAILED', 0)",
@@ -185,14 +192,14 @@ class RejectAndRestartExecuteDbTests {
         // Sibling piece in the same product (untouched)
         UUID siblingPieceId = UUID.randomUUID();
         jdbc.update("INSERT INTO pieces (id, sc_id, sc_product_id, serial_no, serial_number, status, is_replacement) VALUES (?, ?, ?, ?, ?, 'IN_PRODUCTION', FALSE)",
-                siblingPieceId, scId, scProductId, count + 1, "SC/PROD1/" + String.format("%03d", count + 1));
+                siblingPieceId, scId, scProductId, count + 1, scTag + "/PROD1/" + String.format("%03d", count + 1));
         jdbc.update("INSERT INTO piece_operations (id, sc_id, piece_id, snapshot_step_id, attempt_no, status, version) VALUES (gen_random_uuid(), ?, ?, ?, 1, 'READY', 0)",
                 scId, siblingPieceId, op1StepId);
 
         // Piece in another product (untouched)
         UUID otherProductPieceId = UUID.randomUUID();
-        jdbc.update("INSERT INTO pieces (id, sc_id, sc_product_id, serial_no, serial_number, status, is_replacement) VALUES (?, ?, ?, 1, 'SC/PROD2/001', 'IN_PRODUCTION', FALSE)",
-                otherProductPieceId, scId, otherProductId);
+        jdbc.update("INSERT INTO pieces (id, sc_id, sc_product_id, serial_no, serial_number, status, is_replacement) VALUES (?, ?, ?, 1, ?, 'IN_PRODUCTION', FALSE)",
+                otherProductPieceId, scId, otherProductId, scTag + "/PROD2/001");
         jdbc.update("INSERT INTO piece_operations (id, sc_id, piece_id, snapshot_step_id, attempt_no, status, version) VALUES (gen_random_uuid(), ?, ?, ?, 1, 'READY', 0)",
                 scId, otherProductPieceId, otherStepId);
 
@@ -235,7 +242,8 @@ class RejectAndRestartExecuteDbTests {
             assertEquals("AWAITING_REPLACEMENT_RELEASE", r1Row.get("status"));
             assertEquals(Boolean.TRUE, r1Row.get("is_replacement"));
             assertEquals(3, ((Number) r1Row.get("serial_no")).intValue());
-            assertEquals("SC/PROD1/001-R1", r1Row.get("serial_number"));
+            String scTag = "SC-" + ctx.scId().toString().substring(0, 6);
+            assertEquals(scTag + "/PROD1/001-R1", r1Row.get("serial_number"));
             assertEquals(3, ctx.jdbc().queryForObject("SELECT COUNT(*) FROM piece_operations WHERE piece_id = ? AND status = 'PENDING'", Integer.class, r1Id));
 
             // Lineage, exception, piece_events, no outbox_events
@@ -274,7 +282,7 @@ class RejectAndRestartExecuteDbTests {
                     List.of(new ExceptionExecutionCommand(ex2Id, ExecutionType.REJECT_AND_RESTART, null, null, null, 1L)),
                     ctx.pmUserId(), t1.plusSeconds(60)));
             UUID r2Id = outcomes2.get(0).result().replacementPieceId();
-            assertEquals("SC/PROD1/001-R2", ctx.jdbc().queryForObject("SELECT serial_number FROM pieces WHERE id = ?", String.class, r2Id));
+            assertEquals(scTag + "/PROD1/001-R2", ctx.jdbc().queryForObject("SELECT serial_number FROM pieces WHERE id = ?", String.class, r2Id));
             assertEquals(4, ctx.jdbc().queryForObject("SELECT serial_no FROM pieces WHERE id = ?", Integer.class, r2Id));
             assertEquals(2, ctx.jdbc().queryForObject("SELECT lineage_depth FROM piece_replacement_lineage WHERE replacement_piece_id = ?", Integer.class, r2Id));
 
@@ -283,8 +291,8 @@ class RejectAndRestartExecuteDbTests {
                     "INSERT INTO pieces (id, sc_id, sc_product_id, serial_no, serial_number, status, is_replacement) VALUES (?, ?, ?, 4, 'UNIQUE-TEST', 'AWAITING_REPLACEMENT_RELEASE', TRUE)",
                     UUID.randomUUID(), ctx.scId(), ctx.scProductId()));
             assertThrows(DataIntegrityViolationException.class, () -> ctx.jdbc().update(
-                    "INSERT INTO pieces (id, sc_id, sc_product_id, serial_no, serial_number, status, is_replacement) VALUES (?, ?, ?, 99, 'SC/PROD1/001-R2', 'AWAITING_REPLACEMENT_RELEASE', TRUE)",
-                    UUID.randomUUID(), ctx.scId(), ctx.scProductId()));
+                    "INSERT INTO pieces (id, sc_id, sc_product_id, serial_no, serial_number, status, is_replacement) VALUES (?, ?, ?, 99, ?, 'AWAITING_REPLACEMENT_RELEASE', TRUE)",
+                    UUID.randomUUID(), ctx.scId(), ctx.scProductId(), scTag + "/PROD1/001-R2"));
         });
     }
 
@@ -407,8 +415,8 @@ class RejectAndRestartExecuteDbTests {
                 }
                 assertEquals(10, serialNos.size());
                 assertEquals(10, serialNumbers.size());
-                assertEquals(11, serialNos.stream().mapToInt(i -> i).min().orElseThrow());
-                assertEquals(20, serialNos.stream().mapToInt(i -> i).max().orElseThrow());
+                assertEquals(12, serialNos.stream().mapToInt(i -> i).min().orElseThrow());
+                assertEquals(21, serialNos.stream().mapToInt(i -> i).max().orElseThrow());
             } finally {
                 pool.shutdownNow();
             }

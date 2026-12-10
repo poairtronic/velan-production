@@ -1139,12 +1139,11 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
         UUID[] exIds = commands.stream().map(cmd -> Objects.requireNonNull(cmd).exceptionId()).toArray(UUID[]::new);
         Timestamp executedTs = Timestamp.from(executedAt);
 
-        // 1. Lock sc_products in ascending id order and read current MAX(serial_no)
-        Map<UUID, Integer> maxSerialByProduct = new HashMap<>();
-        jdbc.query(
+        // 1. Lock sc_products in ascending id order, then read current MAX(serial_no)
+        // in a separate query so READ COMMITTED sees rows committed by prior lock holders.
+        List<UUID> lockedProductIds = jdbc.queryForList(
                 """
-                SELECT sp.id AS sc_product_id,
-                       COALESCE((SELECT MAX(p2.serial_no) FROM pieces p2 WHERE p2.sc_product_id = sp.id), 0) AS max_serial_no
+                SELECT sp.id
                 FROM sc_products sp
                 WHERE sp.id IN (
                     SELECT DISTINCT p.sc_product_id
@@ -1155,12 +1154,28 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
                 ORDER BY sp.id ASC
                 FOR UPDATE
                 """,
-                rs -> {
-                    maxSerialByProduct.put(
-                            rs.getObject("sc_product_id", UUID.class),
-                            rs.getInt("max_serial_no"));
-                },
+                UUID.class,
                 (Object) exIds);
+        Map<UUID, Integer> maxSerialByProduct = new HashMap<>();
+        if (!lockedProductIds.isEmpty()) {
+            UUID[] prodIdsArr = lockedProductIds.toArray(UUID[]::new);
+            jdbc.query(
+                    """
+                    SELECT p2.sc_product_id, COALESCE(MAX(p2.serial_no), 0) AS max_serial_no
+                    FROM pieces p2
+                    WHERE p2.sc_product_id = ANY(?)
+                    GROUP BY p2.sc_product_id
+                    """,
+                    rs -> {
+                        maxSerialByProduct.put(
+                                rs.getObject("sc_product_id", UUID.class),
+                                rs.getInt("max_serial_no"));
+                    },
+                    (Object) prodIdsArr);
+            for (UUID prodId : lockedProductIds) {
+                maxSerialByProduct.putIfAbsent(prodId, 0);
+            }
+        }
 
         // 2. Lock sc_headers in ascending id order
         jdbc.queryForList(

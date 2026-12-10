@@ -142,7 +142,7 @@ class ReplacementSafetyDbTests {
             // 3. Operator worklist, QC worklist, and PM board never show REJECTED or AWAITING_REPLACEMENT_RELEASE
             assertEquals(0L, worklistRepo.countOperatorWorklistItems(LocalDate.now(), opUserId));
             assertEquals(0L, worklistRepo.countQcWorklistItems(LocalDate.now(), Set.of(sectionId)));
-            assertEquals(0L, worklistRepo.countBoardPieces(LocalDate.now(), sectionId, op1Id, null));
+            assertEquals(1L, worklistRepo.countBoardPieces(LocalDate.now(), sectionId, op1Id, null)); // only normalPassedId, never REJECTED or AWAITING_REPLACEMENT_RELEASE
 
             // 4. Capacity counts do not let REJECTED piece consume capacity
             assertEquals(0L, opExecRepo.countStartedOrCompletedForStep(scProductId, step1Id) - 1); // only normalPassedId (PASSED) counts, not REJECTED (FAILED)

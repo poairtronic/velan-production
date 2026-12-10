@@ -248,7 +248,7 @@ class ReturnResumeDbTests {
             h.qcService().open(new OpenQcPieceOperationsRequest(h.scProductId(), h.step2Id(), List.of(newStep2OpId)), "k-open", qc);
             h.qcService().saveGrid(new SaveQcGridRequest(h.scProductId(), h.step2Id(), List.of(new SaveQcGridRequest.RowInput(newStep2OpId, 1L, List.of(new SaveQcGridRequest.CellInput(h.paramId(), DecimalNode.valueOf(new BigDecimal("10.2"))))))), qc);
             SubmitQcPieceOperationsResponse res = h.qcService().submit(
-                    new SubmitQcPieceOperationsRequest(h.scProductId(), h.step2Id(), List.of(new SubmitQcPieceOperationsRequest.SubmitRowRef(newStep2OpId, 1L))), "k-sub", qc);
+                    new SubmitQcPieceOperationsRequest(h.scProductId(), h.step2Id(), List.of(new SubmitQcPieceOperationsRequest.SubmitRowRef(newStep2OpId, 2L))), "k-sub", qc);
 
             assertEquals("IN_PRODUCTION", res.submittedPieces().get(0).pieceStatus());
             assertEquals(step3OpId, res.submittedPieces().get(0).nextReadyPieceOperationId());
@@ -286,7 +286,7 @@ class ReturnResumeDbTests {
             h.qcService().open(new OpenQcPieceOperationsRequest(h.scProductId(), h.step2Id(), List.of(opVendorStep2)), "kv-open", qc);
             h.qcService().saveGrid(new SaveQcGridRequest(h.scProductId(), h.step2Id(), List.of(new SaveQcGridRequest.RowInput(opVendorStep2, 1L, List.of(new SaveQcGridRequest.CellInput(h.paramId(), DecimalNode.valueOf(new BigDecimal("10.2"))))))), qc);
             SubmitQcPieceOperationsResponse res = h.qcService().submit(
-                    new SubmitQcPieceOperationsRequest(h.scProductId(), h.step2Id(), List.of(new SubmitQcPieceOperationsRequest.SubmitRowRef(opVendorStep2, 1L))), "kv-sub", qc);
+                    new SubmitQcPieceOperationsRequest(h.scProductId(), h.step2Id(), List.of(new SubmitQcPieceOperationsRequest.SubmitRowRef(opVendorStep2, 2L))), "kv-sub", qc);
 
             assertEquals("IN_PRODUCTION", res.submittedPieces().get(0).pieceStatus());
             assertEquals("PENDING", h.jdbc().queryForObject("SELECT status FROM piece_operations WHERE id = ?", String.class, opVendorStep3));
@@ -319,7 +319,7 @@ class ReturnResumeDbTests {
             h.qcService().open(new OpenQcPieceOperationsRequest(h.scProductId(), h.step2Id(), List.of(newOp)), "kf-open", qc);
             h.qcService().saveGrid(new SaveQcGridRequest(h.scProductId(), h.step2Id(), List.of(new SaveQcGridRequest.RowInput(newOp, 1L, List.of(new SaveQcGridRequest.CellInput(h.paramId(), DecimalNode.valueOf(new BigDecimal("99.0"))))))), qc);
             SubmitQcPieceOperationsResponse res = h.qcService().submit(
-                    new SubmitQcPieceOperationsRequest(h.scProductId(), h.step2Id(), List.of(new SubmitQcPieceOperationsRequest.SubmitRowRef(newOp, 1L))), "kf-sub", qc);
+                    new SubmitQcPieceOperationsRequest(h.scProductId(), h.step2Id(), List.of(new SubmitQcPieceOperationsRequest.SubmitRowRef(newOp, 2L))), "kf-sub", qc);
 
             assertEquals("ON_HOLD_QC_FAILED", res.submittedPieces().get(0).pieceStatus());
             assertEquals("RESOLVED", h.jdbc().queryForObject("SELECT status FROM qc_exceptions WHERE id = ?", String.class, exId));

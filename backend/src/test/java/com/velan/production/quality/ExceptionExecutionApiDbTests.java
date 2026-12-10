@@ -123,7 +123,7 @@ class ExceptionExecutionApiDbTests {
             UUID op2Row = UUID.randomUUID();
             UUID exId = UUID.randomUUID();
             jdbc.update("INSERT INTO pieces (id, sc_id, sc_product_id, serial_no, serial_number, status) VALUES (?, ?, ?, ?, ?, 'ON_HOLD_QC_FAILED')",
-                    pieceId, scId, scProductId, i, "SC/P/" + String.format("%03d", i));
+                    pieceId, scId, scProductId, i, "SC-" + scId.toString().substring(0, 6) + "/P/" + String.format("%03d", i));
             jdbc.update("INSERT INTO piece_operations (id, sc_id, piece_id, snapshot_step_id, attempt_no, status) VALUES (?, ?, ?, ?, 1, 'PASSED')",
                     op1Row, scId, pieceId, step1Id);
             jdbc.update("INSERT INTO piece_operations (id, sc_id, piece_id, snapshot_step_id, attempt_no, status) VALUES (?, ?, ?, ?, 1, 'FAILED')",

@@ -111,8 +111,8 @@ class Phase30MigrationDbTests {
                     """, UUID.randomUUID(), scId, excId, origPieceId, replPieceId, userId));
 
             // purge_sc(scId) deletes piece_replacement_lineage, qc_exceptions (with replacement_piece_id), and pieces cleanly
-            UUID excelFileId = insertFile(jdbc, scId, userId, "purge-excel.xlsx");
-            UUID pdfFileId = insertFile(jdbc, scId, userId, "purge-pdf.pdf");
+            UUID excelFileId = insertFile(jdbc, null, userId, "purge-excel.xlsx");
+            UUID pdfFileId = insertFile(jdbc, null, userId, "purge-pdf.pdf");
             jdbc.update("""
                     INSERT INTO sc_archive_summary
                       (id, sc_id, sc_number, status, excel_file_id, pdf_file_id, piece_count, operation_count, value_count, approved_by, approved_at)
