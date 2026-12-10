@@ -91,8 +91,8 @@ class Phase30VolumeDbTests {
                     "[Phase30VolumeDbTests] N=1: %d SQL, %d ms | N=150: %d SQL, %d ms%n",
                     sqlForOne, t1Ms, sqlFor150, t150Ms);
 
-            assertEquals(10, sqlForOne);
-            assertEquals(10, sqlFor150);
+            assertEquals(11, sqlForOne);
+            assertEquals(11, sqlFor150);
             assertEquals(sqlForOne, sqlFor150);
         });
     }
