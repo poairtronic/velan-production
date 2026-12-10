@@ -1,9 +1,11 @@
 package com.velan.production.quality.api;
 
+import com.velan.production.integration.api.EcrAttentionQueryPort;
 import com.velan.production.quality.api.domain.PmDispositionType;
 import com.velan.production.quality.api.domain.QcExceptionStatus;
 import com.velan.production.quality.internal.application.QcExceptionService;
 import com.velan.production.quality.internal.domain.QcExceptionRepository;
+import com.velan.production.shared.persistence.PageQuery;
 import com.velan.production.shared.security.AuthenticatedUser;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -12,6 +14,8 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -29,9 +33,22 @@ import org.springframework.web.bind.annotation.RestController;
 public class QcExceptionController {
 
     private final QcExceptionService service;
+    private final EcrAttentionQueryPort ecrAttentionQueryPort;
+
+    @Autowired
+    public QcExceptionController(
+            QcExceptionService service,
+            ObjectProvider<EcrAttentionQueryPort> ecrAttentionQueryProvider) {
+        this(service, ecrAttentionQueryProvider != null ? ecrAttentionQueryProvider.getIfAvailable() : null);
+    }
 
     public QcExceptionController(QcExceptionService service) {
+        this(service, (EcrAttentionQueryPort) null);
+    }
+
+    public QcExceptionController(QcExceptionService service, EcrAttentionQueryPort ecrAttentionQueryPort) {
         this.service = service;
+        this.ecrAttentionQueryPort = ecrAttentionQueryPort;
     }
 
     public record DispositionRequest(
@@ -51,6 +68,18 @@ public class QcExceptionController {
             @RequestParam(value = "page", defaultValue = "0") int page,
             @RequestParam(value = "size", defaultValue = "50") int size) {
         return service.listQuarantined(scId, scProductId, snapshotStepId, status, page, size);
+    }
+
+    @GetMapping("/ecr-attention")
+    @PreAuthorize("@permissions.has('INTEGRATION_STATUS_VIEW')")
+    @Operation(summary = "List executed QC exceptions requiring ECR attention (MISSING_PO, DEAD_LETTER, AMBIGUOUS_TIMEOUT)")
+    public PageQuery.PageResult<EcrAttentionQueryPort.EcrAttentionItem> ecrAttention(
+            @RequestParam(value = "page", defaultValue = "0") int page,
+            @RequestParam(value = "size", defaultValue = "50") int size) {
+        if (ecrAttentionQueryPort == null) {
+            throw new IllegalStateException("EcrAttentionQueryPort is not available");
+        }
+        return ecrAttentionQueryPort.findAttentionItems(page, size);
     }
 
     @GetMapping("/{exceptionId}")

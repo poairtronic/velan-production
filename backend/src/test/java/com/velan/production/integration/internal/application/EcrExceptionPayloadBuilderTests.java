@@ -212,6 +212,19 @@ class EcrExceptionPayloadBuilderTests {
     }
 
     @Test
+    void cancelledScReturnsSkippedScCancelled() {
+        UUID id = UUID.randomUUID();
+        ExceptionPayloadSourceRow scCancelled = new ExceptionPayloadSourceRow(
+                id, UUID.randomUUID(), "CANCELLED", "EXECUTED", Instant.parse("2026-12-10T09:00:00Z"),
+                "REJECT_AND_RESTART", "SC-2026-0042", "PO-1001", "Hydraulic Body",
+                "SC-2026-0042-P001", "Boring", null, "Ravi QC", "QC_FAIL",
+                "Bore oversize", List.of());
+        BuildOutcome outcome = builder.build(scCancelled);
+        assertEquals(BuildStatus.SKIPPED_SC_CANCELLED, outcome.status());
+        assertEquals("SC-2026-0042", assertInstanceOf(BuildOutcome.SkippedScCancelled.class, outcome).scNumber());
+    }
+
+    @Test
     void unknownDispositionFailsFast() {
         UUID id = UUID.randomUUID();
         assertThrows(

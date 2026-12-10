@@ -37,7 +37,32 @@ public interface QcExceptionRepository {
             String reason,
             UUID raisedBy,
             Instant raisedAt,
-            long version) {
+            long version,
+            String ecrStatus,
+            String ecrReportNumber,
+            Instant ecrSentAt) {
+
+        public QuarantinedPieceItem(
+                UUID exceptionId,
+                UUID scId,
+                String scNumber,
+                UUID scProductId,
+                UUID snapshotStepId,
+                UUID pieceId,
+                String serialNumber,
+                UUID pieceOperationId,
+                int attemptNo,
+                QcExceptionStatus status,
+                PmDispositionType currentDisposition,
+                String reason,
+                UUID raisedBy,
+                Instant raisedAt,
+                long version) {
+            this(
+                    exceptionId, scId, scNumber, scProductId, snapshotStepId, pieceId, serialNumber,
+                    pieceOperationId, attemptNo, status, currentDisposition, reason, raisedBy, raisedAt, version,
+                    null, null, null);
+        }
     }
 
     List<FailedPieceOpContext> loadFailedPieceOpContexts(List<UUID> pieceOperationIds);

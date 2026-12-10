@@ -142,3 +142,13 @@
 
 - Sendable stays `executed_at IS NOT NULL AND status IN ('EXECUTED', 'RESOLVED')`.
 - Reason: a cancelled Size Card must not trigger replacement material in RM via ECR.
+
+---
+
+## Q31-16. Cancelled Size Card (`sc_headers.status = 'CANCELLED'`) Never Enqueued
+
+**Status:** `DECIDED`
+
+- An exception whose Size Card is `CANCELLED` (`sc_headers.status = 'CANCELLED'`, `V017:10`) is never enqueued.
+- `EcrExceptionEnqueueSweepJob`, `JdbcEcrExceptionPayloadQuery`, and `EcrExceptionEnqueuePort` / `EcrExceptionPayloadBuilder` (`SKIPPED_SC_CANCELLED`) all enforce `sc_headers.status <> 'CANCELLED'`.
+- Rows already in `outbox_events` are not touched.

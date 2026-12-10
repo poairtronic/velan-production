@@ -17,5 +17,17 @@ public record EcrReportDelivered(
         UUID scId,
         String reportNumber,
         String reportId,
-        Instant publishedAt) {
+        Instant publishedAt,
+        boolean manualResolve) {
+
+    public EcrReportDelivered(
+            UUID outboxEventId,
+            String aggregateType,
+            String aggregateId,
+            UUID scId,
+            String reportNumber,
+            String reportId,
+            Instant publishedAt) {
+        this(outboxEventId, aggregateType, aggregateId, scId, reportNumber, reportId, publishedAt, false);
+    }
 }

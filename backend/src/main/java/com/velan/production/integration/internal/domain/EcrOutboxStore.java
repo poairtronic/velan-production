@@ -22,6 +22,10 @@ public interface EcrOutboxStore {
 
     void update(OutboxEvent event);
 
+    default void updateManualResolve(OutboxEvent event) {
+        update(event);
+    }
+
     int recoverStaleInFlight(Instant staleBefore, String errorMessage);
 
     Optional<OutboxEvent> findById(UUID id);

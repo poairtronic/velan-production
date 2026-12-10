@@ -155,7 +155,7 @@ public class EcrOutboxAdminService {
 
         Instant now = Instant.now(clock);
         OutboxEvent resolved = current.manualResolve(now, trimmedReportNumber, reportId);
-        store.update(resolved);
+        store.updateManualResolve(resolved);
 
         Map<String, Object> oldVal = new LinkedHashMap<>();
         oldVal.put("status", current.status().name());
@@ -188,7 +188,8 @@ public class EcrOutboxAdminService {
                 resolved.scId(),
                 resolved.ecrReportNumber(),
                 resolved.ecrReportId(),
-                resolved.sentAt());
+                resolved.sentAt(),
+                true);
 
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {

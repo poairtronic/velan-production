@@ -65,6 +65,7 @@ public class EcrExceptionEnqueueSweepJob {
                 WHERE qe.executed_at IS NOT NULL
                   AND qe.status IN ('EXECUTED', 'RESOLVED')
                   AND qe.ecr_outbox_event_id IS NULL
+                  AND sh.status <> 'CANCELLED'
                   AND sh.po_number IS NOT NULL
                   AND btrim(sh.po_number) <> ''
                 ORDER BY qe.executed_at ASC, qe.id ASC

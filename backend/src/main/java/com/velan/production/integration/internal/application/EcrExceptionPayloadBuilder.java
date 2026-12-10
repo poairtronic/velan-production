@@ -22,11 +22,12 @@ public class EcrExceptionPayloadBuilder {
     public enum BuildStatus {
         BUILT,
         SKIPPED_MISSING_PO,
-        SKIPPED_NOT_EXECUTED
+        SKIPPED_NOT_EXECUTED,
+        SKIPPED_SC_CANCELLED
     }
 
     public sealed interface BuildOutcome
-            permits BuildOutcome.Built, BuildOutcome.SkippedMissingPo, BuildOutcome.SkippedNotExecuted {
+            permits BuildOutcome.Built, BuildOutcome.SkippedMissingPo, BuildOutcome.SkippedNotExecuted, BuildOutcome.SkippedScCancelled {
 
         UUID exceptionId();
 
@@ -52,6 +53,13 @@ public class EcrExceptionPayloadBuilder {
                 return BuildStatus.SKIPPED_NOT_EXECUTED;
             }
         }
+
+        record SkippedScCancelled(UUID exceptionId, String scNumber) implements BuildOutcome {
+            @Override
+            public BuildStatus status() {
+                return BuildStatus.SKIPPED_SC_CANCELLED;
+            }
+        }
     }
 
     public BuildOutcome build(ExceptionPayloadSourceRow row) {
@@ -59,6 +67,10 @@ public class EcrExceptionPayloadBuilder {
 
         if (!isSendable(row)) {
             return new BuildOutcome.SkippedNotExecuted(row.exceptionId(), row.status());
+        }
+
+        if ("CANCELLED".equals(row.scStatus())) {
+            return new BuildOutcome.SkippedScCancelled(row.exceptionId(), row.scNumber());
         }
 
         if (row.poNumber() == null || row.poNumber().isBlank()) {

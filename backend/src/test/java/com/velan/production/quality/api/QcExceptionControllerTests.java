@@ -1,5 +1,6 @@
 package com.velan.production.quality.api;
 
+import com.velan.production.integration.api.EcrAttentionQueryPort;
 import com.velan.production.quality.api.domain.PmDispositionType;
 import com.velan.production.quality.api.domain.QcExceptionStatus;
 import com.velan.production.quality.internal.application.QcExceptionService;
@@ -8,6 +9,7 @@ import com.velan.production.shared.error.ConflictException;
 import com.velan.production.shared.error.GlobalExceptionHandler;
 import com.velan.production.shared.error.NotFoundException;
 import com.velan.production.shared.error.ValidationException;
+import com.velan.production.shared.persistence.PageQuery;
 import com.velan.production.shared.security.AuthenticatedUser;
 import java.lang.reflect.Method;
 import java.time.Instant;
@@ -48,6 +50,9 @@ class QcExceptionControllerTests {
     @Mock
     private QcExceptionService service;
 
+    @Mock
+    private EcrAttentionQueryPort ecrAttentionQueryPort;
+
     private MockMvc mockMvc;
 
     @BeforeEach
@@ -68,7 +73,7 @@ class QcExceptionControllerTests {
             }
         };
 
-        mockMvc = MockMvcBuilders.standaloneSetup(new QcExceptionController(service))
+        mockMvc = MockMvcBuilders.standaloneSetup(new QcExceptionController(service, ecrAttentionQueryPort))
                 .setCustomArgumentResolvers(authUserResolver)
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
@@ -92,6 +97,62 @@ class QcExceptionControllerTests {
         PreAuthorize decideAnn = decideMethod.getAnnotation(PreAuthorize.class);
         assertNotNull(decideAnn);
         assertEquals("@permissions.has('QC_DISPOSITION_DECIDE')", decideAnn.value());
+
+        Method attentionMethod = QcExceptionController.class.getMethod("ecrAttention", int.class, int.class);
+        PreAuthorize attentionAnn = attentionMethod.getAnnotation(PreAuthorize.class);
+        assertNotNull(attentionAnn);
+        assertEquals("@permissions.has('INTEGRATION_STATUS_VIEW')", attentionAnn.value());
+    }
+
+    @Test
+    void listAndDetailExposeEcrFieldsAndExcludeEcrOutboxEventId() throws Exception {
+        UUID excId = UUID.randomUUID();
+        UUID scId = UUID.randomUUID();
+        Instant now = Instant.parse("2026-12-09T06:00:00Z");
+
+        when(service.listQuarantined(isNull(), isNull(), isNull(), isNull(), eq(0), eq(50)))
+                .thenReturn(List.of(new QcExceptionRepository.QuarantinedPieceItem(
+                        excId, scId, "SC-100", UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "SN-01",
+                        UUID.randomUUID(), 1, QcExceptionStatus.EXECUTED, PmDispositionType.REJECT_AND_RESTART,
+                        "QC fail", UUID.randomUUID(), now, 2L,
+                        "SENT", "AGIPL-2026-ERR-00012", now)));
+
+        mockMvc.perform(get("/api/v1/qc/exceptions"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].ecrStatus").value("SENT"))
+                .andExpect(jsonPath("$[0].ecrReportNumber").value("AGIPL-2026-ERR-00012"))
+                .andExpect(jsonPath("$[0].ecrSentAt").exists())
+                .andExpect(jsonPath("$[0].ecrOutboxEventId").doesNotExist());
+
+        when(service.getDetail(excId)).thenReturn(new QcExceptionRecord(
+                excId, scId, UUID.randomUUID(), UUID.randomUUID(), 1, "QC_FAIL", "QC fail",
+                QcExceptionStatus.EXECUTED, "RESOLVED_MANUALLY", "AGIPL-2026-ERR-00099", now,
+                UUID.randomUUID(), now, 3L, PmDispositionType.RETURN, UUID.randomUUID(), now));
+
+        mockMvc.perform(get("/api/v1/qc/exceptions/{id}", excId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ecrStatus").value("RESOLVED_MANUALLY"))
+                .andExpect(jsonPath("$.ecrReportNumber").value("AGIPL-2026-ERR-00099"))
+                .andExpect(jsonPath("$.ecrSentAt").exists())
+                .andExpect(jsonPath("$.ecrOutboxEventId").doesNotExist());
+    }
+
+    @Test
+    void ecrAttentionEndpointReturnsPagedItems() throws Exception {
+        UUID excId = UUID.randomUUID();
+        Instant now = Instant.parse("2026-12-10T06:00:00Z");
+        when(ecrAttentionQueryPort.findAttentionItems(0, 50))
+                .thenReturn(new PageQuery.PageResult<>(
+                        List.of(new EcrAttentionQueryPort.EcrAttentionItem(
+                                excId, EcrAttentionQueryPort.AttentionReason.MISSING_PO,
+                                "SC-100", "Body", "SN-01", "REJECT_AND_RESTART", now, null, null)),
+                        0, 50, 1L, 1));
+
+        mockMvc.perform(get("/api/v1/qc/exceptions/ecr-attention"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].exceptionId").value(excId.toString()))
+                .andExpect(jsonPath("$.items[0].reason").value("MISSING_PO"))
+                .andExpect(jsonPath("$.totalElements").value(1));
     }
 
     @Test

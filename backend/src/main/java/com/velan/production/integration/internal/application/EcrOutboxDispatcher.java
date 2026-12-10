@@ -137,7 +137,8 @@ public class EcrOutboxDispatcher {
                             published.scId(),
                             published.ecrReportNumber(),
                             published.ecrReportId(),
-                            published.sentAt()));
+                            published.sentAt(),
+                            false));
                 }
                 case RETRYABLE_FAILURE -> {
                     List<Duration> delays = configPort.retryDelays();

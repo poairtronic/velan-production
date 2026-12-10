@@ -50,9 +50,17 @@ class EcrExceptionEnqueueSweepJobTests {
         String src = Files.readString(Path.of(
                 "src/main/java/com/velan/production/integration/internal/infrastructure/EcrExceptionEnqueueSweepJob.java"));
         assertTrue(src.contains("qe.ecr_outbox_event_id IS NULL"));
+        assertTrue(src.contains("sh.status <> 'CANCELLED'"));
         assertTrue(src.contains("sh.po_number IS NOT NULL"));
         assertTrue(src.contains("btrim(sh.po_number) <> ''"));
         assertTrue(src.contains("LIMIT ?"));
+    }
+
+    @Test
+    void sweepQueryExcludesCancelledSizeCards() throws Exception {
+        String src = Files.readString(Path.of(
+                "src/main/java/com/velan/production/integration/internal/infrastructure/EcrExceptionEnqueueSweepJob.java"));
+        assertTrue(src.contains("AND sh.status <> 'CANCELLED'"));
     }
 
     @Test

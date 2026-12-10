@@ -112,6 +112,15 @@ class JdbcOutboxEventStore implements OutboxEventStore, EcrOutboxStore {
 
     @Override
     public void update(OutboxEvent event) {
+        updateInternal(event, false);
+    }
+
+    @Override
+    public void updateManualResolve(OutboxEvent event) {
+        updateInternal(event, true);
+    }
+
+    private void updateInternal(OutboxEvent event, boolean manualResolve) {
         Objects.requireNonNull(event, "event must not be null");
         JdbcTemplate jdbc = requireJdbc();
         jdbc.update("""
@@ -137,31 +146,84 @@ class JdbcOutboxEventStore implements OutboxEventStore, EcrOutboxStore {
                 event.ecrReportNumber(),
                 event.ecrReportId(),
                 event.id());
+
+        if (ECR_EVENT_TYPE.equals(event.eventType())) {
+            mirrorExceptionStatus(jdbc, event, manualResolve);
+        }
+    }
+
+    private static void mirrorExceptionStatus(JdbcTemplate jdbc, OutboxEvent event, boolean manualResolve) {
+        switch (event.status()) {
+            case PENDING, IN_FLIGHT, RETRY_SCHEDULED -> jdbc.update("""
+                    UPDATE qc_exceptions
+                    SET ecr_status = 'PENDING'
+                    WHERE ecr_outbox_event_id = ?
+                    """,
+                    event.id());
+            case PUBLISHED -> jdbc.update("""
+                    UPDATE qc_exceptions
+                    SET ecr_status = ?,
+                        ecr_report_number = ?,
+                        ecr_report_id = ?,
+                        ecr_sent_at = ?
+                    WHERE ecr_outbox_event_id = ?
+                    """,
+                    manualResolve ? "RESOLVED_MANUALLY" : "SENT",
+                    event.ecrReportNumber(),
+                    event.ecrReportId(),
+                    toTimestamp(event.sentAt()),
+                    event.id());
+            case DEAD_LETTER, AMBIGUOUS_TIMEOUT -> jdbc.update("""
+                    UPDATE qc_exceptions
+                    SET ecr_status = ?
+                    WHERE ecr_outbox_event_id = ?
+                    """,
+                    event.status().name(),
+                    event.id());
+        }
     }
 
     @Override
     public int recoverStaleInFlight(Instant staleBefore, String errorMessage) {
         Objects.requireNonNull(staleBefore, "staleBefore must not be null");
         JdbcTemplate jdbc = requireJdbc();
-        List<OutboxEvent> staleRows = jdbc.query(
-                "SELECT " + BASE_COLUMNS + """
-                FROM outbox_events
-                WHERE event_type = ?
-                  AND status = 'IN_FLIGHT'
-                  AND attempt_started_at IS NOT NULL
-                  AND attempt_started_at < ?
-                ORDER BY attempt_started_at ASC
-                FOR UPDATE SKIP LOCKED
+        List<UUID> recoveredIds = jdbc.queryForList("""
+                WITH stale AS (
+                    SELECT id
+                    FROM outbox_events
+                    WHERE event_type = ?
+                      AND status = 'IN_FLIGHT'
+                      AND attempt_started_at IS NOT NULL
+                      AND attempt_started_at < ?
+                    ORDER BY attempt_started_at ASC
+                    FOR UPDATE SKIP LOCKED
+                )
+                UPDATE outbox_events o
+                SET status = 'AMBIGUOUS_TIMEOUT',
+                    attempts = o.attempts + 1,
+                    last_error = ?
+                FROM stale
+                WHERE o.id = stale.id
+                RETURNING o.id
                 """,
-                ROW_MAPPER,
+                UUID.class,
                 ECR_EVENT_TYPE,
-                Timestamp.from(staleBefore));
-        int recovered = 0;
-        for (OutboxEvent stale : staleRows) {
-            update(stale.markAmbiguousTimeout(null, errorMessage));
-            recovered++;
+                Timestamp.from(staleBefore),
+                errorMessage);
+
+        if (!recoveredIds.isEmpty()) {
+            UUID[] idArray = recoveredIds.toArray(UUID[]::new);
+            jdbc.update(con -> {
+                var ps = con.prepareStatement("""
+                        UPDATE qc_exceptions
+                        SET ecr_status = 'AMBIGUOUS_TIMEOUT'
+                        WHERE ecr_outbox_event_id = ANY(?)
+                        """);
+                ps.setArray(1, con.createArrayOf("uuid", idArray));
+                return ps;
+            });
         }
-        return recovered;
+        return recoveredIds.size();
     }
 
     @Override

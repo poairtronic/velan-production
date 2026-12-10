@@ -32,6 +32,7 @@ public class JdbcEcrExceptionPayloadQuery {
     public record ExceptionPayloadSourceRow(
             UUID exceptionId,
             UUID scId,
+            String scStatus,
             String status,
             Instant executedAt,
             String disposition,
@@ -45,6 +46,41 @@ public class JdbcEcrExceptionPayloadQuery {
             String exceptionType,
             String dispositionReason,
             List<FailedParameterRow> failedParameters) {
+
+        public ExceptionPayloadSourceRow(
+                UUID exceptionId,
+                UUID scId,
+                String status,
+                Instant executedAt,
+                String disposition,
+                String scNumber,
+                String poNumber,
+                String productName,
+                String pieceSerial,
+                String failedOperationName,
+                String targetOrExtraOperationName,
+                String raisedByName,
+                String exceptionType,
+                String dispositionReason,
+                List<FailedParameterRow> failedParameters) {
+            this(
+                    exceptionId,
+                    scId,
+                    "ACTIVE",
+                    status,
+                    executedAt,
+                    disposition,
+                    scNumber,
+                    poNumber,
+                    productName,
+                    pieceSerial,
+                    failedOperationName,
+                    targetOrExtraOperationName,
+                    raisedByName,
+                    exceptionType,
+                    dispositionReason,
+                    failedParameters);
+        }
 
         public ExceptionPayloadSourceRow(
                 UUID exceptionId,
@@ -64,6 +100,7 @@ public class JdbcEcrExceptionPayloadQuery {
             this(
                     exceptionId,
                     null,
+                    "ACTIVE",
                     status,
                     executedAt,
                     disposition,
@@ -96,6 +133,7 @@ public class JdbcEcrExceptionPayloadQuery {
             this(
                     exceptionId,
                     null,
+                    "ACTIVE",
                     status,
                     "EXECUTED".equals(status) ? Instant.EPOCH : null,
                     disposition,
@@ -135,6 +173,7 @@ public class JdbcEcrExceptionPayloadQuery {
                     PreparedStatement ps = con.prepareStatement("""
                             SELECT qe.id AS exception_id,
                                    qe.sc_id,
+                                   sh.status AS sc_status,
                                    qe.status,
                                    qe.executed_at,
                                    pd.disposition,
@@ -177,6 +216,7 @@ public class JdbcEcrExceptionPayloadQuery {
                     return new ExceptionPayloadSourceRow(
                             rs.getObject("exception_id", UUID.class),
                             rs.getObject("sc_id", UUID.class),
+                            rs.getString("sc_status"),
                             rs.getString("status"),
                             executedTs == null ? null : executedTs.toInstant(),
                             rs.getString("disposition"),
@@ -212,6 +252,7 @@ public class JdbcEcrExceptionPayloadQuery {
                                    dv.max_value,
                                    dv.target_value
                             FROM qc_exceptions qe
+                            JOIN sc_headers sh ON sh.id = qe.sc_id
                             JOIN measurement_values mv ON mv.piece_operation_id = qe.piece_operation_id
                             JOIN sc_product_step_parameters spsp ON spsp.id = mv.step_parameter_id
                             LEFT JOIN sc_product_dynamic_values dv
@@ -220,6 +261,7 @@ public class JdbcEcrExceptionPayloadQuery {
                             WHERE qe.id = ANY(?)
                               AND qe.executed_at IS NOT NULL
                               AND qe.status IN ('EXECUTED', 'RESOLVED')
+                              AND sh.status <> 'CANCELLED'
                               AND mv.result = 'FAIL'
                             ORDER BY qe.id ASC, spsp.param_order ASC, spsp.id ASC
                             """);
@@ -248,6 +290,7 @@ public class JdbcEcrExceptionPayloadQuery {
                 .map(h -> new ExceptionPayloadSourceRow(
                         h.exceptionId(),
                         h.scId(),
+                        h.scStatus(),
                         h.status(),
                         h.executedAt(),
                         h.disposition(),

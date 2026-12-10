@@ -185,7 +185,10 @@ public class JdbcQcExceptionRepository implements QcExceptionRepository {
                        COALESCE(latest_disp.reason, qe.reason) AS reason,
                        qe.raised_by,
                        qe.raised_at,
-                       qe.version
+                       qe.version,
+                       qe.ecr_status,
+                       qe.ecr_report_number,
+                       qe.ecr_sent_at
                 FROM qc_exceptions qe
                 JOIN sc_headers sh ON sh.id = qe.sc_id
                 JOIN pieces p ON p.id = qe.piece_id AND p.sc_id = qe.sc_id
@@ -209,6 +212,7 @@ public class JdbcQcExceptionRepository implements QcExceptionRepository {
                 sql,
                 (rs, rowNum) -> {
                     String dispStr = rs.getString("current_disposition");
+                    Timestamp ecrSentTs = rs.getTimestamp("ecr_sent_at");
                     return new QuarantinedPieceItem(
                             rs.getObject("exception_id", UUID.class),
                             rs.getObject("sc_id", UUID.class),
@@ -224,7 +228,10 @@ public class JdbcQcExceptionRepository implements QcExceptionRepository {
                             rs.getString("reason"),
                             rs.getObject("raised_by", UUID.class),
                             rs.getTimestamp("raised_at").toInstant(),
-                            rs.getLong("version"));
+                            rs.getLong("version"),
+                            rs.getString("ecr_status"),
+                            rs.getString("ecr_report_number"),
+                            ecrSentTs != null ? ecrSentTs.toInstant() : null);
                 },
                 scId, scId, scProductId, scProductId, snapshotStepId, snapshotStepId, statusStr, statusStr, offset, limit);
     }
@@ -242,6 +249,7 @@ public class JdbcQcExceptionRepository implements QcExceptionRepository {
                        qe.status,
                        qe.ecr_status,
                        qe.ecr_report_number,
+                       qe.ecr_sent_at,
                        qe.raised_by,
                        qe.raised_at,
                        qe.version,
@@ -262,6 +270,7 @@ public class JdbcQcExceptionRepository implements QcExceptionRepository {
         List<QcExceptionRecord> rows = jdbc().query(sql, (rs, rowNum) -> {
             String dispStr = rs.getString("current_disposition");
             Timestamp decidedTs = rs.getTimestamp("decided_at");
+            Timestamp ecrSentTs = rs.getTimestamp("ecr_sent_at");
             return new QcExceptionRecord(
                     rs.getObject("id", UUID.class),
                     rs.getObject("sc_id", UUID.class),
@@ -273,6 +282,7 @@ public class JdbcQcExceptionRepository implements QcExceptionRepository {
                     QcExceptionStatus.valueOf(rs.getString("status")),
                     rs.getString("ecr_status"),
                     rs.getString("ecr_report_number"),
+                    ecrSentTs != null ? ecrSentTs.toInstant() : null,
                     rs.getObject("raised_by", UUID.class),
                     rs.getTimestamp("raised_at").toInstant(),
                     rs.getLong("version"),
