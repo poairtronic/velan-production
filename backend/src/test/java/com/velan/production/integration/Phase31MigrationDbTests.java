@@ -6,13 +6,14 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.velan.production.shared.persistence.DatabaseTestSupport;
+import java.sql.Statement;
 import java.util.UUID;
-import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 
 @EnabledIfEnvironmentVariable(named = "REQUIRE_DB_TESTS", matches = "true")
 class Phase31MigrationDbTests {
@@ -73,17 +74,18 @@ class Phase31MigrationDbTests {
     private void withV036SeededAndMigratedToV037(MigratedAssertion assertion) throws Exception {
         var cfg = DatabaseTestSupport.requireDirectOrPooledUrl();
         DatabaseTestSupport.withIsolatedSchema(cfg, "p31_mig_v36", (conn, schema) -> {
-            DataSource ds = DatabaseTestSupport.openDataSource(cfg);
             Flyway.configure()
-                    .dataSource(ds)
+                    .dataSource(cfg.jdbcUrl(), cfg.username(), cfg.password())
                     .schemas(schema)
                     .locations("classpath:db/migration")
                     .target("36")
                     .load()
                     .migrate();
 
-            JdbcTemplate jdbc = new JdbcTemplate(ds);
-            jdbc.execute("SET search_path TO " + schema);
+            try (Statement st = conn.createStatement()) {
+                st.execute("SET search_path TO " + schema);
+            }
+            JdbcTemplate jdbc = new JdbcTemplate(new SingleConnectionDataSource(conn, true));
 
             UUID sectionId = UUID.randomUUID();
             jdbc.update("INSERT INTO sections (id, code, name) VALUES (?, ?, ?)", sectionId, "S-P31", "Sec P31");
@@ -94,22 +96,23 @@ class Phase31MigrationDbTests {
             jdbc.update("INSERT INTO operations (id, code, name, section_id, kind) VALUES (?, ?, 'Op1', ?, 'IN_HOUSE')",
                     opId, "OP-" + opId.toString().substring(0, 6), sectionId);
             UUID prodId = UUID.randomUUID();
-            jdbc.update("INSERT INTO products (id, code, name) VALUES (?, ?, 'Prod1')",
-                    prodId, "PR-" + prodId.toString().substring(0, 6));
+            jdbc.update("INSERT INTO products (id, name) VALUES (?, ?)",
+                    prodId, "Prod-" + prodId.toString().substring(0, 6));
             UUID scId = UUID.randomUUID();
-            jdbc.update("INSERT INTO sc_headers (id, sc_number, po_number, status, created_by) VALUES (?, 'SC-P31-M', 'PO-1', 'ACTIVE', ?)",
+            jdbc.update("INSERT INTO sc_headers (id, sc_number, source, status, created_by) VALUES (?, 'SC-P31-M', 'MANUAL', 'ACTIVE', ?)",
                     scId, userId);
             UUID scProdId = UUID.randomUUID();
             jdbc.update("INSERT INTO sc_products (id, sc_id, product_id, quantity) VALUES (?, ?, ?, 5)", scProdId, scId, prodId);
             UUID stepId = UUID.randomUUID();
-            jdbc.update("INSERT INTO sc_product_template_steps (id, sc_id, sc_product_id, step_order, step_type, operation_id) VALUES (?, ?, ?, 1, 'OPERATION', ?)",
+            jdbc.update("INSERT INTO sc_product_template_steps (id, sc_id, sc_product_id, step_order, node_type, operation_id, is_extra_process, scoped_piece_id) VALUES (?, ?, ?, 1, 'OPERATION', ?, FALSE, NULL)",
                     stepId, scId, scProdId, opId);
 
             // Seed 3 qc_exceptions rows with old V009 ecr_status values: PENDING, SENT, FAILED
+            int serialNo = 1;
             for (String legacyStatus : new String[]{"PENDING", "SENT", "FAILED"}) {
                 UUID pieceId = UUID.randomUUID();
                 jdbc.update("INSERT INTO pieces (id, sc_id, sc_product_id, serial_no, serial_number, status, is_replacement) VALUES (?, ?, ?, ?, ?, 'ON_HOLD_QC_FAILED', FALSE)",
-                        pieceId, scId, scProdId, legacyStatus.hashCode() & 0xFF, "SN-" + legacyStatus);
+                        pieceId, scId, scProdId, serialNo++, "SN-" + legacyStatus);
                 UUID poId = UUID.randomUUID();
                 jdbc.update("INSERT INTO piece_operations (id, sc_id, piece_id, snapshot_step_id, attempt_no, status, version) VALUES (?, ?, ?, ?, 1, 'FAILED', 0)",
                         poId, scId, pieceId, stepId);
@@ -119,7 +122,7 @@ class Phase31MigrationDbTests {
 
             // Now apply V037
             Flyway.configure()
-                    .dataSource(ds)
+                    .dataSource(cfg.jdbcUrl(), cfg.username(), cfg.password())
                     .schemas(schema)
                     .locations("classpath:db/migration")
                     .target("37")
