@@ -201,9 +201,12 @@ class ExceptionExecutionApiDbTests {
     @Test
     @EnabledIfEnvironmentVariable(named = "RUN_PHASE29_VOLUME", matches = "true")
     void volume150ExtraProcessAnd150Return() throws Exception {
+        long t0 = System.nanoTime();
         runWithV035Schema("velan_297_vol", ds -> {
+            long tSchema = System.nanoTime();
             Instant now = Instant.now();
             SeedContext extra150 = seedExceptions(ds, 150, "EXTRA_PROCESS");
+            long tSeedExtra = System.nanoTime();
             List<ExceptionExecutionCommand> extraCmds = extra150.exceptionIds().stream()
                     .map(id -> new ExceptionExecutionCommand(
                             id, ExecutionType.EXTRA_PROCESS, null, extra150.extraOpId(), "Batch", 1L,
@@ -211,18 +214,30 @@ class ExceptionExecutionApiDbTests {
                     .toList();
             List<ExceptionExecutionResult> extraRes = extra150.tx().execute(s ->
                     extra150.repo().executeExtraProcessBulk(extraCmds, extra150.pmUserId(), now));
+            long tApiExtra = System.nanoTime();
             assertEquals(150, extraRes.size());
             assertTrue(extra150.jdbc().queryForObject(
                     "SELECT COUNT(*) FROM qc_exceptions WHERE sc_id = ? AND status = 'EXECUTED'",
                     Integer.class, extra150.scId()) == 150);
 
+            long tBeforeSeedRet = System.nanoTime();
             SeedContext ret150 = seedExceptions(ds, 150, "RETURN_TO_EARLIER_OPERATION");
+            long tSeedRet = System.nanoTime();
             List<ExceptionExecutionCommand> retCmds = ret150.exceptionIds().stream()
                     .map(id -> new ExceptionExecutionCommand(id, ExecutionType.RETURN, ret150.step1Id(), null, null, 1L))
                     .toList();
             List<ExceptionExecutionResult> retRes = ret150.tx().execute(s ->
                     ret150.repo().executeBulk(retCmds, ret150.pmUserId(), now));
+            long tApiRet = System.nanoTime();
             assertEquals(150, retRes.size());
+            System.out.printf(
+                    "API_VOL_SPLIT schemaMs=%d seedExtraMs=%d apiExtraMs=%d seedReturnMs=%d apiReturnMs=%d totalMs=%d%n",
+                    (tSchema - t0) / 1_000_000,
+                    (tSeedExtra - tSchema) / 1_000_000,
+                    (tApiExtra - tSeedExtra) / 1_000_000,
+                    (tSeedRet - tBeforeSeedRet) / 1_000_000,
+                    (tApiRet - tSeedRet) / 1_000_000,
+                    (tApiRet - t0) / 1_000_000);
         });
     }
 }
