@@ -287,13 +287,13 @@ public class JdbcContinueExecutionRepository implements ContinueExecutionPort {
                     )
                     SELECT gen_random_uuid(), u.sc_id, u.piece_id, u.op_id,
                            'CONCESSION_ACCEPTED', 'FAILED', 'CONCESSION_ACCEPTED',
-                           ?, ?, u.note
+                           ?::uuid, ?::timestamptz, u.note
                     FROM unnest(?::uuid[], ?::uuid[], ?::uuid[], ?::text[])
                          AS u(sc_id, piece_id, op_id, note)
                     UNION ALL
                     SELECT gen_random_uuid(), c.sc_id, c.piece_id, c.op_id,
                            'PIECE_COMPLETED', 'ON_HOLD_QC_FAILED', 'COMPLETED',
-                           ?, ?, NULL
+                           ?::uuid, ?::timestamptz, NULL
                     FROM unnest(?::uuid[], ?::uuid[], ?::uuid[])
                          AS c(sc_id, piece_id, op_id)
                     """);
