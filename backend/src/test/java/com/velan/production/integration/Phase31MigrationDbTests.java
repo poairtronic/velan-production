@@ -20,7 +20,57 @@ class Phase31MigrationDbTests {
     private static final UUID DEPT_ID = UUID.fromString("11111111-1111-4111-8111-111111111001");
 
     @Test
-    void v037AppliesOnSchemaWithExistingV036QcExceptionsAndClearsLegacyEcrStatus() throws Exception {
+    void v037AppliesOnV036WithExistingRowsAndClearsLegacyEcrStatus() throws Exception {
+        withV036SeededAndMigratedToV037((jdbc, schema) -> {
+            Integer nonNullLegacy = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM qc_exceptions WHERE ecr_status IS NOT NULL", Integer.class);
+            assertEquals(0, nonNullLegacy, "V037 must clear all pre-Phase-31 ecr_status rows to NULL");
+        });
+    }
+
+    @Test
+    void v037RenamesEcrReferenceAndCreatesOutboxUniqueIndex() throws Exception {
+        withV036SeededAndMigratedToV037((jdbc, schema) -> {
+            Integer renamedExists = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = ? AND table_name = 'qc_exceptions' AND column_name = 'ecr_report_number'",
+                    Integer.class, schema);
+            assertEquals(1, renamedExists);
+
+            Integer oldRefExists = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = ? AND table_name = 'qc_exceptions' AND column_name = 'ecr_reference'",
+                    Integer.class, schema);
+            assertEquals(0, oldRefExists);
+
+            Integer uniqueIdxExists = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM pg_indexes WHERE schemaname = ? AND indexname = 'uq_outbox_events_ecr_exception_raised'",
+                    Integer.class, schema);
+            assertEquals(1, uniqueIdxExists);
+        });
+    }
+
+    @Test
+    void v037EnforcesNewEcrStatusCheckConstraintAndLeavesOutboxEventIdNull() throws Exception {
+        withV036SeededAndMigratedToV037((jdbc, schema) -> {
+            UUID anyExcId = jdbc.queryForObject("SELECT id FROM qc_exceptions LIMIT 1", UUID.class);
+            jdbc.update("UPDATE qc_exceptions SET ecr_status = 'RESOLVED_MANUALLY' WHERE id = ?", anyExcId);
+            assertEquals("RESOLVED_MANUALLY", jdbc.queryForObject(
+                    "SELECT ecr_status FROM qc_exceptions WHERE id = ?", String.class, anyExcId));
+
+            assertThrows(DataIntegrityViolationException.class, () ->
+                    jdbc.update("UPDATE qc_exceptions SET ecr_status = 'FAILED' WHERE id = ?", anyExcId));
+
+            assertNull(jdbc.queryForObject(
+                    "SELECT ecr_outbox_event_id FROM qc_exceptions WHERE id = ?", UUID.class, anyExcId));
+            assertTrue(true);
+        });
+    }
+
+    @FunctionalInterface
+    private interface MigratedAssertion {
+        void verify(JdbcTemplate jdbc, String schema);
+    }
+
+    private void withV036SeededAndMigratedToV037(MigratedAssertion assertion) throws Exception {
         var cfg = DatabaseTestSupport.requireDirectOrPooledUrl();
         DatabaseTestSupport.withIsolatedSchema(cfg, "p31_mig_v36", (conn, schema) -> {
             DataSource ds = DatabaseTestSupport.openDataSource(cfg);
@@ -76,37 +126,7 @@ class Phase31MigrationDbTests {
                     .load()
                     .migrate();
 
-            Integer nonNullLegacy = jdbc.queryForObject(
-                    "SELECT COUNT(*) FROM qc_exceptions WHERE ecr_status IS NOT NULL", Integer.class);
-            assertEquals(0, nonNullLegacy, "V037 must clear all pre-Phase-31 ecr_status rows to NULL");
-
-            Integer renamedExists = jdbc.queryForObject(
-                    "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = ? AND table_name = 'qc_exceptions' AND column_name = 'ecr_report_number'",
-                    Integer.class, schema);
-            assertEquals(1, renamedExists);
-
-            Integer oldRefExists = jdbc.queryForObject(
-                    "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = ? AND table_name = 'qc_exceptions' AND column_name = 'ecr_reference'",
-                    Integer.class, schema);
-            assertEquals(0, oldRefExists);
-
-            Integer uniqueIdxExists = jdbc.queryForObject(
-                    "SELECT COUNT(*) FROM pg_indexes WHERE schemaname = ? AND indexname = 'uq_outbox_events_ecr_exception_raised'",
-                    Integer.class, schema);
-            assertEquals(1, uniqueIdxExists);
-
-            // Verify new CHECK constraint allows RESOLVED_MANUALLY and rejects old FAILED
-            UUID anyExcId = jdbc.queryForObject("SELECT id FROM qc_exceptions LIMIT 1", UUID.class);
-            jdbc.update("UPDATE qc_exceptions SET ecr_status = 'RESOLVED_MANUALLY' WHERE id = ?", anyExcId);
-            assertEquals("RESOLVED_MANUALLY", jdbc.queryForObject(
-                    "SELECT ecr_status FROM qc_exceptions WHERE id = ?", String.class, anyExcId));
-
-            assertThrows(DataIntegrityViolationException.class, () ->
-                    jdbc.update("UPDATE qc_exceptions SET ecr_status = 'FAILED' WHERE id = ?", anyExcId));
-
-            assertNull(jdbc.queryForObject(
-                    "SELECT ecr_outbox_event_id FROM qc_exceptions WHERE id = ?", UUID.class, anyExcId));
-            assertTrue(true);
+            assertion.verify(jdbc, schema);
         });
     }
 }

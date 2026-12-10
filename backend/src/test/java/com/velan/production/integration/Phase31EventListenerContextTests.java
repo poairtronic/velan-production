@@ -40,7 +40,37 @@ class Phase31EventListenerContextTests {
     }
 
     @Test
-    void executeCommitTriggersListenerAndCreatesOutboxRowWhileRollbackLeavesZeroRows() throws Exception {
+    void rolledBackExecuteLeavesZeroOutboxRows() throws Exception {
+        withListenerContext((jdbc, tx, returnService, excId, step1, actor) -> {
+            tx.executeWithoutResult(status -> {
+                returnService.executeBulk(
+                        List.of(new ExceptionExecutionCommand(excId, ExecutionType.RETURN, step1, null, null, 1L)),
+                        "ctx-rb", actor);
+                status.setRollbackOnly();
+            });
+            assertEquals(0, jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM outbox_events WHERE aggregate_id = ?", Integer.class, excId.toString()));
+        });
+    }
+
+    @Test
+    void committedExecuteTriggersListenerAndCreatesOneOutboxRow() throws Exception {
+        withListenerContext((jdbc, tx, returnService, excId, step1, actor) -> {
+            tx.executeWithoutResult(status -> returnService.executeBulk(
+                    List.of(new ExceptionExecutionCommand(excId, ExecutionType.RETURN, step1, null, null, 1L)),
+                    "ctx-ok", actor));
+            assertEquals(1, jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM outbox_events WHERE aggregate_id = ?", Integer.class, excId.toString()));
+        });
+    }
+
+    @FunctionalInterface
+    private interface ContextAction {
+        void run(JdbcTemplate jdbc, TransactionTemplate tx, ReturnExecutionService returnService,
+                 UUID excId, UUID step1, AuthenticatedUser actor);
+    }
+
+    private void withListenerContext(ContextAction action) throws Exception {
         var cfg = DatabaseTestSupport.requireDirectOrPooledUrl();
         DatabaseTestSupport.withMigratedSchema(cfg, "p31_ctx", (conn, schema) -> {
             DataSource ds = DatabaseTestSupport.getSharedDataSource(cfg, schema);
@@ -87,26 +117,10 @@ class Phase31EventListenerContextTests {
                 jdbc.update("INSERT INTO sc_product_template_steps (id, sc_id, sc_product_id, step_order, step_type, operation_id) VALUES (?, ?, ?, 2, 'OPERATION', ?)",
                         step2, scId, scProdId, opId);
 
-                UUID excCommit = seedDecidedReturn(jdbc, userId, scId, scProdId, step1, step2, 1);
-                UUID excRollback = seedDecidedReturn(jdbc, userId, scId, scProdId, step1, step2, 2);
+                UUID excId = seedDecidedReturn(jdbc, userId, scId, scProdId, step1, step2, 1);
                 AuthenticatedUser actor = new AuthenticatedUser(userId, "pm@velan.test", List.of("PM"), false);
 
-                // 1. Rollback path -> 0 outbox rows
-                tx.executeWithoutResult(status -> {
-                    returnService.executeBulk(
-                            List.of(new ExceptionExecutionCommand(excRollback, ExecutionType.RETURN, step1, null, null, 1L)),
-                            "ctx-rb", actor);
-                    status.setRollbackOnly();
-                });
-                assertEquals(0, jdbc.queryForObject(
-                        "SELECT COUNT(*) FROM outbox_events WHERE aggregate_id = ?", Integer.class, excRollback.toString()));
-
-                // 2. Commit path -> 1 outbox row
-                tx.executeWithoutResult(status -> returnService.executeBulk(
-                        List.of(new ExceptionExecutionCommand(excCommit, ExecutionType.RETURN, step1, null, null, 1L)),
-                        "ctx-ok", actor));
-                assertEquals(1, jdbc.queryForObject(
-                        "SELECT COUNT(*) FROM outbox_events WHERE aggregate_id = ?", Integer.class, excCommit.toString()));
+                action.run(jdbc, tx, returnService, excId, step1, actor);
             }
         });
     }

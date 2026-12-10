@@ -46,7 +46,67 @@ class EcrOutboxEnqueueDbTests {
     }
 
     @Test
-    void enqueueOneAnd150DuplicateMissingPoCancelledScResolvedCancelledExcAndConcurrentSweep() throws Exception {
+    void enqueueSingleAndDuplicateSkipsAlreadyQueued() throws Exception {
+        withEnqueueFixture((jdbc, repo, sweep, userId, opId, prodId, activeSc, noPoSc, cancelledSc) -> {
+            UUID excOne = seedException(jdbc, userId, opId, prodId, activeSc, 1, "EXECUTED", Instant.now(), "REJECT_AND_RESTART");
+
+            EnqueueResult r1 = repo.enqueue(List.of(excOne));
+            assertEquals(new EnqueueResult(1, 0, 0, 0), r1);
+            EnqueueResult rDup = repo.enqueue(List.of(excOne));
+            assertEquals(new EnqueueResult(0, 1, 0, 0), rDup);
+            assertNotNull(jdbc.queryForObject("SELECT ecr_outbox_event_id FROM qc_exceptions WHERE id = ?", UUID.class, excOne));
+            assertEquals("PENDING", jdbc.queryForObject("SELECT ecr_status FROM qc_exceptions WHERE id = ?", String.class, excOne));
+        });
+    }
+
+    @Test
+    void enqueueSkipsCancelledExceptionMissingPoAndCancelledScWhileAllowingResolved() throws Exception {
+        withEnqueueFixture((jdbc, repo, sweep, userId, opId, prodId, activeSc, noPoSc, cancelledSc) -> {
+            UUID excResolved = seedException(jdbc, userId, opId, prodId, activeSc, 2, "RESOLVED", Instant.now(), "EXTRA_PROCESS");
+            UUID excCancelled = seedException(jdbc, userId, opId, prodId, activeSc, 3, "CANCELLED", Instant.now(), "REJECT_AND_RESTART");
+            UUID excMissingPo = seedException(jdbc, userId, opId, prodId, noPoSc, 1, "EXECUTED", Instant.now(), "REJECT_AND_RESTART");
+            UUID excCancelledSc = seedException(jdbc, userId, opId, prodId, cancelledSc, 1, "EXECUTED", Instant.now(), "REJECT_AND_RESTART");
+
+            EnqueueResult rMixed = repo.enqueue(List.of(excResolved, excCancelled, excMissingPo, excCancelledSc));
+            assertEquals(1, rMixed.enqueued());
+            assertEquals(1, rMixed.skippedMissingPo());
+            assertNull(jdbc.queryForObject("SELECT ecr_outbox_event_id FROM qc_exceptions WHERE id = ?", UUID.class, excMissingPo));
+            assertNull(jdbc.queryForObject("SELECT ecr_status FROM qc_exceptions WHERE id = ?", String.class, excMissingPo));
+            assertNull(jdbc.queryForObject("SELECT ecr_outbox_event_id FROM qc_exceptions WHERE id = ?", UUID.class, excCancelled));
+            assertNull(jdbc.queryForObject("SELECT ecr_outbox_event_id FROM qc_exceptions WHERE id = ?", UUID.class, excCancelledSc));
+        });
+    }
+
+    @Test
+    void concurrentEnqueueAndSweepOn150ExceptionsProducesExactly150Rows() throws Exception {
+        withEnqueueFixture((jdbc, repo, sweep, userId, opId, prodId, activeSc, noPoSc, cancelledSc) -> {
+            List<UUID> bulk150 = new ArrayList<>(150);
+            for (int i = 10; i < 160; i++) {
+                bulk150.add(seedException(jdbc, userId, opId, prodId, activeSc, i, "EXECUTED", Instant.now(), "REJECT_AND_RESTART"));
+            }
+
+            ExecutorService pool = Executors.newFixedThreadPool(2);
+            CountDownLatch start = new CountDownLatch(1);
+            Future<EnqueueResult> f1 = pool.submit(() -> { start.await(); return repo.enqueue(bulk150); });
+            Future<Integer> f2 = pool.submit(() -> { start.await(); return sweep.runOnce(); });
+            start.countDown();
+            f1.get(30, TimeUnit.SECONDS);
+            f2.get(30, TimeUnit.SECONDS);
+            pool.shutdown();
+
+            Integer outboxCount = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM outbox_events WHERE event_type = 'ECR_EXCEPTION_RAISED'", Integer.class);
+            assertEquals(150, outboxCount);
+        });
+    }
+
+    @FunctionalInterface
+    private interface EnqueueAction {
+        void run(JdbcTemplate jdbc, JdbcEcrOutboxEnqueueRepository repo, EcrExceptionEnqueueSweepJob sweep,
+                 UUID userId, UUID opId, UUID prodId, UUID activeSc, UUID noPoSc, UUID cancelledSc) throws Exception;
+    }
+
+    private void withEnqueueFixture(EnqueueAction action) throws Exception {
         var cfg = DatabaseTestSupport.requireDirectOrPooledUrl();
         DatabaseTestSupport.withMigratedSchema(cfg, "p31_enq", (conn, schema) -> {
             DataSource ds = DatabaseTestSupport.getSharedDataSource(cfg, schema);
@@ -71,47 +131,7 @@ class EcrOutboxEnqueueDbTests {
             UUID noPoSc = insertSc(jdbc, userId, "SC-P31-NOPO", null, "ACTIVE");
             UUID cancelledSc = insertSc(jdbc, userId, "SC-P31-CAN", "PO-200", "CANCELLED");
 
-            UUID excOne = seedException(jdbc, userId, opId, prodId, activeSc, 1, "EXECUTED", Instant.now(), "REJECT_AND_RESTART");
-            UUID excResolved = seedException(jdbc, userId, opId, prodId, activeSc, 2, "RESOLVED", Instant.now(), "EXTRA_PROCESS");
-            UUID excCancelled = seedException(jdbc, userId, opId, prodId, activeSc, 3, "CANCELLED", Instant.now(), "REJECT_AND_RESTART");
-            UUID excMissingPo = seedException(jdbc, userId, opId, prodId, noPoSc, 1, "EXECUTED", Instant.now(), "REJECT_AND_RESTART");
-            UUID excCancelledSc = seedException(jdbc, userId, opId, prodId, cancelledSc, 1, "EXECUTED", Instant.now(), "REJECT_AND_RESTART");
-
-            // 1. Enqueue 1 + duplicate
-            EnqueueResult r1 = repo.enqueue(List.of(excOne));
-            assertEquals(new EnqueueResult(1, 0, 0, 0), r1);
-            EnqueueResult rDup = repo.enqueue(List.of(excOne));
-            assertEquals(new EnqueueResult(0, 1, 0, 0), rDup);
-            assertNotNull(jdbc.queryForObject("SELECT ecr_outbox_event_id FROM qc_exceptions WHERE id = ?", UUID.class, excOne));
-            assertEquals("PENDING", jdbc.queryForObject("SELECT ecr_status FROM qc_exceptions WHERE id = ?", String.class, excOne));
-
-            // 2. RESOLVED sent; CANCELLED, missing PO, cancelled SC not enqueued
-            EnqueueResult rMixed = repo.enqueue(List.of(excResolved, excCancelled, excMissingPo, excCancelledSc));
-            assertEquals(1, rMixed.enqueued());
-            assertEquals(1, rMixed.skippedMissingPo());
-            assertNull(jdbc.queryForObject("SELECT ecr_outbox_event_id FROM qc_exceptions WHERE id = ?", UUID.class, excMissingPo));
-            assertNull(jdbc.queryForObject("SELECT ecr_status FROM qc_exceptions WHERE id = ?", String.class, excMissingPo));
-            assertNull(jdbc.queryForObject("SELECT ecr_outbox_event_id FROM qc_exceptions WHERE id = ?", UUID.class, excCancelled));
-            assertNull(jdbc.queryForObject("SELECT ecr_outbox_event_id FROM qc_exceptions WHERE id = ?", UUID.class, excCancelledSc));
-
-            // 3. Concurrent listener + sweep on 150 exceptions -> 150 rows total (no duplicates)
-            List<UUID> bulk150 = new ArrayList<>(150);
-            for (int i = 10; i < 160; i++) {
-                bulk150.add(seedException(jdbc, userId, opId, prodId, activeSc, i, "EXECUTED", Instant.now(), "REJECT_AND_RESTART"));
-            }
-
-            ExecutorService pool = Executors.newFixedThreadPool(2);
-            CountDownLatch start = new CountDownLatch(1);
-            Future<EnqueueResult> f1 = pool.submit(() -> { start.await(); return repo.enqueue(bulk150); });
-            Future<Integer> f2 = pool.submit(() -> { start.await(); return sweep.runOnce(); });
-            start.countDown();
-            f1.get(30, TimeUnit.SECONDS);
-            f2.get(30, TimeUnit.SECONDS);
-            pool.shutdown();
-
-            Integer outboxCount = jdbc.queryForObject(
-                    "SELECT COUNT(*) FROM outbox_events WHERE event_type = 'ECR_EXCEPTION_RAISED'", Integer.class);
-            assertEquals(152, outboxCount); // excOne + excResolved + 150 bulk
+            action.run(jdbc, repo, sweep, userId, opId, prodId, activeSc, noPoSc, cancelledSc);
         });
     }
 

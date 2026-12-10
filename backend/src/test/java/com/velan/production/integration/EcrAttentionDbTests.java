@@ -29,7 +29,39 @@ class EcrAttentionDbTests {
     }
 
     @Test
-    void attentionListReturnsThreeReasonsExcludesSentAndCancelledScAndPaginates() throws Exception {
+    void findAttentionItemsReturnsThreeReasonsAndExcludesSentAndCancelledSc() throws Exception {
+        withAttentionFixture(repo -> {
+            PageQuery.PageResult<EcrAttentionItem> all = repo.findAttentionItems(0, 10);
+            assertEquals(3L, all.totalElements());
+            assertEquals(3, all.items().size());
+            assertEquals(AttentionReason.MISSING_PO, all.items().get(0).reason());
+            assertEquals(AttentionReason.DEAD_LETTER, all.items().get(1).reason());
+            assertEquals("HTTP 400", all.items().get(1).lastError());
+            assertEquals(AttentionReason.AMBIGUOUS_TIMEOUT, all.items().get(2).reason());
+            assertEquals("Read timed out", all.items().get(2).lastError());
+        });
+    }
+
+    @Test
+    void findAttentionItemsPaginatesResults() throws Exception {
+        withAttentionFixture(repo -> {
+            PageQuery.PageResult<EcrAttentionItem> page0 = repo.findAttentionItems(0, 2);
+            assertEquals(3L, page0.totalElements());
+            assertEquals(2, page0.totalPages());
+            assertEquals(2, page0.items().size());
+
+            PageQuery.PageResult<EcrAttentionItem> page1 = repo.findAttentionItems(1, 2);
+            assertEquals(1, page1.items().size());
+            assertEquals(AttentionReason.AMBIGUOUS_TIMEOUT, page1.items().get(0).reason());
+        });
+    }
+
+    @FunctionalInterface
+    private interface AttentionAction {
+        void run(JdbcEcrAttentionQueryRepository repo);
+    }
+
+    private void withAttentionFixture(AttentionAction action) throws Exception {
         var cfg = DatabaseTestSupport.requireDirectOrPooledUrl();
         DatabaseTestSupport.withMigratedSchema(cfg, "p31_att", (conn, schema) -> {
             DataSource ds = DatabaseTestSupport.getSharedDataSource(cfg, schema);
@@ -62,18 +94,7 @@ class EcrAttentionDbTests {
             seedException(jdbc, userId, opId, prodId, activeSc, 4, "PUBLISHED", null, "SENT", t4);
             seedException(jdbc, userId, opId, prodId, cancelledSc, 1, null, null, null, t4);
 
-            PageQuery.PageResult<EcrAttentionItem> page0 = repo.findAttentionItems(0, 2);
-            assertEquals(3L, page0.totalElements());
-            assertEquals(2, page0.totalPages());
-            assertEquals(2, page0.items().size());
-            assertEquals(AttentionReason.MISSING_PO, page0.items().get(0).reason());
-            assertEquals(AttentionReason.DEAD_LETTER, page0.items().get(1).reason());
-            assertEquals("HTTP 400", page0.items().get(1).lastError());
-
-            PageQuery.PageResult<EcrAttentionItem> page1 = repo.findAttentionItems(1, 2);
-            assertEquals(1, page1.items().size());
-            assertEquals(AttentionReason.AMBIGUOUS_TIMEOUT, page1.items().get(0).reason());
-            assertEquals("Read timed out", page1.items().get(0).lastError());
+            action.run(repo);
         });
     }
 

@@ -27,7 +27,69 @@ class EcrOutboxMirrorDbTests {
     }
 
     @Test
-    void allOutboxTransitionsMirrorToQcExceptionsNonEcrUntouchedAndPurgeScClean() throws Exception {
+    void outboxTransitionsMirrorToQcExceptionsEcrStatus() throws Exception {
+        withMirrorFixture((jdbc, store, scId, excId, outboxId, now) -> {
+            OutboxEvent ev = store.findById(outboxId).orElseThrow();
+            ev = ev.claim(now).scheduleRetry(now.plusSeconds(10), 503, "503");
+            store.update(ev);
+            assertEquals("PENDING", jdbc.queryForObject("SELECT ecr_status FROM qc_exceptions WHERE id = ?", String.class, excId));
+
+            ev = ev.claim(now).markDeadLetter(400, "400");
+            store.update(ev);
+            assertEquals("DEAD_LETTER", jdbc.queryForObject("SELECT ecr_status FROM qc_exceptions WHERE id = ?", String.class, excId));
+
+            ev = ev.redrive(now);
+            store.update(ev);
+            assertEquals("PENDING", jdbc.queryForObject("SELECT ecr_status FROM qc_exceptions WHERE id = ?", String.class, excId));
+
+            ev = ev.claim(now).markAmbiguousTimeout(null, "timeout");
+            store.update(ev);
+            assertEquals("AMBIGUOUS_TIMEOUT", jdbc.queryForObject("SELECT ecr_status FROM qc_exceptions WHERE id = ?", String.class, excId));
+
+            ev = ev.redrive(now).claim(now.minusSeconds(300));
+            store.update(ev);
+            assertEquals(1, store.recoverStaleInFlight(now.minusSeconds(60), "stale"));
+            assertEquals("AMBIGUOUS_TIMEOUT", jdbc.queryForObject("SELECT ecr_status FROM qc_exceptions WHERE id = ?", String.class, excId));
+        });
+    }
+
+    @Test
+    void manualResolveSetsResolvedManuallyReportNumberAndSentAt() throws Exception {
+        withMirrorFixture((jdbc, store, scId, excId, outboxId, now) -> {
+            OutboxEvent ev = store.findById(outboxId).orElseThrow().manualResolve(now, "AGIPL-2026-ERR-00555", "rep-555");
+            store.updateManualResolve(ev);
+            assertEquals("RESOLVED_MANUALLY", jdbc.queryForObject("SELECT ecr_status FROM qc_exceptions WHERE id = ?", String.class, excId));
+            assertEquals("AGIPL-2026-ERR-00555", jdbc.queryForObject("SELECT ecr_report_number FROM qc_exceptions WHERE id = ?", String.class, excId));
+            assertNotNull(jdbc.queryForObject("SELECT ecr_sent_at FROM qc_exceptions WHERE id = ?", java.sql.Timestamp.class, excId));
+        });
+    }
+
+    @Test
+    void nonEcrOutboxEventLeavesQcExceptionsUntouched() throws Exception {
+        withMirrorFixture((jdbc, store, scId, excId, outboxId, now) -> {
+            UUID storageOutboxId = UUID.randomUUID();
+            store.insert(storageOutboxId, "FILE", UUID.randomUUID().toString(), "STORAGE_DELETE",
+                    "{\"file_id\":\"1\"}", OutboxEventStatus.PENDING, now, scId);
+            store.update(OutboxEvent.createPending(storageOutboxId, "FILE", "1", "STORAGE_DELETE", "{\"file_id\":\"1\"}", now, scId)
+                    .claim(now).publish(now, "IGNORED", "IGNORED"));
+            assertEquals("PENDING", jdbc.queryForObject("SELECT ecr_status FROM qc_exceptions WHERE id = ?", String.class, excId));
+        });
+    }
+
+    @Test
+    void purgeScDeletesScWithLinkedExceptionsAndOutboxRows() throws Exception {
+        withMirrorFixture((jdbc, store, scId, excId, outboxId, now) -> {
+            jdbc.execute("SELECT * FROM purge_sc('" + scId + "'::uuid)");
+            assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM qc_exceptions WHERE sc_id = ?", Integer.class, scId));
+        });
+    }
+
+    @FunctionalInterface
+    private interface MirrorAction {
+        void run(JdbcTemplate jdbc, JdbcOutboxEventStore store, UUID scId, UUID excId, UUID outboxId, Instant now);
+    }
+
+    private void withMirrorFixture(MirrorAction action) throws Exception {
         var cfg = DatabaseTestSupport.requireDirectOrPooledUrl();
         DatabaseTestSupport.withMigratedSchema(cfg, "p31_mir", (conn, schema) -> {
             DataSource ds = DatabaseTestSupport.getSharedDataSource(cfg, schema);
@@ -68,47 +130,7 @@ class EcrOutboxMirrorDbTests {
             jdbc.update("INSERT INTO qc_exceptions (id, sc_id, piece_id, piece_operation_id, attempt_no, exception_type, reason, status, ecr_outbox_event_id, ecr_status, raised_by, executed_at, executed_by, version) VALUES (?, ?, ?, ?, 1, 'QC_FAIL', 'fail', 'EXECUTED', ?, 'PENDING', ?, ?, ?, 1)",
                     excId, scId, pieceId, poId, outboxId, userId, java.sql.Timestamp.from(now), userId);
 
-            OutboxEvent ev = store.findById(outboxId).orElseThrow();
-            ev = ev.claim(now).scheduleRetry(now.plusSeconds(10), 503, "503");
-            store.update(ev);
-            assertEquals("PENDING", jdbc.queryForObject("SELECT ecr_status FROM qc_exceptions WHERE id = ?", String.class, excId));
-
-            ev = ev.claim(now).markDeadLetter(400, "400");
-            store.update(ev);
-            assertEquals("DEAD_LETTER", jdbc.queryForObject("SELECT ecr_status FROM qc_exceptions WHERE id = ?", String.class, excId));
-
-            ev = ev.redrive(now);
-            store.update(ev);
-            assertEquals("PENDING", jdbc.queryForObject("SELECT ecr_status FROM qc_exceptions WHERE id = ?", String.class, excId));
-
-            ev = ev.claim(now).markAmbiguousTimeout(null, "timeout");
-            store.update(ev);
-            assertEquals("AMBIGUOUS_TIMEOUT", jdbc.queryForObject("SELECT ecr_status FROM qc_exceptions WHERE id = ?", String.class, excId));
-
-            // Stale IN_FLIGHT recovery
-            ev = ev.redrive(now).claim(now.minusSeconds(300));
-            store.update(ev);
-            assertEquals(1, store.recoverStaleInFlight(now.minusSeconds(60), "stale"));
-            assertEquals("AMBIGUOUS_TIMEOUT", jdbc.queryForObject("SELECT ecr_status FROM qc_exceptions WHERE id = ?", String.class, excId));
-
-            // Manual resolve
-            ev = store.findById(outboxId).orElseThrow().manualResolve(now, "AGIPL-2026-ERR-00555", "rep-555");
-            store.updateManualResolve(ev);
-            assertEquals("RESOLVED_MANUALLY", jdbc.queryForObject("SELECT ecr_status FROM qc_exceptions WHERE id = ?", String.class, excId));
-            assertEquals("AGIPL-2026-ERR-00555", jdbc.queryForObject("SELECT ecr_report_number FROM qc_exceptions WHERE id = ?", String.class, excId));
-            assertNotNull(jdbc.queryForObject("SELECT ecr_sent_at FROM qc_exceptions WHERE id = ?", java.sql.Timestamp.class, excId));
-
-            // Non-ECR outbox event does not touch qc_exceptions
-            UUID storageOutboxId = UUID.randomUUID();
-            store.insert(storageOutboxId, "FILE", UUID.randomUUID().toString(), "STORAGE_DELETE",
-                    "{\"file_id\":\"1\"}", OutboxEventStatus.PENDING, now, scId);
-            store.update(OutboxEvent.createPending(storageOutboxId, "FILE", "1", "STORAGE_DELETE", "{\"file_id\":\"1\"}", now, scId)
-                    .claim(now).publish(now, "IGNORED", "IGNORED"));
-            assertEquals("RESOLVED_MANUALLY", jdbc.queryForObject("SELECT ecr_status FROM qc_exceptions WHERE id = ?", String.class, excId));
-
-            // purge_sc deletes SC cleanly with linked qc_exceptions and outbox_events
-            jdbc.execute("SELECT * FROM purge_sc('" + scId + "'::uuid)");
-            assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM qc_exceptions WHERE sc_id = ?", Integer.class, scId));
+            action.run(jdbc, store, scId, excId, outboxId, now);
         });
     }
 }
