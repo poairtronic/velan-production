@@ -1,10 +1,10 @@
 # Phase 14 — Carry-Over Register
 
-## Phase 14 (In Progress)
+## Phase 14 (Done)
 
 - **14.7 (Gate):**
   - Update `MigrationTests` expected migration count (`21` → `22`) and run full backend verification (`.\mvnw.cmd -B verify`).
-  - Live smoke test requires an ECR test environment (or a clearly labelled dummy Size Card that is rejected afterwards) plus `ECR_API_BASE_URL` and `ECR_INTERNAL_SECRET`.
+  - Live smoke test is deferred until an ECR test environment exists (requires a clearly labelled dummy Size Card that is rejected afterwards, plus `ECR_API_BASE_URL` and `ECR_INTERNAL_SECRET`).
 
 ## Phase 31 (ECR Exception Sending)
 

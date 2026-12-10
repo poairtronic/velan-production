@@ -2,7 +2,7 @@
 
 **Phase:** 26 (QC Execution)  
 **Date:** 2026-12-08  
-**Status:** `Q26-1`–`Q26-12` **CONFIRMED** by Po; `Q26-13`–`Q26-18` **OPEN** awaiting Po's decision.
+**Status:** `Q26-1`–`Q26-18` **DECIDED** (Po confirmed `Q26-1`–`Q26-12` and confirmed `Q26-13`–`Q26-18` as recommended Option A on `2026-12-08`).
 
 ---
 
@@ -27,7 +27,7 @@
 
 ---
 
-## 2. New Open Questions (`Q26-13` – `Q26-18`) — Awaiting Po's Decision
+## 2. Decisions (`Q26-13` – `Q26-18`) — DECIDED (Option A, Po 2026-12-08)
 
 ### Q26-13: Reuse & extend `V008` `measurement_values` + `qc_inspections` vs. create a new `qc_values` table?
 - **Finding:** `V008` already creates `qc_inspections` and `measurement_values` (wired into `V009` `qc_exceptions.qc_inspection_id` and `V031` `purge_sc`). However, `measurement_values` currently lacks `status` (`DRAFT`/`SUBMITTED`), `UNIQUE (piece_operation_id, step_parameter_id)`, `updated_at`/`updated_by`/`submitted_at`/`submitted_by`, and an immutability trigger, and `chk_meas_one_value` + `NOT NULL` on `result`/`recorded_by` block draft saving/clearing.

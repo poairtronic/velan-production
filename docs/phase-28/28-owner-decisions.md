@@ -2,7 +2,7 @@
 
 **Phase:** 28 (QC Decision: Quarantine and PM Disposition)  
 **Date:** 2026-12-09  
-**Status:** `Q28-1`–`Q28-10` **OPEN** (awaiting Po confirmation)
+**Status:** `Q28-1`–`Q28-10` **DECIDED** (Po accepted the recommendations on `2026-12-09`)
 
 ---
 

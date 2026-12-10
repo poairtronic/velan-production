@@ -67,7 +67,7 @@
 | --- | :---: | :---: | --- | --- |
 | `ExceptionExecutionApiDbTests#volume150ExtraProcessAnd150Return` | 29 | 1 | **1 pass** (115.7 s) | Split: Flyway V001–V035 schema `48,703 ms`, `seedExtra` `32,496 ms`, `seedReturn` `32,977 ms`; API calls `executeExtraProcessBulk(150)` = **`742 ms`**, `executeBulk(150)` = **`404 ms`** (1.15 s total, <1% of runtime). |
 | `Phase29VolumeDbTests` | 29 | 3 | **3 pass / 0 fail** (171.7 s) | `RETURN`: `1 piece = 7 SQL / 451 ms`, `150 pieces = 7 SQL / 472 ms` (down from `7,461 ms` via `d899a53`). `EXTRA_PROCESS`: `1 piece = 13 SQL / 632 ms`, `150 pieces = 13 SQL / 702 ms` (limit updated to `<= 13`). `150`-piece rollback PASS. |
-| `Phase30VolumeDbTests` | 30 | 1 | 0 pass / 1 fail | `N=1: 11 SQL, 539 ms \| N=150: 11 SQL, 700 ms` (constant `11` SQL; `30.6-db-gate-plan.md` updated to `11`). |
+| `Phase30VolumeDbTests` | 30 | 1 | **1 pass / 0 fail** (145.8 s) | `N=1: 11 SQL, 1006 ms \| N=150: 11 SQL, 1269 ms` (constant `11` SQL; `Phase30VolumeDbTests.java:94-95` & `30.6-db-gate-plan.md` aligned to `11`). |
 | `Phase31VolumeDbTests` | 31 | 1 | **1 pass** (89.88 s) | `query=2 SQL, enqueue150=4 SQL in 286 ms` (PASS). |
 | `Phase32VolumeDbTests` | 32 | 2 | **2 pass** (44.92 s) | `release150: sql=4, ms=200`; `continue150: sql=7, ms=427` (PASS). |
 | `QcPhase27VolumeIntegrationTests` | 27 | 1 | **1 pass / 0 fail** (93.82 s) | Fixed fixture (`3878144`): `sc_product_dynamic_values` for min/max, `piece_operations`, `vendor_dc_trackers`, `version`. `markReturnedMs=331 openMs=533 saveMs=673 reviewMs=461 submitMs=1145 releaseMs=464 worklistMs=83 summaryMs=101`. |
