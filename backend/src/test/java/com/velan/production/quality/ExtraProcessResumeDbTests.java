@@ -290,17 +290,8 @@ class ExtraProcessResumeDbTests {
 
     private void runWithV035Schema(String prefix, java.util.function.Consumer<DataSource> testBody) throws Exception {
         var cfg = DatabaseTestSupport.requireDirectOrPooledUrl();
-        DatabaseTestSupport.withIsolatedSchema(cfg, prefix, (conn, schema) -> {
-            Flyway.configure()
-                    .dataSource(cfg.jdbcUrl(), cfg.username(), cfg.password())
-                    .schemas(schema)
-                    .locations("classpath:db/migration")
-                    .target("35")
-                    .validateOnMigrate(false)
-                    .load()
-                    .migrate();
-            useSchema(conn, schema);
-            testBody.accept(new SingleConnectionDataSource(conn, true));
+        DatabaseTestSupport.withMigratedSchema(cfg, prefix, (conn, schema) -> {
+            testBody.accept(DatabaseTestSupport.getSharedDataSource(cfg, schema));
         });
     }
 
