@@ -85,6 +85,7 @@ public class JdbcEcrOutboxEnqueueRepository implements EcrOutboxEnqueuePort {
                 case BuildOutcome.SkippedMissingPo s -> skippedMissingPo++;
                 case BuildOutcome.SkippedNotExecuted s -> skippedNotExecuted++;
                 case BuildOutcome.SkippedScCancelled s -> skippedNotExecuted++;
+                case BuildOutcome.SkippedNotEcrType s -> skippedNotExecuted++;
             }
         }
 

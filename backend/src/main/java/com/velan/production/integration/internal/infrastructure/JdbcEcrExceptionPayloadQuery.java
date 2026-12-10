@@ -262,6 +262,13 @@ public class JdbcEcrExceptionPayloadQuery {
                               AND qe.executed_at IS NOT NULL
                               AND qe.status IN ('EXECUTED', 'RESOLVED')
                               AND sh.status <> 'CANCELLED'
+                              AND COALESCE((
+                                  SELECT pd.disposition
+                                  FROM pm_dispositions pd
+                                  WHERE pd.qc_exception_id = qe.id
+                                  ORDER BY pd.decided_at DESC, pd.id DESC
+                                  LIMIT 1
+                              ), '') <> 'CONTINUE'
                               AND mv.result = 'FAIL'
                             ORDER BY qe.id ASC, spsp.param_order ASC, spsp.id ASC
                             """);

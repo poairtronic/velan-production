@@ -61,6 +61,7 @@ class EcrExceptionEnqueueSweepJobTests {
         String src = Files.readString(Path.of(
                 "src/main/java/com/velan/production/integration/internal/infrastructure/EcrExceptionEnqueueSweepJob.java"));
         assertTrue(src.contains("AND sh.status <> 'CANCELLED'"));
+        assertTrue(src.contains("COALESCE(latest_disp.disposition, '') <> 'CONTINUE'"));
     }
 
     @Test

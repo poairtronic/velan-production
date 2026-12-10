@@ -23,11 +23,13 @@ public class EcrExceptionPayloadBuilder {
         BUILT,
         SKIPPED_MISSING_PO,
         SKIPPED_NOT_EXECUTED,
-        SKIPPED_SC_CANCELLED
+        SKIPPED_SC_CANCELLED,
+        SKIPPED_NOT_ECR_TYPE
     }
 
     public sealed interface BuildOutcome
-            permits BuildOutcome.Built, BuildOutcome.SkippedMissingPo, BuildOutcome.SkippedNotExecuted, BuildOutcome.SkippedScCancelled {
+            permits BuildOutcome.Built, BuildOutcome.SkippedMissingPo, BuildOutcome.SkippedNotExecuted,
+            BuildOutcome.SkippedScCancelled, BuildOutcome.SkippedNotEcrType {
 
         UUID exceptionId();
 
@@ -60,6 +62,13 @@ public class EcrExceptionPayloadBuilder {
                 return BuildStatus.SKIPPED_SC_CANCELLED;
             }
         }
+
+        record SkippedNotEcrType(UUID exceptionId, String disposition) implements BuildOutcome {
+            @Override
+            public BuildStatus status() {
+                return BuildStatus.SKIPPED_NOT_ECR_TYPE;
+            }
+        }
     }
 
     public BuildOutcome build(ExceptionPayloadSourceRow row) {
@@ -69,6 +78,11 @@ public class EcrExceptionPayloadBuilder {
             return new BuildOutcome.SkippedNotExecuted(row.exceptionId(), row.status());
         }
 
+        String disposition = row.disposition() == null ? "" : row.disposition().trim().toUpperCase();
+        if ("CONTINUE".equals(disposition)) {
+            return new BuildOutcome.SkippedNotEcrType(row.exceptionId(), disposition);
+        }
+
         if ("CANCELLED".equals(row.scStatus())) {
             return new BuildOutcome.SkippedScCancelled(row.exceptionId(), row.scNumber());
         }
@@ -76,8 +90,6 @@ public class EcrExceptionPayloadBuilder {
         if (row.poNumber() == null || row.poNumber().isBlank()) {
             return new BuildOutcome.SkippedMissingPo(row.exceptionId(), row.scNumber());
         }
-
-        String disposition = row.disposition() == null ? "" : row.disposition().trim().toUpperCase();
         String reworkDescription = null;
         String rejectionDescription = null;
         boolean isExtraProcess = false;

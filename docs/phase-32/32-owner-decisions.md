@@ -76,3 +76,11 @@
 - First operation: always set `PENDING` → `READY` using the **same** selection as `readyFirstPendingOperations` (lowest `step_order`, `node_type IN ('OPERATION', 'QC')`, `is_extra_process = FALSE`, `attempt_no = 1`), with no `sc_product_material` re-check.
 - Reason: a replacement exists only after its original piece passed the material gate for the same `sc_product_id`; PM Release is the replacement gate (PO rule 2026-12-10).
 - `MaterialUnblockService` and `JdbcMaterialGateRepository` remain untouched; `JdbcReplacementReleaseRepository` uses identical `WHERE` / `ORDER BY` SQL.
+
+---
+
+## Q32-10. `CONTINUE` Requires `sc_headers.status = 'ACTIVE'`
+
+**Status:** `DECIDED`
+
+- `CONTINUE` execution requires `sc_headers.status = 'ACTIVE'` (any other status → `422`), same as replacement release (`Q32-9`), superseding the `CANCELLED`-only check in `Q32-8` for `CONTINUE`.

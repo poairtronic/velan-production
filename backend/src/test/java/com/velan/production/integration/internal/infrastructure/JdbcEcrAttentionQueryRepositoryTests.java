@@ -48,6 +48,7 @@ class JdbcEcrAttentionQueryRepositoryTests {
         String src = Files.readString(Path.of(
                 "src/main/java/com/velan/production/integration/internal/infrastructure/JdbcEcrAttentionQueryRepository.java"));
         assertTrue(src.contains("AND sh.status <> 'CANCELLED'"));
+        assertTrue(src.contains("AND COALESCE(latest_disp.disposition, '') <> 'CONTINUE'"));
         assertTrue(src.contains("qe.ecr_status IN ('DEAD_LETTER', 'AMBIGUOUS_TIMEOUT')"));
         assertTrue(src.contains("qe.ecr_outbox_event_id IS NULL"));
     }

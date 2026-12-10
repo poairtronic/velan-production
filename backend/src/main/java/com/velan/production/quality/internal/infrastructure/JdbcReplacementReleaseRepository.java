@@ -161,8 +161,15 @@ public class JdbcReplacementReleaseRepository implements ReplacementReleasePort 
                             rs.getObject("piece_operation_id", UUID.class));
                 });
 
+        if (readiedOpByPiece.size() != command.pieceIds().size()) {
+            List<UUID> missingOpPieces = command.pieceIds().stream()
+                    .filter(id -> !readiedOpByPiece.containsKey(id))
+                    .toList();
+            throw new ConflictException("Replacement pieces have no eligible PENDING first operation: " + missingOpPieces);
+        }
+
         UUID[] opIds = command.pieceIds().stream()
-                .map(id -> readiedOpByPiece.get(id))
+                .map(readiedOpByPiece::get)
                 .toArray(UUID[]::new);
 
         // SQL 4: Set-based INSERT piece_events (REPLACEMENT_RELEASED)

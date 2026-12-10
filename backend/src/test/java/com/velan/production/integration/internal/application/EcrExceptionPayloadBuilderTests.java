@@ -225,11 +225,21 @@ class EcrExceptionPayloadBuilderTests {
     }
 
     @Test
+    void continueDispositionReturnsSkippedNotEcrType() {
+        UUID id = UUID.randomUUID();
+        ExceptionPayloadSourceRow row = new ExceptionPayloadSourceRow(
+                id, UUID.randomUUID(), "ACTIVE", "RESOLVED", Instant.parse("2026-12-10T09:00:00Z"),
+                "CONTINUE", "SC-2026-0042", "PO-1001", "Hydraulic Body",
+                "SC-2026-0042-P001", "Boring", null, "Ravi QC", "QC_FAIL",
+                "Minor cosmetic scratch", List.of());
+        BuildOutcome outcome = builder.build(row);
+        assertEquals(BuildStatus.SKIPPED_NOT_ECR_TYPE, outcome.status());
+        assertEquals("CONTINUE", assertInstanceOf(BuildOutcome.SkippedNotEcrType.class, outcome).disposition());
+    }
+
+    @Test
     void unknownDispositionFailsFast() {
         UUID id = UUID.randomUUID();
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> builder.build(baseRow(id, "EXECUTED", "CONTINUE", "PO-1001", null, List.of())));
         assertThrows(
                 IllegalArgumentException.class,
                 () -> builder.build(baseRow(id, "EXECUTED", "UNKNOWN_DISP", "PO-1001", null, List.of())));

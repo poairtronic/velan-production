@@ -59,11 +59,11 @@ class Phase32FoundationTests {
     }
 
     @Test
-    void dispatcherRoutesContinueToContinueServiceStubWithoutTouchingOtherTypes() {
+    void dispatcherRoutesContinueToContinueServiceWithoutTouchingOtherTypes() {
         ExtraProcessExecutionService extra = mock(ExtraProcessExecutionService.class);
         ReturnExecutionService ret = mock(ReturnExecutionService.class);
         RejectAndRestartExecutionService reject = mock(RejectAndRestartExecutionService.class);
-        ContinueExecutionService cont = new ContinueExecutionService();
+        ContinueExecutionService cont = mock(ContinueExecutionService.class);
         ExceptionExecutionRepository repo = mock(ExceptionExecutionRepository.class);
         PermissionService perms = mock(PermissionService.class);
 
@@ -73,10 +73,11 @@ class Phase32FoundationTests {
         ExceptionExecutionCommand continueCmd = new ExceptionExecutionCommand(
                 UUID.randomUUID(), ExecutionType.CONTINUE, null, null, null, 1L);
 
-        assertThrows(UnsupportedOperationException.class,
-                () -> dispatcher.execute(continueCmd, "k-cont-1", ACTOR));
-        assertThrows(UnsupportedOperationException.class,
-                () -> dispatcher.executeBulk(List.of(continueCmd), "k-cont-bulk", ACTOR));
+        dispatcher.execute(continueCmd, "k-cont-1", ACTOR);
+        verify(cont).execute(continueCmd, "k-cont-1", ACTOR);
+
+        dispatcher.executeBulk(List.of(continueCmd), "k-cont-bulk", ACTOR);
+        verify(cont).executeBulk(List.of(continueCmd), "k-cont-bulk", ACTOR);
 
         ExceptionExecutionCommand extraCmd = new ExceptionExecutionCommand(
                 UUID.randomUUID(), ExecutionType.EXTRA_PROCESS, null, UUID.randomUUID(), null, 1L);

@@ -62,9 +62,17 @@ public class EcrExceptionEnqueueSweepJob {
                 SELECT qe.id
                 FROM qc_exceptions qe
                 JOIN sc_headers sh ON sh.id = qe.sc_id
+                LEFT JOIN LATERAL (
+                    SELECT pd.disposition
+                    FROM pm_dispositions pd
+                    WHERE pd.qc_exception_id = qe.id
+                    ORDER BY pd.decided_at DESC, pd.id DESC
+                    LIMIT 1
+                ) latest_disp ON TRUE
                 WHERE qe.executed_at IS NOT NULL
                   AND qe.status IN ('EXECUTED', 'RESOLVED')
                   AND qe.ecr_outbox_event_id IS NULL
+                  AND COALESCE(latest_disp.disposition, '') <> 'CONTINUE'
                   AND sh.status <> 'CANCELLED'
                   AND sh.po_number IS NOT NULL
                   AND btrim(sh.po_number) <> ''

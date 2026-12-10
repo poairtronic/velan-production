@@ -33,6 +33,7 @@ public class JdbcEcrAttentionQueryRepository implements EcrAttentionQueryPort {
             WHERE qe.executed_at IS NOT NULL
               AND qe.status IN ('EXECUTED', 'RESOLVED')
               AND sh.status <> 'CANCELLED'
+              AND COALESCE(latest_disp.disposition, '') <> 'CONTINUE'
               AND (
                     (qe.ecr_outbox_event_id IS NULL AND (sh.po_number IS NULL OR btrim(sh.po_number) = ''))
                     OR qe.ecr_status IN ('DEAD_LETTER', 'AMBIGUOUS_TIMEOUT')

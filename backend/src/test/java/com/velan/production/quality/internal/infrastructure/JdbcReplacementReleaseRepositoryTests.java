@@ -233,4 +233,31 @@ class JdbcReplacementReleaseRepositoryTests {
         assertTrue(src.contains("WHERE id = ANY(?)"));
         assertTrue(src.contains("WHERE po.piece_id = ANY(?)"));
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void readiedCountMismatchThrowsConflictAndRollsBackBeforePieceEvents() throws Exception {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        JdbcReplacementReleaseRepository repo = repoWithJdbc(jdbc);
+        UUID piece1 = UUID.randomUUID();
+        UUID piece2 = UUID.randomUUID();
+        UUID scId = UUID.randomUUID();
+        when(jdbc.query(any(PreparedStatementCreator.class), any(RowMapper.class))).thenReturn(List.of(
+                lockedRow(repo, piece1, scId, "SC-1-P001-R1", "AWAITING_REPLACEMENT_RELEASE", true, 0L, "ACTIVE"),
+                lockedRow(repo, piece2, scId, "SC-1-P002-R1", "AWAITING_REPLACEMENT_RELEASE", true, 0L, "ACTIVE")));
+        doAnswer(inv -> {
+            RowCallbackHandler rch = inv.getArgument(1);
+            ResultSet rs = mock(ResultSet.class);
+            when(rs.getObject("piece_id", UUID.class)).thenReturn(piece1);
+            when(rs.getObject("piece_operation_id", UUID.class)).thenReturn(UUID.randomUUID());
+            rch.processRow(rs);
+            return null;
+        }).when(jdbc).query(any(PreparedStatementCreator.class), any(RowCallbackHandler.class));
+        when(jdbc.update(any(PreparedStatementCreator.class))).thenReturn(2);
+
+        assertThrows(ConflictException.class,
+                () -> repo.releaseBulk(new ReleaseReplacementCommand(List.of(piece1, piece2), null), PM.userId(), NOW));
+        // Only SQL 2 (UPDATE pieces) ran; SQL 4 (INSERT piece_events) never ran
+        verify(jdbc, times(1)).update(any(PreparedStatementCreator.class));
+    }
 }
