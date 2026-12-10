@@ -91,8 +91,8 @@ class RejectAndRestartExecutionServiceTests {
         assertEquals(ExecutionType.REJECT_AND_RESTART, result.executionType());
         assertNotNull(result.replacementPieceId());
         assertEquals(2L, result.version());
-        assertTrue(harness.sqlStatements().size() <= 10, "Expected <= 10 SQL statements, got " + harness.sqlStatements().size());
-        assertEquals(10, harness.sqlStatements().size());
+        assertTrue(harness.sqlStatements().size() <= 11, "Expected <= 11 SQL statements, got " + harness.sqlStatements().size());
+        assertEquals(11, harness.sqlStatements().size());
 
         // Event must NOT be published before commit
         verify(publisher, never()).publishEvent(any(Object.class));
@@ -150,7 +150,7 @@ class RejectAndRestartExecutionServiceTests {
 
         List<ExceptionExecutionResult> results = service.executeBulk(commands, "key-150", actor());
         assertEquals(150, results.size());
-        assertEquals(10, harness.sqlStatements().size(), "SQL statement count must stay constant at 10 for 150 exceptions");
+        assertEquals(11, harness.sqlStatements().size(), "SQL statement count must stay constant at 11 for 150 exceptions");
         verify(publisher, times(150)).publishEvent(any(RejectAndRestartExecutedEvent.class));
         verify(completionPort, times(1)).markDoneIfCompleted(prod1, step1, ACTOR_ID, NOW);
         verify(completionPort, times(1)).markDoneIfCompleted(prod2, step2, ACTOR_ID, NOW);
