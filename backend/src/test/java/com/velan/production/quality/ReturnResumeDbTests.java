@@ -200,20 +200,8 @@ class ReturnResumeDbTests {
 
     private void runWithV035Schema(String prefix, java.util.function.Consumer<DataSource> testBody) throws Exception {
         var cfg = DatabaseTestSupport.requireDirectOrPooledUrl();
-        DatabaseTestSupport.withIsolatedSchema(cfg, prefix, (conn, schema) -> {
-            Flyway.configure()
-                    .dataSource(cfg.jdbcUrl(), cfg.username(), cfg.password())
-                    .schemas(schema)
-                    .locations("classpath:db/migration")
-                    .target("35")
-                    .validateOnMigrate(false)
-                    .load()
-                    .migrate();
-            try (java.sql.Statement st = conn.createStatement()) {
-                st.execute("SET search_path TO " + schema);
-            }
-            DataSource ds = new SingleConnectionDataSource(conn, true);
-            testBody.accept(ds);
+        DatabaseTestSupport.withMigratedSchema(cfg, prefix, (conn, schema) -> {
+            testBody.accept(DatabaseTestSupport.getSharedDataSource(cfg, schema));
         });
     }
 
