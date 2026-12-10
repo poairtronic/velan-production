@@ -27,16 +27,25 @@ class Phase32FoundationTests {
             false);
 
     @Test
-    void releaseCommandValidatesRangeDuplicatesAndNoteLength() {
+    void zeroIdsRejected() {
         assertThrows(ValidationException.class, () -> new ReleaseReplacementCommand(null, null));
         assertThrows(ValidationException.class, () -> new ReleaseReplacementCommand(List.of(), null));
+    }
 
+    @Test
+    void over150IdsRejected() {
         List<UUID> tooMany = IntStream.range(0, 151).mapToObj(i -> UUID.randomUUID()).toList();
         assertThrows(ValidationException.class, () -> new ReleaseReplacementCommand(tooMany, null));
+    }
 
+    @Test
+    void duplicateIdsRejected() {
         UUID dup = UUID.randomUUID();
         assertThrows(ValidationException.class, () -> new ReleaseReplacementCommand(List.of(dup, dup), null));
+    }
 
+    @Test
+    void noteTooLongRejectedAndBlankNormalized() {
         String longNote = "x".repeat(501);
         assertThrows(ValidationException.class, () -> new ReleaseReplacementCommand(List.of(UUID.randomUUID()), longNote));
 

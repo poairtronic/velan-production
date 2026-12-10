@@ -62,5 +62,17 @@
 
 **Status:** `DECIDED`
 
-- Replacement release and `CONTINUE` execution are rejected (`422`) when the Size Card is `CANCELLED`.
+- Replacement release requires `sc_headers.status = 'ACTIVE'` (any other status `DRAFT_INTAKE`, `ARCHIVED`, `CANCELLED` → `422` listing IDs; supersedes `CANCELLED`-only for release per `Q32-9`). `CONTINUE` execution is rejected (`422`) when the Size Card is `CANCELLED`.
 - Replacement release is allowed only for pieces in `AWAITING_REPLACEMENT_RELEASE` (otherwise `409`).
+
+---
+
+## Q32-9. Replacement First-Op `READY` vs Material Gate (`sc_product_material`)
+
+**Status:** `DECIDED` — **Option A (Require `sc_headers.status = 'ACTIVE'`; move `pieces` `AWAITING_REPLACEMENT_RELEASE` → `IN_PRODUCTION` and always ready first op)**
+
+- Release requires `sc_headers.status = 'ACTIVE'` (any other status → `422` listing IDs).
+- `pieces`: `AWAITING_REPLACEMENT_RELEASE` → `IN_PRODUCTION`.
+- First operation: always set `PENDING` → `READY` using the **same** selection as `readyFirstPendingOperations` (lowest `step_order`, `node_type IN ('OPERATION', 'QC')`, `is_extra_process = FALSE`, `attempt_no = 1`), with no `sc_product_material` re-check.
+- Reason: a replacement exists only after its original piece passed the material gate for the same `sc_product_id`; PM Release is the replacement gate (PO rule 2026-12-10).
+- `MaterialUnblockService` and `JdbcMaterialGateRepository` remain untouched; `JdbcReplacementReleaseRepository` uses identical `WHERE` / `ORDER BY` SQL.
