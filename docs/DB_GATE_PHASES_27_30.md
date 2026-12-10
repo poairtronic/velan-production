@@ -94,6 +94,7 @@ $env:RUN_PHASE30_VOLUME = "true"
 | 28 | `28.4-phase-28-gate-plan.md` | `QcPhase28IntegrationTests` (plus `QcPhase27IntegrationTests`) | `createForFailedOperations` `<= 3` SQL, `decide` `4 + 1` SQL, `submit` `<= 16` / `<= 13` SQL (per `28.4-phase-28-gate-plan.md`). |
 | 29 | `29.8-db-gate-plan.md` | `ReturnResumeDbTests`, `ExceptionExecutionApiDbTests`, `QcPhase28IntegrationTests`, `QcExecutionFlowIntegrationTests` | All non-volume tests pass with `-Dgroups=!volume`; `volume150ExtraProcessAnd150Return` passes with `RUN_PHASE29_VOLUME=true`. |
 | 30 | `30.6-db-gate-plan.md` | `RejectAndRestartExecuteDbTests` (3), `ReplacementSafetyDbTests` (1), `AwaitingReplacementReleaseDbTests` (1), `Phase30MigrationDbTests` (2), `Phase30VolumeDbTests` (1) | 7 non-volume tests + 1 volume test = **8 methods** pass; `AwaitingReplacementReleaseDbTests` asserts **2 SQL** constant; `Phase30VolumeDbTests` asserts **10 SQL** constant for `N=1` and `N=150`. |
+| 31 | `docs/phase-31/31.6-db-gate-plan.md` | `Phase31MigrationDbTests` (1), `EcrOutboxEnqueueDbTests` (1), `EcrOutboxMirrorDbTests` (1), `EcrAttentionDbTests` (1), `Phase31EventListenerContextTests` (1), `Phase31VolumeDbTests` (1) | 5 non-volume tests + 1 volume test = **6 methods** pass; `Phase31VolumeDbTests` asserts `query <= 2` SQL and `enqueue <= 4` SQL for `N=150`. |
 
 ---
 
@@ -130,3 +131,4 @@ $env:RUN_PHASE30_VOLUME = "true"
 | 30 | `docs/phase-30/30.6-db-gate-plan.md` | Bulk `N=1` vs `N=150` constant `10`-SQL volume verification | `Phase30VolumeDbTests#bulkRejectAndRestartOneVs150HasConstant10SqlCount` |
 | 30 | `docs/phase-30/30.6-db-gate-plan.md` | `afterCommit` `RejectAndRestartExecutedEvent` firing verification | **Pending / Not covered in 30.6** — needs a Spring context test with active transaction synchronization. |
 | 30 | `docs/phase-30/30.6-db-gate-plan.md` | HTTP controller integration tests (`POST /api/v1/qc/exceptions/execute`, `GET /api/v1/qc/exceptions/awaiting-replacement-release`) | **Not covered in 30.6** — endpoints are built in `30.5` (`9d63d96`), but no HTTP controller integration tests are included in the DB gate. |
+| 31 | `docs/phase-31/31.6-db-gate-plan.md` | `V037` migration, idempotent enqueue (`1..150`, missing PO, cancelled SC), outbox-to-exception mirror, `ecr-attention`, Spring listener context, and `150` volume | `Phase31MigrationDbTests`, `EcrOutboxEnqueueDbTests`, `EcrOutboxMirrorDbTests`, `EcrAttentionDbTests`, `Phase31EventListenerContextTests`, `Phase31VolumeDbTests` (awaiting `REQUIRE_DB_TESTS=true` + `RUN_PHASE31_VOLUME=true`). |

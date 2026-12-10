@@ -152,3 +152,11 @@
 - An exception whose Size Card is `CANCELLED` (`sc_headers.status = 'CANCELLED'`, `V017:10`) is never enqueued.
 - `EcrExceptionEnqueueSweepJob`, `JdbcEcrExceptionPayloadQuery`, and `EcrExceptionEnqueuePort` / `EcrExceptionPayloadBuilder` (`SKIPPED_SC_CANCELLED`) all enforce `sc_headers.status <> 'CANCELLED'`.
 - Rows already in `outbox_events` are not touched.
+
+---
+
+## Q31-17. `OPERATOR` Read Access on Exception Endpoints
+
+**Status:** `DECIDED`
+
+- `OPERATOR` keeps read access to ECR fields on exception reads (inherited `PLANNING_VIEW` from Phases 29/30); no field-level hiding.
