@@ -3,6 +3,7 @@ package com.velan.production.quality.internal.application;
 import com.velan.production.quality.api.DynamicLimitInput;
 import com.velan.production.quality.api.ExceptionExecutionCommand;
 import com.velan.production.quality.api.ExceptionExecutionResult;
+import com.velan.production.quality.api.ExtraProcessExecutedEvent;
 import com.velan.production.quality.api.domain.ExecutionType;
 import com.velan.production.quality.api.QcExceptionRecord;
 import com.velan.production.quality.api.domain.PmDispositionType;
@@ -32,9 +33,12 @@ import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
@@ -63,6 +67,7 @@ public class ExtraProcessExecutionService {
     private final PermissionService permissionService;
     private final IdempotencyService idempotencyService;
     private final AuditService auditService;
+    private final ApplicationEventPublisher eventPublisher;
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
@@ -74,6 +79,7 @@ public class ExtraProcessExecutionService {
             ObjectProvider<PermissionService> permissionServiceProvider,
             ObjectProvider<IdempotencyService> idempotencyServiceProvider,
             AuditService auditService,
+            ObjectProvider<ApplicationEventPublisher> eventPublisherProvider,
             ObjectProvider<ObjectMapper> objectMapperProvider,
             ObjectProvider<Clock> clockProvider) {
         this(
@@ -83,6 +89,7 @@ public class ExtraProcessExecutionService {
                 permissionServiceProvider != null ? permissionServiceProvider.getIfAvailable() : null,
                 idempotencyServiceProvider != null ? idempotencyServiceProvider.getIfAvailable() : null,
                 auditService,
+                eventPublisherProvider != null ? eventPublisherProvider.getIfAvailable() : null,
                 objectMapperProvider != null
                         ? objectMapperProvider.getIfAvailable(() -> JsonMapper.builder().build())
                         : JsonMapper.builder().build(),
@@ -98,12 +105,35 @@ public class ExtraProcessExecutionService {
             AuditService auditService,
             ObjectMapper objectMapper,
             Clock clock) {
+        this(
+                exceptionRepository,
+                executionRepository,
+                operationLookup,
+                permissionService,
+                idempotencyService,
+                auditService,
+                null,
+                objectMapper,
+                clock);
+    }
+
+    public ExtraProcessExecutionService(
+            QcExceptionRepository exceptionRepository,
+            ExceptionExecutionRepository executionRepository,
+            MasterOperationLookup operationLookup,
+            PermissionService permissionService,
+            IdempotencyService idempotencyService,
+            AuditService auditService,
+            ApplicationEventPublisher eventPublisher,
+            ObjectMapper objectMapper,
+            Clock clock) {
         this.exceptionRepository = Objects.requireNonNull(exceptionRepository, "exceptionRepository must not be null");
         this.executionRepository = Objects.requireNonNull(executionRepository, "executionRepository must not be null");
         this.operationLookup = operationLookup;
         this.permissionService = permissionService;
         this.idempotencyService = idempotencyService;
         this.auditService = Objects.requireNonNull(auditService, "auditService must not be null");
+        this.eventPublisher = eventPublisher;
         this.objectMapper = objectMapper != null ? objectMapper : JsonMapper.builder().build();
         this.clock = clock != null ? clock : Clock.systemUTC();
     }
@@ -186,6 +216,7 @@ public class ExtraProcessExecutionService {
         if (idempotencyService != null) {
             idempotencyService.complete(scopedKey, serialize(result));
         }
+        publishEventAfterCommit(List.of(result.exceptionId()), current.scId(), actor.userId(), now);
         return result;
     }
 
@@ -279,7 +310,31 @@ public class ExtraProcessExecutionService {
         if (idempotencyService != null) {
             idempotencyService.complete(scopedKey, serializeList(results));
         }
+        if (!results.isEmpty()) {
+            publishEventAfterCommit(
+                    results.stream().map(ExceptionExecutionResult::exceptionId).toList(),
+                    null,
+                    actor.userId(),
+                    now);
+        }
         return results;
+    }
+
+    private void publishEventAfterCommit(List<UUID> exceptionIds, UUID scId, UUID actorId, Instant now) {
+        if (eventPublisher == null || exceptionIds.isEmpty()) {
+            return;
+        }
+        ExtraProcessExecutedEvent event = new ExtraProcessExecutedEvent(exceptionIds, scId, actorId, now);
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    eventPublisher.publishEvent(event);
+                }
+            });
+        } else {
+            eventPublisher.publishEvent(event);
+        }
     }
 
     private static void validateDynamicLimits(

@@ -2,6 +2,7 @@ package com.velan.production.quality.internal.application;
 
 import com.velan.production.quality.api.ExceptionExecutionCommand;
 import com.velan.production.quality.api.ExceptionExecutionResult;
+import com.velan.production.quality.api.ReturnExecutedEvent;
 import com.velan.production.quality.api.domain.ExecutionType;
 import com.velan.production.quality.internal.domain.ExceptionExecutionRepository;
 import com.velan.production.shared.audit.AuditAction;
@@ -20,9 +21,12 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
@@ -37,6 +41,7 @@ public class ReturnExecutionService {
     private final PermissionService permissionService;
     private final IdempotencyService idempotencyService;
     private final AuditService auditService;
+    private final ApplicationEventPublisher eventPublisher;
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
@@ -46,6 +51,7 @@ public class ReturnExecutionService {
             ObjectProvider<PermissionService> permissionServiceProvider,
             ObjectProvider<IdempotencyService> idempotencyServiceProvider,
             AuditService auditService,
+            ObjectProvider<ApplicationEventPublisher> eventPublisherProvider,
             ObjectProvider<ObjectMapper> objectMapperProvider,
             ObjectProvider<Clock> clockProvider) {
         this(
@@ -53,6 +59,7 @@ public class ReturnExecutionService {
                 permissionServiceProvider != null ? permissionServiceProvider.getIfAvailable() : null,
                 idempotencyServiceProvider != null ? idempotencyServiceProvider.getIfAvailable() : null,
                 auditService,
+                eventPublisherProvider != null ? eventPublisherProvider.getIfAvailable() : null,
                 objectMapperProvider != null
                         ? objectMapperProvider.getIfAvailable(() -> JsonMapper.builder().build())
                         : JsonMapper.builder().build(),
@@ -66,10 +73,29 @@ public class ReturnExecutionService {
             AuditService auditService,
             ObjectMapper objectMapper,
             Clock clock) {
+        this(
+                executionRepository,
+                permissionService,
+                idempotencyService,
+                auditService,
+                null,
+                objectMapper,
+                clock);
+    }
+
+    public ReturnExecutionService(
+            ExceptionExecutionRepository executionRepository,
+            PermissionService permissionService,
+            IdempotencyService idempotencyService,
+            AuditService auditService,
+            ApplicationEventPublisher eventPublisher,
+            ObjectMapper objectMapper,
+            Clock clock) {
         this.executionRepository = Objects.requireNonNull(executionRepository, "executionRepository must not be null");
         this.permissionService = permissionService;
         this.idempotencyService = idempotencyService;
         this.auditService = Objects.requireNonNull(auditService, "auditService must not be null");
+        this.eventPublisher = eventPublisher;
         this.objectMapper = objectMapper != null ? objectMapper : JsonMapper.builder().build();
         this.clock = clock != null ? clock : Clock.systemUTC();
     }
@@ -134,7 +160,31 @@ public class ReturnExecutionService {
         if (idempotencyService != null) {
             idempotencyService.complete(scopedKey, serialize(results));
         }
+        if (!results.isEmpty()) {
+            publishEventAfterCommit(
+                    results.stream().map(ExceptionExecutionResult::exceptionId).toList(),
+                    null,
+                    actor.userId(),
+                    now);
+        }
         return results;
+    }
+
+    private void publishEventAfterCommit(List<UUID> exceptionIds, UUID scId, UUID actorId, Instant now) {
+        if (eventPublisher == null || exceptionIds.isEmpty()) {
+            return;
+        }
+        ReturnExecutedEvent event = new ReturnExecutedEvent(exceptionIds, scId, actorId, now);
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    eventPublisher.publishEvent(event);
+                }
+            });
+        } else {
+            eventPublisher.publishEvent(event);
+        }
     }
 
     private String serialize(List<ExceptionExecutionResult> results) {

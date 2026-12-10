@@ -1,5 +1,6 @@
 package com.velan.production.shared.persistence;
 
+import com.velan.production.quality.api.domain.EcrDeliveryStatus;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -20,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Static offline audit of SQL column names and NOT NULL INSERT requirements against the Flyway
- * migration schema model (V001-V036).
+ * migration schema model (V001-V037).
  *
  * <p>Limits: This audit reduces schema-drift risk offline, but does NOT replace the consolidated
  * Neon DB gate — it does not execute SQL against Postgres or verify runtime types, CHECK/FK
@@ -108,6 +109,90 @@ class SchemaColumnAuditTests {
         }
 
         assertTrue(errors.isEmpty(), "Schema column audit failures:\n - " + String.join("\n - ", errors));
+    }
+
+    @Test
+    void v037AddsEcrColumnsMatchingEcrDeliveryStatusAndOutboxUniqueIndex() throws IOException {
+        Map<String, TableSchema> schema = buildSchemaFromMigrations();
+        TableSchema qcExceptions = schema.get("qc_exceptions");
+        assertTrue(qcExceptions != null, "Expected qc_exceptions in schema");
+
+        List<String> expectedCols = List.of(
+                "ecr_outbox_event_id",
+                "ecr_status",
+                "ecr_report_number",
+                "ecr_report_id",
+                "ecr_sent_at");
+        for (String col : expectedCols) {
+            assertTrue(qcExceptions.columns.contains(col), "V037 missing column on qc_exceptions: " + col);
+            assertTrue(!qcExceptions.notNullNoDefault.contains(col), "V037 column must be nullable: " + col);
+        }
+
+        // Verify V037 does not ADD COLUMN for any column already created in V001-V036,
+        // and only DROPs constraints that actually exist in V001-V036.
+        Path migrationsDir = Path.of("src/main/resources/db/migration");
+        StringBuilder earlierSql = new StringBuilder();
+        try (var stream = Files.list(migrationsDir)) {
+            List<Path> earlier = stream
+                    .filter(p -> {
+                        Matcher m = MIGRATION_VERSION.matcher(p.getFileName().toString());
+                        return m.matches() && Integer.parseInt(m.group(1)) < 37;
+                    })
+                    .sorted(Comparator.comparingInt(p -> {
+                        Matcher m = MIGRATION_VERSION.matcher(p.getFileName().toString());
+                        m.matches();
+                        return Integer.parseInt(m.group(1));
+                    }))
+                    .toList();
+            for (Path p : earlier) {
+                earlierSql.append(Files.readString(p)).append('\n');
+            }
+        }
+        String earlierAll = earlierSql.toString().toLowerCase(Locale.ROOT);
+
+        String v037 = Files.readString(
+                Path.of("src/main/resources/db/migration/V037__phase31_ecr_outbox_wiring.sql"));
+
+        Matcher dropConstraint = Pattern.compile(
+                "DROP\\s+CONSTRAINT\\s+(?:IF\\s+EXISTS\\s+)?([a-z_][a-z0-9_]*)",
+                Pattern.CASE_INSENSITIVE).matcher(v037);
+        while (dropConstraint.find()) {
+            String cname = dropConstraint.group(1).toLowerCase(Locale.ROOT);
+            assertTrue(
+                    earlierAll.contains(cname),
+                    "V037 drops constraint '" + cname + "' which does not exist in V001-V036");
+        }
+
+        Matcher addCol = ADD_COLUMN.matcher(v037);
+        while (addCol.find()) {
+            String col = addCol.group(1).toLowerCase(Locale.ROOT);
+            assertTrue(
+                    !"ecr_status".equals(col) && !"ecr_reference".equals(col),
+                    "V037 must not ADD COLUMN for pre-existing column '" + col + "'");
+        }
+
+        assertTrue(
+                v037.contains("uq_outbox_events_ecr_exception_raised")
+                        && v037.contains("WHERE event_type = 'ECR_EXCEPTION_RAISED'"),
+                "V037 must define partial unique index on outbox_events for ECR_EXCEPTION_RAISED");
+
+        Matcher checkMatcher = Pattern.compile(
+                "ADD\\s+CONSTRAINT\\s+chk_qc_exceptions_ecr_status.*?IN\\s*\\(([^)]+)\\)",
+                Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(v037);
+        assertTrue(checkMatcher.find(), "V037 must define chk_qc_exceptions_ecr_status IN (...)");
+
+        Set<String> checkValues = new LinkedHashSet<>();
+        Matcher literalMatcher = Pattern.compile("'([A-Z_]+)'").matcher(checkMatcher.group(1));
+        while (literalMatcher.find()) {
+            checkValues.add(literalMatcher.group(1));
+        }
+        Set<String> enumValues = new LinkedHashSet<>();
+        for (EcrDeliveryStatus status : EcrDeliveryStatus.values()) {
+            enumValues.add(status.name());
+        }
+        assertTrue(
+                checkValues.equals(enumValues),
+                "EcrDeliveryStatus " + enumValues + " must equal V037 CHECK " + checkValues);
     }
 
     private static void auditSqlStatement(

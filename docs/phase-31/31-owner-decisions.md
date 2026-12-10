@@ -1,0 +1,107 @@
+# Phase 31 — ECR Exception Sending: Owner Decisions (Po)
+
+**Phase:** 31  
+**Date:** 2026-12-10  
+**Status:** `Q31-1`–`Q31-11` `DECIDED` by Po.
+
+---
+
+## Q31-1. Which Executed Exception Types Send to ECR
+
+**Status:** `DECIDED` — **Option A (All three executed types)**
+
+- `EXTRA_PROCESS`, `RETURN_TO_EARLIER_OPERATION`, and `REJECT_AND_RESTART` all send to ECR.
+- `CONTINUE` (concession) never sends (`EcrRequestMapper.java:41-43`).
+
+---
+
+## Q31-2. Trigger Point: `EXECUTED` vs `DECIDED`
+
+**Status:** `DECIDED` — **Option A (`EXECUTED`)**
+
+- Triggering at `EXECUTED` ensures final, immutable dispositions are sent to ECR.
+
+---
+
+## Q31-3. Enqueue Mechanism: After-Commit Listener + ShedLock Sweep
+
+**Status:** `DECIDED` — **Option A (After-commit event + listener + ShedLock sweep for all three types)**
+
+- Matches `Q30-5` (`docs/phase-30/30-owner-decisions.md`).
+- Backed by a partial unique index on `outbox_events` (`V037`) so `INSERT ... ON CONFLICT DO NOTHING` is idempotent.
+
+---
+
+## Q31-4. One ECR Report Per Exception Even in Bulk
+
+**Status:** `DECIDED` — **Option A (1 report per exception, `quantityAffected = 1`)**
+
+- Even in bulk execute (`1..150`), each `qc_exceptions.id` produces its own `outbox_events` row and ECR report with `quantityAffected = 1`.
+
+---
+
+## Q31-5. Backfill of Pre-Go-Live Executed Exceptions via Sweep (`ECR_SEND_MODE=DISABLED`)
+
+**Status:** `DECIDED` — **Option A (Sweep backfills `EXECUTED` exceptions with no outbox row; `ECR_SEND_MODE` stays `DISABLED` until Po switches)**
+
+---
+
+## Q31-6. Store ECR Report Number & Delivery Status on `qc_exceptions`
+
+**Status:** `DECIDED` — **Option A (Stored on `qc_exceptions` via `V037`)**
+
+- Columns: `ecr_outbox_event_id`, `ecr_status`, `ecr_report_number`, `ecr_report_id`, `ecr_sent_at`.
+
+---
+
+## Q31-7. Visibility & Permissions for ECR Status on an Exception
+
+**Status:** `DECIDED` — **Option A (`PM`, `QC`, `Management` read; redrive/resolve `ADMIN` only)**
+
+---
+
+## Q31-8. Missing/Blank `poNumber` on `sc_headers`
+
+**Status:** `DECIDED` — **Option C (No outbox row, derived attention item, sweep enqueues once PO exists)**
+
+- If `sc_headers.po_number` is null or blank, **no `outbox_events` row is created** (no fallback value).
+- A PM/Admin attention item `"SC <scNumber> has no PO number, ECR report not sent"` is derived on read (no new table).
+- Once `po_number` is populated on `sc_headers`, the ShedLock sweep enqueues the exception.
+
+---
+
+## Q31-9. Source of `raisedByName`, `errorType`, `reworkDescription`, and `rejectionDescription`
+
+**Status:** `DECIDED`
+
+- `raisedByName` = user name (`users.name`) of `qc_exceptions.raised_by`.
+- `errorType` = `qc_exceptions.exception_type`.
+- `reworkDescription` (`RETURN_TO_EARLIER_OPERATION`, `EXTRA_PROCESS`) = PM disposition reason + target/extra operation name.
+- `rejectionDescription` (`REJECT_AND_RESTART`) = PM disposition reason.
+- `instructions` = `null` (not persisted on `qc_exceptions`).
+
+---
+
+## Q31-10. `qc_exceptions.ecr_status` Values vs `OutboxEventStatus` State Machine
+
+**Status:** `DECIDED` — **Keep the 5 `ecr_status` values; follow every outbox transition in 31.5**
+
+- Keep `qc_exceptions.ecr_status` CHECK values: `PENDING`, `SENT`, `DEAD_LETTER`, `AMBIGUOUS_TIMEOUT`, `RESOLVED_MANUALLY`.
+- Mapping (to be implemented in Part 31.5 across every outbox transition, not only delivery):
+  - Outbox `PENDING` / `IN_FLIGHT` / `RETRY_SCHEDULED` → `PENDING`
+  - Outbox `PUBLISHED` (auto-sent) → `SENT`
+  - Outbox `DEAD_LETTER` → `DEAD_LETTER`
+  - Outbox `AMBIGUOUS_TIMEOUT` → `AMBIGUOUS_TIMEOUT`
+  - Admin manual resolve → `RESOLVED_MANUALLY` (`EcrReportDelivered` gets `boolean manualResolve` in 31.5)
+  - Admin redrive → `PENDING`
+  - No outbox row → `NULL`
+
+---
+
+## Q31-11. Event Shape: `RejectAndRestartExecutedEvent` vs `ExtraProcessExecutedEvent` / `ReturnExecutedEvent`
+
+**Status:** `DECIDED` — **Keep both shapes; 31.4 listener handles both**
+
+- `RejectAndRestartExecutedEvent` remains per-exception.
+- `ExtraProcessExecutedEvent` and `ReturnExecutedEvent` remain per execute call (`List<UUID> exceptionIds`).
+- The Part 31.4 listener will handle both shapes.
