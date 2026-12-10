@@ -73,14 +73,22 @@ class ContinueExecutionDbTests {
         jdbc.update("INSERT INTO operations (id, code, name, section_id, kind) VALUES (?, ?, ?, ?, 'VENDOR')",
                 vendorOpId, "OPV-" + tag, "VendorOp " + tag, sectionId);
         UUID productId = UUID.randomUUID();
-        jdbc.update("INSERT INTO products (id, code, name) VALUES (?, ?, ?)", productId, "PR-" + tag, "Prod " + tag);
+        jdbc.update("INSERT INTO products (id, name) VALUES (?, ?)", productId, "Prod " + tag);
         return new SeedCtx(userId, sectionId, op1Id, op2Id, vendorOpId, productId);
     }
 
     private static UUID insertSc(JdbcTemplate jdbc, UUID userId, String scNum, String status) {
+        UUID poId = UUID.randomUUID();
+        jdbc.update("INSERT INTO purchase_orders (id, po_number, source, created_by) VALUES (?, ?, 'MANUAL', ?)",
+                poId, "PO-" + scNum, userId);
         UUID scId = UUID.randomUUID();
-        jdbc.update("INSERT INTO sc_headers (id, sc_number, po_number, status, created_by) VALUES (?, ?, 'PO-C32', ?, ?)",
-                scId, scNum, status, userId);
+        if ("CANCELLED".equals(status)) {
+            jdbc.update("INSERT INTO sc_headers (id, sc_number, po_id, source, status, created_by, cancelled_at, cancelled_by, cancel_reason) VALUES (?, ?, ?, 'MANUAL', ?, ?, NOW(), ?, 'test cancel')",
+                    scId, scNum, poId, status, userId, userId);
+        } else {
+            jdbc.update("INSERT INTO sc_headers (id, sc_number, po_id, source, status, created_by) VALUES (?, ?, ?, 'MANUAL', ?, ?)",
+                    scId, scNum, poId, status, userId);
+        }
         return scId;
     }
 
@@ -108,14 +116,15 @@ class ContinueExecutionDbTests {
         jdbc.update(
                 "INSERT INTO piece_operations (id, sc_id, piece_id, snapshot_step_id, attempt_no, status, version) VALUES (?, ?, ?, ?, 1, 'FAILED', 0)",
                 poId, scId, pieceId, step1);
+        UUID userId = jdbc.queryForObject("SELECT created_by FROM sc_headers WHERE id = ?", UUID.class, scId);
         UUID excId = UUID.randomUUID();
         jdbc.update(
-                "INSERT INTO qc_exceptions (id, sc_id, piece_id, piece_operation_id, exception_type, status, raised_by, version) VALUES (?, ?, ?, ?, 'MEASUREMENT_OUT_OF_TOLERANCE', ?, ?, 1)",
-                excId, scId, pieceId, poId, excStatus, UUID.randomUUID());
+                "INSERT INTO qc_exceptions (id, sc_id, piece_id, piece_operation_id, attempt_no, exception_type, reason, status, raised_by, version) VALUES (?, ?, ?, ?, 1, 'QC_FAIL', ?, ?, ?, 1)",
+                excId, scId, pieceId, poId, reason != null ? reason : "fail", excStatus, userId);
         if (disp != null) {
             jdbc.update(
-                    "INSERT INTO pm_dispositions (id, sc_id, qc_exception_id, disposition, reason, decided_by, decided_at) VALUES (?, ?, ?, ?, ?, ?, NOW())",
-                    UUID.randomUUID(), scId, excId, disp, reason, UUID.randomUUID());
+                    "INSERT INTO pm_dispositions (id, sc_id, qc_exception_id, piece_id, piece_operation_id, disposition, reason, decided_by, decided_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())",
+                    UUID.randomUUID(), scId, excId, pieceId, poId, disp, reason, userId);
         }
         return excId;
     }
@@ -215,7 +224,7 @@ class ContinueExecutionDbTests {
             UUID scId = insertSc(jdbc, ctx.userId(), "SC-WD", "ACTIVE");
             UUID sp = insertScProduct(jdbc, scId, ctx.productId());
             UUID s1 = insertStep(jdbc, scId, sp, 1, ctx.op1Id());
-            UUID excId = insertExceptionWithDisp(jdbc, scId, sp, s1, "DECIDED", "RETURN", "Return to earlier op");
+            UUID excId = insertExceptionWithDisp(jdbc, scId, sp, s1, "DECIDED", "RETURN_TO_EARLIER_OPERATION", "Return to earlier op");
 
             assertThrows(BusinessRuleException.class, () -> repo(jdbc).executeContinueBulk(
                     List.of(new ExceptionExecutionCommand(excId, ExecutionType.CONTINUE, null, null, null, 1L)),
@@ -273,8 +282,8 @@ class ContinueExecutionDbTests {
 
             UUID dpId = UUID.randomUUID();
             jdbc.update(
-                    "INSERT INTO daily_priority_entries (id, priority_date, operator_id, sc_id, sc_product_id, snapshot_step_id, priority_order, status, created_by) VALUES (?, ?, ?, ?, ?, ?, 1, 'ACTIVE', ?)",
-                    dpId, java.sql.Date.valueOf(LocalDate.now()), ctx.userId(), scId, sp, s1, ctx.userId());
+                    "INSERT INTO daily_priority_entries (id, priority_date, operator_id, sc_id, sc_product_id, snapshot_step_id, operation_id, priority_rank, status, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 'ACTIVE', ?)",
+                    dpId, java.sql.Date.valueOf(LocalDate.now()), ctx.userId(), scId, sp, s1, ctx.op1Id(), ctx.userId());
 
             DailyPriorityEntryCompletionService dpCompletion =
                     new DailyPriorityEntryCompletionService(new JdbcOperatorExecutionRepository(providerOf(jdbc)));
@@ -311,7 +320,7 @@ class ContinueExecutionDbTests {
             EcrOutboxEnqueuePort.EnqueueResult enqRes = enqueueRepo.enqueue(List.of(excId));
 
             assertEquals(0, enqRes.enqueued());
-            assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM outbox_events WHERE aggregate_id = ?", Integer.class, excId));
+            assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM outbox_events WHERE aggregate_id = ?", Integer.class, excId.toString()));
             assertNull(jdbc.queryForObject("SELECT ecr_status FROM qc_exceptions WHERE id = ?", String.class, excId));
         });
     }
@@ -324,7 +333,7 @@ class ContinueExecutionDbTests {
             JdbcTemplate jdbc = new JdbcTemplate(ds);
             SeedCtx ctx = seedBase(jdbc, "catt");
             UUID scId = UUID.randomUUID();
-            jdbc.update("INSERT INTO sc_headers (id, sc_number, po_number, status, created_by) VALUES (?, 'SC-CATT', NULL, 'ACTIVE', ?)",
+            jdbc.update("INSERT INTO sc_headers (id, sc_number, po_id, source, status, created_by) VALUES (?, 'SC-CATT', NULL, 'MANUAL', 'ACTIVE', ?)",
                     scId, ctx.userId());
             UUID sp = insertScProduct(jdbc, scId, ctx.productId());
             UUID s1 = insertStep(jdbc, scId, sp, 1, ctx.op1Id());
@@ -363,7 +372,7 @@ class ContinueExecutionDbTests {
                     new IntegrationProperties(RmProperties.disabledDefaults(), EcrProperties.disabledDefaults()));
             sweep.runOnce();
 
-            assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM outbox_events WHERE aggregate_id = ?", Integer.class, excId));
+            assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM outbox_events WHERE aggregate_id = ?", Integer.class, excId.toString()));
         });
     }
 }
