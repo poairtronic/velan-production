@@ -56,7 +56,10 @@ class EcrOutboxMirrorDbTests {
     @Test
     void manualResolveSetsResolvedManuallyReportNumberAndSentAt() throws Exception {
         withMirrorFixture((jdbc, store, scId, excId, outboxId, now) -> {
-            OutboxEvent ev = store.findById(outboxId).orElseThrow().manualResolve(now, "AGIPL-2026-ERR-00555", "rep-555");
+            OutboxEvent ev = store.findById(outboxId).orElseThrow()
+                    .claim(now).markDeadLetter(400, "400");
+            store.update(ev);
+            ev = ev.manualResolve(now, "AGIPL-2026-ERR-00555", "rep-555");
             store.updateManualResolve(ev);
             assertEquals("RESOLVED_MANUALLY", jdbc.queryForObject("SELECT ecr_status FROM qc_exceptions WHERE id = ?", String.class, excId));
             assertEquals("AGIPL-2026-ERR-00555", jdbc.queryForObject("SELECT ecr_report_number FROM qc_exceptions WHERE id = ?", String.class, excId));
@@ -79,6 +82,23 @@ class EcrOutboxMirrorDbTests {
     @Test
     void purgeScDeletesScWithLinkedExceptionsAndOutboxRows() throws Exception {
         withMirrorFixture((jdbc, store, scId, excId, outboxId, now) -> {
+            UUID userId = jdbc.queryForObject("SELECT created_by FROM sc_headers WHERE id = ?", UUID.class, scId);
+            UUID excelFileId = UUID.randomUUID();
+            UUID pdfFileId = UUID.randomUUID();
+            jdbc.update("""
+                    INSERT INTO files (id, sc_id, storage_key, file_name, content_type, size_bytes, checksum_sha256, uploaded_by)
+                    VALUES (?, NULL, ?, 'purge-excel.xlsx', 'application/octet-stream', 10, ?, ?)
+                    """, excelFileId, "test/" + excelFileId + "/purge-excel.xlsx", "0".repeat(64), userId);
+            jdbc.update("""
+                    INSERT INTO files (id, sc_id, storage_key, file_name, content_type, size_bytes, checksum_sha256, uploaded_by)
+                    VALUES (?, NULL, ?, 'purge-pdf.pdf', 'application/octet-stream', 10, ?, ?)
+                    """, pdfFileId, "test/" + pdfFileId + "/purge-pdf.pdf", "0".repeat(64), userId);
+            jdbc.update("UPDATE sc_headers SET status = 'ARCHIVED' WHERE id = ?", scId);
+            jdbc.update("""
+                    INSERT INTO sc_archive_summary
+                      (id, sc_id, sc_number, status, excel_file_id, pdf_file_id, piece_count, operation_count, value_count, approved_by, approved_at)
+                    VALUES (?, ?, 'SC-MIR', 'PURGE_APPROVED', ?, ?, 1, 1, 0, ?, NOW())
+                    """, UUID.randomUUID(), scId, excelFileId, pdfFileId, userId);
             jdbc.execute("SELECT * FROM purge_sc('" + scId + "'::uuid)");
             assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM qc_exceptions WHERE sc_id = ?", Integer.class, scId));
         });
@@ -105,14 +125,14 @@ class EcrOutboxMirrorDbTests {
             jdbc.update("INSERT INTO operations (id, code, name, section_id, kind) VALUES (?, 'OP-M', 'Op', ?, 'IN_HOUSE')",
                     opId, sectionId);
             UUID prodId = UUID.randomUUID();
-            jdbc.update("INSERT INTO products (id, code, name) VALUES (?, 'PR-M', 'Prod')", prodId);
+            jdbc.update("INSERT INTO products (id, name) VALUES (?, 'Prod')", prodId);
             UUID scId = UUID.randomUUID();
-            jdbc.update("INSERT INTO sc_headers (id, sc_number, po_number, status, created_by) VALUES (?, 'SC-MIR', 'PO-1', 'ACTIVE', ?)",
+            jdbc.update("INSERT INTO sc_headers (id, sc_number, source, status, created_by) VALUES (?, 'SC-MIR', 'MANUAL', 'ACTIVE', ?)",
                     scId, userId);
             UUID scProdId = UUID.randomUUID();
             jdbc.update("INSERT INTO sc_products (id, sc_id, product_id, quantity) VALUES (?, ?, ?, 1)", scProdId, scId, prodId);
             UUID stepId = UUID.randomUUID();
-            jdbc.update("INSERT INTO sc_product_template_steps (id, sc_id, sc_product_id, step_order, step_type, operation_id) VALUES (?, ?, ?, 1, 'OPERATION', ?)",
+            jdbc.update("INSERT INTO sc_product_template_steps (id, sc_id, sc_product_id, step_order, node_type, operation_id, is_extra_process, scoped_piece_id) VALUES (?, ?, ?, 1, 'OPERATION', ?, FALSE, NULL)",
                     stepId, scId, scProdId, opId);
             UUID pieceId = UUID.randomUUID();
             jdbc.update("INSERT INTO pieces (id, sc_id, sc_product_id, serial_no, serial_number, status, is_replacement) VALUES (?, ?, ?, 1, 'SN-M1', 'ON_HOLD_QC_FAILED', FALSE)",
