@@ -108,13 +108,16 @@ class Phase31EventListenerContextTests {
                         userId, DEPT_ID);
                 jdbc.update("INSERT INTO operations (id, code, name, section_id, kind) VALUES (?, 'OP-C', 'Op', ?, 'IN_HOUSE')",
                         opId, sectionId);
-                jdbc.update("INSERT INTO products (id, code, name) VALUES (?, 'PR-C', 'Prod')", prodId);
-                jdbc.update("INSERT INTO sc_headers (id, sc_number, po_number, status, created_by) VALUES (?, 'SC-CTX', 'PO-C', 'ACTIVE', ?)",
-                        scId, userId);
+                jdbc.update("INSERT INTO products (id, name) VALUES (?, 'Prod')", prodId);
+                UUID poId = UUID.randomUUID();
+                jdbc.update("INSERT INTO purchase_orders (id, po_number, source, created_by) VALUES (?, 'PO-C', 'MANUAL', ?)",
+                        poId, userId);
+                jdbc.update("INSERT INTO sc_headers (id, sc_number, po_id, source, status, created_by) VALUES (?, 'SC-CTX', ?, 'MANUAL', 'ACTIVE', ?)",
+                        scId, poId, userId);
                 jdbc.update("INSERT INTO sc_products (id, sc_id, product_id, quantity) VALUES (?, ?, ?, 5)", scProdId, scId, prodId);
-                jdbc.update("INSERT INTO sc_product_template_steps (id, sc_id, sc_product_id, step_order, step_type, operation_id) VALUES (?, ?, ?, 1, 'OPERATION', ?)",
+                jdbc.update("INSERT INTO sc_product_template_steps (id, sc_id, sc_product_id, step_order, node_type, operation_id, is_extra_process, scoped_piece_id) VALUES (?, ?, ?, 1, 'OPERATION', ?, FALSE, NULL)",
                         step1, scId, scProdId, opId);
-                jdbc.update("INSERT INTO sc_product_template_steps (id, sc_id, sc_product_id, step_order, step_type, operation_id) VALUES (?, ?, ?, 2, 'OPERATION', ?)",
+                jdbc.update("INSERT INTO sc_product_template_steps (id, sc_id, sc_product_id, step_order, node_type, operation_id, is_extra_process, scoped_piece_id) VALUES (?, ?, ?, 2, 'OPERATION', ?, FALSE, NULL)",
                         step2, scId, scProdId, opId);
 
                 UUID excId = seedDecidedReturn(jdbc, userId, scId, scProdId, step1, step2, 1);
