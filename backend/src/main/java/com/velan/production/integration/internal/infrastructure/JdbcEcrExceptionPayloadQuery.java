@@ -178,7 +178,7 @@ public class JdbcEcrExceptionPayloadQuery {
                                    qe.executed_at,
                                    pd.disposition,
                                    sh.sc_number,
-                                   sh.po_number,
+                                   pord.po_number,
                                    pr.name AS product_name,
                                    p.serial_number AS piece_serial,
                                    failed_op.name AS failed_operation_name,
@@ -189,6 +189,7 @@ public class JdbcEcrExceptionPayloadQuery {
                             FROM qc_exceptions qe
                             JOIN pieces p ON p.id = qe.piece_id AND p.sc_id = qe.sc_id
                             JOIN sc_headers sh ON sh.id = qe.sc_id
+                            LEFT JOIN purchase_orders pord ON pord.id = sh.po_id
                             JOIN sc_products sp ON sp.id = p.sc_product_id AND sp.sc_id = p.sc_id
                             JOIN products pr ON pr.id = sp.product_id
                             JOIN piece_operations po ON po.id = qe.piece_operation_id AND po.piece_id = qe.piece_id
@@ -253,6 +254,7 @@ public class JdbcEcrExceptionPayloadQuery {
                                    dv.target_value
                             FROM qc_exceptions qe
                             JOIN sc_headers sh ON sh.id = qe.sc_id
+                            LEFT JOIN purchase_orders pord ON pord.id = sh.po_id
                             JOIN measurement_values mv ON mv.piece_operation_id = qe.piece_operation_id
                             JOIN sc_product_step_parameters spsp ON spsp.id = mv.step_parameter_id
                             LEFT JOIN sc_product_dynamic_values dv

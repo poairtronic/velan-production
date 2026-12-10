@@ -19,6 +19,7 @@ public class JdbcEcrAttentionQueryRepository implements EcrAttentionQueryPort {
     private static final String FILTER_CLAUSE = """
             FROM qc_exceptions qe
             JOIN sc_headers sh ON sh.id = qe.sc_id
+            LEFT JOIN purchase_orders pord ON pord.id = sh.po_id
             JOIN pieces p ON p.id = qe.piece_id AND p.sc_id = qe.sc_id
             JOIN sc_products sp ON sp.id = p.sc_product_id AND sp.sc_id = p.sc_id
             JOIN products pr ON pr.id = sp.product_id
@@ -35,7 +36,7 @@ public class JdbcEcrAttentionQueryRepository implements EcrAttentionQueryPort {
               AND sh.status <> 'CANCELLED'
               AND COALESCE(latest_disp.disposition, '') <> 'CONTINUE'
               AND (
-                    (qe.ecr_outbox_event_id IS NULL AND (sh.po_number IS NULL OR btrim(sh.po_number) = ''))
+                    (qe.ecr_outbox_event_id IS NULL AND (pord.po_number IS NULL OR btrim(pord.po_number) = ''))
                     OR qe.ecr_status IN ('DEAD_LETTER', 'AMBIGUOUS_TIMEOUT')
               )
             """;

@@ -62,6 +62,7 @@ public class EcrExceptionEnqueueSweepJob {
                 SELECT qe.id
                 FROM qc_exceptions qe
                 JOIN sc_headers sh ON sh.id = qe.sc_id
+                LEFT JOIN purchase_orders pord ON pord.id = sh.po_id
                 LEFT JOIN LATERAL (
                     SELECT pd.disposition
                     FROM pm_dispositions pd
@@ -74,8 +75,8 @@ public class EcrExceptionEnqueueSweepJob {
                   AND qe.ecr_outbox_event_id IS NULL
                   AND COALESCE(latest_disp.disposition, '') <> 'CONTINUE'
                   AND sh.status <> 'CANCELLED'
-                  AND sh.po_number IS NOT NULL
-                  AND btrim(sh.po_number) <> ''
+                  AND pord.po_number IS NOT NULL
+                  AND btrim(pord.po_number) <> ''
                 ORDER BY qe.executed_at ASC, qe.id ASC
                 LIMIT ?
                 """, UUID.class, batchSize);
