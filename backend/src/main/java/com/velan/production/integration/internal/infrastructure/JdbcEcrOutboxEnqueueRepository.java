@@ -82,10 +82,10 @@ public class JdbcEcrOutboxEnqueueRepository implements EcrOutboxEnqueuePort {
                         b.exceptionId(),
                         serializePayload(b.payload()),
                         row.scId()));
-                case BuildOutcome.SkippedMissingPo s -> skippedMissingPo++;
-                case BuildOutcome.SkippedNotExecuted s -> skippedNotExecuted++;
-                case BuildOutcome.SkippedScCancelled s -> skippedNotExecuted++;
-                case BuildOutcome.SkippedNotEcrType s -> skippedNotExecuted++;
+                case BuildOutcome.SkippedMissingPo _ -> skippedMissingPo++;
+                case BuildOutcome.SkippedNotExecuted _ -> skippedNotExecuted++;
+                case BuildOutcome.SkippedScCancelled _ -> skippedNotExecuted++;
+                case BuildOutcome.SkippedNotEcrType _ -> skippedNotExecuted++;
             }
         }
 
@@ -99,11 +99,11 @@ public class JdbcEcrOutboxEnqueueRepository implements EcrOutboxEnqueuePort {
         }
 
         Timestamp nowTs = Timestamp.from(Instant.now(clock));
-        UUID[] outboxIds = built.stream().map(BuiltOutboxRow::outboxId).toArray(UUID[]::new);
+        UUID[] outboxIds = built.stream().map(r -> r.outboxId()).toArray(UUID[]::new);
         String[] aggregateIds = built.stream().map(r -> r.exceptionId().toString()).toArray(String[]::new);
-        String[] payloads = built.stream().map(BuiltOutboxRow::payloadJson).toArray(String[]::new);
-        UUID[] scIds = built.stream().map(BuiltOutboxRow::scId).toArray(UUID[]::new);
-        UUID[] builtExceptionIds = built.stream().map(BuiltOutboxRow::exceptionId).toArray(UUID[]::new);
+        String[] payloads = built.stream().map(r -> r.payloadJson()).toArray(String[]::new);
+        UUID[] scIds = built.stream().map(r -> r.scId()).toArray(UUID[]::new);
+        UUID[] builtExceptionIds = built.stream().map(r -> r.exceptionId()).toArray(UUID[]::new);
 
         // SQL 3: Set-based idempotent multi-row insert into outbox_events
         int inserted = jdbc.update(con -> {

@@ -31,7 +31,6 @@ class ReplacementReleaseDbTests {
 
     private static final UUID DEPT_ID = UUID.fromString("11111111-1111-4111-8111-111111111001");
 
-    @SuppressWarnings("unchecked")
     private static <T> ObjectProvider<T> providerOf(T instance) {
         return new ObjectProvider<>() {
             @Override public T getObject() { return instance; }
@@ -354,7 +353,7 @@ class ReplacementReleaseDbTests {
             JdbcDailyPriorityRepository dpRepo = new JdbcDailyPriorityRepository(providerOf(jdbc));
             long readyBefore = dpRepo.findCandidates(LocalDate.now(), ctx.userId()).stream()
                     .filter(c -> c.snapshotStepId().equals(s1))
-                    .mapToLong(JdbcDailyPriorityRepository.CandidateRow::readyPieceCount)
+                    .mapToLong(r -> r.readyPieceCount())
                     .findFirst().orElse(-1L);
             assertEquals(0L, readyBefore);
 
@@ -363,7 +362,7 @@ class ReplacementReleaseDbTests {
 
             long readyAfter = dpRepo.findCandidates(LocalDate.now(), ctx.userId()).stream()
                     .filter(c -> c.snapshotStepId().equals(s1))
-                    .mapToLong(JdbcDailyPriorityRepository.CandidateRow::readyPieceCount)
+                    .mapToLong(r -> r.readyPieceCount())
                     .findFirst().orElse(-1L);
             assertEquals(1L, readyAfter);
             assertFalse(dpRepo.findCandidates(LocalDate.now(), ctx.userId()).isEmpty());

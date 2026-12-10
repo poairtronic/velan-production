@@ -174,7 +174,7 @@ public class ContinueExecutionService {
         }
 
         List<ExceptionExecutionResult> results = outcomes.stream()
-                .map(ContinueExecutionPort.ContinueOutcome::result)
+                .map(o -> o.result())
                 .toList();
 
         List<String> exceptionIds = results.stream().map(r -> r.exceptionId().toString()).toList();

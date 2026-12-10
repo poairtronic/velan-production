@@ -21,8 +21,6 @@ import com.velan.production.shared.error.ValidationException;
 import com.velan.production.shared.persistence.DatabaseTestSupport;
 import com.velan.production.shared.security.AuthenticatedUser;
 import java.math.BigDecimal;
-import java.sql.Connection;
-import java.sql.Statement;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
@@ -30,13 +28,11 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import javax.sql.DataSource;
-import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
-import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -246,12 +242,6 @@ class ExtraProcessExecuteDbTests {
         DatabaseTestSupport.withMigratedSchema(cfg, prefix, (conn, schema) -> {
             testBody.accept(DatabaseTestSupport.getSharedDataSource(cfg, schema));
         });
-    }
-
-    private static void useSchema(Connection conn, String schema) throws Exception {
-        try (Statement st = conn.createStatement()) {
-            st.execute("SET search_path TO " + schema);
-        }
     }
 
     @Test

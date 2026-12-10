@@ -312,7 +312,7 @@ public class ExtraProcessExecutionService {
         }
         if (!results.isEmpty()) {
             publishEventAfterCommit(
-                    results.stream().map(ExceptionExecutionResult::exceptionId).toList(),
+                    results.stream().map(r -> r.exceptionId()).toList(),
                     null,
                     actor.userId(),
                     now);

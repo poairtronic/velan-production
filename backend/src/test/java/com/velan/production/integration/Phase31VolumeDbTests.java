@@ -11,7 +11,6 @@ import com.velan.production.integration.internal.infrastructure.JdbcEcrOutboxEnq
 import com.velan.production.shared.persistence.DatabaseTestSupport;
 import java.lang.reflect.Proxy;
 import java.sql.Connection;
-import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;

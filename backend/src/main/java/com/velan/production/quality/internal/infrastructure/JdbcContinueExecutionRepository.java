@@ -69,7 +69,7 @@ public class JdbcContinueExecutionRepository implements ContinueExecutionPort {
             UUID actorId,
             Instant now) {
         return executeContinueBulkWithContext(commands, actorId, now).stream()
-                .map(ContinueOutcome::result)
+                .map(o -> o.result())
                 .toList();
     }
 
@@ -89,7 +89,7 @@ public class JdbcContinueExecutionRepository implements ContinueExecutionPort {
             throw new IllegalStateException("JdbcTemplate is not available");
         }
 
-        UUID[] exIds = commands.stream().map(ExceptionExecutionCommand::exceptionId).toArray(UUID[]::new);
+        UUID[] exIds = commands.stream().map(c -> c.exceptionId()).toArray(UUID[]::new);
         Timestamp nowTs = Timestamp.from(now);
 
         // SQL 1: Lock qc_exceptions, pieces, piece_operations, and sc_headers ordered by exception id
