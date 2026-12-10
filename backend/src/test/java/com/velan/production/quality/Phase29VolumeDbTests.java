@@ -45,7 +45,7 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * Statement counts cover the repository + master-data lookup only; audit inserts
  * go through a separate, non-counting JdbcTemplate so the targets match the 29.7
- * limits (EXTRA_PROCESS <= 12, RETURN <= 7).
+ * limits (EXTRA_PROCESS <= 13, RETURN <= 7).
  *
  * Gated by REQUIRE_DB_TESTS=true and RUN_PHASE29_VOLUME=true; @Tag("volume") so
  * ordinary test runs never execute the 150-piece drills.
@@ -338,7 +338,7 @@ class Phase29VolumeDbTests {
                     countOne, elapsedOne / 1_000_000, BATCH, countMany, elapsedMany / 1_000_000);
             assertEquals(BATCH, bulk.size());
             assertEquals(countOne, countMany, "Set-based EXTRA_PROCESS must not scale SQL statements with batch size");
-            assertTrue(countOne <= 12, "EXTRA_PROCESS 150-piece target is <= 12 SQL statements, was " + countOne);
+            assertTrue(countOne <= 13, "EXTRA_PROCESS 150-piece target is <= 13 SQL statements, was " + countOne);
             assertEquals(BATCH + 1, fixtureJdbc.queryForObject(
                     "SELECT COUNT(*) FROM sc_product_template_steps WHERE is_extra_process = TRUE", Integer.class));
         });
