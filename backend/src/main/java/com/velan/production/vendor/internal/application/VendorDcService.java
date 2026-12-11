@@ -65,12 +65,6 @@ public class VendorDcService {
                 Clock.systemUTC());
     }
 
-    @Autowired(required = false)
-    private CompletionRecalculationPort completionRecalculationPort;
-
-    @Autowired(required = false)
-    private SizeCardDeliveredGuard sizeCardDeliveredGuard;
-
     public VendorDcService(
             VendorDcRepository repository,
             AuditService auditService,
@@ -79,12 +73,6 @@ public class VendorDcService {
             Clock clock) {
         this(repository, auditService, permissionService, null, null, vendorDcLive, clock);
     }
-
-    @Autowired(required = false)
-    private CompletionRecalculationPort completionRecalculationPort;
-
-    @Autowired(required = false)
-    private SizeCardDeliveredGuard sizeCardDeliveredGuard;
 
     public VendorDcService(
             VendorDcRepository repository,

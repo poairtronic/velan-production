@@ -95,9 +95,6 @@ public class SizeCardService {
         this.clock = clockProvider.getIfAvailable(Clock::systemUTC);
     }
 
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private SizeCardDeliveredGuard sizeCardDeliveredGuard;
-
     public SizeCardService(
             OrderRepository repository,
             OrderProductResolver productResolver,
@@ -111,9 +108,6 @@ public class SizeCardService {
                 materialUnblockServiceProvider, null, auditService, eventPublisher, clockProvider);
     }
 
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private SizeCardDeliveredGuard sizeCardDeliveredGuard;
-
     public SizeCardService(
             OrderRepository repository,
             OrderProductResolver productResolver,
@@ -126,9 +120,6 @@ public class SizeCardService {
                 null, auditService, eventPublisher, clockProvider);
     }
 
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private SizeCardDeliveredGuard sizeCardDeliveredGuard;
-
     public SizeCardService(
             OrderRepository repository,
             OrderProductResolver productResolver,
@@ -140,9 +131,6 @@ public class SizeCardService {
                 new PieceGenerationService(repository, auditService),
                 auditService, eventPublisher, clockProvider);
     }
-
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private SizeCardDeliveredGuard sizeCardDeliveredGuard;
 
     public SizeCardService(
             OrderRepository repository,
