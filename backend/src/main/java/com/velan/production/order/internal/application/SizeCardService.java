@@ -66,10 +66,10 @@ public class SizeCardService {
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
 
-    @Autowired
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private SizeCardDeliveredGuard sizeCardDeliveredGuard;
 
+    @Autowired
     public SizeCardService(
             OrderRepository repository,
             OrderProductResolver productResolver,

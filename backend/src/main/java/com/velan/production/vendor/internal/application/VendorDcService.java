@@ -41,13 +41,13 @@ public class VendorDcService {
     private final boolean vendorDcLive;
     private final Clock clock;
 
-    @Autowired
     @Autowired(required = false)
     private CompletionRecalculationPort completionRecalculationPort;
 
     @Autowired(required = false)
     private SizeCardDeliveredGuard sizeCardDeliveredGuard;
 
+    @Autowired
     public VendorDcService(
             VendorDcRepository repository,
             AuditService auditService,
@@ -202,7 +202,7 @@ public class VendorDcService {
                 primaryRole(actor));
 
         if (completionRecalculationPort != null && closed.scId() != null) {
-            completionRecalculationPort.recalculateForSizeCards(List.of(closed.scId()), actor.userId());
+            completionRecalculationPort.recalculateForSizeCards(java.util.List.of(closed.scId()), actor.userId());
         }
 
         return closed;
