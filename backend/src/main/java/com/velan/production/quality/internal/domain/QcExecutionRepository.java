@@ -113,6 +113,14 @@ public interface QcExecutionRepository {
 
     void insertPieceEvents(List<QcPieceEventInsert> events);
 
+    default VendorFallbackCapacity checkUntrackedVendorFallbackCapacity(
+            UUID scProductId, UUID snapshotStepId, List<UUID> excludePieceOpIds) {
+        return new VendorFallbackCapacity(Integer.MAX_VALUE, 0);
+    }
+
+    record VendorFallbackCapacity(int remainingEligible, int outstandingCount) {
+    }
+
     record QcStepContextRow(
             UUID scId,
             UUID scProductId,

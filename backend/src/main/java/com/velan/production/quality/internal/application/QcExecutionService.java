@@ -381,6 +381,22 @@ public class QcExecutionService {
 
         Instant now = Instant.now(clock);
         if (!newlyOpeningIds.isEmpty()) {
+            if (isVendorKind) {
+                List<UUID> untrackedFallbackIds = newlyOpeningIds.stream()
+                        .filter(id -> rowById.get(id).vendorDcTrackerId() == null)
+                        .toList();
+                if (!untrackedFallbackIds.isEmpty()) {
+                    QcExecutionRepository.VendorFallbackCapacity cap = repository.checkUntrackedVendorFallbackCapacity(
+                            request.scProductId(), request.snapshotStepId(), untrackedFallbackIds);
+                    if (cap != null && cap.remainingEligible() < cap.outstandingCount()) {
+                        throw new ConflictException(
+                                ErrorCode.ERR_CONFLICT,
+                                "Untracked vendor QC fallback would leave " + cap.remainingEligible()
+                                        + " untagged PENDING ops (< " + cap.outstandingCount()
+                                        + " outstanding on open DCs); inward through the DC");
+                    }
+                }
+            }
             int updated = isVendorKind
                     ? repository.markPieceOperationsQcInProgressFromStatuses(
                             newlyOpeningIds, Set.of(STATUS_QC_PENDING, STATUS_PENDING), actor.userId(), now)

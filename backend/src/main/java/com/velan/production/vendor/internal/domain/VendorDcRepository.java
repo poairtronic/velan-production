@@ -16,5 +16,10 @@ public interface VendorDcRepository {
 
     VendorDcTracker tag(UUID dcId, int quantityReceived, List<UUID> pieceIds, UUID actorId, Instant now);
 
+    TagResult tagReturningOps(UUID dcId, List<UUID> pieceIds, UUID actorId, Instant now);
+
     VendorDcTracker close(UUID dcId, VendorDcStatus targetStatus, String reason, UUID actorId, Instant now);
+
+    record TagResult(VendorDcTracker tracker, List<UUID> taggedPieceOperationIds) {
+    }
 }

@@ -56,25 +56,23 @@ public final class VendorDcValidator {
         if (command.dcId() == null) {
             throw new ValidationException("dcId is required");
         }
-        if (command.quantityReceived() < 0) {
-            throw new ValidationException("quantityReceived must be >= 0");
-        }
         List<UUID> pieceIds = command.pieceIds();
-        if (pieceIds != null && !pieceIds.isEmpty()) {
-            if (pieceIds.size() > MAX_BULK_PIECES) {
-                throw new ValidationException("pieceIds must contain at most " + MAX_BULK_PIECES + " items");
+        if (pieceIds == null || pieceIds.isEmpty()) {
+            throw new ValidationException("pieceIds must contain 1.." + MAX_BULK_PIECES + " items");
+        }
+        if (pieceIds.size() > MAX_BULK_PIECES) {
+            throw new ValidationException("pieceIds must contain at most " + MAX_BULK_PIECES + " items");
+        }
+        if (command.quantityReceived() != pieceIds.size()) {
+            throw new ValidationException("quantityReceived must equal pieceIds.size() (Q34-14)");
+        }
+        Set<UUID> seen = new HashSet<>(pieceIds.size());
+        for (UUID id : pieceIds) {
+            if (id == null) {
+                throw new ValidationException("pieceIds must not contain null entries");
             }
-            if (pieceIds.size() > command.quantityReceived()) {
-                throw new ValidationException("pieceIds count must not exceed quantityReceived");
-            }
-            Set<UUID> seen = new HashSet<>(pieceIds.size());
-            for (UUID id : pieceIds) {
-                if (id == null) {
-                    throw new ValidationException("pieceIds must not contain null entries");
-                }
-                if (!seen.add(id)) {
-                    throw new ValidationException("Duplicate pieceId: " + id);
-                }
+            if (!seen.add(id)) {
+                throw new ValidationException("Duplicate pieceId: " + id);
             }
         }
     }

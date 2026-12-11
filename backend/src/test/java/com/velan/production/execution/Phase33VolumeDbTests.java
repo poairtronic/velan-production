@@ -93,7 +93,7 @@ class Phase33VolumeDbTests {
             sqlCount.set(0);
             repo.bypassWithContext(new BypassCommand(po1Ids, null, null, REASON), pm, Phase33DbTestFixtures.NOW);
             int bypassSql = sqlCount.get();
-            assertTrue(bypassSql <= 7, "Bypass SQL count was " + bypassSql);
+            assertTrue(bypassSql <= 8, "Bypass SQL count was " + bypassSql);
 
             sqlCount.set(0);
             repo.reopenWithContext(new ReopenCommand(po1Ids, null, null, REASON), pm, Phase33DbTestFixtures.NOW);
@@ -108,7 +108,7 @@ class Phase33VolumeDbTests {
             sqlCount.set(0);
             repo.addOperationWithContext(new AddOperationCommand(pieceIds, null, 2, op2, List.of(), REASON), pm, Phase33DbTestFixtures.NOW);
             int addSql = sqlCount.get();
-            assertTrue(addSql <= 11, "Add SQL count was " + addSql);
+            assertTrue(addSql <= 12, "Add SQL count was " + addSql);
 
             long elapsedMs = (System.nanoTime() - t0) / 1_000_000;
             log.info("Phase33VolumeDbTests 150-piece timings={}ms, bypassSql={}, reopenSql={}, reseqSql={}, addSql={}",

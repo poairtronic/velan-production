@@ -161,24 +161,24 @@ class ThreeOperatorsAccessIntegrationTests {
                 OperatorAccount opB = createOperator(mvc, adminToken, systemDeptId, "op.b", "EMP-OB");
                 OperatorAccount opC = createOperator(mvc, adminToken, systemDeptId, "op.c", "EMP-OC");
 
-                // Baseline: all 3 Operators have VENDOR (VENDOR_RETURN_TAG) and lack QUALITY (QC_MEASUREMENTS_WRITE)
-                mvc.perform(get("/api/v1/test-probe/vendor").header("Authorization", "Bearer " + opA.token))
+                // Baseline: all 3 Operators have EXECUTION (OPERATOR_MEASUREMENTS_WRITE) and lack QUALITY (QC_MEASUREMENTS_WRITE)
+                mvc.perform(get("/api/v1/test-probe/execution").header("Authorization", "Bearer " + opA.token))
                         .andExpect(status().isOk());
                 mvc.perform(get("/api/v1/test-probe/quality").header("Authorization", "Bearer " + opB.token))
                         .andExpect(status().isForbidden());
 
-                // 1. Deny VENDOR for Operator A only -> A gets 403 immediately; B and C still pass 200
-                mvc.perform(put("/api/v1/users/" + opA.id + "/access/modules/VENDOR")
+                // 1. Deny EXECUTION for Operator A only -> A gets 403 immediately; B and C still pass 200
+                mvc.perform(put("/api/v1/users/" + opA.id + "/access/modules/EXECUTION")
                                 .header("Authorization", "Bearer " + adminToken)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("{\"state\":\"DENY\",\"reason\":\"Temp restriction\"}"))
                         .andExpect(status().isOk());
 
-                mvc.perform(get("/api/v1/test-probe/vendor").header("Authorization", "Bearer " + opA.token))
+                mvc.perform(get("/api/v1/test-probe/execution").header("Authorization", "Bearer " + opA.token))
                         .andExpect(status().isForbidden());
-                mvc.perform(get("/api/v1/test-probe/vendor").header("Authorization", "Bearer " + opB.token))
+                mvc.perform(get("/api/v1/test-probe/execution").header("Authorization", "Bearer " + opB.token))
                         .andExpect(status().isOk());
-                mvc.perform(get("/api/v1/test-probe/vendor").header("Authorization", "Bearer " + opC.token))
+                mvc.perform(get("/api/v1/test-probe/execution").header("Authorization", "Bearer " + opC.token))
                         .andExpect(status().isOk());
 
                 // 2. Allow QUALITY for Operator B (role never had it) -> B passes 200 immediately; A and C stay 403
@@ -271,9 +271,9 @@ class ThreeOperatorsAccessIntegrationTests {
     @RestController
     static class ModuleGuardProbeController {
 
-        @GetMapping("/api/v1/test-probe/vendor")
-        @PreAuthorize("@permissions.has('VENDOR_RETURN_TAG')")
-        public String vendor() {
+        @GetMapping("/api/v1/test-probe/execution")
+        @PreAuthorize("@permissions.has('OPERATOR_MEASUREMENTS_WRITE')")
+        public String execution() {
             return "ok";
         }
 

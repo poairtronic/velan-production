@@ -68,7 +68,10 @@ public class JdbcOperationControlRepository implements OperationControlRepositor
         JdbcTemplate jdbc = requireJdbc();
         String trimmedReason = OperationControlValidator.requireValidReason(command.reason());
 
-        // SQL 1: Lock pieces + sc_headers + target piece_operations
+        // SQL 1 (lock order): Lock sc_products FOR UPDATE (ordered by id) before pieces if batch touches a VENDOR step
+        lockVendorProductsForBypass(jdbc, command);
+
+        // SQL 2: Lock pieces + sc_headers + target piece_operations
         List<LockedOperationRow> rows = command.pieceOperationIds() != null && !command.pieceOperationIds().isEmpty()
                 ? lockByPieceOperationIds(jdbc, command.pieceOperationIds(), false)
                 : lockByProductStep(jdbc, command.scProductId(), command.snapshotStepId(), false);
@@ -429,8 +432,11 @@ public class JdbcOperationControlRepository implements OperationControlRepositor
                 .toList();
         StepParameterCopySupport.validateDynamicLimits(masterSpecs, dynSpecs);
 
-        // SQL 3: Lock target pieces + sc_headers (+ sc_products for product scope)
+        // SQL 3 (lock order): Lock sc_products FOR UPDATE (ordered by id) before pieces if product has a VENDOR step
         boolean isPieceScope = command.pieceIds() != null && !command.pieceIds().isEmpty();
+        lockVendorProductsForAdd(jdbc, isPieceScope, command.pieceIds(), command.scProductId());
+
+        // SQL 4: Lock target pieces + sc_headers
         List<AddTargetPieceRow> targetPieces = isPieceScope
                 ? lockPiecesForAdd(jdbc, command.pieceIds())
                 : lockProductPiecesForAdd(jdbc, command.scProductId());
@@ -1290,7 +1296,7 @@ public class JdbcOperationControlRepository implements OperationControlRepositor
                 WHERE pc.sc_product_id = ?
                   AND pc.status NOT IN ('COMPLETED', 'SCRAPPED', 'CANCELLED', 'REJECTED')
                 ORDER BY pc.id ASC
-                FOR UPDATE OF pc, sp, sh
+                FOR UPDATE OF pc, sh
                 """,
                 (rs, rowNum) -> new AddTargetPieceRow(
                         MasterDataQuerySupport.readUuid(rs, "piece_id"),
@@ -1299,6 +1305,111 @@ public class JdbcOperationControlRepository implements OperationControlRepositor
                         rs.getString("piece_status"),
                         rs.getString("sc_status")),
                 scProductId);
+    }
+
+    private void lockVendorProductsForBypass(JdbcTemplate jdbc, BypassCommand command) {
+        if (command.pieceOperationIds() != null && !command.pieceOperationIds().isEmpty()) {
+            jdbc.query(
+                    con -> {
+                        PreparedStatement ps = con.prepareStatement(
+                                """
+                                SELECT sp.id
+                                FROM sc_products sp
+                                WHERE sp.id IN (
+                                    SELECT DISTINCT pc.sc_product_id
+                                    FROM piece_operations po
+                                    JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
+                                    JOIN sc_product_template_steps spts
+                                      ON spts.id = po.snapshot_step_id AND spts.sc_id = po.sc_id
+                                    JOIN operations op ON op.id = spts.operation_id
+                                    WHERE po.id = ANY(?)
+                                      AND op.kind = 'VENDOR'
+                                )
+                                ORDER BY sp.id ASC
+                                FOR UPDATE OF sp
+                                """);
+                        ps.setArray(1, con.createArrayOf("uuid", command.pieceOperationIds().toArray(UUID[]::new)));
+                        return ps;
+                    },
+                    rs -> null);
+        } else {
+            jdbc.query(
+                    con -> {
+                        PreparedStatement ps = con.prepareStatement(
+                                """
+                                SELECT sp.id
+                                FROM sc_products sp
+                                WHERE sp.id = ?
+                                  AND EXISTS (
+                                      SELECT 1
+                                      FROM sc_product_template_steps spts
+                                      JOIN operations op ON op.id = spts.operation_id
+                                      WHERE spts.id = ?
+                                        AND spts.sc_product_id = sp.id
+                                        AND op.kind = 'VENDOR'
+                                  )
+                                ORDER BY sp.id ASC
+                                FOR UPDATE OF sp
+                                """);
+                        ps.setObject(1, command.scProductId());
+                        ps.setObject(2, command.snapshotStepId());
+                        return ps;
+                    },
+                    rs -> null);
+        }
+    }
+
+    private void lockVendorProductsForAdd(
+            JdbcTemplate jdbc, boolean isPieceScope, List<UUID> pieceIds, UUID scProductId) {
+        if (isPieceScope) {
+            jdbc.query(
+                    con -> {
+                        PreparedStatement ps = con.prepareStatement(
+                                """
+                                SELECT sp.id
+                                FROM sc_products sp
+                                WHERE sp.id IN (
+                                    SELECT DISTINCT pc.sc_product_id
+                                    FROM pieces pc
+                                    WHERE pc.id = ANY(?)
+                                )
+                                  AND EXISTS (
+                                      SELECT 1
+                                      FROM sc_product_template_steps spts
+                                      JOIN operations op ON op.id = spts.operation_id
+                                      WHERE spts.sc_product_id = sp.id
+                                        AND op.kind = 'VENDOR'
+                                  )
+                                ORDER BY sp.id ASC
+                                FOR UPDATE OF sp
+                                """);
+                        ps.setArray(1, con.createArrayOf("uuid", pieceIds.toArray(UUID[]::new)));
+                        return ps;
+                    },
+                    rs -> null);
+        } else {
+            jdbc.query(
+                    con -> {
+                        PreparedStatement ps = con.prepareStatement(
+                                """
+                                SELECT sp.id
+                                FROM sc_products sp
+                                WHERE sp.id = ?
+                                  AND EXISTS (
+                                      SELECT 1
+                                      FROM sc_product_template_steps spts
+                                      JOIN operations op ON op.id = spts.operation_id
+                                      WHERE spts.sc_product_id = sp.id
+                                        AND op.kind = 'VENDOR'
+                                  )
+                                ORDER BY sp.id ASC
+                                FOR UPDATE OF sp
+                                """);
+                        ps.setObject(1, scProductId);
+                        return ps;
+                    },
+                    rs -> null);
+        }
     }
 
     private JdbcTemplate requireJdbc() {

@@ -2,7 +2,7 @@
 
 **Phase:** 34 (`Vendor tracking manual entry`, aligned with Phase 35 `Vendor tracking from RM`)  
 **Date:** 2026-12-11  
-**Status:** `Q34-1`–`Q34-13` **DECIDED** (Po confirmed on `2026-12-11`)
+**Status:** `Q34-1`–`Q34-15` **DECIDED** (Po confirmed on `2026-12-11`)
 
 ---
 
@@ -71,4 +71,14 @@
 ## Q34-13. Revoke `VENDOR_RETURN_TAG` from `OPERATOR` (`NEW`)
 
 - **Decision (`NEW`):** `V039` revokes `VENDOR_RETURN_TAG` from `OPERATOR` (`QC` + `PM` only). Confirmed no production code path requires `OPERATOR` to tag.
+- **Status:** `DECIDED` (2026-12-11)
+
+## Q34-14. Incremental inward (`NEW`)
+
+- **Decision (`NEW`):** Inward is incremental: the pieces tagged in one call are the quantity received in that call (`quantity_received += pieceIds.size()`); status `PARTIAL` while `quantity_received < quantity_sent`, `RECEIVED` when equal. No received-but-untagged state.
+- **Status:** `DECIDED` (2026-12-11)
+
+## Q34-15. Untracked vendor-QC fallback capacity guard (`NEW`)
+
+- **Decision (`NEW`):** Phase 27 untracked vendor-QC fallback (`vendor_dc_tracker_id IS NULL`) stays, but only if untagged `PENDING` ops of that `(sc_product_id, snapshot_step_id)` remaining after it `>= outstanding` on open DCs; else `409 Conflict` ("inward through the DC").
 - **Status:** `DECIDED` (2026-12-11)

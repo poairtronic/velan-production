@@ -41,9 +41,11 @@ class VendorDcValidatorTests {
         assertDoesNotThrow(() -> VendorDcValidator.validateInward(
                 new InwardCommand(dcId, 2, List.of(p1, p2))));
         assertThrows(ValidationException.class, () -> VendorDcValidator.validateInward(
-                new InwardCommand(dcId, -1, List.of())));
+                new InwardCommand(dcId, 0, List.of())));
         assertThrows(ValidationException.class, () -> VendorDcValidator.validateInward(
                 new InwardCommand(dcId, 1, List.of(p1, p2))));
+        assertThrows(ValidationException.class, () -> VendorDcValidator.validateInward(
+                new InwardCommand(dcId, 3, List.of(p1, p2))));
         assertThrows(ValidationException.class, () -> VendorDcValidator.validateInward(
                 new InwardCommand(dcId, 2, List.of(p1, p1))));
 

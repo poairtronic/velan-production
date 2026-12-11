@@ -3,6 +3,7 @@ package com.velan.production.quality.internal.infrastructure;
 import com.velan.production.quality.internal.domain.QcExecutionRepository;
 import com.velan.production.quality.internal.domain.QcValueStatus;
 import com.velan.production.shared.persistence.MasterDataQuerySupport;
+import com.velan.production.vendor.api.domain.VendorDcStatus;
 import java.math.BigDecimal;
 import java.sql.Array;
 import java.sql.PreparedStatement;
@@ -1245,5 +1246,50 @@ public class JdbcQcExecutionRepository implements QcExecutionRepository {
             }
         }
         return Set.copyOf(result);
+    }
+
+    @Override
+    public VendorFallbackCapacity checkUntrackedVendorFallbackCapacity(
+            UUID scProductId, UUID snapshotStepId, List<UUID> excludePieceOpIds) {
+        if (jdbcTemplate == null || excludePieceOpIds == null || excludePieceOpIds.isEmpty()) {
+            return new VendorFallbackCapacity(Integer.MAX_VALUE, 0);
+        }
+        VendorFallbackCapacity result = jdbcTemplate.query(
+                con -> {
+                    PreparedStatement ps = con.prepareStatement(
+                            """
+                            SELECT
+                                (SELECT COUNT(*)
+                                 FROM piece_operations po
+                                 JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
+                                 WHERE pc.sc_product_id = ?
+                                   AND po.snapshot_step_id = ?
+                                   AND po.status = 'PENDING'
+                                   AND po.vendor_dc_tracker_id IS NULL
+                                   AND pc.status = 'IN_PRODUCTION'
+                                   AND NOT (po.id = ANY(?))) AS remaining_eligible,
+                                (SELECT COALESCE(SUM(vdt.quantity_sent - (
+                                            SELECT COUNT(*)
+                                            FROM piece_operations po2
+                                            WHERE po2.vendor_dc_tracker_id = vdt.id
+                                              AND po2.status <> 'SUPERSEDED'
+                                        )), 0)
+                                 FROM vendor_dc_trackers vdt
+                                 WHERE vdt.sc_product_id = ?
+                                   AND vdt.snapshot_step_id = ?
+                                   AND vdt.status = ANY(?)) AS outstanding_count
+                            """);
+                    ps.setObject(1, scProductId);
+                    ps.setObject(2, snapshotStepId);
+                    ps.setArray(3, con.createArrayOf("uuid", excludePieceOpIds.toArray(UUID[]::new)));
+                    ps.setObject(4, scProductId);
+                    ps.setObject(5, snapshotStepId);
+                    ps.setArray(6, con.createArrayOf("varchar", VendorDcStatus.openStateNames()));
+                    return ps;
+                },
+                rs -> rs.next()
+                        ? new VendorFallbackCapacity(rs.getInt("remaining_eligible"), rs.getInt("outstanding_count"))
+                        : new VendorFallbackCapacity(0, 0));
+        return result != null ? result : new VendorFallbackCapacity(0, 0);
     }
 }
