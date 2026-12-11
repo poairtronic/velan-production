@@ -1,6 +1,7 @@
 package com.velan.production.vendor.internal.application;
 
 import com.velan.production.execution.api.CompletionRecalculationPort;
+import com.velan.production.execution.api.SizeCardDeliveredGuard;
 import com.velan.production.shared.audit.AuditAction;
 import com.velan.production.shared.audit.AuditEvent;
 import com.velan.production.shared.audit.AuditService;
@@ -44,6 +45,9 @@ public class VendorDcService {
     @Autowired(required = false)
     private CompletionRecalculationPort completionRecalculationPort;
 
+    @Autowired(required = false)
+    private SizeCardDeliveredGuard sizeCardDeliveredGuard;
+
     public VendorDcService(
             VendorDcRepository repository,
             AuditService auditService,
@@ -64,6 +68,9 @@ public class VendorDcService {
     @Autowired(required = false)
     private CompletionRecalculationPort completionRecalculationPort;
 
+    @Autowired(required = false)
+    private SizeCardDeliveredGuard sizeCardDeliveredGuard;
+
     public VendorDcService(
             VendorDcRepository repository,
             AuditService auditService,
@@ -75,6 +82,9 @@ public class VendorDcService {
 
     @Autowired(required = false)
     private CompletionRecalculationPort completionRecalculationPort;
+
+    @Autowired(required = false)
+    private SizeCardDeliveredGuard sizeCardDeliveredGuard;
 
     public VendorDcService(
             VendorDcRepository repository,
@@ -104,6 +114,9 @@ public class VendorDcService {
             throw new AccessDeniedException("Missing permission: " + PERMISSION_VENDOR_DC_MANAGE);
         }
         VendorDcValidator.validateCreate(command);
+        if (sizeCardDeliveredGuard != null) {
+            sizeCardDeliveredGuard.assertNotDelivered(command.scId());
+        }
         return VendorDcIdempotencySupport.executeIdempotent(
                 idempotencyService,
                 objectMapper,
@@ -126,6 +139,9 @@ public class VendorDcService {
                     "Manual vendor DC creation is disabled while RM vendor-dc feed is LIVE");
         }
         VendorDcValidator.validateCreate(command);
+        if (sizeCardDeliveredGuard != null) {
+            sizeCardDeliveredGuard.assertNotDelivered(command.scId());
+        }
 
         Instant now = Instant.now(clock);
         VendorDcTracker created = repository.create(command, actor.userId(), now);

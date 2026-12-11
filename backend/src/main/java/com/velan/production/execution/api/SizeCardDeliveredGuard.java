@@ -5,6 +5,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.Collection;
 import java.util.UUID;
 
 /**
@@ -27,6 +28,20 @@ public class SizeCardDeliveredGuard {
                 "SELECT COUNT(*) FROM sc_completion_summaries WHERE sc_id = ? AND lifecycle_stage = 'DELIVERED'",
                 Integer.class,
                 scId);
+        if (count != null && count > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "SC_DELIVERED");
+        }
+    }
+
+    public void assertNoneDelivered(Collection<UUID> scIds) {
+        if (scIds == null || scIds.isEmpty()) {
+            return;
+        }
+        UUID[] ids = scIds.stream().distinct().toArray(UUID[]::new);
+        Integer count = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM sc_completion_summaries WHERE sc_id = ANY (?) AND lifecycle_stage = 'DELIVERED'",
+                Integer.class,
+                (Object) ids);
         if (count != null && count > 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "SC_DELIVERED");
         }
