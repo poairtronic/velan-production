@@ -25,6 +25,7 @@ ALTER TABLE sc_completion_summaries
         CHECK ((lifecycle_stage = 'DELIVERED') = (delivered_at IS NOT NULL));
 
 -- Phase 36.15 S4: Extend purge_sc for V041-V047 tables
+DROP FUNCTION IF EXISTS purge_sc(UUID);
 CREATE OR REPLACE FUNCTION purge_sc(p_sc_id UUID)
 RETURNS VOID
 LANGUAGE plpgsql

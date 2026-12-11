@@ -108,6 +108,8 @@ app:
       poll-interval: ${ECR_POLL_INTERVAL:PT10S}
       batch-size: ${ECR_BATCH_SIZE:5}
       stale-in-flight-after: ${ECR_STALE_IN_FLIGHT_AFTER:PT2M}
+  completion:
+    manual-fulfilment-enabled: false
   order:
     excel-import:
       preview-expiry: ${EXCEL_IMPORT_PREVIEW_EXPIRY:PT30M}
@@ -147,7 +149,3 @@ springdoc:
 logging:
   pattern:
     console: "%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX,UTC} %-5level [%thread] %logger{36} - %msg%n"
-
-app:
-  completion:
-    manual-fulfilment-enabled: false
