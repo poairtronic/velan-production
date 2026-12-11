@@ -1,5 +1,6 @@
 package com.velan.production.quality.internal.application;
 
+import com.velan.production.execution.api.CompletionRecalculationPort;
 import com.velan.production.execution.api.DailyPriorityEntryCompletionPort;
 import com.velan.production.quality.api.ExceptionExecutionCommand;
 import com.velan.production.quality.api.ExceptionExecutionResult;
@@ -47,6 +48,8 @@ public class ContinueExecutionService {
     private final IdempotencyService idempotencyService;
     private final AuditService auditService;
     private final DailyPriorityEntryCompletionPort dailyPriorityCompletionPort;
+    @Autowired(required = false)
+    private CompletionRecalculationPort completionRecalculationPort;
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
@@ -158,6 +161,13 @@ public class ContinueExecutionService {
         Instant now = Instant.now(clock);
         List<ContinueExecutionPort.ContinueOutcome> outcomes =
                 continuePort.executeContinueBulkWithContext(commands, actor.userId(), now);
+        if (completionRecalculationPort != null) {
+            List<UUID> allPieceIds = outcomes.stream()
+                    .map(o -> o.result().pieceId())
+                    .distinct()
+                    .toList();
+            completionRecalculationPort.recalculateForPieces(allPieceIds, actor.userId());
+        }
 
         if (dailyPriorityCompletionPort != null) {
             record ProductStepPair(UUID scProductId, UUID snapshotStepId) {}

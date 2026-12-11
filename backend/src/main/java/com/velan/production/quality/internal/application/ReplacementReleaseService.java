@@ -1,5 +1,6 @@
 package com.velan.production.quality.internal.application;
 
+import com.velan.production.execution.api.CompletionRecalculationPort;
 import com.velan.production.quality.api.ReleaseReplacementCommand;
 import com.velan.production.quality.api.ReleaseReplacementResult;
 import com.velan.production.quality.internal.domain.ReplacementReleasePort;
@@ -42,6 +43,9 @@ public class ReplacementReleaseService {
     private final AuditService auditService;
     private final ObjectMapper objectMapper;
     private final Clock clock;
+
+    @Autowired(required = false)
+    private CompletionRecalculationPort completionRecalculationPort;
 
     @Autowired
     public ReplacementReleaseService(
@@ -111,6 +115,14 @@ public class ReplacementReleaseService {
 
         Instant now = Instant.now(clock);
         List<ReleaseReplacementResult> results = releasePort.releaseBulk(command, actor.userId(), now);
+        if (completionRecalculationPort != null) {
+            List<UUID> pieceIds = results.stream()
+                    .map(ReleaseReplacementResult::pieceId)
+                    .filter(Objects::nonNull)
+                    .distinct()
+                    .toList();
+            completionRecalculationPort.recalculateForPieces(pieceIds, actor.userId());
+        }
 
         List<String> pieceIds = results.stream().map(r -> r.pieceId().toString()).toList();
         List<String> opIds = results.stream().map(r -> r.readiedPieceOperationId().toString()).toList();

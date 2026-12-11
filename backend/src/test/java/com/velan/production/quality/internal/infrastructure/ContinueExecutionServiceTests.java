@@ -110,7 +110,7 @@ class ContinueExecutionServiceTests {
 
     @Test
     @SuppressWarnings("unchecked")
-    void continueOnLastStepCompletesPieceWithCompletedEvent() throws Exception {
+    void continueOnLastStepLeavesPieceInProductionForCompletionEngine() throws Exception {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         QcExecutionRepository qcRepo = mock(QcExecutionRepository.class);
         UUID excId = UUID.randomUUID();
@@ -131,7 +131,7 @@ class ContinueExecutionServiceTests {
 
         assertEquals(1, res.size());
         verify(qcRepo, never()).markPieceOperationsReady(anyList());
-        verify(qcRepo).updatePiecesStatus(List.of(new QcPieceStatusUpdate(pieceId, "COMPLETED")), NOW);
+        verify(qcRepo).updatePiecesStatus(List.of(new QcPieceStatusUpdate(pieceId, "IN_PRODUCTION")), NOW);
     }
 
     @Test

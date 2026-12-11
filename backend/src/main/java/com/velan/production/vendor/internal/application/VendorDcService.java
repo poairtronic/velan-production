@@ -1,5 +1,6 @@
 package com.velan.production.vendor.internal.application;
 
+import com.velan.production.execution.api.CompletionRecalculationPort;
 import com.velan.production.shared.audit.AuditAction;
 import com.velan.production.shared.audit.AuditEvent;
 import com.velan.production.shared.audit.AuditService;
@@ -40,6 +41,9 @@ public class VendorDcService {
     private final Clock clock;
 
     @Autowired
+    @Autowired(required = false)
+    private CompletionRecalculationPort completionRecalculationPort;
+
     public VendorDcService(
             VendorDcRepository repository,
             AuditService auditService,
@@ -57,6 +61,9 @@ public class VendorDcService {
                 Clock.systemUTC());
     }
 
+    @Autowired(required = false)
+    private CompletionRecalculationPort completionRecalculationPort;
+
     public VendorDcService(
             VendorDcRepository repository,
             AuditService auditService,
@@ -65,6 +72,9 @@ public class VendorDcService {
             Clock clock) {
         this(repository, auditService, permissionService, null, null, vendorDcLive, clock);
     }
+
+    @Autowired(required = false)
+    private CompletionRecalculationPort completionRecalculationPort;
 
     public VendorDcService(
             VendorDcRepository repository,
@@ -186,6 +196,10 @@ public class VendorDcService {
                         trimmedReason),
                 actor.userId(),
                 primaryRole(actor));
+
+        if (completionRecalculationPort != null && closed.scId() != null) {
+            completionRecalculationPort.recalculateForSizeCards(List.of(closed.scId()), actor.userId());
+        }
 
         return closed;
     }

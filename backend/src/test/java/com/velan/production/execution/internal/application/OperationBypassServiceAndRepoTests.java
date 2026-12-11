@@ -310,7 +310,7 @@ class OperationBypassServiceAndRepoTests {
         int count1 = runWorstCaseBypassBatchAndCountSql(1);
         int count150 = runWorstCaseBypassBatchAndCountSql(150);
         assertEquals(count1, count150);
-        assertEquals(7, count1);
+        assertEquals(6, count1);
     }
 
     private int runWorstCaseBypassBatchAndCountSql(int size) {

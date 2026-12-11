@@ -82,7 +82,6 @@ public class QcExecutionService {
     public static final String EVENT_QC_INSPECTION_OPENED = "QC_INSPECTION_OPENED";
     public static final String EVENT_QC_PASSED = "QC_PASSED";
     public static final String EVENT_QC_FAILED = "QC_FAILED";
-    public static final String EVENT_PIECE_COMPLETED = "PIECE_COMPLETED";
     public static final String EVENT_PIECE_ON_HOLD_QC_FAILED = "PIECE_ON_HOLD_QC_FAILED";
 
     private static final Logger log = LoggerFactory.getLogger(QcExecutionService.class);
@@ -1504,20 +1503,7 @@ public class QcExecutionService {
                             nextReadyOpByPieceId.put(op.pieceId(), next.nextPieceOperationId());
                         }
                     } else if (!unresolvedPieceIds.contains(op.pieceId())) {
-                        pieceStatusUpdates.add(new QcExecutionRepository.QcPieceStatusUpdate(
-                                op.pieceId(), "COMPLETED"));
                         resultingPieceStatusByPieceId.put(op.pieceId(), "COMPLETED");
-                        events.add(new QcExecutionRepository.QcPieceEventInsert(
-                                UUID.randomUUID(),
-                                op.scId(),
-                                op.pieceId(),
-                                op.id(),
-                                EVENT_PIECE_COMPLETED,
-                                op.pieceStatus(),
-                                "COMPLETED",
-                                actor.userId(),
-                                now,
-                                null));
                     } else {
                         if (isResumeToInProduction) {
                             pieceStatusUpdates.add(new QcExecutionRepository.QcPieceStatusUpdate(
@@ -1545,8 +1531,8 @@ public class QcExecutionService {
                         request.scProductId(), request.snapshotStepId(), actor.userId(), now);
             }
             if (!passedIds.isEmpty() && completionRecalculationPort != null) {
-                var pieceIds = pieceStatusUpdates.stream()
-                        .map(QcExecutionRepository.QcPieceStatusUpdate::pieceId)
+                var pieceIds = passedIds.stream()
+                        .map(id -> lockedById.get(id).pieceId())
                         .distinct()
                         .toList();
                 completionRecalculationPort.recalculateForPieces(pieceIds, actor.userId());

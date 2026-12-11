@@ -24,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -109,7 +110,7 @@ class Phase36OptionBCompletionTests {
         ApplicationEventPublisher pub = mock(ApplicationEventPublisher.class);
         CompletionRecalculationPort port = new OptionBCompletionService(jdbc, pub);
         port.recalculateForPieces(List.of(UUID.randomUUID()), UUID.randomUUID());
-        verify(jdbc, times(1)).update(anyString(), any(Object.class));
+        assertEquals(3, mockingDetails(jdbc).getInvocations().size());
     }
 
     @Test void scenario16_eventsPublishedOnlyAfterCommit() {

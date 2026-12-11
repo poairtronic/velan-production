@@ -175,7 +175,7 @@ public class JdbcOperationControlRepository implements OperationControlRepositor
                 .distinct()
                 .toList();
 
-        // SQL 6: Mark completed pieces COMPLETED (Q33-16: AWAITING_MATERIAL cannot complete via bypass -> 409)
+        // Validate candidate completions; the completion engine owns piece status transitions.
         if (!completedPieceIds.isEmpty()) {
             Set<UUID> completedLookup = Set.copyOf(completedPieceIds);
             for (LockedOperationRow row : rows) {
@@ -185,12 +185,10 @@ public class JdbcOperationControlRepository implements OperationControlRepositor
                             "Cannot complete AWAITING_MATERIAL piece " + row.pieceId() + " via bypass");
                 }
             }
-        // Phase 36.13d2: piece COMPLETED transition is handled by CompletionRecalculationPort
         }
 
-        // SQL 7: Set-based INSERT piece_events (OPERATION_BYPASSED + optional PIECE_COMPLETED)
-        Set<UUID> completedSet = Set.copyOf(completedPieceIds);
-        List<PieceEventRow> eventRows = new ArrayList<>(rows.size() + completedPieceIds.size());
+        // SQL 7: Set-based INSERT piece_events for bypassed operations.
+        List<PieceEventRow> eventRows = new ArrayList<>(rows.size());
         for (LockedOperationRow row : rows) {
             String note = toJson(Map.of(
                     "reason", trimmedReason,
@@ -207,19 +205,6 @@ public class JdbcOperationControlRepository implements OperationControlRepositor
                     actorId,
                     executedAt,
                     note));
-            if (completedSet.contains(row.pieceId())) {
-                eventRows.add(new PieceEventRow(
-                        UUID.randomUUID(),
-                        row.scId(),
-                        row.pieceId(),
-                        null,
-                        "PIECE_COMPLETED",
-                        row.pieceStatus(),
-                        "COMPLETED",
-                        actorId,
-                        executedAt,
-                        toJson(Map.of("reason", trimmedReason, "trigger", "OPERATION_BYPASSED"))));
-            }
         }
         insertPieceEventsSetBased(jdbc, eventRows);
 
@@ -246,7 +231,7 @@ public class JdbcOperationControlRepository implements OperationControlRepositor
         validateTargetRowsFound(rows, command.pieceOperationIds());
 
         for (LockedOperationRow row : rows) {
-            validateCommonGuards(row);
+            validateCommonGuards(row, true);
             if (row.extraProcess()) {
                 throw new BusinessRuleException("Extra-process steps cannot be reopened");
             }
@@ -1075,8 +1060,8 @@ public class JdbcOperationControlRepository implements OperationControlRepositor
             JdbcTemplate jdbc,
             UUID scProductId,
             UUID snapshotStepId,
-            boolean includeLaterCheck) {
-        String laterSelect = includeLaterCheck
+            boolean forReopen) {
+        String laterSelect = forReopen
                 ? """
                   , EXISTS (
                       SELECT 1
@@ -1091,6 +1076,9 @@ public class JdbcOperationControlRepository implements OperationControlRepositor
                   ) AS has_later_active_or_resolved
                   """
                 : ", FALSE AS has_later_active_or_resolved\n";
+        String pieceStatusFilter = forReopen
+                ? ""
+                : "AND pc.status NOT IN ('COMPLETED', 'SCRAPPED', 'CANCELLED', 'REJECTED')\n";
 
         List<LockedOperationRow> rows = jdbc.query(
                 """
@@ -1116,7 +1104,7 @@ public class JdbcOperationControlRepository implements OperationControlRepositor
                   AND po.snapshot_step_id = ?
                   AND po.status <> 'SUPERSEDED'
                   AND (spts.scoped_piece_id IS NULL OR spts.scoped_piece_id = po.piece_id)
-                  AND pc.status NOT IN ('COMPLETED', 'SCRAPPED', 'CANCELLED', 'REJECTED')
+                """ + pieceStatusFilter + """
                   AND NOT EXISTS (
                       SELECT 1
                       FROM piece_operations newer_po
@@ -1175,10 +1163,15 @@ public class JdbcOperationControlRepository implements OperationControlRepositor
     }
 
     private static void validateCommonGuards(LockedOperationRow row) {
+        validateCommonGuards(row, false);
+    }
+
+    private static void validateCommonGuards(LockedOperationRow row, boolean allowCompletedPiece) {
         if (!"ACTIVE".equals(row.scStatus())) {
             throw new BusinessRuleException("Size Card must be ACTIVE (was " + row.scStatus() + ")");
         }
-        if (BLOCKED_PIECE_STATUSES.contains(row.pieceStatus())) {
+        if (BLOCKED_PIECE_STATUSES.contains(row.pieceStatus())
+                && !(allowCompletedPiece && "COMPLETED".equals(row.pieceStatus()))) {
             throw new ConflictException(
                     ErrorCode.ERR_CONFLICT,
                     "Piece " + row.pieceId() + " is in blocked status " + row.pieceStatus());

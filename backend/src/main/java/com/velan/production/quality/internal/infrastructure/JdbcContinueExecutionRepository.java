@@ -16,11 +16,9 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -210,42 +208,17 @@ public class JdbcContinueExecutionRepository implements ContinueExecutionPort {
             nextByPieceId.putIfAbsent(next.pieceId(), next);
         }
 
-        List<UUID> noNextPieceIds = new ArrayList<>();
-        List<UUID> noNextOpIds = new ArrayList<>();
-        for (ExceptionExecutionCommand cmd : commands) {
-            LockedContinueRow row = byId.get(cmd.exceptionId());
-            if (!nextByPieceId.containsKey(row.pieceId())) {
-                noNextPieceIds.add(row.pieceId());
-                noNextOpIds.add(row.pieceOperationId());
-            }
-        }
-
-        // SQL 4 (conditional): Check unresolved operations for pieces with no next pending step
-        Set<UUID> unresolvedPieceIds = noNextPieceIds.isEmpty()
-                ? Set.of()
-                : new LinkedHashSet<>(qcExecutionRepository.findPiecesWithUnresolvedOperations(noNextPieceIds, noNextOpIds));
-
         List<UUID> nextReadyOpIds = new ArrayList<>();
         List<QcPieceStatusUpdate> pieceUpdates = new ArrayList<>(commands.size());
-        List<UUID> completedPieceEventScIds = new ArrayList<>();
-        List<UUID> completedPieceEventPieceIds = new ArrayList<>();
-        List<UUID> completedPieceEventOpIds = new ArrayList<>();
 
         for (ExceptionExecutionCommand cmd : commands) {
             LockedContinueRow row = byId.get(cmd.exceptionId());
             NextOperationCandidateRow next = nextByPieceId.get(row.pieceId());
+            pieceUpdates.add(new QcPieceStatusUpdate(row.pieceId(), "IN_PRODUCTION"));
             if (next != null) {
-                pieceUpdates.add(new QcPieceStatusUpdate(row.pieceId(), "IN_PRODUCTION"));
                 if ("IN_HOUSE".equals(next.nextOperationKind()) || "QC".equals(next.nextOperationKind())) {
                     nextReadyOpIds.add(next.nextPieceOperationId());
                 }
-            } else if (!unresolvedPieceIds.contains(row.pieceId())) {
-                pieceUpdates.add(new QcPieceStatusUpdate(row.pieceId(), "COMPLETED"));
-                completedPieceEventScIds.add(row.scId());
-                completedPieceEventPieceIds.add(row.pieceId());
-                completedPieceEventOpIds.add(row.pieceOperationId());
-            } else {
-                pieceUpdates.add(new QcPieceStatusUpdate(row.pieceId(), "IN_PRODUCTION"));
             }
         }
 
@@ -254,7 +227,7 @@ public class JdbcContinueExecutionRepository implements ContinueExecutionPort {
             qcExecutionRepository.markPieceOperationsReady(nextReadyOpIds);
         }
 
-        // SQL 6: Update pieces ON_HOLD_QC_FAILED -> IN_PRODUCTION or COMPLETED
+        // SQL 6: Resume pieces; the completion engine owns IN_PRODUCTION -> COMPLETED.
         qcExecutionRepository.updatePiecesStatus(pieceUpdates, now);
 
         // SQL 7: Update qc_exceptions DECIDED -> RESOLVED with executed_at/executed_by
@@ -274,7 +247,7 @@ public class JdbcContinueExecutionRepository implements ContinueExecutionPort {
             return ps;
         });
 
-        // SQL 8: Set-based INSERT piece_events (CONCESSION_ACCEPTED + optional PIECE_COMPLETED)
+        // SQL 8: Set-based INSERT piece_events for accepted concessions.
         UUID[] scIdArr = commands.stream().map(c -> byId.get(c.exceptionId()).scId()).toArray(UUID[]::new);
         UUID[] pieceIdArr = commands.stream().map(c -> byId.get(c.exceptionId()).pieceId()).toArray(UUID[]::new);
         String[] reasons = commands.stream().map(c -> byId.get(c.exceptionId()).dispositionReason()).toArray(String[]::new);
@@ -290,12 +263,6 @@ public class JdbcContinueExecutionRepository implements ContinueExecutionPort {
                            ?::uuid, ?::timestamptz, u.note
                     FROM unnest(?::uuid[], ?::uuid[], ?::uuid[], ?::text[])
                          AS u(sc_id, piece_id, op_id, note)
-                    UNION ALL
-                    SELECT gen_random_uuid(), c.sc_id, c.piece_id, c.op_id,
-                           'PIECE_COMPLETED', 'ON_HOLD_QC_FAILED', 'COMPLETED',
-                           ?::uuid, ?::timestamptz, NULL
-                    FROM unnest(?::uuid[], ?::uuid[], ?::uuid[])
-                         AS c(sc_id, piece_id, op_id)
                     """);
             ps.setObject(1, actorId);
             ps.setTimestamp(2, nowTs);
@@ -303,11 +270,6 @@ public class JdbcContinueExecutionRepository implements ContinueExecutionPort {
             ps.setArray(4, con.createArrayOf("uuid", pieceIdArr));
             ps.setArray(5, con.createArrayOf("uuid", failedOpIds));
             ps.setArray(6, con.createArrayOf("text", reasons));
-            ps.setObject(7, actorId);
-            ps.setTimestamp(8, nowTs);
-            ps.setArray(9, con.createArrayOf("uuid", completedPieceEventScIds.toArray(UUID[]::new)));
-            ps.setArray(10, con.createArrayOf("uuid", completedPieceEventPieceIds.toArray(UUID[]::new)));
-            ps.setArray(11, con.createArrayOf("uuid", completedPieceEventOpIds.toArray(UUID[]::new)));
             return ps;
         });
 

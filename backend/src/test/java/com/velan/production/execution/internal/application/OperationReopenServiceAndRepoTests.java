@@ -26,6 +26,7 @@ import org.springframework.jdbc.core.PreparedStatementCreator;
 import org.springframework.jdbc.core.RowMapper;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -129,12 +130,20 @@ class OperationReopenServiceAndRepoTests {
     }
 
     @Test
-    void reopenCompletedPieceThrows409() {
+    void reopenCompletedPieceSucceedsAndCallsCompletionEngine() throws Exception {
         RowSpec row = rowSpec("PASSED", "IN_HOUSE", false, "COMPLETED", "ACTIVE", false);
         stubLockByIds(List.of(row));
+        stubUpdatesReturning(1);
+        var completionPort = mock(com.velan.production.execution.api.CompletionRecalculationPort.class);
+        var completionField = OperationReopenService.class.getDeclaredField("completionRecalculationPort");
+        completionField.setAccessible(true);
+        completionField.set(service, completionPort);
 
-        assertThrows(ConflictException.class, () ->
-                service.execute(new ReopenCommand(List.of(row.opId), null, null, VALID_REASON), pmActor));
+        OperationControlResult result = service.execute(
+                new ReopenCommand(List.of(row.opId), null, null, VALID_REASON), pmActor);
+
+        assertEquals(List.of(row.pieceId), result.affectedPieceIds());
+        verify(completionPort).recalculateForPieces(List.of(row.pieceId), pmActor.userId());
     }
 
     @Test
@@ -187,7 +196,7 @@ class OperationReopenServiceAndRepoTests {
     void reopenProductLineScopeUpdatesAllEligiblePieces() {
         UUID prodId = UUID.randomUUID();
         UUID stepId = UUID.randomUUID();
-        RowSpec r1 = rowSpecForProduct(prodId, stepId, "PASSED", "IN_HOUSE", false, "IN_PRODUCTION", "ACTIVE", false);
+        RowSpec r1 = rowSpecForProduct(prodId, stepId, "PASSED", "IN_HOUSE", false, "COMPLETED", "ACTIVE", false);
         RowSpec r2 = rowSpecForProduct(prodId, stepId, "BYPASSED", "IN_HOUSE", false, "IN_PRODUCTION", "ACTIVE", false);
         stubLockByProductStep(List.of(r1, r2));
         stubUpdatesReturning(2);
@@ -196,6 +205,9 @@ class OperationReopenServiceAndRepoTests {
                 new ReopenCommand(null, prodId, stepId, VALID_REASON), pmActor);
 
         assertEquals(2, res.affectedPieceOperationIds().size());
+        org.mockito.ArgumentCaptor<String> sql = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(jdbcTemplate).query(sql.capture(), any(RowMapper.class), any(), any());
+        assertFalse(sql.getValue().contains("pc.status NOT IN ('COMPLETED', 'SCRAPPED', 'CANCELLED', 'REJECTED')"));
         verify(auditService).recordBatch(any(), any(), any());
     }
 

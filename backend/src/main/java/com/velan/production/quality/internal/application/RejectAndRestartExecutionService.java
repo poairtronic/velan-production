@@ -1,5 +1,6 @@
 package com.velan.production.quality.internal.application;
 
+import com.velan.production.execution.api.CompletionRecalculationPort;
 import com.velan.production.execution.api.DailyPriorityEntryCompletionPort;
 import com.velan.production.quality.api.ExceptionExecutionCommand;
 import com.velan.production.quality.api.ExceptionExecutionResult;
@@ -51,6 +52,8 @@ public class RejectAndRestartExecutionService {
     private final AuditService auditService;
     private final ApplicationEventPublisher eventPublisher;
     private final DailyPriorityEntryCompletionPort dailyPriorityCompletionPort;
+    @Autowired(required = false)
+    private CompletionRecalculationPort completionRecalculationPort;
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
@@ -154,6 +157,16 @@ public class RejectAndRestartExecutionService {
         Instant now = Instant.now(clock);
         List<RejectAndRestartOutcome> outcomes =
                 executionRepository.executeRejectAndRestartBulkWithContext(commands, actor.userId(), now);
+        if (completionRecalculationPort != null) {
+            List<UUID> allPieceIds = outcomes.stream()
+                    .flatMap(o -> java.util.stream.Stream.of(
+                            o.result().pieceId(),
+                            o.result().replacementPieceId()))
+                    .filter(Objects::nonNull)
+                    .distinct()
+                    .toList();
+            completionRecalculationPort.recalculateForPieces(allPieceIds, actor.userId());
+        }
 
         if (dailyPriorityCompletionPort != null) {
             Set<ProductStepPair> pairs = new LinkedHashSet<>();
