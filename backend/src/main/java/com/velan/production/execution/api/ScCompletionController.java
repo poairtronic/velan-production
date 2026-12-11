@@ -1,12 +1,11 @@
 package com.velan.production.execution.api;
 
-import com.velan.production.execution.internal.application.ScCompletionService;
-import com.velan.production.execution.internal.application.ScCompletionService.ScCompletionResult;
-import com.velan.production.shared.security.AuthenticatedUser;
+import com.velan.production.execution.internal.application.CompletionReadService;
+import com.velan.production.execution.internal.application.CompletionReadService.ScOverviewResponse;
 import com.velan.production.shared.security.PermissionService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -18,24 +17,24 @@ import java.util.UUID;
 @RequestMapping("/api/v1/completion/sc")
 public class ScCompletionController {
 
-    private final ScCompletionService service;
+    private final CompletionReadService readService;
     private final PermissionService permissionService;
 
     public ScCompletionController(
-            ScCompletionService service,
+            CompletionReadService readService,
             PermissionService permissionService) {
-        this.service = service;
+        this.readService = readService;
         this.permissionService = permissionService;
     }
 
     @GetMapping("/{scId}")
-    public ResponseEntity<ScCompletionResult> getScCompletion(
-            @PathVariable UUID scId,
-            @AuthenticationPrincipal AuthenticatedUser actor) {
+    @Transactional(readOnly = true)
+    public ResponseEntity<ScOverviewResponse> getScCompletion(@PathVariable UUID scId) {
         if (!permissionService.has("SC_STATUS_VIEW")) {
             throw new AccessDeniedException("Missing permission: SC_STATUS_VIEW");
         }
-        UUID actorId = actor != null ? actor.userId() : null;
-        return ResponseEntity.ok(service.recalculateForSc(scId, actorId));
+        return readService.getScOverview(scId)
+                .map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.notFound().build());
     }
 }

@@ -1,11 +1,13 @@
 package com.velan.production.execution.api;
 
+import com.velan.production.execution.internal.application.CompletionReadRepository.SetWorklistRow;
+import com.velan.production.execution.internal.application.CompletionReadService;
 import com.velan.production.execution.internal.application.ProductSetCompletionService;
 import com.velan.production.execution.internal.application.ProductSetCompletionService.ComponentSpec;
-import com.velan.production.execution.internal.application.ProductSetCompletionService.SetCompletionSummary;
 import com.velan.production.shared.security.PermissionService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -21,12 +23,15 @@ import java.util.UUID;
 public class ProductSetCompletionController {
 
     private final ProductSetCompletionService service;
+    private final CompletionReadService readService;
     private final PermissionService permissionService;
 
     public ProductSetCompletionController(
             ProductSetCompletionService service,
+            CompletionReadService readService,
             PermissionService permissionService) {
         this.service = service;
+        this.readService = readService;
         this.permissionService = permissionService;
     }
 
@@ -48,11 +53,12 @@ public class ProductSetCompletionController {
     }
 
     @GetMapping("/sc/{scId}")
-    public ResponseEntity<List<SetCompletionSummary>> getSetCompletion(@PathVariable UUID scId) {
+    @Transactional(readOnly = true)
+    public ResponseEntity<List<SetWorklistRow>> getSetCompletion(@PathVariable UUID scId) {
         if (!permissionService.has("SC_STATUS_VIEW")) {
             throw new AccessDeniedException("Missing permission: SC_STATUS_VIEW");
         }
-        return ResponseEntity.ok(service.recalculateForSc(scId));
+        return ResponseEntity.ok(readService.getSetWorklist(scId, null, 0, 200));
     }
 
     public record DefineSetRequest(
