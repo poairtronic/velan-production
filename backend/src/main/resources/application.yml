@@ -84,6 +84,7 @@ app:
       service-account-username: ${RM_SERVICE_USERNAME:}
       service-account-password: ${RM_SERVICE_PASSWORD:}
       poll-interval: ${RM_POLL_INTERVAL:PT5M}
+      vendor-dc-live: ${RM_VENDOR_DC_LIVE:false}
       connect-timeout: ${RM_CONNECT_TIMEOUT:PT5S}
       read-timeout: ${RM_READ_TIMEOUT:PT15S}
       retry-attempts: ${RM_RETRY_ATTEMPTS:3}

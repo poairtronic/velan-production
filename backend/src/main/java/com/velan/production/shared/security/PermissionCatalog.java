@@ -9,7 +9,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * Canonical code-first catalog of all 40 seeded permissions grouped into 14 modules.
+ * Canonical code-first catalog of all 41 seeded permissions grouped into 14 modules.
  * Each permission belongs to exactly one module.
  */
 public final class PermissionCatalog {
@@ -53,6 +53,7 @@ public final class PermissionCatalog {
             new PermissionDefinition("REPLACEMENT_PIECE_RELEASE", AppModule.QUALITY, "Manually release replacement pieces"),
 
             new PermissionDefinition("VENDOR_TRACKING_VIEW", AppModule.VENDOR, "View RM vendor DC tracking details"),
+            new PermissionDefinition("VENDOR_DC_MANAGE", AppModule.VENDOR, "Create and short-close manual vendor DCs"),
             new PermissionDefinition("VENDOR_RETURN_TAG", AppModule.VENDOR, "Tag pieces returned from vendor"),
             new PermissionDefinition("VENDOR_RETURN_INSPECT", AppModule.VENDOR, "Inspect pieces returned from vendor"),
 

@@ -43,7 +43,8 @@ class SchemaColumnAuditTests {
             "piece_replacement_lineage",
             "qc_inspections",
             "measurement_values",
-            "rm_intake_attention"
+            "rm_intake_attention",
+            "vendor_dc_trackers"
     );
 
     private static final Pattern MIGRATION_VERSION = Pattern.compile("^V(\\d+)__.*\\.sql$");

@@ -1,7 +1,10 @@
 package com.velan.production.vendor.api.domain;
 
 public enum VendorDcStatus {
-    RECEIVED,
+    NOT_RECEIVED,
+    OPEN,
     PARTIAL,
-    NOT_RECEIVED
+    RECEIVED,
+    SHORT_CLOSED,
+    CANCELLED
 }
