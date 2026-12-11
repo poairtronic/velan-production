@@ -24,8 +24,10 @@ class PermissionCatalogTests {
 
     @Test
     void everyPermissionInCatalogHasUniqueCodeAndModule() {
-        assertEquals(39, PermissionCatalog.ALL.size());
+        assertEquals(40, PermissionCatalog.ALL.size());
         assertEquals(14, AppModule.values().length);
+        assertTrue(PermissionCatalog.findPermission("OPERATION_CONTROL").isPresent(),
+                "OPERATION_CONTROL must be registered in PermissionCatalog");
 
         Set<String> seen = new HashSet<>();
         for (PermissionCatalog.PermissionDefinition def : PermissionCatalog.ALL) {

@@ -9,7 +9,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * Canonical code-first catalog of all 39 seeded permissions grouped into 14 modules.
+ * Canonical code-first catalog of all 40 seeded permissions grouped into 14 modules.
  * Each permission belongs to exactly one module.
  */
 public final class PermissionCatalog {
@@ -43,6 +43,7 @@ public final class PermissionCatalog {
             new PermissionDefinition("PLANNING_MANAGE", AppModule.PLANNING, "Manage process planning and daily priority lists"),
             new PermissionDefinition("PLANNING_VIEW", AppModule.PLANNING, "View assigned priority queues"),
             new PermissionDefinition("WORK_ASSIGN", AppModule.PLANNING, "Assign and reassign work to operators"),
+            new PermissionDefinition("OPERATION_CONTROL", AppModule.PLANNING, "Add, bypass, resequence, and reopen piece operations with mandatory reason"),
 
             new PermissionDefinition("OPERATOR_MEASUREMENTS_WRITE", AppModule.EXECUTION, "Enter operator measurements in bulk grid"),
 
