@@ -67,12 +67,41 @@ public final class VendorDcDtos {
             int outstanding,
             VendorDcStatus status,
             VendorDcSource source,
+            VendorDcStatus rmStatus,
+            int rmReceived,
+            int awaitingTag,
+            String batchNo,
             String closedReason,
             UUID closedBy,
             Instant closedAt,
             Instant createdAt,
             Instant updatedAt
     ) {
+        public VendorDcSummaryRow(
+                UUID id,
+                String dcNumber,
+                UUID vendorId,
+                String vendorName,
+                UUID scId,
+                String scNumber,
+                UUID scProductId,
+                String productName,
+                UUID snapshotStepId,
+                String stepName,
+                int quantitySent,
+                int quantityReceived,
+                int outstanding,
+                VendorDcStatus status,
+                VendorDcSource source,
+                String closedReason,
+                UUID closedBy,
+                Instant closedAt,
+                Instant createdAt,
+                Instant updatedAt) {
+            this(id, dcNumber, vendorId, vendorName, scId, scNumber, scProductId, productName,
+                    snapshotStepId, stepName, quantitySent, quantityReceived, outstanding, status, source,
+                    null, 0, 0, null, closedReason, closedBy, closedAt, createdAt, updatedAt);
+        }
     }
 
     public record VendorDcPageResponse(
@@ -159,5 +188,20 @@ public final class VendorDcDtos {
     public record VendorAttentionResponse(
             List<VendorAttentionItem> items
     ) {
+    }
+
+    public record PickStepRequest(UUID snapshotStepId) {
+    }
+
+    public record SplitSetRequest(int hmQty, int lmQty, UUID hmStepId, UUID lmStepId) {
+    }
+
+    public record LinkScRequest(UUID scId) {
+    }
+
+    public record DismissAttentionRequest(String note) {
+    }
+
+    public record ResolveAttentionResponse(UUID attentionId, boolean resolved, List<UUID> createdTrackerIds) {
     }
 }

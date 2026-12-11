@@ -281,12 +281,15 @@ class VendorDcControllerTests {
     @Test
     void allControllerMethodsCarryPreAuthorizePermission() throws Exception {
         for (Method m : VendorDcController.class.getDeclaredMethods()) {
-            if (m.isSynthetic() || m.getName().equals("toResponse") || m.getName().equals("executeMappingValidation")) {
+            if (m.isSynthetic() || java.lang.reflect.Modifier.isPrivate(m.getModifiers())) {
                 continue;
             }
             PreAuthorize pa = m.getAnnotation(PreAuthorize.class);
             assertNotNull(pa, "Missing @PreAuthorize on " + m.getName());
-            assertEquals(true, pa.value().startsWith("@permissions.has('VENDOR_"));
+            boolean allowed = pa.value().startsWith("@permissions.has('VENDOR_")
+                    || ("reEvaluateAttention".equals(m.getName())
+                            && pa.value().equals("@permissions.has('INTEGRATION_SYNC_MANAGE')"));
+            assertEquals(true, allowed, "Unexpected @PreAuthorize on " + m.getName() + ": " + pa.value());
         }
     }
 

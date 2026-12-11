@@ -1,6 +1,6 @@
 package com.velan.production.vendor.internal.domain;
 
-import com.velan.production.order.internal.domain.RmAttentionReasonCode;
+import com.velan.production.vendor.api.domain.RmDcAttentionCode;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -17,7 +17,7 @@ public record RmDcResolution(
         UUID vendorId,
         boolean vendorAutoCreateNeeded,
         boolean capacityConflict,
-        List<RmAttentionReasonCode> reasonCodes,
+        List<RmDcAttentionCode> reasonCodes,
         String detail) {
 
     public RmDcResolution {
@@ -45,12 +45,12 @@ public record RmDcResolution(
                 capacityConflict, List.of(), null);
     }
 
-    public static RmDcResolution unresolved(List<RmAttentionReasonCode> reasonCodes, String detail) {
+    public static RmDcResolution unresolved(List<RmDcAttentionCode> reasonCodes, String detail) {
         Objects.requireNonNull(reasonCodes, "reasonCodes must not be null");
         return new RmDcResolution(false, null, null, null, null, false, false, reasonCodes, detail);
     }
 
-    public static RmDcResolution unresolved(RmAttentionReasonCode reasonCode, String detail) {
+    public static RmDcResolution unresolved(RmDcAttentionCode reasonCode, String detail) {
         return unresolved(List.of(Objects.requireNonNull(reasonCode, "reasonCode must not be null")), detail);
     }
 }

@@ -2,6 +2,7 @@ package com.velan.production.integration.internal.application;
 
 import com.velan.production.integration.api.IntegrationResult;
 import com.velan.production.integration.api.RmScPollCompletedEvent;
+import com.velan.production.integration.api.RmVendorDcPollCompletedEvent;
 import com.velan.production.integration.api.domain.RmConnectorMode;
 import com.velan.production.integration.internal.domain.RmEntityType;
 import com.velan.production.integration.internal.domain.RmMappedItem;
@@ -115,6 +116,7 @@ public class RmSyncService {
 
         Optional<SimpleLock> distributedLock = Optional.empty();
         EntitySyncOutcome scOutcome = null;
+        EntitySyncOutcome vendorDcOutcome = null;
         try {
             distributedLock = lockProvider.lock(
                     new LockConfiguration(clock.instant(), LOCK_NAME, LOCK_AT_MOST_FOR, Duration.ZERO));
@@ -131,6 +133,8 @@ public class RmSyncService {
                 statuses.put(entityType, outcome.status());
                 if (entityType == RmEntityType.SC) {
                     scOutcome = outcome;
+                } else if (entityType == RmEntityType.VENDOR_DC) {
+                    vendorDcOutcome = outcome;
                 }
             }
             return new RmSyncExecutionResult(RmSyncOutcome.COMPLETED, Map.copyOf(statuses), "RM sync completed");
@@ -144,6 +148,11 @@ public class RmSyncService {
                         true,
                         scOutcome.seenRmScIds(),
                         List.of()));
+            }
+            if (vendorDcOutcome != null && vendorDcOutcome.status() == RmSyncStatus.SUCCESS && eventPublisher != null) {
+                eventPublisher.publishEvent(new RmVendorDcPollCompletedEvent(
+                        vendorDcOutcome.startedAt(),
+                        vendorDcOutcome.finishedAt()));
             }
         }
     }

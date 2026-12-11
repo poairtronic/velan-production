@@ -4,16 +4,22 @@ import com.velan.production.shared.error.BusinessRuleException;
 import com.velan.production.shared.error.ValidationException;
 import com.velan.production.shared.security.AuthenticatedUser;
 import com.velan.production.vendor.api.VendorDcDtos.CreateVendorDcRequest;
+import com.velan.production.vendor.api.VendorDcDtos.DismissAttentionRequest;
 import com.velan.production.vendor.api.VendorDcDtos.InwardCandidatesResponse;
 import com.velan.production.vendor.api.VendorDcDtos.InwardVendorDcRequest;
+import com.velan.production.vendor.api.VendorDcDtos.LinkScRequest;
+import com.velan.production.vendor.api.VendorDcDtos.PickStepRequest;
 import com.velan.production.vendor.api.VendorDcDtos.ProductVendorStatusResponse;
+import com.velan.production.vendor.api.VendorDcDtos.ResolveAttentionResponse;
 import com.velan.production.vendor.api.VendorDcDtos.ShortCloseVendorDcRequest;
+import com.velan.production.vendor.api.VendorDcDtos.SplitSetRequest;
 import com.velan.production.vendor.api.VendorDcDtos.VendorAttentionResponse;
 import com.velan.production.vendor.api.VendorDcDtos.VendorDcDetailResponse;
 import com.velan.production.vendor.api.VendorDcDtos.VendorDcPageResponse;
 import com.velan.production.vendor.api.VendorDcDtos.VendorDcResponse;
 import com.velan.production.vendor.api.domain.VendorDcSource;
 import com.velan.production.vendor.api.domain.VendorDcStatus;
+import com.velan.production.vendor.internal.application.RmVendorDcResolveService;
 import com.velan.production.vendor.internal.application.VendorDcReadService;
 import com.velan.production.vendor.internal.application.VendorDcService;
 import com.velan.production.vendor.internal.application.VendorReturnTagService;
@@ -43,6 +49,19 @@ public class VendorDcController {
     private final VendorDcService vendorDcService;
     private final VendorReturnTagService vendorReturnTagService;
     private final VendorDcReadService readService;
+    private final RmVendorDcResolveService resolveService;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public VendorDcController(
+            VendorDcService vendorDcService,
+            VendorReturnTagService vendorReturnTagService,
+            VendorDcReadService readService,
+            org.springframework.beans.factory.ObjectProvider<RmVendorDcResolveService> resolveServiceProvider) {
+        this.vendorDcService = vendorDcService;
+        this.vendorReturnTagService = vendorReturnTagService;
+        this.readService = readService;
+        this.resolveService = resolveServiceProvider != null ? resolveServiceProvider.getIfAvailable() : null;
+    }
 
     public VendorDcController(
             VendorDcService vendorDcService,
@@ -51,6 +70,7 @@ public class VendorDcController {
         this.vendorDcService = vendorDcService;
         this.vendorReturnTagService = vendorReturnTagService;
         this.readService = readService;
+        this.resolveService = null;
     }
 
     @PostMapping("/vendor-dcs")
@@ -144,6 +164,97 @@ public class VendorDcController {
     @Operation(summary = "Get derived vendor DC attention alerts (capacity conflicts, returned awaiting QC, sanity)")
     public VendorAttentionResponse attention() {
         return readService.getVendorAttention();
+    }
+
+    @PostMapping("/vendor-dcs/attention/{attentionId}/pick-step")
+    @PreAuthorize("@permissions.has('VENDOR_DC_MANAGE')")
+    @Operation(summary = "PM picks the VENDOR step for an RM_DC_STEP_AMBIGUOUS attention item")
+    public ResolveAttentionResponse pickStep(
+            @PathVariable UUID attentionId,
+            @RequestBody PickStepRequest request,
+            @AuthenticationPrincipal AuthenticatedUser actor) {
+        if (request == null || request.snapshotStepId() == null) {
+            throw new BusinessRuleException("snapshotStepId is required");
+        }
+        return new ResolveAttentionResponse(
+                attentionId, true, requireResolveService().pickStep(
+                        attentionId, request.snapshotStepId(), actor != null ? actor.userId() : null));
+    }
+
+    @PostMapping("/vendor-dcs/attention/{attentionId}/split-set")
+    @PreAuthorize("@permissions.has('VENDOR_DC_MANAGE')")
+    @Operation(summary = "PM splits a set item DC line into hm/lm quantities")
+    public ResolveAttentionResponse splitSet(
+            @PathVariable UUID attentionId,
+            @RequestBody SplitSetRequest request,
+            @AuthenticationPrincipal AuthenticatedUser actor) {
+        if (request == null) {
+            throw new BusinessRuleException("Request body is required");
+        }
+        return new ResolveAttentionResponse(
+                attentionId,
+                true,
+                requireResolveService().splitSet(
+                        attentionId, request.hmQty(), request.lmQty(),
+                        request.hmStepId(), request.lmStepId(), actor != null ? actor.userId() : null));
+    }
+
+    @PostMapping("/vendor-dcs/attention/{attentionId}/import-pre-cutover")
+    @PreAuthorize("@permissions.has('VENDOR_DC_MANAGE')")
+    @Operation(summary = "PM imports a pre-cutover RM DC attention item")
+    public ResolveAttentionResponse importPreCutover(
+            @PathVariable UUID attentionId,
+            @AuthenticationPrincipal AuthenticatedUser actor) {
+        return new ResolveAttentionResponse(
+                attentionId, true, requireResolveService().importPreCutover(
+                        attentionId, actor != null ? actor.userId() : null));
+    }
+
+    @PostMapping("/vendor-dcs/attention/{attentionId}/link-sc")
+    @PreAuthorize("@permissions.has('VENDOR_DC_MANAGE')")
+    @Operation(summary = "PM links a non-RM SC DC attention item to a Size Card")
+    public ResolveAttentionResponse linkSc(
+            @PathVariable UUID attentionId,
+            @RequestBody LinkScRequest request,
+            @AuthenticationPrincipal AuthenticatedUser actor) {
+        if (request == null || request.scId() == null) {
+            throw new BusinessRuleException("scId is required");
+        }
+        return new ResolveAttentionResponse(
+                attentionId, true, requireResolveService().linkSc(
+                        attentionId, request.scId(), actor != null ? actor.userId() : null));
+    }
+
+    @PostMapping("/vendor-dcs/attention/{attentionId}/dismiss")
+    @PreAuthorize("@permissions.has('VENDOR_DC_MANAGE')")
+    @Operation(summary = "PM dismisses an RM vendor DC attention item with mandatory note")
+    public ResolveAttentionResponse dismissAttention(
+            @PathVariable UUID attentionId,
+            @RequestBody DismissAttentionRequest request,
+            @AuthenticationPrincipal AuthenticatedUser actor) {
+        if (request == null) {
+            throw new BusinessRuleException("Request body is required");
+        }
+        requireResolveService().dismiss(attentionId, request.note(), actor != null ? actor.userId() : null);
+        return new ResolveAttentionResponse(attentionId, false, java.util.List.of());
+    }
+
+    @PostMapping("/vendor-dcs/attention/{attentionId}/re-evaluate")
+    @PreAuthorize("@permissions.has('INTEGRATION_SYNC_MANAGE')")
+    @Operation(summary = "Admin re-evaluates an RM_DC_SC_UNKNOWN or RM_DC_PRODUCT_UNMATCHED attention item")
+    public ResolveAttentionResponse reEvaluateAttention(
+            @PathVariable UUID attentionId,
+            @AuthenticationPrincipal AuthenticatedUser actor) {
+        boolean resolved = requireResolveService().reEvaluate(
+                attentionId, actor != null ? actor.userId() : null);
+        return new ResolveAttentionResponse(attentionId, resolved, java.util.List.of());
+    }
+
+    private RmVendorDcResolveService requireResolveService() {
+        if (resolveService == null) {
+            throw new IllegalStateException("RmVendorDcResolveService is not configured");
+        }
+        return resolveService;
     }
 
     private static <T> T executeMappingValidation(java.util.function.Supplier<T> supplier) {

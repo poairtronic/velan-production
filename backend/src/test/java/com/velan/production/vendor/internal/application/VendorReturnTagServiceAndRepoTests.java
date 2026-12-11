@@ -176,14 +176,23 @@ class VendorReturnTagServiceAndRepoTests {
     }
 
     @Test
-    void inwardRmSourceDcThrows422() {
+    @SuppressWarnings("unchecked")
+    void inwardRmSourceDcEnforcesRmReceivedCap() {
         UUID p1 = UUID.randomUUID();
         AtomicInteger sqlCount = new AtomicInteger(0);
 
         stubProductPreLock(sqlCount);
         stubDcLock(sqlCount, tracker(VendorDcStatus.OPEN, VendorDcSource.RM, 2, 0));
+        when(jdbcTemplate.queryForObject(anyString(), (RowMapper<Object>) any(RowMapper.class), any(UUID.class)))
+                .thenAnswer(inv -> {
+                    RowMapper<?> mapper = inv.getArgument(1);
+                    java.sql.ResultSet rs = mock(java.sql.ResultSet.class);
+                    when(rs.getInt("rm_received_qty")).thenReturn(0);
+                    when(rs.getInt("line_tagged_qty")).thenReturn(0);
+                    return mapper.mapRow(rs, 0);
+                });
 
-        assertThrows(BusinessRuleException.class, () ->
+        assertThrows(ConflictException.class, () ->
                 service.inward(new InwardCommand(dcId, 1, List.of(p1)), qcActor));
     }
 

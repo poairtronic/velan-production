@@ -1,10 +1,11 @@
 package com.velan.production.vendor.internal.domain;
 
 import com.velan.production.integration.api.VendorReturnNotice;
-import com.velan.production.order.internal.domain.ProductNameNormalizer;
 import com.velan.production.vendor.api.domain.VendorDcStatus;
 import java.time.Instant;
+import java.util.Locale;
 import java.util.Objects;
+import java.util.regex.Pattern;
 
 /**
  * Normalized RM {@code VENDOR_DC} line ready for pure resolution against Production state.
@@ -61,17 +62,26 @@ public record RmDcLine(
                 trimOrNull(notice.rmScId()),
                 notice.sizeCardNo().trim(),
                 notice.productName().trim(),
-                ProductNameNormalizer.normalize(notice.productName()),
+                normalizeName(notice.productName()),
                 trimOrNull(notice.vendorCode()),
                 notice.vendorName().trim(),
                 notice.processName().trim(),
-                ProductNameNormalizer.normalize(notice.processName()),
+                normalizeName(notice.processName()),
                 trimOrNull(notice.batchNumber()),
                 notice.dispatchedQuantity(),
                 notice.receivedQuantity(),
                 notice.status(),
                 notice.rmCreatedAt(),
                 trimOrNull(payloadHash));
+    }
+
+    private static final Pattern ALL_WHITESPACE = Pattern.compile("\\s+");
+
+    public static String normalizeName(String name) {
+        if (name == null) {
+            return "";
+        }
+        return ALL_WHITESPACE.matcher(name).replaceAll("").toLowerCase(Locale.ROOT);
     }
 
     private static String trimOrNull(String value) {

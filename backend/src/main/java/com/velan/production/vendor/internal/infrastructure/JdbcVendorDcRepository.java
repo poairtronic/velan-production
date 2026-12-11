@@ -249,9 +249,28 @@ public class JdbcVendorDcRepository implements VendorDcRepository {
                     ErrorCode.ERR_CONFLICT,
                     "Vendor DC " + dcId + " is not open for inward (status: " + dc.status() + ")");
         }
-        if (dc.source() != VendorDcSource.MANUAL) {
-            throw new BusinessRuleException(
-                    "Only MANUAL vendor DCs can be manually inwarded in Phase 34 (source: " + dc.source() + ")");
+        if (dc.source() == VendorDcSource.RM) {
+            RmCapRow rmCap = jdbc.queryForObject(
+                    """
+                    SELECT vdt.rm_received_qty,
+                           COALESCE((
+                               SELECT SUM(sib.quantity_received)
+                               FROM vendor_dc_trackers sib
+                               WHERE sib.source = 'RM'
+                                 AND sib.rm_dc_id = vdt.rm_dc_id
+                                 AND sib.rm_dc_line_key = vdt.rm_dc_line_key
+                           ), vdt.quantity_received) AS line_tagged_qty
+                    FROM vendor_dc_trackers vdt
+                    WHERE vdt.id = ?
+                    """,
+                    (rs, rowNum) -> new RmCapRow(rs.getInt("rm_received_qty"), rs.getInt("line_tagged_qty")),
+                    dcId);
+            if (rmCap != null && (rmCap.lineTaggedQty() + pieceIds.size()) > rmCap.rmReceivedQty()) {
+                throw new ConflictException(
+                        ErrorCode.ERR_CONFLICT,
+                        "Inward quantity (" + pieceIds.size() + ") plus already tagged ("
+                                + rmCap.lineTaggedQty() + ") exceeds RM received quantity (" + rmCap.rmReceivedQty() + ")");
+            }
         }
         int newQtyReceived = dc.quantityReceived() + pieceIds.size();
         if (newQtyReceived > dc.quantitySent()) {
@@ -542,5 +561,8 @@ public class JdbcVendorDcRepository implements VendorDcRepository {
     }
 
     private record CapacityRow(int eligible, int outstanding) {
+    }
+
+    private record RmCapRow(int rmReceivedQty, int lineTaggedQty) {
     }
 }

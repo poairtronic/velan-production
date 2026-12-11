@@ -108,6 +108,10 @@ public class JdbcVendorDcReadRepository implements VendorDcReadRepository {
                        )) AS outstanding,
                        vdt.status,
                        vdt.source,
+                       vdt.rm_return_status,
+                       vdt.rm_received_qty,
+                       GREATEST(0, vdt.rm_received_qty - vdt.quantity_received) AS awaiting_tag,
+                       vdt.batch_no,
                        vdt.closed_reason,
                        vdt.closed_by,
                        vdt.closed_at,
@@ -153,6 +157,10 @@ public class JdbcVendorDcReadRepository implements VendorDcReadRepository {
                        )) AS outstanding,
                        vdt.status,
                        vdt.source,
+                       vdt.rm_return_status,
+                       vdt.rm_received_qty,
+                       GREATEST(0, vdt.rm_received_qty - vdt.quantity_received) AS awaiting_tag,
+                       vdt.batch_no,
                        vdt.closed_reason,
                        vdt.closed_by,
                        vdt.closed_at,
@@ -203,7 +211,7 @@ public class JdbcVendorDcReadRepository implements VendorDcReadRepository {
         // SQL 1: Load DC context
         List<DcCandidateContext> ctxList = jdbc.query(
                 """
-                SELECT id, sc_product_id, snapshot_step_id, quantity_sent, quantity_received, status, source
+                SELECT id, sc_product_id, snapshot_step_id, quantity_sent, quantity_received, rm_received_qty, status, source
                 FROM vendor_dc_trackers
                 WHERE id = ?
                 """,
@@ -213,6 +221,7 @@ public class JdbcVendorDcReadRepository implements VendorDcReadRepository {
                         MasterDataQuerySupport.readUuid(rs, "snapshot_step_id"),
                         rs.getInt("quantity_sent"),
                         rs.getInt("quantity_received"),
+                        rs.getInt("rm_received_qty"),
                         VendorDcStatus.valueOf(rs.getString("status")),
                         VendorDcSource.valueOf(rs.getString("source"))),
                 dcId);
@@ -220,9 +229,11 @@ public class JdbcVendorDcReadRepository implements VendorDcReadRepository {
             throw new NotFoundException("Vendor DC tracker not found: " + dcId);
         }
         DcCandidateContext ctx = ctxList.getFirst();
-        int remainingCapacity = Math.max(0, ctx.quantitySent() - ctx.quantityReceived());
+        int sentRemaining = Math.max(0, ctx.quantitySent() - ctx.quantityReceived());
+        int remainingCapacity = ctx.source() == VendorDcSource.RM
+                ? Math.min(sentRemaining, Math.max(0, ctx.rmReceivedQty() - ctx.quantityReceived()))
+                : sentRemaining;
         if (!VendorDcStatus.OPEN_STATES.contains(ctx.status())
-                || ctx.source() != VendorDcSource.MANUAL
                 || remainingCapacity == 0) {
             return new InwardCandidatesResponse(dcId, remainingCapacity, List.of());
         }
@@ -483,6 +494,7 @@ public class JdbcVendorDcReadRepository implements VendorDcReadRepository {
         Timestamp closedAt = rs.getTimestamp("closed_at");
         Timestamp createdAt = rs.getTimestamp("created_at");
         Timestamp updatedAt = rs.getTimestamp("updated_at");
+        String rmStatusRaw = rs.getString("rm_return_status");
         return new VendorDcSummaryRow(
                 MasterDataQuerySupport.readUuid(rs, "id"),
                 rs.getString("dc_number"),
@@ -499,6 +511,10 @@ public class JdbcVendorDcReadRepository implements VendorDcReadRepository {
                 rs.getInt("outstanding"),
                 VendorDcStatus.valueOf(rs.getString("status")),
                 VendorDcSource.valueOf(rs.getString("source")),
+                rmStatusRaw != null && !rmStatusRaw.isBlank() ? VendorDcStatus.valueOf(rmStatusRaw) : null,
+                rs.getInt("rm_received_qty"),
+                rs.getInt("awaiting_tag"),
+                rs.getString("batch_no"),
                 rs.getString("closed_reason"),
                 MasterDataQuerySupport.readUuid(rs, "closed_by"),
                 closedAt != null ? closedAt.toInstant() : null,
@@ -519,6 +535,7 @@ public class JdbcVendorDcReadRepository implements VendorDcReadRepository {
             UUID snapshotStepId,
             int quantitySent,
             int quantityReceived,
+            int rmReceivedQty,
             VendorDcStatus status,
             VendorDcSource source) {
     }
