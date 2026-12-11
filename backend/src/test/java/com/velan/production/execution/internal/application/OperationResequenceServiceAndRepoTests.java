@@ -137,6 +137,17 @@ class OperationResequenceServiceAndRepoTests {
     }
 
     @Test
+    void resequenceMovingVendorStepWithOutstandingThrows409() {
+        stubProductHeader("ACTIVE");
+        stubAllSteps(List.of(stepRow(s1, 1, null, false), stepRow(s2, 2, null, false)));
+        stubNonPendingAndVendorGuard(List.of(), List.of(s1));
+
+        assertThrows(ConflictException.class, () ->
+                service.execute(new ResequenceCommand(prodId, List.of(s2, s1), VALID_REASON), pmActor));
+        verify(jdbcTemplate, never()).update(any(PreparedStatementCreator.class));
+    }
+
+    @Test
     void resequenceWhenScNotActiveThrows422() {
         stubProductHeader("DRAFT_INTAKE");
         assertThrows(BusinessRuleException.class, () ->
@@ -147,7 +158,7 @@ class OperationResequenceServiceAndRepoTests {
     void resequenceSqlCountIsIndependentOfPieceCount() {
         int count1 = runResequenceAndCountSql(1);
         int count150 = runResequenceAndCountSql(150);
-        assertEquals(5, count1);
+        assertEquals(6, count1);
         assertEquals(count1, count150);
     }
 
@@ -200,8 +211,14 @@ class OperationResequenceServiceAndRepoTests {
 
     @SuppressWarnings("unchecked")
     private void stubNonPendingCheck(List<UUID> nonPending) {
+        stubNonPendingAndVendorGuard(nonPending, List.of());
+    }
+
+    @SuppressWarnings("unchecked")
+    private void stubNonPendingAndVendorGuard(List<UUID> nonPending, List<UUID> blockedVendorSteps) {
+        java.util.concurrent.atomic.AtomicInteger call = new java.util.concurrent.atomic.AtomicInteger(0);
         when(jdbcTemplate.query(any(PreparedStatementCreator.class), any(RowMapper.class)))
-                .thenReturn(nonPending);
+                .thenAnswer(inv -> call.getAndIncrement() == 0 ? nonPending : blockedVendorSteps);
     }
 
     @SuppressWarnings("unchecked")

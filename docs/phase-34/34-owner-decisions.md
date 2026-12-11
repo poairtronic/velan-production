@@ -2,7 +2,7 @@
 
 **Phase:** 34 (`Vendor tracking manual entry`, aligned with Phase 35 `Vendor tracking from RM`)  
 **Date:** 2026-12-11  
-**Status:** `Q34-1`–`Q34-12` **DECIDED** (Po confirmed on `2026-12-11`)
+**Status:** `Q34-1`–`Q34-13` **DECIDED** (Po confirmed on `2026-12-11`)
 
 ---
 
@@ -54,4 +54,8 @@
 
 ### Q34-12. Size Card cancel cascade (`NEW`)
 - **Decision (`NEW`):** Size Card cancel short-closes/cancels its open DCs (`status = 'CANCELLED'`, audited); pieces handled by the existing cascade.
+- **Status:** `DECIDED` (2026-12-11)
+
+### Q34-13. Revoke `VENDOR_RETURN_TAG` from `OPERATOR` (`NEW`)
+- **Decision (`NEW`):** `V039` revokes `VENDOR_RETURN_TAG` from `OPERATOR` (`QC` + `PM` only). Confirmed no production code path requires `OPERATOR` to tag.
 - **Status:** `DECIDED` (2026-12-11)

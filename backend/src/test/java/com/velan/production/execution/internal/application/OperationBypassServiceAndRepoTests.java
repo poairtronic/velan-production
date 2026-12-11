@@ -29,6 +29,7 @@ import org.springframework.jdbc.core.RowMapper;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
@@ -137,6 +138,37 @@ class OperationBypassServiceAndRepoTests {
                 List.of(new DailyPriorityEntryCompletionPort.ProductStepKey(row.scProductId, row.stepId)),
                 pmActor.userId(),
                 NOW);
+    }
+
+    @Test
+    void bypassVendorWithinCapacitySucceeds() {
+        RowSpec row = rowSpec("PENDING", "VENDOR", false, "IN_PRODUCTION", "ACTIVE");
+        stubLockByIds(List.of(row));
+        stubUpdatesReturning(1);
+        when(progressionPort.findPiecesWithUnresolvedOperations(any(), any())).thenReturn(List.of(row.pieceId));
+
+        OperationControlResult res = service.execute(
+                new BypassCommand(List.of(row.opId), null, null, VALID_REASON), pmActor);
+        assertEquals(List.of(row.opId), res.affectedPieceOperationIds());
+    }
+
+    @Test
+    void bypassVendorBreakingCapacityThrows409() {
+        RowSpec row = rowSpec("PENDING", "VENDOR", false, "IN_PRODUCTION", "ACTIVE");
+        stubLockByIdsWithVendorGuard(List.of(row), List.of("product=" + row.scProductId + " step=" + row.stepId));
+
+        assertThrows(ConflictException.class, () ->
+                service.execute(new BypassCommand(List.of(row.opId), null, null, VALID_REASON), pmActor));
+        verify(jdbcTemplate, never()).update(any(PreparedStatementCreator.class));
+        verify(auditService, never()).recordBatch(any(), any(), any());
+    }
+
+    @Test
+    void bypassVendorSqlCountIsConstantAtOneAndOneFiftyPieces() {
+        int c1 = runVendorBypassBatchAndCountSql(1);
+        int c150 = runVendorBypassBatchAndCountSql(150);
+        assertEquals(c1, c150);
+        assertTrue(c1 <= 8);
     }
 
     @Test
@@ -337,12 +369,42 @@ class OperationBypassServiceAndRepoTests {
         return sqlStatements.get();
     }
 
+    private int runVendorBypassBatchAndCountSql(int size) {
+        sqlStatements.set(0);
+        List<RowSpec> rows = new ArrayList<>(size);
+        List<UUID> opIds = new ArrayList<>(size);
+        List<UUID> pieceIds = new ArrayList<>(size);
+        for (int i = 0; i < size; i++) {
+            RowSpec r = rowSpec("PENDING", "VENDOR", false, "IN_PRODUCTION", "ACTIVE");
+            rows.add(r);
+            opIds.add(r.opId);
+            pieceIds.add(r.pieceId);
+        }
+        stubLockByIds(rows);
+        stubUpdatesReturning(size);
+        org.mockito.Mockito.doAnswer(inv -> {
+            sqlStatements.incrementAndGet();
+            return pieceIds;
+        }).when(progressionPort).findPiecesWithUnresolvedOperations(any(), any());
+
+        service.execute(new BypassCommand(opIds, null, null, VALID_REASON), pmActor);
+        return sqlStatements.get();
+    }
+
     @SuppressWarnings("unchecked")
     private void stubLockByIds(List<RowSpec> rows) {
+        stubLockByIdsWithVendorGuard(rows, List.of());
+    }
+
+    @SuppressWarnings("unchecked")
+    private void stubLockByIdsWithVendorGuard(List<RowSpec> rows, List<String> guardViolations) {
+        java.util.concurrent.atomic.AtomicInteger call = new java.util.concurrent.atomic.AtomicInteger(0);
         when(jdbcTemplate.query(any(PreparedStatementCreator.class), any(RowMapper.class)))
                 .thenAnswer(inv -> {
                     sqlStatements.incrementAndGet();
-                    return rows.stream().map(RowSpec::toLockResult).toList();
+                    return call.getAndIncrement() == 0
+                            ? rows.stream().map(RowSpec::toLockResult).toList()
+                            : guardViolations;
                 });
     }
 

@@ -1,6 +1,7 @@
 package com.velan.production.quality.internal.infrastructure;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -92,9 +93,10 @@ class JdbcQcExecutionRepositorySqlTests {
         assertTrue(capturedSqls.get(1).contains("FOR UPDATE OF pc, po"));
         assertTrue(capturedSqls.get(1).contains("vendor_dc_trackers"));
 
-        // 2: findNextPendingOperationsForPieces guards BR-065 sequential IN_HOUSE/QC steps
+        // 2: findNextPendingOperationsForPieces guards BR-065 + Q34-10 sequential steps (incl. VENDOR)
         assertTrue(capturedSqls.get(2).contains("o.kind = 'VENDOR'"));
-        assertTrue(capturedSqls.get(2).contains("prev_o.kind IN ('IN_HOUSE', 'QC')"));
+        assertFalse(capturedSqls.get(2).contains("prev_o.kind IN ('IN_HOUSE', 'QC')"));
+        assertTrue(capturedSqls.get(2).contains("(prev_spts.scoped_piece_id IS NULL OR prev_spts.scoped_piece_id = po.piece_id)"));
 
         // 3: markPieceOperationsQcInProgressFromStatuses uses ANY(?)
         assertTrue(capturedSqls.get(3).contains("status = ANY(?)"));

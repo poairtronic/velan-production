@@ -276,6 +276,39 @@ class OperationAddServiceAndRepoTests {
     }
 
     @Test
+    void addBeforeVendorStepWithOutstandingThrows409() {
+        UUID pieceId = UUID.randomUUID();
+        UUID prodId = UUID.randomUUID();
+        stubActiveMasterOp("IN_HOUSE", true);
+        stubMasterParams(List.of(staticParam()));
+        stubPieceLock(List.of(pieceRow(pieceId, prodId, "IN_PRODUCTION", "ACTIVE")));
+        stubMaxStepOrder(3);
+        stubOpsAtOrAfterWithBlockedVendor(List.of(), List.of(UUID.randomUUID()));
+
+        assertThrows(ConflictException.class, () -> service.execute(
+                new AddOperationCommand(List.of(pieceId), null, 2, masterOpId, List.of(), VALID_REASON),
+                pmActor));
+        verify(jdbcTemplate, never()).update(any(PreparedStatementCreator.class));
+    }
+
+    @Test
+    void addAfterVendorStepWithOutstandingSucceeds() {
+        UUID pieceId = UUID.randomUUID();
+        UUID prodId = UUID.randomUUID();
+        stubActiveMasterOp("IN_HOUSE", true);
+        stubMasterParams(List.of(staticParam()));
+        stubPieceLock(List.of(pieceRow(pieceId, prodId, "IN_PRODUCTION", "ACTIVE")));
+        stubMaxStepOrder(3);
+        stubOpsAtOrAfterWithBlockedVendor(List.of(), List.of());
+        stubAllUpdates(1);
+
+        OperationControlResult res = service.execute(
+                new AddOperationCommand(List.of(pieceId), null, 4, masterOpId, List.of(), VALID_REASON),
+                pmActor);
+        assertEquals(1, res.createdStepIds().size());
+    }
+
+    @Test
     void addPieceScopedStepIsNotCopiedByReplacementInsert() throws Exception {
         String excRepo = Files.readString(Path.of(
                 "src/main/java/com/velan/production/quality/internal/infrastructure/JdbcExceptionExecutionRepository.java"));
@@ -320,7 +353,14 @@ class OperationAddServiceAndRepoTests {
         AtomicInteger pscQueryCall = new AtomicInteger(0);
         org.mockito.Mockito.doAnswer(inv -> {
             sqlCount.incrementAndGet();
-            return pscQueryCall.getAndIncrement() == 0 ? pieceRows : ops;
+            int call = pscQueryCall.getAndIncrement();
+            if (call == 0) {
+                return pieceRows;
+            }
+            if (call == 1) {
+                return ops;
+            }
+            return List.of();
         }).when(jdbcTemplate).query(
                 any(PreparedStatementCreator.class),
                 org.mockito.ArgumentMatchers.<RowMapper<Object>>any());
@@ -391,14 +431,30 @@ class OperationAddServiceAndRepoTests {
 
     @SuppressWarnings("unchecked")
     private void stubOpsAtOrAfter(List<Object> ops) {
-        // When both lockPiecesForAdd and opsAtOrAfter use query(PreparedStatementCreator, RowMapper),
-        // subsequent calls return ops
+        stubOpsAtOrAfterWithBlockedVendor(ops, List.of());
+    }
+
+    @SuppressWarnings("unchecked")
+    private void stubOpsAtOrAfterWithBlockedVendor(List<Object> ops, List<Object> blockedVendorSteps) {
+        // When lockPiecesForAdd, opsAtOrAfter, and blockedVendorSteps all use query(PreparedStatementCreator, RowMapper)
         AtomicInteger call = new AtomicInteger(0);
         List<Object> existing = jdbcTemplate.query(
                 (PreparedStatementCreator) con -> mock(PreparedStatement.class),
                 (RowMapper<Object>) (rs, i) -> null);
         when(jdbcTemplate.query(any(PreparedStatementCreator.class), any(RowMapper.class)))
-                .thenAnswer(inv -> call.getAndIncrement() == 0 && existing != null && !existing.isEmpty() ? existing : ops);
+                .thenAnswer(inv -> {
+                    int idx = call.getAndIncrement();
+                    if (existing != null && !existing.isEmpty()) {
+                        if (idx == 0) {
+                            return existing;
+                        }
+                        if (idx == 1) {
+                            return ops;
+                        }
+                        return blockedVendorSteps;
+                    }
+                    return idx == 0 ? ops : blockedVendorSteps;
+                });
     }
 
     private void stubAllUpdates(int count) {

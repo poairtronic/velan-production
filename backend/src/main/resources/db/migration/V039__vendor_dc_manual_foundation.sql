@@ -54,3 +54,8 @@ JOIN (VALUES
     ('QC',       '22222222-2222-4222-8222-000000000044'::uuid, 'VENDOR_TRACKING_VIEW')
 ) AS v(role_name, perm_uuid, perm_code) ON v.role_name = r.name
 ON CONFLICT DO NOTHING;
+
+-- Q34-13: Revoke VENDOR_RETURN_TAG from OPERATOR (QC + PM only)
+DELETE FROM role_permissions
+WHERE role_id = (SELECT id FROM roles WHERE name = 'OPERATOR')
+  AND permission = 'VENDOR_RETURN_TAG';

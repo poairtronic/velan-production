@@ -18,6 +18,7 @@ import com.velan.production.shared.error.ErrorCode;
 import com.velan.production.shared.error.NotFoundException;
 import com.velan.production.shared.persistence.MasterDataQuerySupport;
 import com.velan.production.shared.persistence.StepParameterCopySupport;
+import com.velan.production.vendor.api.domain.VendorDcStatus;
 import java.sql.PreparedStatement;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -95,13 +96,23 @@ public class JdbcOperationControlRepository implements OperationControlRepositor
         List<UUID> readyBypassedPieceIds = new ArrayList<>();
         List<UUID> allPieceIds = new ArrayList<>(rows.size());
         Set<ProductStepContext> stepContexts = new LinkedHashSet<>();
+        Set<ProductStepContext> vendorStepContexts = new LinkedHashSet<>();
 
         for (LockedOperationRow row : rows) {
             allPieceIds.add(row.pieceId());
-            stepContexts.add(new ProductStepContext(row.scId(), row.scProductId(), row.snapshotStepId()));
+            ProductStepContext ctx = new ProductStepContext(row.scId(), row.scProductId(), row.snapshotStepId());
+            stepContexts.add(ctx);
+            if ("VENDOR".equals(row.operationKind())) {
+                vendorStepContexts.add(ctx);
+            }
             if ("READY".equals(row.opStatus())) {
                 readyBypassedPieceIds.add(row.pieceId());
             }
+        }
+
+        // Q34-8: Quantity-based vendor DC capacity guard (set-based, 1 SQL if any VENDOR step in batch)
+        if (!vendorStepContexts.isEmpty()) {
+            enforceVendorBypassCapacityGuard(jdbc, targetOpIds, vendorStepContexts);
         }
 
         // SQL 2: Transition target piece_operations -> BYPASSED
@@ -526,6 +537,43 @@ public class JdbcOperationControlRepository implements OperationControlRepositor
             }
         }
 
+        // Q34-8: Block add at/before a VENDOR step with outstanding DC quantity > 0
+        List<UUID> blockedVendorSteps = jdbc.query(
+                con -> {
+                    PreparedStatement ps = con.prepareStatement(
+                            """
+                            SELECT spts.id
+                            FROM sc_product_template_steps spts
+                            JOIN operations op ON op.id = spts.operation_id
+                            JOIN vendor_dc_trackers vdt
+                              ON vdt.sc_product_id = spts.sc_product_id
+                             AND vdt.snapshot_step_id = spts.id
+                             AND vdt.status = ANY(?)
+                            WHERE spts.sc_product_id = ?
+                              AND spts.step_order >= ?
+                              AND op.kind = 'VENDOR'
+                            GROUP BY spts.id, vdt.id, vdt.quantity_sent
+                            HAVING vdt.quantity_sent > (
+                                SELECT COUNT(*)
+                                FROM piece_operations po2
+                                WHERE po2.vendor_dc_tracker_id = vdt.id
+                                  AND po2.status <> 'SUPERSEDED'
+                            )
+                            LIMIT 1
+                            """);
+                    ps.setArray(1, con.createArrayOf("varchar", VendorDcStatus.openStateNames()));
+                    ps.setObject(2, scProductId);
+                    ps.setInt(3, insertPos);
+                    return ps;
+                },
+                (rs, rowNum) -> MasterDataQuerySupport.readUuid(rs, "id"));
+        if (!blockedVendorSteps.isEmpty()) {
+            throw new ConflictException(
+                    ErrorCode.ERR_CONFLICT,
+                    "Cannot add operation at/before VENDOR step " + blockedVendorSteps.getFirst()
+                            + " with outstanding vendor DC quantity");
+        }
+
         // SQL 5: Shift step_order = step_order + 1 for ALL steps of sc_product with step_order >= insertPos
         jdbc.update(
                 """
@@ -798,6 +846,41 @@ public class JdbcOperationControlRepository implements OperationControlRepositor
                     "Cannot resequence steps that are already started or completed on non-terminal pieces");
         }
 
+        // Q34-8: Block resequence if any moved VENDOR step has outstanding DC quantity > 0
+        List<UUID> blockedVendorSteps = jdbc.query(
+                con -> {
+                    PreparedStatement ps = con.prepareStatement(
+                            """
+                            SELECT spts.id
+                            FROM sc_product_template_steps spts
+                            JOIN operations op ON op.id = spts.operation_id
+                            JOIN vendor_dc_trackers vdt
+                              ON vdt.sc_product_id = spts.sc_product_id
+                             AND vdt.snapshot_step_id = spts.id
+                             AND vdt.status = ANY(?)
+                            WHERE spts.id = ANY(?)
+                              AND op.kind = 'VENDOR'
+                            GROUP BY spts.id, vdt.id, vdt.quantity_sent
+                            HAVING vdt.quantity_sent > (
+                                SELECT COUNT(*)
+                                FROM piece_operations po2
+                                WHERE po2.vendor_dc_tracker_id = vdt.id
+                                  AND po2.status <> 'SUPERSEDED'
+                            )
+                            LIMIT 1
+                            """);
+                    ps.setArray(1, con.createArrayOf("varchar", VendorDcStatus.openStateNames()));
+                    ps.setArray(2, con.createArrayOf("uuid", changedStepIds.toArray(UUID[]::new)));
+                    return ps;
+                },
+                (rs, rowNum) -> MasterDataQuerySupport.readUuid(rs, "id"));
+        if (!blockedVendorSteps.isEmpty()) {
+            throw new ConflictException(
+                    ErrorCode.ERR_CONFLICT,
+                    "Cannot resequence VENDOR step " + blockedVendorSteps.getFirst()
+                            + " with outstanding vendor DC quantity");
+        }
+
         // SQL 4: One UPDATE ... FROM unnest for all changed steps
         UUID[] updIds = changedStepIds.toArray(UUID[]::new);
         Integer[] updOrders = changedNewOrders.toArray(Integer[]::new);
@@ -848,6 +931,74 @@ public class JdbcOperationControlRepository implements OperationControlRepositor
                         List.of(),
                         List.of()),
                 List.of(new ProductStepContext(scId, command.scProductId(), null)));
+    }
+
+    private void enforceVendorBypassCapacityGuard(
+            JdbcTemplate jdbc,
+            List<UUID> targetOpIds,
+            Set<ProductStepContext> vendorStepContexts) {
+        UUID[] prodIds = vendorStepContexts.stream().map(ProductStepContext::scProductId).toArray(UUID[]::new);
+        UUID[] stepIds = vendorStepContexts.stream().map(ProductStepContext::snapshotStepId).toArray(UUID[]::new);
+        UUID[] excludeOpIds = targetOpIds.toArray(UUID[]::new);
+
+        List<String> violations = jdbc.query(
+                con -> {
+                    PreparedStatement ps = con.prepareStatement(
+                            """
+                            SELECT t.sc_product_id,
+                                   t.snapshot_step_id,
+                                   COUNT(*) FILTER (
+                                       WHERE po.status = 'PENDING'
+                                         AND po.vendor_dc_tracker_id IS NULL
+                                         AND pc.status = 'IN_PRODUCTION'
+                                         AND NOT (po.id = ANY(?))
+                                   ) AS remaining_untagged_pending,
+                                   COALESCE((
+                                       SELECT SUM(vdt.quantity_sent - (
+                                           SELECT COUNT(*)
+                                           FROM piece_operations po2
+                                           WHERE po2.vendor_dc_tracker_id = vdt.id
+                                             AND po2.status <> 'SUPERSEDED'
+                                       ))
+                                       FROM vendor_dc_trackers vdt
+                                       WHERE vdt.sc_product_id = t.sc_product_id
+                                         AND vdt.snapshot_step_id = t.snapshot_step_id
+                                         AND vdt.status = ANY(?)
+                                   ), 0) AS outstanding
+                            FROM unnest(?::uuid[], ?::uuid[]) AS t(sc_product_id, snapshot_step_id)
+                            LEFT JOIN piece_operations po
+                              ON po.snapshot_step_id = t.snapshot_step_id
+                             AND po.status <> 'SUPERSEDED'
+                            LEFT JOIN pieces pc
+                              ON pc.id = po.piece_id
+                             AND pc.sc_id = po.sc_id
+                             AND pc.sc_product_id = t.sc_product_id
+                            GROUP BY t.sc_product_id, t.snapshot_step_id
+                            """);
+                    ps.setArray(1, con.createArrayOf("uuid", excludeOpIds));
+                    ps.setArray(2, con.createArrayOf("varchar", VendorDcStatus.openStateNames()));
+                    ps.setArray(3, con.createArrayOf("uuid", prodIds));
+                    ps.setArray(4, con.createArrayOf("uuid", stepIds));
+                    return ps;
+                },
+                (rs, rowNum) -> {
+                    long remaining = rs.getLong("remaining_untagged_pending");
+                    long outstanding = rs.getLong("outstanding");
+                    if (remaining < outstanding) {
+                        return "scProductId=" + rs.getObject("sc_product_id")
+                                + ", snapshotStepId=" + rs.getObject("snapshot_step_id")
+                                + " (remaining=" + remaining + " < outstanding=" + outstanding + ")";
+                    }
+                    return null;
+                });
+
+        List<String> failed = violations.stream().filter(Objects::nonNull).toList();
+        if (!failed.isEmpty()) {
+            throw new ConflictException(
+                    ErrorCode.ERR_CONFLICT,
+                    "Cannot bypass VENDOR step(s) because remaining untagged PENDING ops would fall below outstanding DC qty: "
+                            + String.join("; ", failed));
+        }
     }
 
     private List<LockedOperationRow> lockByPieceOperationIds(

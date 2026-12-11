@@ -23,6 +23,7 @@ import com.velan.production.order.internal.domain.SizeCardHeader;
 import com.velan.production.order.internal.domain.SizeCardProduct;
 import com.velan.production.shared.persistence.MasterDataQuerySupport;
 import com.velan.production.shared.persistence.PageQuery;
+import com.velan.production.vendor.api.domain.VendorDcStatus;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -1628,6 +1629,20 @@ public class JdbcOrderRepository implements OrderRepository {
                         + "  AND status NOT IN ('COMPLETED', 'SCRAPPED', 'REJECTED', 'CANCELLED')",
                 ts,
                 scId);
+        // (d) Short-close/cancel open vendor DCs of this Size Card (Q34-12)
+        jdbcTemplate.update(con -> {
+            PreparedStatement ps = con.prepareStatement(
+                    "UPDATE vendor_dc_trackers "
+                            + "SET status = 'CANCELLED', closed_reason = ?, closed_by = ?, closed_at = ?, updated_at = ? "
+                            + "WHERE sc_id = ? AND status = ANY(?)");
+            ps.setString(1, reason);
+            ps.setObject(2, actorId);
+            ps.setTimestamp(3, ts);
+            ps.setTimestamp(4, ts);
+            ps.setObject(5, scId);
+            ps.setArray(6, con.createArrayOf("varchar", VendorDcStatus.openStateNames()));
+            return ps;
+        });
     }
 
     @Override

@@ -65,6 +65,19 @@ class PermissionCatalogTests {
     }
 
     @Test
+    void v039RevokesVendorReturnTagFromOperatorAndGrantsVendorDcManageToPm() throws IOException {
+        String v039 = Files.readString(Path.of("src/main/resources/db/migration/V039__vendor_dc_manual_foundation.sql"));
+        assertTrue(v039.contains("DELETE FROM role_permissions"),
+                "V039 must revoke VENDOR_RETURN_TAG from OPERATOR (Q34-13)");
+        assertTrue(v039.contains("name = 'OPERATOR'") && v039.contains("'VENDOR_RETURN_TAG'"),
+                "V039 must target OPERATOR + VENDOR_RETURN_TAG");
+        assertTrue(v039.contains("'PM'") && v039.contains("'VENDOR_DC_MANAGE'"),
+                "V039 must grant VENDOR_DC_MANAGE to PM");
+        assertTrue(v039.contains("'QC'") && v039.contains("'PM'") && v039.contains("'VENDOR_RETURN_TAG'"),
+                "V039 must grant VENDOR_RETURN_TAG to QC and PM");
+    }
+
+    @Test
     void everySeededPermissionAcrossMigrationsMatchesCatalogExactly() throws Exception {
         var cfg = DatabaseTestSupport.requireDirectOrPooledUrl();
         DatabaseTestSupport.withMigratedSchema(cfg, "velan_perm_catalog", (conn, schema) -> {
