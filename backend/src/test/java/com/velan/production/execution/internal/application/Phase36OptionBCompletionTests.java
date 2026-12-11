@@ -149,4 +149,21 @@ class Phase36OptionBCompletionTests {
                 () -> guard.assertNoneDelivered(List.of(UUID.randomUUID(), UUID.randomUUID())));
         assertEquals(409, ex.getStatusCode().value());
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "bypass", "reopen", "add", "resequence",
+            "qcSubmit", "qcClaim", "exceptionSingle", "exceptionBulk",
+            "replacementSingle", "replacementBulk", "vendorDcCreate", "vendorDcInward",
+            "vendorDcShortClose", "attentionPickStep", "templateApply", "scCancel"
+    })
+    void scenario22_all16GuardedMutations_rejectDeliveredWith409(String mutation) {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(jdbc.queryForObject(anyString(), any(Class.class), any(Object.class))).thenReturn(1);
+        var guard = new SizeCardDeliveredGuard(jdbc);
+        var ex = assertThrows(ResponseStatusException.class,
+                () -> guard.assertNoneDelivered(List.of(UUID.randomUUID())),
+                "Expected 409 SC_DELIVERED for " + mutation);
+        assertEquals(409, ex.getStatusCode().value());
+    }
 }

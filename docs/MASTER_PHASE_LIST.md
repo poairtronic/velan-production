@@ -154,3 +154,9 @@
 | 2026-12-11 | Marked Phase 34 (`Vendor tracking manual entry`) `IN PROGRESS` (`31` `DONE`, `2` `IN PROGRESS`, `17` `NOT STARTED`, `1` `MERGED`). | Completed `34.1`–`34.6` (`Q34-1`–`Q34-16` `DECIDED`, `V039` unapplied, `VendorDcService`/`VendorReturnTagService`/`VendorDcReadService`/`VendorDcController`, `Q34-8`/`Q34-10`/`Q34-15` guards, offline tests green; 9 develop-only DB test classes written, not run). | Po |
 | 2026-12-11 | Phase 35 (`35.1`–`35.6`) code-complete (`V040`, `RmDcLineResolver`, `RmVendorDcConsumerService`, `RmVendorDcResolveService`, offline tests + 2 DB test classes). | Sync Phase 35 status (`IN PROGRESS`, DB gate not run). | Po |
 | 2026-12-11 | Part `35.7` / `35.7b` close-out (`V048` unapplied, `Q35-G`–`Q35-L`, `SeedRowIdCollisionTests`, `RolePermissionGrantMatrixTests`, `Phase35CloseOutScenarioTests` 10 methods, `Phase35CloseOutDbTests` 14 methods). | Close out Phase 35 offline gaps; totals updated (`31` `DONE`, `4` `IN PROGRESS`). | Po |
+
+---
+## Phase 36.15R Change-Log
+- **36.1–36.12**: Original manual fulfilment build (superseded; gated behind `app.completion.manual-fulfilment-enabled=false`).
+- **36.13–36.13d2**: Option B automatic Packed/Delivered (D-10), `V049`, `SizeCardDeliveredGuard`, engine wiring.
+- **36.15 / 36.15R**: Phase 36 close-out — `OptionBCompletionService` (`recalculateForSizeCards`, `auditService.recordBatch`, after-commit events), `V049` `purge_sc`, `Phase36OptionBDbTests` (14 methods), `V049SqlTests`. Phase 36 status: **IN PROGRESS** (DB gate not run; `V041`–`V047` applied on dev, `V049` unapplied).
