@@ -10,4 +10,6 @@ import java.util.UUID;
 public interface CompletionRecalculationPort {
 
     void recalculateForPieces(Collection<UUID> pieceIds, UUID actorId);
+
+    void recalculateForSizeCards(Collection<UUID> scIds, UUID actorId);
 }
