@@ -8,6 +8,7 @@ import com.velan.production.execution.internal.domain.operationcontrol.Operation
 import com.velan.production.shared.audit.AuditAction;
 import com.velan.production.shared.audit.AuditEvent;
 import com.velan.production.shared.audit.AuditService;
+import com.velan.production.shared.idempotency.IdempotencyService;
 import com.velan.production.shared.security.AuthenticatedUser;
 import com.velan.production.shared.security.PermissionService;
 import java.time.Clock;
@@ -18,10 +19,12 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
 
 @Service
 public class OperationBypassService {
@@ -32,6 +35,8 @@ public class OperationBypassService {
     private final AuditService auditService;
     private final DailyPriorityEntryCompletionPort dailyPriorityCompletionPort;
     private final PermissionService permissionService;
+    private final IdempotencyService idempotencyService;
+    private final ObjectMapper objectMapper;
     private final Clock clock;
 
     @Autowired
@@ -39,8 +44,17 @@ public class OperationBypassService {
             OperationControlRepository repository,
             AuditService auditService,
             DailyPriorityEntryCompletionPort dailyPriorityCompletionPort,
-            PermissionService permissionService) {
-        this(repository, auditService, dailyPriorityCompletionPort, permissionService, Clock.systemUTC());
+            PermissionService permissionService,
+            ObjectProvider<IdempotencyService> idempotencyServiceProvider,
+            ObjectMapper objectMapper) {
+        this(
+                repository,
+                auditService,
+                dailyPriorityCompletionPort,
+                permissionService,
+                idempotencyServiceProvider != null ? idempotencyServiceProvider.getIfAvailable() : null,
+                objectMapper,
+                Clock.systemUTC());
     }
 
     OperationBypassService(
@@ -49,11 +63,42 @@ public class OperationBypassService {
             DailyPriorityEntryCompletionPort dailyPriorityCompletionPort,
             PermissionService permissionService,
             Clock clock) {
+        this(repository, auditService, dailyPriorityCompletionPort, permissionService, null, null, clock);
+    }
+
+    public OperationBypassService(
+            OperationControlRepository repository,
+            AuditService auditService,
+            DailyPriorityEntryCompletionPort dailyPriorityCompletionPort,
+            PermissionService permissionService,
+            IdempotencyService idempotencyService,
+            ObjectMapper objectMapper,
+            Clock clock) {
         this.repository = Objects.requireNonNull(repository, "repository must not be null");
         this.auditService = Objects.requireNonNull(auditService, "auditService must not be null");
         this.dailyPriorityCompletionPort = dailyPriorityCompletionPort;
         this.permissionService = permissionService;
+        this.idempotencyService = idempotencyService;
+        this.objectMapper = objectMapper;
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
+    }
+
+    @Transactional
+    public OperationControlResult execute(
+            BypassCommand command, String idempotencyKey, AuthenticatedUser actor) {
+        Objects.requireNonNull(actor, "actor must not be null");
+        if (permissionService != null && !permissionService.has(PERMISSION_OPERATION_CONTROL)) {
+            throw new AccessDeniedException("Missing permission: " + PERMISSION_OPERATION_CONTROL);
+        }
+        OperationControlValidator.validateBypass(command);
+        return OperationControlIdempotencySupport.executeIdempotent(
+                idempotencyService,
+                objectMapper,
+                actor.userId(),
+                "OP_CTRL_BYPASS",
+                idempotencyKey,
+                command,
+                () -> execute(command, actor));
     }
 
     @Transactional

@@ -2,7 +2,7 @@
 
 **Phase:** 33 (`PM operation controls`: add, skip/bypass, resequence, reopen with mandatory reason)  
 **Date:** 2026-12-11  
-**Status:** `Q33-1`–`Q33-18` **DECIDED** (Po confirmed on `2026-12-11`)
+**Status:** `Q33-1`–`Q33-19` **DECIDED** (Po confirmed on `2026-12-11`)
 
 ---
 
@@ -76,4 +76,8 @@
 
 ### Q33-18. Add precondition & readiness (`NEW`, amends `Q33-11`)
 - **Decision (`NEW`):** Add (both scopes): steps at `step_order >=` insert position may be `PENDING` or `READY`; a `READY` step reverts to `PENDING` and the new step becomes `READY` if it is the piece's next operation (`IN_HOUSE`/`QC`). Amends `Q33-11`. Resequence stays `PENDING`-only (`Q33-4`).
+- **Status:** `DECIDED` (2026-12-11)
+
+### Q33-19. Template re-apply blocked after Phase 33 `ADD` or `RESEQUENCE` (`NEW`)
+- **Decision (`NEW`):** Template re-apply on an `sc_product` that has any Phase 33 `ADD` or `RESEQUENCE` returns `409 Conflict` (PM must use Phase 33 controls). Marker: `piece_events` (`event_type IN ('OPERATION_ADDED', 'OPERATIONS_RESEQUENCED')`) joined to `pieces.sc_product_id`.
 - **Status:** `DECIDED` (2026-12-11)

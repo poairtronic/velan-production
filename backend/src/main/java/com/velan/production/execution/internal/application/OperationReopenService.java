@@ -7,6 +7,7 @@ import com.velan.production.execution.internal.domain.operationcontrol.ReopenCom
 import com.velan.production.shared.audit.AuditAction;
 import com.velan.production.shared.audit.AuditEvent;
 import com.velan.production.shared.audit.AuditService;
+import com.velan.production.shared.idempotency.IdempotencyService;
 import com.velan.production.shared.security.AuthenticatedUser;
 import com.velan.production.shared.security.PermissionService;
 import java.time.Clock;
@@ -15,10 +16,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
 
 @Service
 public class OperationReopenService {
@@ -28,14 +31,24 @@ public class OperationReopenService {
     private final OperationControlRepository repository;
     private final AuditService auditService;
     private final PermissionService permissionService;
+    private final IdempotencyService idempotencyService;
+    private final ObjectMapper objectMapper;
     private final Clock clock;
 
     @Autowired
     public OperationReopenService(
             OperationControlRepository repository,
             AuditService auditService,
-            PermissionService permissionService) {
-        this(repository, auditService, permissionService, Clock.systemUTC());
+            PermissionService permissionService,
+            ObjectProvider<IdempotencyService> idempotencyServiceProvider,
+            ObjectMapper objectMapper) {
+        this(
+                repository,
+                auditService,
+                permissionService,
+                idempotencyServiceProvider != null ? idempotencyServiceProvider.getIfAvailable() : null,
+                objectMapper,
+                Clock.systemUTC());
     }
 
     OperationReopenService(
@@ -43,10 +56,40 @@ public class OperationReopenService {
             AuditService auditService,
             PermissionService permissionService,
             Clock clock) {
+        this(repository, auditService, permissionService, null, null, clock);
+    }
+
+    public OperationReopenService(
+            OperationControlRepository repository,
+            AuditService auditService,
+            PermissionService permissionService,
+            IdempotencyService idempotencyService,
+            ObjectMapper objectMapper,
+            Clock clock) {
         this.repository = Objects.requireNonNull(repository, "repository must not be null");
         this.auditService = Objects.requireNonNull(auditService, "auditService must not be null");
         this.permissionService = permissionService;
+        this.idempotencyService = idempotencyService;
+        this.objectMapper = objectMapper;
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
+    }
+
+    @Transactional
+    public OperationControlResult execute(
+            ReopenCommand command, String idempotencyKey, AuthenticatedUser actor) {
+        Objects.requireNonNull(actor, "actor must not be null");
+        if (permissionService != null && !permissionService.has(PERMISSION_OPERATION_CONTROL)) {
+            throw new AccessDeniedException("Missing permission: " + PERMISSION_OPERATION_CONTROL);
+        }
+        OperationControlValidator.validateReopen(command);
+        return OperationControlIdempotencySupport.executeIdempotent(
+                idempotencyService,
+                objectMapper,
+                actor.userId(),
+                "OP_CTRL_REOPEN",
+                idempotencyKey,
+                command,
+                () -> execute(command, actor));
     }
 
     @Transactional

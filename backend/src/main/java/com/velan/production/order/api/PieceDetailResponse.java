@@ -25,6 +25,9 @@ public record PieceDetailResponse(
             String nodeType,
             String operationCode,
             String operationName,
+            String operationKind,
+            boolean isExtraProcess,
+            boolean pieceScoped,
             String status,
             int attemptNo,
             Instant startedAt,
@@ -32,5 +35,23 @@ public record PieceDetailResponse(
             UUID startedBy,
             UUID completedBy,
             long version) {
+
+        public PieceOperationDetail(
+                UUID operationId,
+                int stepOrder,
+                String nodeType,
+                String operationCode,
+                String operationName,
+                String status,
+                int attemptNo,
+                Instant startedAt,
+                Instant completedAt,
+                UUID startedBy,
+                UUID completedBy,
+                long version) {
+            this(operationId, stepOrder, nodeType, operationCode, operationName,
+                    null, false, false, status, attemptNo, startedAt, completedAt,
+                    startedBy, completedBy, version);
+        }
     }
 }

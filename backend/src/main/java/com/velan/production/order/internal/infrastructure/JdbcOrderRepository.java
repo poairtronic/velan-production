@@ -1743,6 +1743,8 @@ public class JdbcOrderRepository implements OrderRepository {
         return jdbcTemplate.query(
                 "SELECT po.id AS operation_id, s.step_order, s.node_type, "
                         + "       o.code AS operation_code, o.name AS operation_name, "
+                        + "       o.kind AS operation_kind, s.is_extra_process, "
+                        + "       (s.scoped_piece_id IS NOT NULL) AS piece_scoped, "
                         + "       po.status, po.attempt_no, po.started_at, po.completed_at, "
                         + "       po.started_by, po.completed_by, po.version "
                         + "FROM piece_operations po "
@@ -1759,6 +1761,9 @@ public class JdbcOrderRepository implements OrderRepository {
                             rs.getString("node_type"),
                             rs.getString("operation_code"),
                             rs.getString("operation_name"),
+                            rs.getString("operation_kind"),
+                            rs.getBoolean("is_extra_process"),
+                            rs.getBoolean("piece_scoped"),
                             rs.getString("status"),
                             rs.getInt("attempt_no"),
                             startedAt == null ? null : startedAt.toInstant(),

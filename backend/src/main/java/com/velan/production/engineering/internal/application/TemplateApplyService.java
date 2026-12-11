@@ -152,6 +152,15 @@ public class TemplateApplyService {
                     "Preview is stale (template or product progress changed); re-run preview before applying");
         }
 
+        for (InProgressProductSnapshot snap : snapshots) {
+            if (applyRepository.hasPhase33OperationControls(snap.scProductId())) {
+                throw new ConflictException(
+                        ErrorCode.ERR_CONFLICT,
+                        "Product " + snap.scProductId()
+                                + " has Phase 33 operation controls (ADD/RESEQUENCE); use Phase 33 controls instead");
+            }
+        }
+
         Instant now = utcClock.instant();
         UUID actorId = currentActorId();
         UUID reportId = UUID.randomUUID();

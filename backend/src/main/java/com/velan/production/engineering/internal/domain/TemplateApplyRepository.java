@@ -11,6 +11,10 @@ public interface TemplateApplyRepository {
 
     Optional<InProgressProductSnapshot> lockAndLoadInProgressProduct(UUID scProductId, UUID templateId);
 
+    default boolean hasPhase33OperationControls(UUID scProductId) {
+        return false;
+    }
+
     void applyUnlockedTailToProduct(
             UUID scId,
             UUID scProductId,

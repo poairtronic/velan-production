@@ -65,10 +65,19 @@ class PieceReadServiceTests {
         when(repository.findPieceOperationsDetail(pieceId)).thenReturn(List.of(
                 new PieceDetailResponse.PieceOperationDetail(
                         UUID.randomUUID(), 3, "OPERATION", "OP1", "Facing",
-                        "PENDING", 1, null, null, null, null, 0L)));
+                        "IN_HOUSE", false, false, "SUPERSEDED", 1, null, null, null, null, 0L),
+                new PieceDetailResponse.PieceOperationDetail(
+                        UUID.randomUUID(), 3, "OPERATION", "OP1", "Facing",
+                        "IN_HOUSE", false, true, "BYPASSED", 2, null, null, null, null, 1L)));
         PieceDetailResponse detail = service.getPieceDetail(pieceId);
         assertEquals("SC-1/Body/001", detail.serialNumber());
-        assertEquals(1, detail.operations().size());
+        assertEquals(2, detail.operations().size());
+        assertEquals("IN_HOUSE", detail.operations().get(0).operationKind());
+        assertEquals("SUPERSEDED", detail.operations().get(0).status());
+        assertEquals(1, detail.operations().get(0).attemptNo());
+        assertEquals("BYPASSED", detail.operations().get(1).status());
+        assertEquals(2, detail.operations().get(1).attemptNo());
+        assertEquals(true, detail.operations().get(1).pieceScoped());
 
         when(repository.findSummaryProductsForSizeCard(scId)).thenReturn(Optional.empty());
         assertThrows(NotFoundException.class, () -> service.getSizeCardPiecesSummary(scId));
