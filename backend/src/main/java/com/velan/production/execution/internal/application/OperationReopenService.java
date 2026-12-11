@@ -38,6 +38,7 @@ public class OperationReopenService {
     @Autowired(required = false)
     private com.velan.production.execution.api.CompletionRecalculationPort completionRecalculationPort;
 
+    @Autowired
     public OperationReopenService(
             OperationControlRepository repository,
             AuditService auditService,

@@ -1503,6 +1503,21 @@ public class QcExecutionService {
                             nextReadyOpByPieceId.put(op.pieceId(), next.nextPieceOperationId());
                         }
                     } else if (!unresolvedPieceIds.contains(op.pieceId())) {
+                        if (completionRecalculationPort == null) {
+                            pieceStatusUpdates.add(new QcExecutionRepository.QcPieceStatusUpdate(
+                                    op.pieceId(), "COMPLETED"));
+                            events.add(new QcExecutionRepository.QcPieceEventInsert(
+                                    UUID.randomUUID(),
+                                    op.scId(),
+                                    op.pieceId(),
+                                    op.id(),
+                                    "PIECE_COMPLETED",
+                                    op.pieceStatus(),
+                                    "COMPLETED",
+                                    actor.userId(),
+                                    now,
+                                    null));
+                        }
                         resultingPieceStatusByPieceId.put(op.pieceId(), "COMPLETED");
                     } else {
                         if (isResumeToInProduction) {

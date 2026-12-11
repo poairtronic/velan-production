@@ -252,11 +252,11 @@ final class Phase34DbTestFixtures {
         jdbc.update(
                 """
                 INSERT INTO sc_product_template_steps (
-                    id, sc_id, sc_product_id, step_order, operation_id,
-                    is_extra_process, scoped_piece_id, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, FALSE, ?, ?, ?)
+                    id, sc_id, sc_product_id, step_order, node_type, operation_id,
+                    is_extra_process, scoped_piece_id
+                ) VALUES (?, ?, ?, ?, 'OPERATION', ?, FALSE, ?)
                 """,
-                id, scId, prodId, order, opId, scopedPieceId, Timestamp.from(NOW), Timestamp.from(NOW));
+                id, scId, prodId, order, opId, scopedPieceId);
         return id;
     }
 

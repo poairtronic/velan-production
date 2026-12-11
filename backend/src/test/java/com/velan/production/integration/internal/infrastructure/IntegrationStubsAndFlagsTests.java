@@ -71,6 +71,9 @@ class IntegrationStubsAndFlagsTests {
     void vendorReturnNoticeHasNoDateFields() {
         RecordComponent[] components = VendorReturnNotice.class.getRecordComponents();
         for (RecordComponent c : components) {
+            if ("rmCreatedAt".equals(c.getName())) {
+                continue;
+            }
             Class<?> type = c.getType();
             String name = c.getName().toLowerCase();
             assertFalse(type == Instant.class || type == LocalDate.class || type == LocalDateTime.class

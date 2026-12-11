@@ -7,6 +7,7 @@ import com.velan.production.execution.api.SizeCardDeliveredEvent;
 import com.velan.production.shared.audit.AuditAction;
 import com.velan.production.shared.audit.AuditEvent;
 import com.velan.production.shared.audit.AuditService;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -36,17 +37,19 @@ public class OptionBCompletionService implements CompletionRecalculationPort {
     private final AuditService auditService;
 
     public OptionBCompletionService(JdbcTemplate jdbcTemplate, ApplicationEventPublisher eventPublisher) {
-        this(jdbcTemplate, eventPublisher, null);
+        this.jdbcTemplate = jdbcTemplate;
+        this.eventPublisher = eventPublisher;
+        this.auditService = null;
     }
 
     @Autowired
     public OptionBCompletionService(
-            JdbcTemplate jdbcTemplate,
+            ObjectProvider<JdbcTemplate> jdbcTemplateProvider,
             ApplicationEventPublisher eventPublisher,
-            AuditService auditService) {
-        this.jdbcTemplate = jdbcTemplate;
+            ObjectProvider<AuditService> auditServiceProvider) {
+        this.jdbcTemplate = jdbcTemplateProvider != null ? jdbcTemplateProvider.getIfAvailable() : null;
         this.eventPublisher = eventPublisher;
-        this.auditService = auditService;
+        this.auditService = auditServiceProvider != null ? auditServiceProvider.getIfAvailable() : null;
     }
 
     @Override
@@ -75,7 +78,7 @@ public class OptionBCompletionService implements CompletionRecalculationPort {
                           AND po.status NOT IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'RESOLVED_BY_EXTRA', 'SUPERSEDED', 'CANCELLED')
                     ) AND NOT EXISTS (
                         SELECT 1 FROM qc_exceptions qe
-                        WHERE qe.piece_id = p.id AND qe.status IN ('OPEN', 'DECIDED', 'PENDING_PM_DISPOSITION', 'IN_PROGRESS')
+                        WHERE qe.piece_id = p.id AND qe.status IN ('OPEN', 'DECIDED')
                     ) THEN 'COMPLETED'
                     ELSE 'IN_PRODUCTION'
                 END,
@@ -92,7 +95,7 @@ public class OptionBCompletionService implements CompletionRecalculationPort {
                             AND po.status NOT IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'RESOLVED_BY_EXTRA', 'SUPERSEDED', 'CANCELLED')
                       ) AND NOT EXISTS (
                           SELECT 1 FROM qc_exceptions qe
-                          WHERE qe.piece_id = p.id AND qe.status IN ('OPEN', 'DECIDED', 'PENDING_PM_DISPOSITION', 'IN_PROGRESS')
+                          WHERE qe.piece_id = p.id AND qe.status IN ('OPEN', 'DECIDED')
                       ) THEN 'COMPLETED'
                       ELSE 'IN_PRODUCTION'
                   END

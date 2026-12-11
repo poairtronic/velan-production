@@ -1,6 +1,8 @@
 package com.velan.production.execution.internal.persistence;
 
 import com.velan.production.execution.internal.application.DispatchRepository;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -17,6 +19,11 @@ public class JdbcDispatchRepository implements DispatchRepository {
 
     public JdbcDispatchRepository(JdbcTemplate jdbcTemplate) {
         this.jdbcTemplate = jdbcTemplate;
+    }
+
+    @Autowired
+    public JdbcDispatchRepository(ObjectProvider<JdbcTemplate> jdbcTemplateProvider) {
+        this.jdbcTemplate = jdbcTemplateProvider != null ? jdbcTemplateProvider.getIfAvailable() : null;
     }
 
     @Override

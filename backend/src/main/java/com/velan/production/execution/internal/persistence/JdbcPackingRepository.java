@@ -1,6 +1,8 @@
 package com.velan.production.execution.internal.persistence;
 
 import com.velan.production.execution.internal.application.PackingRepository;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -17,6 +19,11 @@ public class JdbcPackingRepository implements PackingRepository {
 
     public JdbcPackingRepository(JdbcTemplate jdbcTemplate) {
         this.jdbcTemplate = jdbcTemplate;
+    }
+
+    @Autowired
+    public JdbcPackingRepository(ObjectProvider<JdbcTemplate> jdbcTemplateProvider) {
+        this.jdbcTemplate = jdbcTemplateProvider != null ? jdbcTemplateProvider.getIfAvailable() : null;
     }
 
     @Override

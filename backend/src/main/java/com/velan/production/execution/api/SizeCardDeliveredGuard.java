@@ -1,5 +1,7 @@
 package com.velan.production.execution.api;
 
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -20,8 +22,13 @@ public class SizeCardDeliveredGuard {
         this.jdbcTemplate = jdbcTemplate;
     }
 
+    @Autowired
+    public SizeCardDeliveredGuard(ObjectProvider<JdbcTemplate> jdbcTemplateProvider) {
+        this.jdbcTemplate = jdbcTemplateProvider != null ? jdbcTemplateProvider.getIfAvailable() : null;
+    }
+
     public void assertNotDelivered(UUID scId) {
-        if (scId == null) {
+        if (scId == null || jdbcTemplate == null) {
             return;
         }
         Integer count = jdbcTemplate.queryForObject(
@@ -34,7 +41,7 @@ public class SizeCardDeliveredGuard {
     }
 
     public void assertNoneDelivered(Collection<UUID> scIds) {
-        if (scIds == null || scIds.isEmpty()) {
+        if (scIds == null || scIds.isEmpty() || jdbcTemplate == null) {
             return;
         }
         UUID[] ids = scIds.stream().distinct().toArray(UUID[]::new);
