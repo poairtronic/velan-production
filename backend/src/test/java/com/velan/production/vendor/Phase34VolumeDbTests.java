@@ -1,0 +1,103 @@
+package com.velan.production.vendor;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.velan.production.shared.persistence.DatabaseTestSupport;
+import com.velan.production.vendor.internal.domain.CreateDcCommand;
+import com.velan.production.vendor.internal.domain.InwardCommand;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+@Tag("volume")
+@EnabledIfEnvironmentVariable(named = "REQUIRE_DB_TESTS", matches = "true")
+class Phase34VolumeDbTests {
+
+    private static final Logger log = LoggerFactory.getLogger(Phase34VolumeDbTests.class);
+
+    @Test
+    void inwardOneVsOneFiftyPiecesHasConstantSqlCountsAndLogsTiming() throws Exception {
+        var cfg = DatabaseTestSupport.requireDirectOrPooledUrl();
+        DatabaseTestSupport.withMigratedSchema(cfg, "velan_p34_vol1", (conn, schema) -> {
+            DataSource rawDs = DatabaseTestSupport.getSharedDataSource(cfg, schema);
+            AtomicInteger sqlCount = new AtomicInteger(0);
+            JdbcTemplate rawJdbc = new JdbcTemplate(rawDs);
+            JdbcTemplate countingJdbc = new JdbcTemplate(Phase34DbTestFixtures.countingDataSource(rawDs, sqlCount));
+
+            UUID sec = Phase34DbTestFixtures.seedSection(rawJdbc, "vol1");
+            UUID pm = Phase34DbTestFixtures.seedUser(rawJdbc, sec, "vol1");
+            UUID vOp = Phase34DbTestFixtures.seedOperation(rawJdbc, sec, "VOP", "VENDOR");
+            UUID vendor = Phase34DbTestFixtures.seedVendor(rawJdbc, "V1", "Acme", true);
+            UUID sc = Phase34DbTestFixtures.seedSc(rawJdbc, pm, "SC-VOL1", "ACTIVE");
+            UUID prod = Phase34DbTestFixtures.seedScProduct(rawJdbc, sc, "Shaft", 151);
+            UUID step = Phase34DbTestFixtures.seedStep(rawJdbc, sc, prod, 1, vOp, null);
+
+            List<UUID> pieces = new ArrayList<>(151);
+            for (int i = 1; i <= 151; i++) {
+                UUID pc = Phase34DbTestFixtures.seedPiece(rawJdbc, sc, prod, i, "IN_PRODUCTION");
+                pieces.add(pc);
+                Phase34DbTestFixtures.seedPieceOp(rawJdbc, sc, pc, step, 1, "PENDING");
+            }
+
+            var dcSvc = Phase34DbTestFixtures.vendorDcService(rawJdbc, false);
+            var dc1 = dcSvc.create(new CreateDcCommand(sc, prod, step, vendor, "DC-V1", 1), Phase34DbTestFixtures.pmActor(pm));
+            var dc150 = dcSvc.create(new CreateDcCommand(sc, prod, step, vendor, "DC-V150", 150), Phase34DbTestFixtures.pmActor(pm));
+
+            var tagSvc = Phase34DbTestFixtures.vendorReturnTagService(countingJdbc);
+            long t0 = System.nanoTime();
+            sqlCount.set(0);
+            tagSvc.inward(new InwardCommand(dc1.id(), 1, List.of(pieces.get(0))), Phase34DbTestFixtures.qcActor(pm));
+            int sql1 = sqlCount.get();
+
+            sqlCount.set(0);
+            tagSvc.inward(new InwardCommand(dc150.id(), 150, pieces.subList(1, 151)), Phase34DbTestFixtures.qcActor(pm));
+            int sql150 = sqlCount.get();
+
+            long elapsedMs = (System.nanoTime() - t0) / 1_000_000;
+            log.info("Phase34VolumeDbTests inward 1 vs 150: elapsedMs={}, sql1={}, sql150={}", elapsedMs, sql1, sql150);
+            assertEquals(sql1, sql150);
+            assertTrue(sql150 <= 12);
+        });
+    }
+
+    @Test
+    void listFiveHundredDcsUsesTwoSqls() throws Exception {
+        var cfg = DatabaseTestSupport.requireDirectOrPooledUrl();
+        DatabaseTestSupport.withMigratedSchema(cfg, "velan_p34_vol2", (conn, schema) -> {
+            DataSource rawDs = DatabaseTestSupport.getSharedDataSource(cfg, schema);
+            AtomicInteger sqlCount = new AtomicInteger(0);
+            JdbcTemplate rawJdbc = new JdbcTemplate(rawDs);
+            JdbcTemplate countingJdbc = new JdbcTemplate(Phase34DbTestFixtures.countingDataSource(rawDs, sqlCount));
+
+            UUID sec = Phase34DbTestFixtures.seedSection(rawJdbc, "vol2");
+            UUID pm = Phase34DbTestFixtures.seedUser(rawJdbc, sec, "vol2");
+            UUID vOp = Phase34DbTestFixtures.seedOperation(rawJdbc, sec, "VOP", "VENDOR");
+            UUID vendor = Phase34DbTestFixtures.seedVendor(rawJdbc, "V2", "Beta", true);
+            UUID sc = Phase34DbTestFixtures.seedSc(rawJdbc, pm, "SC-VOL2", "ACTIVE");
+            UUID prod = Phase34DbTestFixtures.seedScProduct(rawJdbc, sc, "Shaft", 500);
+            UUID step = Phase34DbTestFixtures.seedStep(rawJdbc, sc, prod, 1, vOp, null);
+
+            for (int i = 1; i <= 500; i++) {
+                rawJdbc.update(
+                        "INSERT INTO vendor_dc_trackers (id, sc_id, sc_product_id, snapshot_step_id, vendor_id, dc_number, quantity_sent, quantity_received, status, source) VALUES (?, ?, ?, ?, ?, ?, 1, 0, 'OPEN', 'MANUAL')",
+                        UUID.randomUUID(), sc, prod, step, vendor, "DC-500-" + i);
+            }
+
+            var readSvc = Phase34DbTestFixtures.vendorDcReadService(countingJdbc);
+            sqlCount.set(0);
+            var page = readSvc.listVendorDcs(sc, prod, vendor, null, null, 0, 50);
+            assertEquals(2, sqlCount.get());
+            assertEquals(500L, page.totalElements());
+            assertEquals(50, page.items().size());
+        });
+    }
+}
