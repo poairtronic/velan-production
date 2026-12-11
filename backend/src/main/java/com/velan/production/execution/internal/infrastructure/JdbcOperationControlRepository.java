@@ -92,7 +92,7 @@ public class JdbcOperationControlRepository implements OperationControlRepositor
             }
         }
 
-        List<UUID> targetOpIds = rows.stream().map(LockedOperationRow::pieceOperationId).toList();
+        List<UUID> targetOpIds = rows.stream().map(r -> r.pieceOperationId()).toList();
         List<UUID> readyBypassedPieceIds = new ArrayList<>();
         List<UUID> allPieceIds = new ArrayList<>(rows.size());
         Set<ProductStepContext> stepContexts = new LinkedHashSet<>();
@@ -144,7 +144,7 @@ public class JdbcOperationControlRepository implements OperationControlRepositor
                     progressionPort.findNextPendingOperationsForPieces(readyBypassedPieceIds);
             List<UUID> nextReadyOpIds = candidates.stream()
                     .filter(c -> !"VENDOR".equals(c.nextOperationKind()))
-                    .map(PieceOperationProgressionPort.NextOperationCandidate::nextPieceOperationId)
+                    .map(c -> c.nextPieceOperationId())
                     .toList();
             if (!nextReadyOpIds.isEmpty()) {
                 progressionPort.markPieceOperationsReady(nextReadyOpIds);
@@ -440,7 +440,7 @@ public class JdbcOperationControlRepository implements OperationControlRepositor
         }
         if (isPieceScope) {
             if (targetPieces.size() != command.pieceIds().size()) {
-                Set<UUID> found = targetPieces.stream().map(AddTargetPieceRow::pieceId).collect(java.util.stream.Collectors.toSet());
+                Set<UUID> found = targetPieces.stream().map(p -> p.pieceId()).collect(java.util.stream.Collectors.toSet());
                 for (UUID id : command.pieceIds()) {
                     if (!found.contains(id)) {
                         throw new NotFoundException("Piece not found: " + id);
@@ -448,7 +448,7 @@ public class JdbcOperationControlRepository implements OperationControlRepositor
                 }
             }
             Set<UUID> distinctProducts = targetPieces.stream()
-                    .map(AddTargetPieceRow::scProductId)
+                    .map(p -> p.scProductId())
                     .collect(java.util.stream.Collectors.toSet());
             if (distinctProducts.size() != 1) {
                 throw new BusinessRuleException("All pieces in piece-scoped add must belong to one sc_product");
@@ -495,7 +495,7 @@ public class JdbcOperationControlRepository implements OperationControlRepositor
                     "insertAtStepOrder must be between 1 and " + (maxStepOrder + 1));
         }
 
-        List<UUID> pieceIds = targetPieces.stream().map(AddTargetPieceRow::pieceId).toList();
+        List<UUID> pieceIds = targetPieces.stream().map(p -> p.pieceId()).toList();
         List<ExistingStepOpRow> opsAtOrAfter = jdbc.query(
                 con -> {
                     PreparedStatement ps = con.prepareStatement(
@@ -901,7 +901,7 @@ public class JdbcOperationControlRepository implements OperationControlRepositor
         String note = toJson(Map.of(
                 "reason", trimmedReason,
                 "scProductId", command.scProductId().toString(),
-                "orderedStepIds", command.orderedStepIds().stream().map(UUID::toString).toList()));
+                "orderedStepIds", command.orderedStepIds().stream().map(id -> id.toString()).toList()));
         List<UUID> affectedPieceIds = jdbc.query(
                 """
                 INSERT INTO piece_events (
@@ -937,8 +937,8 @@ public class JdbcOperationControlRepository implements OperationControlRepositor
             JdbcTemplate jdbc,
             List<UUID> targetOpIds,
             Set<ProductStepContext> vendorStepContexts) {
-        UUID[] prodIds = vendorStepContexts.stream().map(ProductStepContext::scProductId).toArray(UUID[]::new);
-        UUID[] stepIds = vendorStepContexts.stream().map(ProductStepContext::snapshotStepId).toArray(UUID[]::new);
+        UUID[] prodIds = vendorStepContexts.stream().map(c -> c.scProductId()).toArray(UUID[]::new);
+        UUID[] stepIds = vendorStepContexts.stream().map(c -> c.snapshotStepId()).toArray(UUID[]::new);
         UUID[] excludeOpIds = targetOpIds.toArray(UUID[]::new);
 
         List<String> violations = jdbc.query(

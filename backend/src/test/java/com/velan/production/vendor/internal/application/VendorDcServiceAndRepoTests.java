@@ -25,7 +25,6 @@ import com.velan.production.vendor.internal.infrastructure.JdbcVendorDcRepositor
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
-import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -101,7 +100,10 @@ class VendorDcServiceAndRepoTests {
 
         assertThrows(ConflictException.class, () -> liveService.create(
                 new CreateDcCommand(scId, scProductId, stepId, vendorId, "DC-1001", 2), pmActor));
-        verify(jdbcTemplate, never()).query(anyString(), any(RowMapper.class), any(), any(), any(), any());
+        verify(jdbcTemplate, never()).query(
+                anyString(),
+                org.mockito.ArgumentMatchers.<RowMapper<Object>>any(),
+                any(), any(), any(), any());
     }
 
     @Test
@@ -142,7 +144,7 @@ class VendorDcServiceAndRepoTests {
         stubCreateContext(sqlCount, "ACTIVE", stepId, null, "VENDOR", true);
         stubCapacity(sqlCount, 10, 0, null);
         when(jdbcTemplate.query(
-                anyString(), any(RowMapper.class),
+                anyString(), org.mockito.ArgumentMatchers.<RowMapper<Object>>any(),
                 any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenThrow(new DuplicateKeyException("uq_vendor_dc_number"));
 
@@ -220,7 +222,8 @@ class VendorDcServiceAndRepoTests {
     void shortCloseWithShortReasonThrows422() {
         assertThrows(ValidationException.class, () ->
                 service.shortClose(new ShortCloseCommand(UUID.randomUUID(), "too short"), pmActor));
-        verify(jdbcTemplate, never()).query(anyString(), any(RowMapper.class), any());
+        verify(jdbcTemplate, never()).query(
+                anyString(), org.mockito.ArgumentMatchers.<RowMapper<Object>>any(), any());
     }
 
     @SuppressWarnings("unchecked")

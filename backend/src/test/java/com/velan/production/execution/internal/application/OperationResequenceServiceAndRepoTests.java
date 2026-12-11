@@ -209,7 +209,6 @@ class OperationResequenceServiceAndRepoTests {
                 .thenReturn(steps);
     }
 
-    @SuppressWarnings("unchecked")
     private void stubNonPendingCheck(List<UUID> nonPending) {
         stubNonPendingAndVendorGuard(nonPending, List.of());
     }

@@ -228,7 +228,7 @@ class OperationReopenServiceAndRepoTests {
         when(jdbcTemplate.query(any(PreparedStatementCreator.class), any(RowMapper.class)))
                 .thenAnswer(inv -> {
                     sqlStatements.incrementAndGet();
-                    return rows.stream().map(RowSpec::toLockResult).toList();
+                    return rows.stream().map(r -> r.toLockResult()).toList();
                 });
     }
 
@@ -237,7 +237,7 @@ class OperationReopenServiceAndRepoTests {
         when(jdbcTemplate.query(anyString(), any(RowMapper.class), any(), any()))
                 .thenAnswer(inv -> {
                     sqlStatements.incrementAndGet();
-                    return rows.stream().map(RowSpec::toLockResult).toList();
+                    return rows.stream().map(r -> r.toLockResult()).toList();
                 });
     }
 

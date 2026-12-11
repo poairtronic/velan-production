@@ -391,7 +391,6 @@ class OperationBypassServiceAndRepoTests {
         return sqlStatements.get();
     }
 
-    @SuppressWarnings("unchecked")
     private void stubLockByIds(List<RowSpec> rows) {
         stubLockByIdsWithVendorGuard(rows, List.of());
     }
@@ -403,7 +402,7 @@ class OperationBypassServiceAndRepoTests {
                 .thenAnswer(inv -> {
                     sqlStatements.incrementAndGet();
                     return call.getAndIncrement() == 0
-                            ? rows.stream().map(RowSpec::toLockResult).toList()
+                            ? rows.stream().map(r -> r.toLockResult()).toList()
                             : guardViolations;
                 });
     }
@@ -413,7 +412,7 @@ class OperationBypassServiceAndRepoTests {
         when(jdbcTemplate.query(anyString(), any(RowMapper.class), any(), any()))
                 .thenAnswer(inv -> {
                     sqlStatements.incrementAndGet();
-                    return rows.stream().map(RowSpec::toLockResult).toList();
+                    return rows.stream().map(r -> r.toLockResult()).toList();
                 });
     }
 

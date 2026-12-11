@@ -429,7 +429,6 @@ class OperationAddServiceAndRepoTests {
         when(jdbcTemplate.queryForObject(anyString(), eq(Integer.class), any())).thenReturn(max);
     }
 
-    @SuppressWarnings("unchecked")
     private void stubOpsAtOrAfter(List<Object> ops) {
         stubOpsAtOrAfterWithBlockedVendor(ops, List.of());
     }

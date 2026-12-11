@@ -16,6 +16,6 @@ public enum VendorDcStatus {
             Collections.unmodifiableSet(EnumSet.of(OPEN, NOT_RECEIVED, PARTIAL));
 
     public static String[] openStateNames() {
-        return OPEN_STATES.stream().map(Enum::name).toArray(String[]::new);
+        return OPEN_STATES.stream().map(s -> s.name()).toArray(String[]::new);
     }
 }
