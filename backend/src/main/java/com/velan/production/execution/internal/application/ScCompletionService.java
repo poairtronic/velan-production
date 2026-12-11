@@ -43,52 +43,6 @@ public class ScCompletionService implements ScLifecyclePort {
         this.auditService = auditService;
     }
 
-    @Transactional
-    public ScCompletionResult recalculateForSc(UUID scId, UUID actorId) {
-        var setSummaries = setCompletionService.recalculateForSc(scId);
-
-        int totalSets = 0;
-        int completedSets = 0;
-        for (var s : setSummaries) {
-            totalSets += s.orderedSetQty();
-            completedSets += s.completedSetQty();
-        }
-        int pendingSets = totalSets - completedSets;
-        boolean allSetsComplete = totalSets > 0 && completedSets == totalSets;
-        String targetStage = allSetsComplete ? STAGE_PRODUCTION_COMPLETE : STAGE_BUILDING;
-
-        var existingOpt = repository.findAndLockSummary(scId);
-        if (existingOpt.isEmpty()) {
-            Instant completedAt = allSetsComplete ? Instant.now() : null;
-            repository.insertInitialSummary(scId, targetStage, totalSets, completedSets, pendingSets, completedAt);
-            if (allSetsComplete) {
-                recordTransitionAudit(scId, STAGE_BUILDING, STAGE_PRODUCTION_COMPLETE, actorId);
-            }
-            return new ScCompletionResult(scId, targetStage, totalSets, completedSets, pendingSets, completedAt);
-        }
-
-        var existing = existingOpt.get();
-        String currentStage = existing.lifecycleStage();
-        // Do not regress downstream milestones (FINAL_QC_PASSED..DELIVERED) in Phase 36.4
-        String nextStage = (STAGE_BUILDING.equals(currentStage) || STAGE_PRODUCTION_COMPLETE.equals(currentStage))
-                ? targetStage
-                : currentStage;
-        Instant completedAt = STAGE_PRODUCTION_COMPLETE.equals(nextStage)
-                ? (existing.productionCompletedAt() != null ? existing.productionCompletedAt() : Instant.now())
-                : null;
-
-        if (!nextStage.equals(currentStage)
-                || totalSets != existing.totalSets()
-                || completedSets != existing.completedSets()) {
-            repository.updateSummary(scId, nextStage, totalSets, completedSets, pendingSets, completedAt, existing.version());
-            if (!nextStage.equals(currentStage)) {
-                recordTransitionAudit(scId, currentStage, nextStage, actorId);
-            }
-        }
-
-        return new ScCompletionResult(scId, nextStage, totalSets, completedSets, pendingSets, completedAt);
-    }
-
     @Override
     @Transactional(readOnly = true)
     public Optional<String> findLifecycleStage(UUID scId) {

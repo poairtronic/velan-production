@@ -132,4 +132,21 @@ class Phase36OptionBCompletionTests {
         assertTrue(sql.contains("packed_at"));
         assertFalse(sql.contains("packed BOOLEAN"));
     }
+
+    @Test void scenario20_deliveredGuard_409OnDelivered() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(jdbc.queryForObject(anyString(), any(Class.class), any(UUID.class))).thenReturn(1);
+        var guard = new SizeCardDeliveredGuard(jdbc);
+        var ex = assertThrows(ResponseStatusException.class, () -> guard.assertNotDelivered(UUID.randomUUID()));
+        assertEquals(409, ex.getStatusCode().value());
+    }
+
+    @Test void scenario21_deliveredGuardBulk_409WhenAnyDelivered() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(jdbc.queryForObject(anyString(), any(Class.class), any(Object.class))).thenReturn(1);
+        var guard = new SizeCardDeliveredGuard(jdbc);
+        var ex = assertThrows(ResponseStatusException.class,
+                () -> guard.assertNoneDelivered(List.of(UUID.randomUUID(), UUID.randomUUID())));
+        assertEquals(409, ex.getStatusCode().value());
+    }
 }

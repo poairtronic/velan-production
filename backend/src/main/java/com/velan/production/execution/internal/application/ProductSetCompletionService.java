@@ -59,43 +59,6 @@ public class ProductSetCompletionService {
         return setId;
     }
 
-    @Transactional
-    public List<SetCompletionSummary> recalculateForSc(UUID scId) {
-        var sets = repository.findAndLockSetsByScId(scId);
-        List<SetCompletionSummary> summaries = new ArrayList<>(sets.size());
-
-        for (var set : sets) {
-            var components = repository.findComponentsBySetId(set.id());
-            int completedSets = set.orderedSetQty();
-            if (components.isEmpty()) {
-                completedSets = 0;
-            } else {
-                for (var component : components) {
-                    int eligiblePieces = repository.countEligibleCompletedPieces(component.scProductId());
-                    int setsSupportedByComponent = eligiblePieces / component.qtyPerSet();
-                    completedSets = Math.min(completedSets, setsSupportedByComponent);
-                }
-            }
-            completedSets = Math.max(0, Math.min(completedSets, set.orderedSetQty()));
-
-            if (completedSets != set.completedSetQty()) {
-                repository.updateCompletedSetQty(set.id(), completedSets, set.version());
-            }
-
-            summaries.add(new SetCompletionSummary(
-                    set.id(),
-                    set.setCode(),
-                    set.setName(),
-                    set.orderedSetQty(),
-                    completedSets,
-                    set.orderedSetQty() - completedSets,
-                    completedSets == set.orderedSetQty()
-            ));
-        }
-
-        return summaries;
-    }
-
     public record ComponentSpec(UUID scProductId, int qtyPerSet) {}
 
     public record SetCompletionSummary(
