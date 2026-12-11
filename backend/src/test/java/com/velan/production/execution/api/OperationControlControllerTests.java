@@ -30,12 +30,16 @@ import java.util.UUID;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.core.MethodParameter;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.support.WebDataBinderFactory;
 import org.springframework.web.context.request.NativeWebRequest;
@@ -51,12 +55,15 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class OperationControlControllerTests {
+
+    enum EndpointCase {
+        BYPASS, REOPEN, ADD, RESEQUENCE
+    }
 
     private static final Instant NOW = Instant.parse("2026-12-11T12:00:00Z");
     private static final Clock FIXED_CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
@@ -113,19 +120,6 @@ class OperationControlControllerTests {
                 .build();
     }
 
-    private void setActor(
-            UUID userId,
-            String email,
-            String role,
-            Map<String, String> overrides,
-            Set<String> rolePerms) {
-        currentActor = new AuthenticatedUser(userId, email, List.of(role), false);
-        SecurityContextHolder.getContext().setAuthentication(
-                new UsernamePasswordAuthenticationToken(currentActor, null, List.of()));
-        when(permissionRepository.findUserOverrides(userId)).thenReturn(overrides);
-        when(permissionRepository.findRolePermissions(userId)).thenReturn(rolePerms);
-    }
-
     @Test
     void allEndpointsDeclareOperationControlPreAuthorize() throws NoSuchMethodException {
         assertPreAuthorize("bypass", String.class, BypassRequest.class, AuthenticatedUser.class);
@@ -135,255 +129,241 @@ class OperationControlControllerTests {
                 OperationControlDtos.ResequenceRequest.class, AuthenticatedUser.class);
     }
 
-    @Test
-    void pmReturns200AcrossAllFourEndpoints() throws Exception {
-        UUID id1 = UUID.randomUUID();
-        UUID scId = UUID.randomUUID();
-        UUID prodId = UUID.randomUUID();
-
-        when(idempotencyService.begin(anyString(), anyString())).thenReturn(Optional.empty());
-        when(repository.bypassWithContext(any(), any(), any())).thenReturn(outcome(OperationControlType.BYPASS, scId, id1));
-        when(repository.reopenWithContext(any(), any(), any())).thenReturn(outcome(OperationControlType.REOPEN, scId, id1));
-        when(repository.addOperationWithContext(any(), any(), any())).thenReturn(outcome(OperationControlType.ADD, scId, id1));
-        when(repository.resequenceWithContext(any(), any(), any())).thenReturn(outcome(OperationControlType.RESEQUENCE, scId, id1));
-
-        mockMvc.perform(post("/api/v1/operations/bypass")
-                        .header("Idempotency-Key", "k-bp-1")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                { "pieceIds": ["%s"], "reason": "%s" }
-                                """.formatted(id1, VALID_REASON)))
+    @ParameterizedTest
+    @EnumSource(EndpointCase.class)
+    void pmReturns200ForEndpoint(EndpointCase endpoint) throws Exception {
+        stubSuccess(endpoint);
+        mockMvc.perform(buildValidRequest(endpoint, "k-pm-" + endpoint))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.controlType").value("BYPASS"))
+                .andExpect(jsonPath("$.controlType").value(endpoint.name()))
                 .andExpect(jsonPath("$.affectedPieceCount").value(1));
-
-        mockMvc.perform(post("/api/v1/operations/reopen")
-                        .header("Idempotency-Key", "k-ro-1")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                { "pieceIds": ["%s"], "reason": "%s" }
-                                """.formatted(id1, VALID_REASON)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.controlType").value("REOPEN"));
-
-        mockMvc.perform(post("/api/v1/operations/add")
-                        .header("Idempotency-Key", "k-add-1")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                { "pieceIds": ["%s"], "insertPosition": 1, "masterOperationId": "%s", "reason": "%s" }
-                                """.formatted(id1, UUID.randomUUID(), VALID_REASON)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.controlType").value("ADD"));
-
-        mockMvc.perform(put("/api/v1/sc-products/{scProductId}/operation-sequence", prodId)
-                        .header("Idempotency-Key", "k-req-1")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                { "orderedStepIds": ["%s", "%s"], "reason": "%s" }
-                                """.formatted(id1, UUID.randomUUID(), VALID_REASON)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.controlType").value("RESEQUENCE"));
     }
 
-    @Test
-    void nonPmRolesReturn403AcrossAllEndpoints() throws Exception {
+    @ParameterizedTest
+    @EnumSource(EndpointCase.class)
+    void nonPmRolesReturn403ForEndpoint(EndpointCase endpoint) throws Exception {
         for (String role : List.of("OPERATOR", "QC", "MANAGEMENT", "DESIGNER")) {
             setActor(UUID.randomUUID(), role.toLowerCase() + "@velan.test", role, Map.of(), Set.of("SC_STATUS_VIEW"));
-            assertAllEndpointsStatus(status().isForbidden());
+            mockMvc.perform(buildValidRequest(endpoint, "k-403-" + role))
+                    .andExpect(status().isForbidden());
         }
     }
 
-    @Test
-    void adminWithoutOverrideReturns403AndWithAllowOverrideReturns200() throws Exception {
-        UUID adminId = UUID.randomUUID();
-        setActor(adminId, "admin@velan.test", "ADMIN", Map.of(), Set.of("USER_LIFECYCLE_MANAGE"));
-        assertAllEndpointsStatus(status().isForbidden());
-
-        setActor(adminId, "admin@velan.test", "ADMIN",
-                Map.of("OPERATION_CONTROL", "ALLOW"), Set.of("USER_LIFECYCLE_MANAGE"));
-        UUID id1 = UUID.randomUUID();
-        UUID scId = UUID.randomUUID();
-        when(idempotencyService.begin(anyString(), anyString())).thenReturn(Optional.empty());
-        when(repository.bypassWithContext(any(), any(), any())).thenReturn(outcome(OperationControlType.BYPASS, scId, id1));
-
-        mockMvc.perform(post("/api/v1/operations/bypass")
-                        .header("Idempotency-Key", "k-adm-1")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                { "pieceIds": ["%s"], "reason": "%s" }
-                                """.formatted(id1, VALID_REASON)))
-                .andExpect(status().isOk());
+    @ParameterizedTest
+    @EnumSource(EndpointCase.class)
+    void adminWithoutOverrideReturns403ForEndpoint(EndpointCase endpoint) throws Exception {
+        setActor(UUID.randomUUID(), "admin@velan.test", "ADMIN", Map.of(), Set.of("USER_LIFECYCLE_MANAGE"));
+        mockMvc.perform(buildValidRequest(endpoint, "k-adm-deny"))
+                .andExpect(status().isForbidden());
     }
 
-    @Test
-    void missingIdempotencyKeyReturns422() throws Exception {
-        UUID id1 = UUID.randomUUID();
-        mockMvc.perform(post("/api/v1/operations/bypass")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                { "pieceIds": ["%s"], "reason": "%s" }
-                                """.formatted(id1, VALID_REASON)))
+    @ParameterizedTest
+    @EnumSource(EndpointCase.class)
+    void adminWithAllowOverrideReturns200ForEndpoint(EndpointCase endpoint) throws Exception {
+        setActor(UUID.randomUUID(), "admin@velan.test", "ADMIN",
+                Map.of("OPERATION_CONTROL", "ALLOW"), Set.of("USER_LIFECYCLE_MANAGE"));
+        stubSuccess(endpoint);
+        mockMvc.perform(buildValidRequest(endpoint, "k-adm-allow"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.controlType").value(endpoint.name()));
+    }
+
+    @ParameterizedTest
+    @EnumSource(EndpointCase.class)
+    void missingIdempotencyKeyReturns422ForEndpoint(EndpointCase endpoint) throws Exception {
+        mockMvc.perform(buildValidRequest(endpoint, null))
                 .andExpect(status().isUnprocessableEntity());
     }
 
-    @Test
-    void idempotentReplayReturnsStoredResponseWithoutSecondWrite() throws Exception {
+    @ParameterizedTest
+    @EnumSource(EndpointCase.class)
+    void idempotentReplayInvokesServiceOnceAndReturnsSameResponse(EndpointCase endpoint) throws Exception {
         UUID id1 = UUID.randomUUID();
         UUID scId = UUID.randomUUID();
         OperationControlResult stored = new OperationControlResult(
-                OperationControlType.BYPASS, List.of(id1), List.of(id1), List.of(), List.of());
+                OperationControlType.valueOf(endpoint.name()), List.of(id1), List.of(id1), List.of(), List.of());
         String storedJson = jsonMapper.writeValueAsString(stored);
 
         when(idempotencyService.begin(anyString(), anyString()))
                 .thenReturn(Optional.empty())
                 .thenReturn(Optional.of(storedJson));
-        when(repository.bypassWithContext(any(), any(), any())).thenReturn(outcome(OperationControlType.BYPASS, scId, id1));
+        stubRepo(endpoint, scId, id1);
 
-        String body = """
-                { "pieceIds": ["%s"], "reason": "%s" }
-                """.formatted(id1, VALID_REASON);
-
-        mockMvc.perform(post("/api/v1/operations/bypass")
-                        .header("Idempotency-Key", "k-rep-1")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(body))
-                .andExpect(status().isOk());
-
-        mockMvc.perform(post("/api/v1/operations/bypass")
-                        .header("Idempotency-Key", "k-rep-1")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(body))
-                .andExpect(status().isOk())
+        MockHttpServletRequestBuilder req = buildValidRequest(endpoint, "k-rep-" + endpoint);
+        mockMvc.perform(req).andExpect(status().isOk());
+        mockMvc.perform(req).andExpect(status().isOk())
+                .andExpect(jsonPath("$.controlType").value(endpoint.name()))
                 .andExpect(jsonPath("$.affectedPieceCount").value(1));
 
-        verify(repository, times(1)).bypassWithContext(any(), any(), any());
+        verifyRepoOnce(endpoint);
     }
 
-    @Test
-    void sameIdempotencyKeyWithDifferentBodyReturns409() throws Exception {
+    @ParameterizedTest
+    @EnumSource(EndpointCase.class)
+    void sameIdempotencyKeyDifferentBodyReturns409(EndpointCase endpoint) throws Exception {
         when(idempotencyService.begin(anyString(), anyString()))
                 .thenThrow(new ConflictException(ErrorCode.ERR_CONFLICT, "Idempotency-Key reused with different payload"));
 
-        mockMvc.perform(post("/api/v1/operations/bypass")
-                        .header("Idempotency-Key", "k-conflict")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                { "pieceIds": ["%s"], "reason": "%s" }
-                                """.formatted(UUID.randomUUID(), VALID_REASON)))
+        mockMvc.perform(buildValidRequest(endpoint, "k-diff-" + endpoint))
                 .andExpect(status().isConflict());
     }
 
-    @Test
-    void validationFailuresReturn422() throws Exception {
-        UUID id1 = UUID.randomUUID();
-        UUID prodId = UUID.randomUUID();
-        UUID stepId = UUID.randomUUID();
-
-        // Both scopes
-        mockMvc.perform(post("/api/v1/operations/bypass")
-                        .header("Idempotency-Key", "k-val-1")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                { "pieceIds": ["%s"], "scProductId": "%s", "snapshotStepId": "%s", "reason": "%s" }
-                                """.formatted(id1, prodId, stepId, VALID_REASON)))
+    @ParameterizedTest
+    @EnumSource(EndpointCase.class)
+    void invalidScopeReturns422ForEndpoint(EndpointCase endpoint) throws Exception {
+        String body = switch (endpoint) {
+            case BYPASS, REOPEN -> """
+                    { "pieceIds": ["%s"], "scProductId": "%s", "snapshotStepId": "%s", "reason": "%s" }
+                    """.formatted(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), VALID_REASON);
+            case ADD -> """
+                    { "pieceIds": ["%s"], "scProductId": "%s", "insertPosition": 1, "masterOperationId": "%s", "reason": "%s" }
+                    """.formatted(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), VALID_REASON);
+            case RESEQUENCE -> """
+                    { "orderedStepIds": [], "reason": "%s" }
+                    """.formatted(VALID_REASON);
+        };
+        mockMvc.perform(buildRequest(endpoint, "k-scope", body))
                 .andExpect(status().isUnprocessableEntity());
 
-        // No scope
-        mockMvc.perform(post("/api/v1/operations/reopen")
-                        .header("Idempotency-Key", "k-val-2")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                { "reason": "%s" }
-                                """.formatted(VALID_REASON)))
-                .andExpect(status().isUnprocessableEntity());
+        if (endpoint != EndpointCase.RESEQUENCE) {
+            String noScopeBody = switch (endpoint) {
+                case BYPASS, REOPEN -> """
+                        { "reason": "%s" }
+                        """.formatted(VALID_REASON);
+                case ADD -> """
+                        { "insertPosition": 1, "masterOperationId": "%s", "reason": "%s" }
+                        """.formatted(UUID.randomUUID(), VALID_REASON);
+                case RESEQUENCE -> "";
+            };
+            mockMvc.perform(buildRequest(endpoint, "k-noscope", noScopeBody))
+                    .andExpect(status().isUnprocessableEntity());
+        }
+    }
 
-        // Reason too short
-        mockMvc.perform(post("/api/v1/operations/bypass")
-                        .header("Idempotency-Key", "k-val-3")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                { "pieceIds": ["%s"], "reason": "short" }
-                                """.formatted(id1)))
-                .andExpect(status().isUnprocessableEntity());
-
-        // 151 pieces
-        List<String> tooMany = IntStream.range(0, 151).mapToObj(i -> "\"" + UUID.randomUUID() + "\"").toList();
-        mockMvc.perform(post("/api/v1/operations/bypass")
-                        .header("Idempotency-Key", "k-val-4")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                { "pieceIds": [%s], "reason": "%s" }
-                                """.formatted(String.join(",", tooMany), VALID_REASON)))
+    @ParameterizedTest
+    @EnumSource(EndpointCase.class)
+    void reasonTooShortReturns422ForEndpoint(EndpointCase endpoint) throws Exception {
+        mockMvc.perform(buildRequest(endpoint, "k-short", validBody(endpoint, "short")))
                 .andExpect(status().isUnprocessableEntity());
     }
 
-    @Test
-    void service409And422PropagateAsProblemDetail() throws Exception {
-        UUID id1 = UUID.randomUUID();
+    @ParameterizedTest
+    @EnumSource(EndpointCase.class)
+    void bulk151ItemsReturns422ForEndpoint(EndpointCase endpoint) throws Exception {
+        List<String> ids = IntStream.range(0, 151).mapToObj(i -> "\"" + UUID.randomUUID() + "\"").toList();
+        String joined = String.join(",", ids);
+        String body = switch (endpoint) {
+            case BYPASS, REOPEN -> """
+                    { "pieceIds": [%s], "reason": "%s" }
+                    """.formatted(joined, VALID_REASON);
+            case ADD -> """
+                    { "pieceIds": [%s], "insertPosition": 1, "masterOperationId": "%s", "reason": "%s" }
+                    """.formatted(joined, UUID.randomUUID(), VALID_REASON);
+            case RESEQUENCE -> """
+                    { "orderedStepIds": [%s], "reason": "%s" }
+                    """.formatted(joined, VALID_REASON);
+        };
+        mockMvc.perform(buildRequest(endpoint, "k-151", body))
+                .andExpect(status().isUnprocessableEntity());
+    }
+
+    @ParameterizedTest
+    @EnumSource(EndpointCase.class)
+    void service409And422PropagateAsErrorResponse(EndpointCase endpoint) throws Exception {
         when(idempotencyService.begin(anyString(), anyString())).thenReturn(Optional.empty());
-        when(repository.bypassWithContext(any(), any(), any()))
-                .thenThrow(new ConflictException(ErrorCode.ERR_CONFLICT, "Operation is PASSED"));
-
-        mockMvc.perform(post("/api/v1/operations/bypass")
-                        .header("Idempotency-Key", "k-err-409")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                { "pieceIds": ["%s"], "reason": "%s" }
-                                """.formatted(id1, VALID_REASON)))
+        stubRepoThrow(endpoint, new ConflictException(ErrorCode.ERR_CONFLICT, "Conflict from service"));
+        mockMvc.perform(buildValidRequest(endpoint, "k-409"))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.message").value("Operation is PASSED"));
+                .andExpect(jsonPath("$.message").value("Conflict from service"));
 
-        when(repository.reopenWithContext(any(), any(), any()))
-                .thenThrow(new BusinessRuleException("VENDOR operations cannot be reopened in v1"));
-
-        mockMvc.perform(post("/api/v1/operations/reopen")
-                        .header("Idempotency-Key", "k-err-422")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                { "pieceIds": ["%s"], "reason": "%s" }
-                                """.formatted(id1, VALID_REASON)))
+        stubRepoThrow(endpoint, new BusinessRuleException("Rule violation from service"));
+        mockMvc.perform(buildValidRequest(endpoint, "k-422"))
                 .andExpect(status().isUnprocessableEntity())
-                .andExpect(jsonPath("$.message").value("VENDOR operations cannot be reopened in v1"));
+                .andExpect(jsonPath("$.message").value("Rule violation from service"));
     }
 
-    private void assertAllEndpointsStatus(org.springframework.test.web.servlet.ResultMatcher expected) throws Exception {
+    private void setActor(
+            UUID userId, String email, String role, Map<String, String> overrides, Set<String> rolePerms) {
+        currentActor = new AuthenticatedUser(userId, email, List.of(role), false);
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(currentActor, null, List.of()));
+        when(permissionRepository.findUserOverrides(userId)).thenReturn(overrides);
+        when(permissionRepository.findRolePermissions(userId)).thenReturn(rolePerms);
+    }
+
+    private void stubSuccess(EndpointCase endpoint) {
         UUID id1 = UUID.randomUUID();
-        UUID prodId = UUID.randomUUID();
-        mockMvc.perform(post("/api/v1/operations/bypass")
-                        .header("Idempotency-Key", "k-1")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                { "pieceIds": ["%s"], "reason": "%s" }
-                                """.formatted(id1, VALID_REASON)))
-                .andExpect(expected);
-        mockMvc.perform(post("/api/v1/operations/reopen")
-                        .header("Idempotency-Key", "k-2")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                { "pieceIds": ["%s"], "reason": "%s" }
-                                """.formatted(id1, VALID_REASON)))
-                .andExpect(expected);
-        mockMvc.perform(post("/api/v1/operations/add")
-                        .header("Idempotency-Key", "k-3")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                { "pieceIds": ["%s"], "insertPosition": 1, "masterOperationId": "%s", "reason": "%s" }
-                                """.formatted(id1, UUID.randomUUID(), VALID_REASON)))
-                .andExpect(expected);
-        mockMvc.perform(put("/api/v1/sc-products/{scProductId}/operation-sequence", prodId)
-                        .header("Idempotency-Key", "k-4")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                { "orderedStepIds": ["%s", "%s"], "reason": "%s" }
-                                """.formatted(id1, UUID.randomUUID(), VALID_REASON)))
-                .andExpect(expected);
+        UUID scId = UUID.randomUUID();
+        when(idempotencyService.begin(anyString(), anyString())).thenReturn(Optional.empty());
+        stubRepo(endpoint, scId, id1);
     }
 
-    private static OperationControlRepository.OperationControlOutcome outcome(
-            OperationControlType type, UUID scId, UUID id1) {
-        return new OperationControlRepository.OperationControlOutcome(
-                new OperationControlResult(type, List.of(id1), List.of(id1), List.of(id1), List.of()),
+    private void stubRepo(EndpointCase endpoint, UUID scId, UUID id1) {
+        OperationControlRepository.OperationControlOutcome out = new OperationControlRepository.OperationControlOutcome(
+                new OperationControlResult(OperationControlType.valueOf(endpoint.name()),
+                        List.of(id1), List.of(id1), List.of(id1), List.of()),
                 List.of(new OperationControlRepository.ProductStepContext(scId, UUID.randomUUID(), id1)));
+        switch (endpoint) {
+            case BYPASS -> when(repository.bypassWithContext(any(), any(), any())).thenReturn(out);
+            case REOPEN -> when(repository.reopenWithContext(any(), any(), any())).thenReturn(out);
+            case ADD -> when(repository.addOperationWithContext(any(), any(), any())).thenReturn(out);
+            case RESEQUENCE -> when(repository.resequenceWithContext(any(), any(), any())).thenReturn(out);
+        }
+    }
+
+    private void stubRepoThrow(EndpointCase endpoint, RuntimeException ex) {
+        switch (endpoint) {
+            case BYPASS -> org.mockito.Mockito.doThrow(ex).when(repository).bypassWithContext(any(), any(), any());
+            case REOPEN -> org.mockito.Mockito.doThrow(ex).when(repository).reopenWithContext(any(), any(), any());
+            case ADD -> org.mockito.Mockito.doThrow(ex).when(repository).addOperationWithContext(any(), any(), any());
+            case RESEQUENCE -> org.mockito.Mockito.doThrow(ex).when(repository).resequenceWithContext(any(), any(), any());
+        }
+    }
+
+    private void verifyRepoOnce(EndpointCase endpoint) {
+        switch (endpoint) {
+            case BYPASS -> verify(repository, times(1)).bypassWithContext(any(), any(), any());
+            case REOPEN -> verify(repository, times(1)).reopenWithContext(any(), any(), any());
+            case ADD -> verify(repository, times(1)).addOperationWithContext(any(), any(), any());
+            case RESEQUENCE -> verify(repository, times(1)).resequenceWithContext(any(), any(), any());
+        }
+    }
+
+    private MockHttpServletRequestBuilder buildValidRequest(EndpointCase endpoint, String idempotencyKey) {
+        return buildRequest(endpoint, idempotencyKey, validBody(endpoint, VALID_REASON));
+    }
+
+    private MockHttpServletRequestBuilder buildRequest(
+            EndpointCase endpoint, String idempotencyKey, String body) {
+        HttpMethod method = endpoint == EndpointCase.RESEQUENCE ? HttpMethod.PUT : HttpMethod.POST;
+        String path = switch (endpoint) {
+            case BYPASS -> "/api/v1/operations/bypass";
+            case REOPEN -> "/api/v1/operations/reopen";
+            case ADD -> "/api/v1/operations/add";
+            case RESEQUENCE -> "/api/v1/sc-products/" + UUID.randomUUID() + "/operation-sequence";
+        };
+        MockHttpServletRequestBuilder builder = request(method, path)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body);
+        if (idempotencyKey != null) {
+            builder.header("Idempotency-Key", idempotencyKey);
+        }
+        return builder;
+    }
+
+    private static String validBody(EndpointCase endpoint, String reason) {
+        UUID id1 = UUID.randomUUID();
+        return switch (endpoint) {
+            case BYPASS, REOPEN -> """
+                    { "pieceIds": ["%s"], "reason": "%s" }
+                    """.formatted(id1, reason);
+            case ADD -> """
+                    { "pieceIds": ["%s"], "insertPosition": 1, "masterOperationId": "%s", "reason": "%s" }
+                    """.formatted(id1, UUID.randomUUID(), reason);
+            case RESEQUENCE -> """
+                    { "orderedStepIds": ["%s", "%s"], "reason": "%s" }
+                    """.formatted(id1, UUID.randomUUID(), reason);
+        };
     }
 
     private static void assertPreAuthorize(String methodName, Class<?>... params) throws NoSuchMethodException {

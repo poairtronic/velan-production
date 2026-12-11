@@ -111,6 +111,8 @@ public class OperationAddService {
                 ? result.createdStepIds().getFirst().toString()
                 : "BATCH:" + result.createdStepIds().size();
 
+        UUID scProductId = outcome.stepContexts().isEmpty() ? null : outcome.stepContexts().getFirst().scProductId();
+
         auditService.recordBatch(
                 List.of(new AuditEvent(
                         AuditAction.ADD_OPERATION,
@@ -119,6 +121,7 @@ public class OperationAddService {
                         primaryScId,
                         Map.of(),
                         Map.of(
+                                "scProductId", String.valueOf(scProductId),
                                 "masterOperationId", command.masterOperationId(),
                                 "insertAtStepOrder", command.insertAtStepOrder(),
                                 "createdStepIds", result.createdStepIds(),

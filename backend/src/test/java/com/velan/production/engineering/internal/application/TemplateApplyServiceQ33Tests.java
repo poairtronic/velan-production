@@ -108,6 +108,23 @@ class TemplateApplyServiceQ33Tests {
     }
 
     @Test
+    void applyBlockedWith409WhenAllPiecesTerminalAfterProductLevelAdd() {
+        UUID prodId = UUID.randomUUID();
+        InProgressProductSnapshot snap = new InProgressProductSnapshot(
+                UUID.randomUUID(), "SC-TERM", prodId, UUID.randomUUID(), "Flange", List.of(), true);
+        when(applyRepository.findInProgressProductsForTemplate(templateId)).thenReturn(List.of(snap));
+        when(applyRepository.hasPhase33OperationControls(prodId)).thenReturn(true);
+
+        TemplateApplyPreviewResponse preview = service.preview(
+                templateId, new TemplateApplyPreviewRequest(1L, List.of(op1Id, op2Id)));
+        TemplateApplySaveRequest req = new TemplateApplySaveRequest(
+                1L, "TPL-1", "Desc", List.of(op1Id, op2Id), true, preview.previewToken());
+
+        assertThrows(ConflictException.class, () -> service.saveWithApply(templateId, req));
+        verify(applyRepository, never()).applyUnlockedTailToProduct(any(), any(), any(), anyInt(), any());
+    }
+
+    @Test
     void applySucceedsForUnaffectedProductWhenNoPhase33ControlsExist() {
         UUID prodId = UUID.randomUUID();
         InProgressProductSnapshot snap = new InProgressProductSnapshot(

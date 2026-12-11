@@ -173,18 +173,20 @@ public class JdbcTemplateApplyRepository implements TemplateApplyRepository {
 
     @Override
     public boolean hasPhase33OperationControls(UUID scProductId) {
+        String prodStr = scProductId.toString();
         Boolean exists = jdbcTemplate.queryForObject(
                 """
                 SELECT EXISTS (
                     SELECT 1
-                    FROM piece_events pe
-                    JOIN pieces pc ON pc.id = pe.piece_id AND pc.sc_id = pe.sc_id
-                    WHERE pc.sc_product_id = ?
-                      AND pe.event_type IN ('OPERATION_ADDED', 'OPERATIONS_RESEQUENCED')
+                    FROM audit_logs a
+                    WHERE a.entity_type = 'SC_PRODUCT_TEMPLATE_STEP'
+                      AND a.action IN ('ADD_OPERATION', 'RESEQUENCE')
+                      AND (a.entity_id = ? OR a.details->>'scProductId' = ?)
                 )
                 """,
                 Boolean.class,
-                scProductId);
+                prodStr,
+                prodStr);
         return Boolean.TRUE.equals(exists);
     }
 
