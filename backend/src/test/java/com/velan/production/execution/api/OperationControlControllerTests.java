@@ -172,7 +172,7 @@ class OperationControlControllerTests {
     @EnumSource(EndpointCase.class)
     void missingIdempotencyKeyReturns422ForEndpoint(EndpointCase endpoint) throws Exception {
         mockMvc.perform(buildValidRequest(endpoint, null))
-                .andExpect(status().isUnprocessableEntity());
+                .andExpect(status().is(422));
     }
 
     @ParameterizedTest
@@ -223,7 +223,7 @@ class OperationControlControllerTests {
                     """.formatted(VALID_REASON);
         };
         mockMvc.perform(buildRequest(endpoint, "k-scope", body))
-                .andExpect(status().isUnprocessableEntity());
+                .andExpect(status().is(422));
 
         if (endpoint != EndpointCase.RESEQUENCE) {
             String noScopeBody = switch (endpoint) {
@@ -236,7 +236,7 @@ class OperationControlControllerTests {
                 case RESEQUENCE -> "";
             };
             mockMvc.perform(buildRequest(endpoint, "k-noscope", noScopeBody))
-                    .andExpect(status().isUnprocessableEntity());
+                    .andExpect(status().is(422));
         }
     }
 
@@ -244,7 +244,7 @@ class OperationControlControllerTests {
     @EnumSource(EndpointCase.class)
     void reasonTooShortReturns422ForEndpoint(EndpointCase endpoint) throws Exception {
         mockMvc.perform(buildRequest(endpoint, "k-short", validBody(endpoint, "short")))
-                .andExpect(status().isUnprocessableEntity());
+                .andExpect(status().is(422));
     }
 
     @ParameterizedTest
@@ -264,7 +264,7 @@ class OperationControlControllerTests {
                     """.formatted(joined, VALID_REASON);
         };
         mockMvc.perform(buildRequest(endpoint, "k-151", body))
-                .andExpect(status().isUnprocessableEntity());
+                .andExpect(status().is(422));
     }
 
     @ParameterizedTest
@@ -278,7 +278,7 @@ class OperationControlControllerTests {
 
         stubRepoThrow(endpoint, new BusinessRuleException("Rule violation from service"));
         mockMvc.perform(buildValidRequest(endpoint, "k-422"))
-                .andExpect(status().isUnprocessableEntity())
+                .andExpect(status().is(422))
                 .andExpect(jsonPath("$.message").value("Rule violation from service"));
     }
 

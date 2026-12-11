@@ -6,8 +6,8 @@ import com.velan.production.execution.internal.domain.operationcontrol.DynamicPa
 import com.velan.production.execution.internal.infrastructure.JdbcWorklistRepository;
 import com.velan.production.shared.persistence.DatabaseTestSupport;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
@@ -63,9 +63,12 @@ class OperationAddDbTests {
             assertEquals(1, jdbc.queryForObject(
                     "SELECT COUNT(*) FROM sc_product_dynamic_values WHERE snapshot_step_id = ?", Integer.class, newStepId));
 
+            jdbc.update(
+                    "INSERT INTO daily_priority_entries (id, priority_date, operator_id, sc_id, sc_product_id, snapshot_step_id, operation_id, target_quantity, priority_order, status, created_by, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1, 'ACTIVE', ?, ?)",
+                    UUID.randomUUID(), LocalDate.of(2026, 12, 11), pm, sc, prod, newStepId, opAdd, pm, pm);
             var worklist = new JdbcWorklistRepository(Phase33DbTestFixtures.providerOf(jdbc))
-                    .findOperatorWorklist(null, null, 20, 0, Set.of());
-            assertTrue(worklist.stream().anyMatch(w -> w.pieceOperationId().equals(newPoId)));
+                    .findOperatorEntrySummaries(LocalDate.of(2026, 12, 11), pm);
+            assertTrue(worklist.stream().anyMatch(w -> w.snapshotStepId().equals(newStepId) && w.readyCount() == 1));
         });
     }
 

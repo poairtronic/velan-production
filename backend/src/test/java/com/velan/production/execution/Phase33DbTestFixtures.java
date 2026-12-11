@@ -67,6 +67,7 @@ final class Phase33DbTestFixtures {
             @Override public Set<String> findRolePermissions(UUID userId) { return Set.of("OPERATION_CONTROL"); }
             @Override public Set<String> findAllCandidatePermissionCodes() { return Set.of("OPERATION_CONTROL"); }
             @Override public Set<UUID> findUserSections(UUID userId) { return Set.of(); }
+            @Override public boolean isUserActive(UUID userId) { return true; }
         }) {
             @Override public boolean has(String permissionCode) { return true; }
         };

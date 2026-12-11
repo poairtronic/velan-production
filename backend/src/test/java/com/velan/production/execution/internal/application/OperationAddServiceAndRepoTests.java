@@ -317,16 +317,13 @@ class OperationAddServiceAndRepoTests {
             sqlCount.incrementAndGet();
             return 3;
         }).when(jdbcTemplate).queryForObject(anyString(), eq(Integer.class), any());
-        org.mockito.Mockito.doAnswer(inv -> {
-            sqlCount.incrementAndGet();
-            return ops;
-        }).when(jdbcTemplate).query(any(PreparedStatementCreator.class), any(RowMapper.class));
-        // wait: both lockPiecesForAdd and opsAtOrAfter use query(PreparedStatementCreator, RowMapper)
         AtomicInteger pscQueryCall = new AtomicInteger(0);
         org.mockito.Mockito.doAnswer(inv -> {
             sqlCount.incrementAndGet();
             return pscQueryCall.getAndIncrement() == 0 ? pieceRows : ops;
-        }).when(jdbcTemplate).query(any(PreparedStatementCreator.class), any(RowMapper.class));
+        }).when(jdbcTemplate).query(
+                any(PreparedStatementCreator.class),
+                org.mockito.ArgumentMatchers.<RowMapper<Object>>any());
 
         org.mockito.Mockito.doAnswer(inv -> {
             sqlCount.incrementAndGet();

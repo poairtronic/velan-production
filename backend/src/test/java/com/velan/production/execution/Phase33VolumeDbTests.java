@@ -7,7 +7,6 @@ import com.velan.production.execution.internal.domain.operationcontrol.Resequenc
 import com.velan.production.shared.persistence.DatabaseTestSupport;
 import java.lang.reflect.Proxy;
 import java.sql.Connection;
-import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -69,7 +68,6 @@ class Phase33VolumeDbTests {
 
             UUID sec = Phase33DbTestFixtures.seedSection(rawJdbc, "vol");
             UUID pm = Phase33DbTestFixtures.seedUser(rawJdbc, sec, "vol");
-            var actor = Phase33DbTestFixtures.pmActor(pm);
             UUID op1 = Phase33DbTestFixtures.seedOperation(rawJdbc, sec, "OP1", "IN_HOUSE");
             UUID op2 = Phase33DbTestFixtures.seedOperation(rawJdbc, sec, "OP2", "IN_HOUSE");
             Phase33DbTestFixtures.seedStaticParamForOp(rawJdbc, op2, "CHK");
