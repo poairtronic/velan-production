@@ -276,10 +276,10 @@ final class Phase34DbTestFixtures {
         jdbc.update(
                 """
                 INSERT INTO piece_operations (
-                    id, sc_id, piece_id, snapshot_step_id, attempt_no, status, version, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)
+                    id, sc_id, piece_id, snapshot_step_id, attempt_no, status, version
+                ) VALUES (?, ?, ?, ?, ?, ?, 0)
                 """,
-                id, scId, pieceId, stepId, attemptNo, status, Timestamp.from(NOW), Timestamp.from(NOW));
+                id, scId, pieceId, stepId, attemptNo, status);
         return id;
     }
 }
