@@ -44,7 +44,7 @@ BEGIN
     DELETE FROM sc_packing_items WHERE packing_id IN (SELECT id FROM sc_packing_records WHERE sc_id = p_sc_id);
     DELETE FROM sc_packing_records WHERE sc_id = p_sc_id;
     DELETE FROM sc_final_qc_inspections WHERE sc_id = p_sc_id;
-    DELETE FROM sc_set_piece_allocations WHERE set_component_id IN (SELECT c.id FROM sc_set_components c JOIN sc_set_definitions d ON d.id = c.set_definition_id WHERE d.sc_id = p_sc_id);
+    DELETE FROM sc_set_piece_allocations WHERE set_definition_id IN (SELECT id FROM sc_set_definitions WHERE sc_id = p_sc_id);
     DELETE FROM sc_set_components WHERE set_definition_id IN (SELECT id FROM sc_set_definitions WHERE sc_id = p_sc_id);
     DELETE FROM sc_set_definitions WHERE sc_id = p_sc_id;
     DELETE FROM rm_vendor_dc_attention_items WHERE sc_id = p_sc_id;
