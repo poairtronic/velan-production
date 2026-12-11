@@ -39,3 +39,11 @@
 - **Q35-D (`DECIDED`):** RM `quantity_sent` or `received` dropping below `tagged` is not applied and raises `RM_DC_QTY_BELOW_TAGGED`; `RM_DC_DELETED` triggers only on a future explicit tombstone (carry-over; no absence inference).
 - **Q35-E (`DECIDED`):** A set line splits into 2 `vendor_dc_trackers` rows (`hm`, `lm`) sharing `(rm_dc_id, rm_dc_line_key)` with distinct `sc_product_id`; PM split sets `quantity_sent` per half; `rm_received_qty` cap is enforced at the line level (sum of tagged `hm` + `lm`).
 - **Q35-F (`DECIDED`):** Cutover timestamp is `rm_sync_cursors.vendor_dc_cutover_at`, set once by the first worker run with `app.integration.rm.vendor-dc-live=true`, audited, and never changed automatically.
+
+## Part 35.7 Close-Out Decisions
+- **Q35-G (DECIDED):** `POST /api/v1/vendor-dcs/attention/{attentionId}/re-evaluate` accepts `VENDOR_DC_MANAGE` OR `INTEGRATION_SYNC_MANAGE`.
+- **Q35-H (DECIDED):** Admin keeps `VENDOR_DC_MANAGE` through a per-user override only (no role grant change).
+- **Q35-I (DECIDED):** All 6 attention POST endpoints require `Idempotency-Key` (missing key -> rejected; same key + same body -> replayed; same key + different body -> 409).
+- **Q35-J (DECIDED):** `V048__vendor_dc_rm_keys_require_product_and_step.sql` created with preflight check and `chk_vendor_dc_rm_keys` requiring `rm_dc_id`, `rm_dc_line_key`, `sc_product_id`, and `snapshot_step_id` when `source = 'RM'`. `V040` untouched.
+- **Q35-K (DECIDED):** `SeedRowIdCollisionTests` and `RolePermissionGrantMatrixTests` added and passing; no additional lost grants beyond `V038` (already repaired by `V045`).
+- **Q35-L (DECIDED):** Effective PM `OPERATION_CONTROL` grant comes from `V045` (commit `f33852e`).

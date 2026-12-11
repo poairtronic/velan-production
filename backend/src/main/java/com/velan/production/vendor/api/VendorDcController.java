@@ -171,8 +171,10 @@ public class VendorDcController {
     @Operation(summary = "PM picks the VENDOR step for an RM_DC_STEP_AMBIGUOUS attention item")
     public ResolveAttentionResponse pickStep(
             @PathVariable UUID attentionId,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @RequestBody PickStepRequest request,
             @AuthenticationPrincipal AuthenticatedUser actor) {
+        requireIdempotencyKey(idempotencyKey);
         if (request == null || request.snapshotStepId() == null) {
             throw new BusinessRuleException("snapshotStepId is required");
         }
@@ -186,8 +188,10 @@ public class VendorDcController {
     @Operation(summary = "PM splits a set item DC line into hm/lm quantities")
     public ResolveAttentionResponse splitSet(
             @PathVariable UUID attentionId,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @RequestBody SplitSetRequest request,
             @AuthenticationPrincipal AuthenticatedUser actor) {
+        requireIdempotencyKey(idempotencyKey);
         if (request == null) {
             throw new BusinessRuleException("Request body is required");
         }
@@ -204,7 +208,9 @@ public class VendorDcController {
     @Operation(summary = "PM imports a pre-cutover RM DC attention item")
     public ResolveAttentionResponse importPreCutover(
             @PathVariable UUID attentionId,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @AuthenticationPrincipal AuthenticatedUser actor) {
+        requireIdempotencyKey(idempotencyKey);
         return new ResolveAttentionResponse(
                 attentionId, true, requireResolveService().importPreCutover(
                         attentionId, actor != null ? actor.userId() : null));
@@ -215,8 +221,10 @@ public class VendorDcController {
     @Operation(summary = "PM links a non-RM SC DC attention item to a Size Card")
     public ResolveAttentionResponse linkSc(
             @PathVariable UUID attentionId,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @RequestBody LinkScRequest request,
             @AuthenticationPrincipal AuthenticatedUser actor) {
+        requireIdempotencyKey(idempotencyKey);
         if (request == null || request.scId() == null) {
             throw new BusinessRuleException("scId is required");
         }
@@ -230,8 +238,10 @@ public class VendorDcController {
     @Operation(summary = "PM dismisses an RM vendor DC attention item with mandatory note")
     public ResolveAttentionResponse dismissAttention(
             @PathVariable UUID attentionId,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @RequestBody DismissAttentionRequest request,
             @AuthenticationPrincipal AuthenticatedUser actor) {
+        requireIdempotencyKey(idempotencyKey);
         if (request == null) {
             throw new BusinessRuleException("Request body is required");
         }
@@ -240,14 +250,22 @@ public class VendorDcController {
     }
 
     @PostMapping("/vendor-dcs/attention/{attentionId}/re-evaluate")
-    @PreAuthorize("@permissions.has('INTEGRATION_SYNC_MANAGE')")
+    @PreAuthorize("@permissions.has('VENDOR_DC_MANAGE') or @permissions.has('INTEGRATION_SYNC_MANAGE')")
     @Operation(summary = "Admin re-evaluates an RM_DC_SC_UNKNOWN or RM_DC_PRODUCT_UNMATCHED attention item")
     public ResolveAttentionResponse reEvaluateAttention(
             @PathVariable UUID attentionId,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @AuthenticationPrincipal AuthenticatedUser actor) {
+        requireIdempotencyKey(idempotencyKey);
         boolean resolved = requireResolveService().reEvaluate(
                 attentionId, actor != null ? actor.userId() : null);
         return new ResolveAttentionResponse(attentionId, resolved, java.util.List.of());
+    }
+
+    private static void requireIdempotencyKey(String idempotencyKey) {
+        if (idempotencyKey == null || idempotencyKey.isBlank()) {
+            throw new BusinessRuleException("Idempotency-Key header is required");
+        }
     }
 
     private RmVendorDcResolveService requireResolveService() {

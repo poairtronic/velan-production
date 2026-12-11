@@ -105,18 +105,18 @@ class RmVendorDcResolveServiceAndControllerTests {
 
     @Test
     void verifyPreAuthorizePermissionsOnResolveEndpoints() throws Exception {
-        assertHasPreAuthorize("pickStep", UUID.class, VendorDcDtos.PickStepRequest.class, AuthenticatedUser.class,
+        assertHasPreAuthorize("pickStep", UUID.class, String.class, VendorDcDtos.PickStepRequest.class, AuthenticatedUser.class,
                 "@permissions.has('VENDOR_DC_MANAGE')");
-        assertHasPreAuthorize("splitSet", UUID.class, VendorDcDtos.SplitSetRequest.class, AuthenticatedUser.class,
+        assertHasPreAuthorize("splitSet", UUID.class, String.class, VendorDcDtos.SplitSetRequest.class, AuthenticatedUser.class,
                 "@permissions.has('VENDOR_DC_MANAGE')");
-        assertHasPreAuthorize("importPreCutover", UUID.class, AuthenticatedUser.class,
+        assertHasPreAuthorize("importPreCutover", UUID.class, String.class, AuthenticatedUser.class,
                 "@permissions.has('VENDOR_DC_MANAGE')");
-        assertHasPreAuthorize("linkSc", UUID.class, VendorDcDtos.LinkScRequest.class, AuthenticatedUser.class,
+        assertHasPreAuthorize("linkSc", UUID.class, String.class, VendorDcDtos.LinkScRequest.class, AuthenticatedUser.class,
                 "@permissions.has('VENDOR_DC_MANAGE')");
-        assertHasPreAuthorize("dismissAttention", UUID.class, VendorDcDtos.DismissAttentionRequest.class, AuthenticatedUser.class,
+        assertHasPreAuthorize("dismissAttention", UUID.class, String.class, VendorDcDtos.DismissAttentionRequest.class, AuthenticatedUser.class,
                 "@permissions.has('VENDOR_DC_MANAGE')");
-        assertHasPreAuthorize("reEvaluateAttention", UUID.class, AuthenticatedUser.class,
-                "@permissions.has('INTEGRATION_SYNC_MANAGE')");
+        assertHasPreAuthorize("reEvaluateAttention", UUID.class, String.class, AuthenticatedUser.class,
+                "@permissions.has('VENDOR_DC_MANAGE') or @permissions.has('INTEGRATION_SYNC_MANAGE')");
     }
 
     @Test
@@ -152,6 +152,7 @@ class RmVendorDcResolveServiceAndControllerTests {
                 List.of()));
 
         mockMvc.perform(post("/api/v1/vendor-dcs/attention/{id}/split-set", attId)
+                        .header("Idempotency-Key", "idem-split-1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 { "hmQty": 6, "lmQty": 4 }
@@ -173,6 +174,7 @@ class RmVendorDcResolveServiceAndControllerTests {
         UUID attId = UUID.randomUUID();
 
         mockMvc.perform(post("/api/v1/vendor-dcs/attention/{id}/dismiss", attId)
+                        .header("Idempotency-Key", "idem-dismiss-1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 { "note": "too short" }
@@ -180,22 +182,23 @@ class RmVendorDcResolveServiceAndControllerTests {
                 .andExpect(status().isUnprocessableContent());
 
         when(consumerPort.reEvaluateAttentionItem(attId, actor.userId())).thenReturn(true);
-        mockMvc.perform(post("/api/v1/vendor-dcs/attention/{id}/re-evaluate", attId))
+        mockMvc.perform(post("/api/v1/vendor-dcs/attention/{id}/re-evaluate", attId)
+                        .header("Idempotency-Key", "idem-reeval-1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.resolved").value(true));
     }
 
-    private static void assertHasPreAuthorize(String methodName, Class<?> p1, Class<?> p2, String expectedExpr)
-            throws Exception {
-        Method m = VendorDcController.class.getMethod(methodName, p1, p2);
+    private static void assertHasPreAuthorize(
+            String methodName, Class<?> p1, Class<?> p2, Class<?> p3, String expectedExpr) throws Exception {
+        Method m = VendorDcController.class.getMethod(methodName, p1, p2, p3);
         PreAuthorize ann = m.getAnnotation(PreAuthorize.class);
         assertNotNull(ann);
         assertEquals(expectedExpr, ann.value());
     }
 
     private static void assertHasPreAuthorize(
-            String methodName, Class<?> p1, Class<?> p2, Class<?> p3, String expectedExpr) throws Exception {
-        Method m = VendorDcController.class.getMethod(methodName, p1, p2, p3);
+            String methodName, Class<?> p1, Class<?> p2, Class<?> p3, Class<?> p4, String expectedExpr) throws Exception {
+        Method m = VendorDcController.class.getMethod(methodName, p1, p2, p3, p4);
         PreAuthorize ann = m.getAnnotation(PreAuthorize.class);
         assertNotNull(ann);
         assertEquals(expectedExpr, ann.value());

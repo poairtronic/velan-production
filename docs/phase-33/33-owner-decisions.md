@@ -81,3 +81,5 @@
 ### Q33-19. Template re-apply blocked after Phase 33 `ADD` or `RESEQUENCE` (`NEW`)
 - **Decision (`NEW`):** Template re-apply on an `sc_product` that has any Phase 33 `ADD` or `RESEQUENCE` returns `409 Conflict` (PM must use Phase 33 controls). Marker: `piece_events` (`event_type IN ('OPERATION_ADDED', 'OPERATIONS_RESEQUENCED')`) joined to `pieces.sc_product_id`.
 - **Status:** `DECIDED` (2026-12-11)
+
+- **Note (Q35-L):** The effective PM `OPERATION_CONTROL` grant comes from `V045__grant_operation_control_to_pm.sql` (Phase 36 commit `f33852e`), because the `V038` row (`...00000040`) collided with `V014` row 64 under `ON CONFLICT DO NOTHING`.
