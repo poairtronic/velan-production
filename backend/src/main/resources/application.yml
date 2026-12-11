@@ -147,3 +147,7 @@ springdoc:
 logging:
   pattern:
     console: "%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX,UTC} %-5level [%thread] %logger{36} - %msg%n"
+
+app:
+  completion:
+    manual-fulfilment-enabled: false

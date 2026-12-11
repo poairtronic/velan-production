@@ -20,6 +20,9 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+@org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(
+        name = "app.completion.manual-fulfilment-enabled",
+        havingValue = "true")
 @RestController
 @RequestMapping("/api/v1/delivery")
 public class DeliveryController {
