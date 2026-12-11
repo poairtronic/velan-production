@@ -10,6 +10,8 @@ public enum AuditAction {
     CANCELLATION,
     BYPASS,
     REOPEN,
+    ADD_OPERATION,
+    RESEQUENCE,
     REASSIGNMENT,
     LOGIN_SUCCESS,
     LOGIN_FAILURE,

@@ -145,6 +145,17 @@ class PieceOperationSqlAuditTests {
     }
 
     @Test
+    void materialUnblockAndReplacementReleaseFilterScopedPieceId() throws IOException {
+        String matGate = Files.readString(Path.of(
+                "src/main/java/com/velan/production/order/internal/infrastructure/JdbcMaterialGateRepository.java"));
+        assertTrue(matGate.contains("s.scoped_piece_id IS NULL OR s.scoped_piece_id = po.piece_id"));
+
+        String replRel = Files.readString(Path.of(
+                "src/main/java/com/velan/production/quality/internal/infrastructure/JdbcReplacementReleaseRepository.java"));
+        assertTrue(replRel.contains("s.scoped_piece_id IS NULL OR s.scoped_piece_id = po.piece_id"));
+    }
+
+    @Test
     void listedRepositoriesFilterSupersededAndScopedStepsOrHaveSpecificAllowList() throws IOException {
         List<Path> repos = List.of(
                 Path.of("src/main/java/com/velan/production/engineering/internal/infrastructure/JdbcTemplateApplyRepository.java"),

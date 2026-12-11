@@ -40,6 +40,22 @@ public interface OperatorExecutionRepository {
         return 0;
     }
 
+    default int markDailyPriorityEntriesDoneBatch(
+            java.util.Collection<com.velan.production.execution.api.DailyPriorityEntryCompletionPort.ProductStepKey> pairs,
+            UUID actorId,
+            Instant now) {
+        if (pairs == null || pairs.isEmpty()) {
+            return 0;
+        }
+        int total = 0;
+        for (var pair : pairs) {
+            if (areAllPieceOperationsQcCompleted(pair.scProductId(), pair.snapshotStepId())) {
+                total += markDailyPriorityEntriesDone(pair.scProductId(), pair.snapshotStepId(), actorId, now);
+            }
+        }
+        return total;
+    }
+
     List<PieceOperationExecutionRow> lockPieceOperationsForStart(List<UUID> pieceOperationIds);
 
     long countStartedOrCompletedForStep(UUID scProductId, UUID snapshotStepId);

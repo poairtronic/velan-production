@@ -806,4 +806,59 @@ public class JdbcOperatorExecutionRepository implements OperatorExecutionReposit
                 scProductId,
                 snapshotStepId);
     }
+
+    @Override
+    public int markDailyPriorityEntriesDoneBatch(
+            java.util.Collection<com.velan.production.execution.api.DailyPriorityEntryCompletionPort.ProductStepKey> pairs,
+            UUID actorId,
+            Instant now) {
+        if (jdbcTemplate == null || pairs == null || pairs.isEmpty()) {
+            return 0;
+        }
+        List<com.velan.production.execution.api.DailyPriorityEntryCompletionPort.ProductStepKey> distinct =
+                pairs.stream().filter(p -> p != null && p.scProductId() != null && p.snapshotStepId() != null)
+                        .distinct()
+                        .toList();
+        if (distinct.isEmpty()) {
+            return 0;
+        }
+        UUID[] prodIds = distinct.stream().map(p -> p.scProductId()).toArray(UUID[]::new);
+        UUID[] stepIds = distinct.stream().map(p -> p.snapshotStepId()).toArray(UUID[]::new);
+        return jdbcTemplate.update(con -> {
+            PreparedStatement ps = con.prepareStatement(
+                    """
+                    UPDATE daily_priority_entries d
+                    SET status = 'DONE',
+                        updated_by = ?,
+                        version = d.version + 1
+                    FROM unnest(?::uuid[], ?::uuid[]) AS p(sc_product_id, snapshot_step_id)
+                    WHERE d.sc_product_id = p.sc_product_id
+                      AND d.snapshot_step_id = p.snapshot_step_id
+                      AND d.status = 'ACTIVE'
+                      AND EXISTS (
+                          SELECT 1
+                          FROM piece_operations po
+                          JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
+                          WHERE pc.sc_product_id = p.sc_product_id
+                            AND po.snapshot_step_id = p.snapshot_step_id
+                            AND po.status <> 'SUPERSEDED'
+                            AND pc.status NOT IN ('REJECTED', 'CANCELLED')
+                      )
+                      AND NOT EXISTS (
+                          SELECT 1
+                          FROM piece_operations po
+                          JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
+                          WHERE pc.sc_product_id = p.sc_product_id
+                            AND po.snapshot_step_id = p.snapshot_step_id
+                            AND po.status <> 'SUPERSEDED'
+                            AND pc.status NOT IN ('REJECTED', 'CANCELLED')
+                            AND po.status NOT IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'RESOLVED_BY_EXTRA')
+                      )
+                    """);
+            ps.setObject(1, actorId);
+            ps.setArray(2, con.createArrayOf("uuid", prodIds));
+            ps.setArray(3, con.createArrayOf("uuid", stepIds));
+            return ps;
+        });
+    }
 }

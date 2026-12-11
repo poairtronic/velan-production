@@ -144,6 +144,7 @@ public class JdbcReplacementReleaseRepository implements ReplacementReleasePort 
                                   AND po.status = 'PENDING'
                                   AND s.node_type IN ('OPERATION', 'QC')
                                   AND s.is_extra_process = FALSE
+                                  AND (s.scoped_piece_id IS NULL OR s.scoped_piece_id = po.piece_id)
                                 ORDER BY po.piece_id ASC, s.step_order ASC, po.attempt_no DESC
                             )
                             UPDATE piece_operations po

@@ -84,7 +84,10 @@ class OperationBypassServiceAndRepoTests {
         assertEquals(List.of(), res.completedPieceIds());
         verify(progressionPort, never()).findNextPendingOperationsForPieces(any());
         verify(progressionPort, never()).markPieceOperationsReady(any());
-        verify(dailyPriorityPort).markDoneIfCompleted(row.scProductId, row.stepId, pmActor.userId(), NOW);
+        verify(dailyPriorityPort).markDoneIfCompletedBatch(
+                List.of(new DailyPriorityEntryCompletionPort.ProductStepKey(row.scProductId, row.stepId)),
+                pmActor.userId(),
+                NOW);
         verify(auditService).recordBatch(any(), any(), any());
     }
 
@@ -131,7 +134,10 @@ class OperationBypassServiceAndRepoTests {
                 new BypassCommand(List.of(row.opId), null, null, VALID_REASON), pmActor);
 
         assertEquals(List.of(row.pieceId), res.completedPieceIds());
-        verify(dailyPriorityPort).markDoneIfCompleted(row.scProductId, row.stepId, pmActor.userId(), NOW);
+        verify(dailyPriorityPort).markDoneIfCompletedBatch(
+                List.of(new DailyPriorityEntryCompletionPort.ProductStepKey(row.scProductId, row.stepId)),
+                pmActor.userId(),
+                NOW);
     }
 
     @Test
@@ -212,7 +218,10 @@ class OperationBypassServiceAndRepoTests {
                 new BypassCommand(null, prodId, stepId, VALID_REASON), pmActor);
 
         assertEquals(2, res.affectedPieceOperationIds().size());
-        verify(dailyPriorityPort).markDoneIfCompleted(prodId, stepId, pmActor.userId(), NOW);
+        verify(dailyPriorityPort).markDoneIfCompletedBatch(
+                List.of(new DailyPriorityEntryCompletionPort.ProductStepKey(prodId, stepId)),
+                pmActor.userId(),
+                NOW);
     }
 
     @Test
@@ -226,6 +235,81 @@ class OperationBypassServiceAndRepoTests {
         int count1 = runBypassBatchAndCountSql(1);
         int count150 = runBypassBatchAndCountSql(150);
         assertEquals(count1, count150);
+    }
+
+    @Test
+    void bypassAllowedOnAwaitingMaterialPieceWhenNotCompleting() {
+        RowSpec row = rowSpec("PENDING", "IN_HOUSE", false, "AWAITING_MATERIAL", "ACTIVE");
+        stubLockByIds(List.of(row));
+        stubUpdatesReturning(1);
+        when(progressionPort.findPiecesWithUnresolvedOperations(any(), any())).thenReturn(List.of(row.pieceId));
+
+        OperationControlResult res = service.execute(
+                new BypassCommand(List.of(row.opId), null, null, VALID_REASON), pmActor);
+        assertEquals(List.of(row.opId), res.affectedPieceOperationIds());
+        assertEquals(List.of(), res.completedPieceIds());
+    }
+
+    @Test
+    void bypassCompletingAwaitingMaterialPieceThrows409() {
+        RowSpec row = rowSpec("PENDING", "IN_HOUSE", false, "AWAITING_MATERIAL", "ACTIVE");
+        stubLockByIds(List.of(row));
+        stubUpdatesReturning(1);
+        when(progressionPort.findPiecesWithUnresolvedOperations(any(), any())).thenReturn(List.of());
+
+        assertThrows(ConflictException.class, () ->
+                service.execute(new BypassCommand(List.of(row.opId), null, null, VALID_REASON), pmActor));
+    }
+
+    @Test
+    void bypassPieceInExtraProcessOrReworkThrows409() {
+        RowSpec extra = rowSpec("PENDING", "IN_HOUSE", false, "IN_PRODUCTION_EXTRA_PROCESS", "ACTIVE");
+        stubLockByIds(List.of(extra));
+        assertThrows(ConflictException.class, () ->
+                service.execute(new BypassCommand(List.of(extra.opId), null, null, VALID_REASON), pmActor));
+
+        RowSpec rework = rowSpec("PENDING", "IN_HOUSE", false, "IN_PRODUCTION_REWORK", "ACTIVE");
+        stubLockByIds(List.of(rework));
+        assertThrows(ConflictException.class, () ->
+                service.execute(new BypassCommand(List.of(rework.opId), null, null, VALID_REASON), pmActor));
+    }
+
+    @Test
+    void bypassWorstCaseMixedBatchSqlCountIsConstantAtOneAndOneFiftyPieces() {
+        int count1 = runWorstCaseBypassBatchAndCountSql(1);
+        int count150 = runWorstCaseBypassBatchAndCountSql(150);
+        assertEquals(count1, count150);
+        assertEquals(7, count1);
+    }
+
+    private int runWorstCaseBypassBatchAndCountSql(int size) {
+        sqlStatements.set(0);
+        List<RowSpec> rows = new ArrayList<>(size);
+        List<UUID> opIds = new ArrayList<>(size);
+        UUID nextOpId = UUID.randomUUID();
+        for (int i = 0; i < size; i++) {
+            RowSpec r = rowSpec("READY", "IN_HOUSE", false, "IN_PRODUCTION", "ACTIVE");
+            rows.add(r);
+            opIds.add(r.opId);
+        }
+        stubLockByIds(rows);
+        stubUpdatesReturning(size);
+        org.mockito.Mockito.doAnswer(inv -> {
+            sqlStatements.incrementAndGet();
+            return List.of(new PieceOperationProgressionPort.NextOperationCandidate(
+                    rows.getFirst().pieceId, nextOpId, UUID.randomUUID(), 20, "IN_HOUSE"));
+        }).when(progressionPort).findNextPendingOperationsForPieces(any());
+        org.mockito.Mockito.doAnswer(inv -> {
+            sqlStatements.incrementAndGet();
+            return 1;
+        }).when(progressionPort).markPieceOperationsReady(any());
+        org.mockito.Mockito.doAnswer(inv -> {
+            sqlStatements.incrementAndGet();
+            return List.of();
+        }).when(progressionPort).findPiecesWithUnresolvedOperations(any(), any());
+
+        service.execute(new BypassCommand(opIds, null, null, VALID_REASON), pmActor);
+        return sqlStatements.get();
     }
 
     private int runBypassBatchAndCountSql(int size) {

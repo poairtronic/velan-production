@@ -297,13 +297,13 @@ public class JdbcMaterialGateRepository implements MaterialGateRepository {
                         + "    AND po.status = 'PENDING' "
                         + "    AND s.node_type IN ('OPERATION', 'QC') "
                         + "    AND s.is_extra_process = FALSE "
+                        + "    AND (s.scoped_piece_id IS NULL OR s.scoped_piece_id = po.piece_id) "
                         + "  ORDER BY po.piece_id ASC, s.step_order ASC, po.attempt_no DESC "
                         + ") "
                         + "UPDATE piece_operations po "
                         + "SET status = 'READY', version = version + 1 "
                         + "FROM first_ops f "
-                        + "WHERE po.id = f.id "
-                        + "  AND f.attempt_no = 1",
+                        + "WHERE po.id = f.id",
                 params.toArray());
     }
 

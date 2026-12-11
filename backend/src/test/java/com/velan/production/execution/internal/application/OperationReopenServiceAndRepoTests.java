@@ -139,6 +139,19 @@ class OperationReopenServiceAndRepoTests {
     }
 
     @Test
+    void reopenPieceInExtraProcessOrReworkThrows409() {
+        RowSpec extra = rowSpec("PASSED", "IN_HOUSE", false, "IN_PRODUCTION_EXTRA_PROCESS", "ACTIVE", false);
+        stubLockByIds(List.of(extra));
+        assertThrows(ConflictException.class, () ->
+                service.execute(new ReopenCommand(List.of(extra.opId), null, null, VALID_REASON), pmActor));
+
+        RowSpec rework = rowSpec("PASSED", "IN_HOUSE", false, "IN_PRODUCTION_REWORK", "ACTIVE", false);
+        stubLockByIds(List.of(rework));
+        assertThrows(ConflictException.class, () ->
+                service.execute(new ReopenCommand(List.of(rework.opId), null, null, VALID_REASON), pmActor));
+    }
+
+    @Test
     void reopenLeavesHistoryRowsUntouched() {
         RowSpec row = rowSpec("PASSED", "IN_HOUSE", false, "IN_PRODUCTION", "ACTIVE", false);
         List<String> executedSql = new ArrayList<>();

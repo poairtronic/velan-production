@@ -12,6 +12,7 @@ import com.velan.production.quality.api.domain.QcExceptionStatus;
 import com.velan.production.quality.internal.domain.ExceptionExecutionRepository;
 import com.velan.production.shared.error.ConflictException;
 import com.velan.production.shared.persistence.PageQuery;
+import com.velan.production.shared.persistence.StepParameterCopySupport;
 import java.sql.PreparedStatement;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -409,103 +410,16 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
         }
         jdbc.update(stepsSql.toString(), cleanStepArgs);
 
-        // 6. Set-based INSERT sc_product_step_parameters across all extra steps x opParams (if any)
+        // 6. Set-based INSERT sc_product_step_parameters and sc_product_dynamic_values (shared helper)
         UUID[] extraStepIds = planned.stream().map(p -> p.extraStepId()).toArray(UUID[]::new);
         UUID[] extraScIds = planned.stream().map(p -> p.scId()).toArray(UUID[]::new);
         UUID[] extraProdIds = planned.stream().map(p -> p.scProductId()).toArray(UUID[]::new);
-        if (!opParams.isEmpty()) {
-            StringBuilder paramValues = new StringBuilder();
-            List<Object> paramArgs = new ArrayList<>(opParams.size() * 13);
-            for (int i = 0; i < opParams.size(); i++) {
-                Map<String, Object> row = opParams.get(i);
-                if (i > 0) {
-                    paramValues.append(", ");
-                }
-                paramValues.append("(?::uuid, ?, ?, ?, ?, ?, ?::jsonb, ?::numeric, ?::boolean, ?, ?, ?::integer, ?::boolean)");
-                paramArgs.add(row.get("source_parameter_id"));
-                paramArgs.add(row.get("code"));
-                paramArgs.add(row.get("name"));
-                paramArgs.add(row.get("kind"));
-                paramArgs.add(row.get("data_type"));
-                paramArgs.add(row.get("unit"));
-                paramArgs.add(row.get("options_json"));
-                paramArgs.add(row.get("expected_numeric"));
-                paramArgs.add(row.get("expected_bool"));
-                paramArgs.add(row.get("expected_option_code"));
-                paramArgs.add(row.get("expected_option_label"));
-                paramArgs.add(((Number) row.get("param_order")).intValue());
-                paramArgs.add(Boolean.TRUE.equals(row.get("is_optional")));
-            }
-            String paramInsertSql = """
-                    INSERT INTO sc_product_step_parameters (
-                        id, sc_id, sc_product_id, snapshot_step_id, source_parameter_id,
-                        code, name, kind, data_type, unit, options_json,
-                        expected_numeric, expected_bool, expected_option_code, expected_option_label,
-                        param_order, is_optional
-                    )
-                    SELECT gen_random_uuid(), es.sc_id, es.sc_product_id, es.extra_step_id, p.source_parameter_id,
-                           p.code, p.name, p.kind, p.data_type, p.unit, p.options_json,
-                           p.expected_numeric, p.expected_bool, p.expected_option_code, p.expected_option_label,
-                           p.param_order, p.is_optional
-                    FROM unnest(?::uuid[], ?::uuid[], ?::uuid[]) AS es(extra_step_id, sc_id, sc_product_id)
-                    CROSS JOIN (VALUES %s) AS p(
-                        source_parameter_id, code, name, kind, data_type, unit, options_json,
-                        expected_numeric, expected_bool, expected_option_code, expected_option_label,
-                        param_order, is_optional
-                    )
-                    """.formatted(paramValues);
-            jdbc.update(con -> {
-                PreparedStatement ps = con.prepareStatement(paramInsertSql);
-                ps.setArray(1, con.createArrayOf("uuid", extraStepIds));
-                ps.setArray(2, con.createArrayOf("uuid", extraScIds));
-                ps.setArray(3, con.createArrayOf("uuid", extraProdIds));
-                for (int i = 0; i < paramArgs.size(); i++) {
-                    ps.setObject(4 + i, paramArgs.get(i));
-                }
-                return ps;
-            });
-
-            // 7. Set-based INSERT sc_product_dynamic_values for dynamic limits (if any)
-            List<DynamicLimitInput> dynLimits = commands.get(0).dynamicLimits();
-            if (!dynLimits.isEmpty()) {
-                StringBuilder dynValues = new StringBuilder();
-                List<Object> dynArgs = new ArrayList<>(dynLimits.size() * 4);
-                for (int i = 0; i < dynLimits.size(); i++) {
-                    DynamicLimitInput lim = dynLimits.get(i);
-                    if (i > 0) {
-                        dynValues.append(", ");
-                    }
-                    dynValues.append("(?::uuid, ?::numeric, ?::numeric, ?::numeric)");
-                    dynArgs.add(lim.parameterId());
-                    dynArgs.add(lim.minValue());
-                    dynArgs.add(lim.maxValue());
-                    dynArgs.add(lim.targetValue());
-                }
-                String dynInsertSql = """
-                        INSERT INTO sc_product_dynamic_values (
-                            id, sc_id, sc_product_id, snapshot_step_id, step_parameter_id,
-                            min_value, max_value, target_value, updated_by, updated_at
-                        )
-                        SELECT gen_random_uuid(), sp.sc_id, sp.sc_product_id, sp.snapshot_step_id, sp.id,
-                               d.min_value, d.max_value, d.target_value, ?, ?
-                        FROM sc_product_step_parameters sp
-                        JOIN (VALUES %s) AS d(source_parameter_id, min_value, max_value, target_value)
-                          ON d.source_parameter_id = sp.source_parameter_id
-                        WHERE sp.snapshot_step_id = ANY(?)
-                        """.formatted(dynValues);
-                jdbc.update(con -> {
-                    PreparedStatement ps = con.prepareStatement(dynInsertSql);
-                    ps.setObject(1, actorId);
-                    ps.setTimestamp(2, executedTs);
-                    int idx = 3;
-                    for (Object arg : dynArgs) {
-                        ps.setObject(idx++, arg);
-                    }
-                    ps.setArray(idx, con.createArrayOf("uuid", extraStepIds));
-                    return ps;
-                });
-            }
-        }
+        List<StepParameterCopySupport.DynamicLimitSpec> dynLimits = commands.get(0).dynamicLimits().stream()
+                .map(l -> new StepParameterCopySupport.DynamicLimitSpec(
+                        l.parameterId(), l.minValue(), l.maxValue(), l.targetValue()))
+                .toList();
+        StepParameterCopySupport.copyStepParametersAndDynamicValues(
+                jdbc, opParams, extraStepIds, extraScIds, extraProdIds, dynLimits, actorId, executedAt);
 
         // 7. Multi-row INSERT READY piece_operations
         StringBuilder opsSql = new StringBuilder(

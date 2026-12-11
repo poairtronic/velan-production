@@ -17,6 +17,7 @@ import com.velan.production.shared.error.BusinessRuleException;
 import com.velan.production.shared.error.ConflictException;
 import com.velan.production.shared.error.NotFoundException;
 import com.velan.production.shared.error.ValidationException;
+import com.velan.production.shared.persistence.StepParameterCopySupport;
 import com.velan.production.shared.idempotency.IdempotencyService;
 import com.velan.production.shared.security.AuthenticatedUser;
 import com.velan.production.shared.security.PermissionService;
@@ -340,45 +341,12 @@ public class ExtraProcessExecutionService {
     private static void validateDynamicLimits(
             List<MasterParameterInfo> params,
             List<DynamicLimitInput> limits) {
-        Map<UUID, MasterParameterInfo> byId = new HashMap<>();
-        for (MasterParameterInfo p : params) {
-            byId.put(p.id(), p);
-        }
-        Map<UUID, DynamicLimitInput> limitsByParam = new HashMap<>();
-        for (DynamicLimitInput limit : limits) {
-            MasterParameterInfo param = byId.get(limit.parameterId());
-            if (param == null) {
-                throw new ValidationException("Limit provided for unknown parameter " + limit.parameterId());
-            }
-            if (!"DYNAMIC".equals(param.kind())) {
-                throw new ValidationException("Dynamic limits cannot be provided for STATIC parameter " + param.id());
-            }
-            validateLimitValues(limit);
-            limitsByParam.put(limit.parameterId(), limit);
-        }
-        for (MasterParameterInfo p : params) {
-            if ("DYNAMIC".equals(p.kind()) && !limitsByParam.containsKey(p.id())) {
-                throw new ValidationException("Missing dynamic limits for parameter " + p.id());
-            }
-        }
-    }
-
-    private static void validateLimitValues(DynamicLimitInput limit) {
-        BigDecimal min = limit.minValue();
-        BigDecimal max = limit.maxValue();
-        BigDecimal target = limit.targetValue();
-        if (target == null) {
-            throw new BusinessRuleException("Dynamic parameter " + limit.parameterId() + " requires targetValue");
-        }
-        if (min != null && max != null && min.compareTo(max) > 0) {
-            throw new BusinessRuleException("minValue must be <= maxValue for parameter " + limit.parameterId());
-        }
-        if (min != null && target.compareTo(min) < 0) {
-            throw new BusinessRuleException("targetValue must be >= minValue for parameter " + limit.parameterId());
-        }
-        if (max != null && target.compareTo(max) > 0) {
-            throw new BusinessRuleException("targetValue must be <= maxValue for parameter " + limit.parameterId());
-        }
+        StepParameterCopySupport.validateDynamicLimits(
+                params.stream().map(p -> new StepParameterCopySupport.MasterParamSpec(p.id(), p.kind())).toList(),
+                limits.stream()
+                        .map(l -> new StepParameterCopySupport.DynamicLimitSpec(
+                                l.parameterId(), l.minValue(), l.maxValue(), l.targetValue()))
+                        .toList());
     }
 
     private String serialize(ExceptionExecutionResult result) {

@@ -3,6 +3,7 @@ package com.velan.production.execution.internal.application;
 import com.velan.production.execution.api.DailyPriorityEntryCompletionPort;
 import com.velan.production.execution.internal.domain.OperatorExecutionRepository;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.Objects;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -32,5 +33,14 @@ public class DailyPriorityEntryCompletionService implements DailyPriorityEntryCo
             return 0;
         }
         return repository.markDailyPriorityEntriesDone(scProductId, snapshotStepId, actorId, now);
+    }
+
+    @Override
+    @Transactional
+    public int markDoneIfCompletedBatch(Collection<ProductStepKey> pairs, UUID actorId, Instant now) {
+        if (pairs == null || pairs.isEmpty()) {
+            return 0;
+        }
+        return repository.markDailyPriorityEntriesDoneBatch(pairs, actorId, now);
     }
 }

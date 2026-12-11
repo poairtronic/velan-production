@@ -29,7 +29,15 @@ public interface OperationControlRepository {
 
     OperationControlOutcome reopenWithContext(ReopenCommand command, UUID actorId, Instant executedAt);
 
-    OperationControlResult addOperation(AddOperationCommand command, UUID actorId, Instant executedAt);
+    default OperationControlResult addOperation(AddOperationCommand command, UUID actorId, Instant executedAt) {
+        return addOperationWithContext(command, actorId, executedAt).result();
+    }
 
-    OperationControlResult resequence(ResequenceCommand command, UUID actorId, Instant executedAt);
+    OperationControlOutcome addOperationWithContext(AddOperationCommand command, UUID actorId, Instant executedAt);
+
+    default OperationControlResult resequence(ResequenceCommand command, UUID actorId, Instant executedAt) {
+        return resequenceWithContext(command, actorId, executedAt).result();
+    }
+
+    OperationControlOutcome resequenceWithContext(ResequenceCommand command, UUID actorId, Instant executedAt);
 }

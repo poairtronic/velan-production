@@ -69,17 +69,15 @@ public class OperationBypassService {
         OperationControlRepository.OperationControlOutcome outcome =
                 repository.bypassWithContext(command, actor.userId(), now);
 
-        if (dailyPriorityCompletionPort != null) {
-            record ProductStepPair(UUID scProductId, UUID snapshotStepId) {}
-            Set<ProductStepPair> pairs = new LinkedHashSet<>();
-            for (OperationControlRepository.ProductStepContext ctx : outcome.stepContexts()) {
-                if (ctx.scProductId() != null && ctx.snapshotStepId() != null) {
-                    pairs.add(new ProductStepPair(ctx.scProductId(), ctx.snapshotStepId()));
-                }
-            }
-            for (ProductStepPair pair : pairs) {
-                dailyPriorityCompletionPort.markDoneIfCompleted(
-                        pair.scProductId(), pair.snapshotStepId(), actor.userId(), now);
+        if (dailyPriorityCompletionPort != null && !outcome.stepContexts().isEmpty()) {
+            List<DailyPriorityEntryCompletionPort.ProductStepKey> pairs = outcome.stepContexts().stream()
+                    .filter(ctx -> ctx.scProductId() != null && ctx.snapshotStepId() != null)
+                    .map(ctx -> new DailyPriorityEntryCompletionPort.ProductStepKey(
+                            ctx.scProductId(), ctx.snapshotStepId()))
+                    .distinct()
+                    .toList();
+            if (!pairs.isEmpty()) {
+                dailyPriorityCompletionPort.markDoneIfCompletedBatch(pairs, actor.userId(), now);
             }
         }
 

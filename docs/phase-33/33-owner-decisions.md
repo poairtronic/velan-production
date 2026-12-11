@@ -2,7 +2,7 @@
 
 **Phase:** 33 (`PM operation controls`: add, skip/bypass, resequence, reopen with mandatory reason)  
 **Date:** 2026-12-11  
-**Status:** `Q33-1`–`Q33-15` **DECIDED** (Po confirmed on `2026-12-11`)
+**Status:** `Q33-1`–`Q33-18` **DECIDED** (Po confirmed on `2026-12-11`)
 
 ---
 
@@ -64,4 +64,16 @@
 
 ### Q33-15. `VENDOR` steps in reopen vs. bypass (`NEW`)
 - **Decision (`NEW`):** `VENDOR` steps cannot be reopened in v1 (`422`); bypass of `PENDING`/`READY` `VENDOR` steps is allowed.
+- **Status:** `DECIDED` (2026-12-11)
+
+### Q33-16. Bypass on `AWAITING_MATERIAL` pieces (`NEW`)
+- **Decision (`NEW`):** Bypass is allowed on `AWAITING_MATERIAL` pieces; material unblock readies the first unresolved (not `BYPASSED`) attempt-current step; a bypass that would complete an `AWAITING_MATERIAL` piece returns `409 Conflict`.
+- **Status:** `DECIDED` (2026-12-11)
+
+### Q33-17. Extra-process / rework piece statuses (`NEW`)
+- **Decision (`NEW`):** Bypass, reopen, and add return `409 Conflict` for pieces in `IN_PRODUCTION_EXTRA_PROCESS` or `IN_PRODUCTION_REWORK`.
+- **Status:** `DECIDED` (2026-12-11)
+
+### Q33-18. Add precondition & readiness (`NEW`, amends `Q33-11`)
+- **Decision (`NEW`):** Add (both scopes): steps at `step_order >=` insert position may be `PENDING` or `READY`; a `READY` step reverts to `PENDING` and the new step becomes `READY` if it is the piece's next operation (`IN_HOUSE`/`QC`). Amends `Q33-11`. Resequence stays `PENDING`-only (`Q33-4`).
 - **Status:** `DECIDED` (2026-12-11)

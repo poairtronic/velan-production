@@ -4,6 +4,7 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 import com.velan.production.execution.internal.domain.operationcontrol.AddOperationCommand;
 import com.velan.production.execution.internal.domain.operationcontrol.BypassCommand;
+import com.velan.production.execution.internal.domain.operationcontrol.DynamicParameterLimit;
 import com.velan.production.execution.internal.domain.operationcontrol.OperationControlRepository;
 import com.velan.production.execution.internal.domain.operationcontrol.OperationControlResult;
 import com.velan.production.execution.internal.domain.operationcontrol.OperationControlType;
@@ -16,6 +17,7 @@ import com.velan.production.shared.error.ConflictException;
 import com.velan.production.shared.error.ErrorCode;
 import com.velan.production.shared.error.NotFoundException;
 import com.velan.production.shared.persistence.MasterDataQuerySupport;
+import com.velan.production.shared.persistence.StepParameterCopySupport;
 import java.sql.PreparedStatement;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -39,7 +41,9 @@ public class JdbcOperationControlRepository implements OperationControlRepositor
             "CANCELLED",
             "REJECTED",
             "AWAITING_REPLACEMENT_RELEASE",
-            "ON_HOLD_QC_FAILED"
+            "ON_HOLD_QC_FAILED",
+            "IN_PRODUCTION_EXTRA_PROCESS",
+            "IN_PRODUCTION_REWORK"
     );
 
     private static final Set<String> BYPASSABLE_OP_STATUSES = Set.of("PENDING", "READY");
@@ -144,8 +148,16 @@ public class JdbcOperationControlRepository implements OperationControlRepositor
                 .distinct()
                 .toList();
 
-        // SQL 6: Mark completed pieces COMPLETED
+        // SQL 6: Mark completed pieces COMPLETED (Q33-16: AWAITING_MATERIAL cannot complete via bypass -> 409)
         if (!completedPieceIds.isEmpty()) {
+            Set<UUID> completedLookup = Set.copyOf(completedPieceIds);
+            for (LockedOperationRow row : rows) {
+                if ("AWAITING_MATERIAL".equals(row.pieceStatus()) && completedLookup.contains(row.pieceId())) {
+                    throw new ConflictException(
+                            ErrorCode.ERR_CONFLICT,
+                            "Cannot complete AWAITING_MATERIAL piece " + row.pieceId() + " via bypass");
+                }
+            }
             jdbc.update(con -> {
                 PreparedStatement ps = con.prepareStatement(
                         """
@@ -351,13 +363,491 @@ public class JdbcOperationControlRepository implements OperationControlRepositor
     }
 
     @Override
-    public OperationControlResult addOperation(AddOperationCommand command, UUID actorId, Instant executedAt) {
-        throw new UnsupportedOperationException("OperationAdd will be implemented in Phase 33.4");
+    public OperationControlOutcome addOperationWithContext(AddOperationCommand command, UUID actorId, Instant executedAt) {
+        JdbcTemplate jdbc = requireJdbc();
+        String trimmedReason = OperationControlValidator.requireValidReason(command.reason());
+
+        // SQL 1: Verify active IN_HOUSE or QC master operation
+        List<Map<String, Object>> opRows = jdbc.queryForList(
+                "SELECT id, kind, active FROM operations WHERE id = ?",
+                command.masterOperationId());
+        if (opRows.isEmpty()) {
+            throw new NotFoundException("Master operation not found: " + command.masterOperationId());
+        }
+        Map<String, Object> masterOp = opRows.getFirst();
+        if (!Boolean.TRUE.equals(masterOp.get("active"))) {
+            throw new BusinessRuleException("Master operation must be active");
+        }
+        String opKind = (String) masterOp.get("kind");
+        if (!"IN_HOUSE".equals(opKind) && !"QC".equals(opKind)) {
+            throw new BusinessRuleException("Added operation must be IN_HOUSE or QC kind (was " + opKind + ")");
+        }
+
+        // SQL 2: Load master operation parameters and validate Q29-12 / Q29-17 dynamic limits
+        List<Map<String, Object>> opParams = jdbc.queryForList(
+                """
+                SELECT p.id AS source_parameter_id, p.code, p.name, p.kind, p.data_type, p.unit,
+                       (SELECT jsonb_agg(jsonb_build_object('code', po.code, 'label', po.label, 'position', po.position)
+                                        ORDER BY po.position ASC)::text
+                        FROM parameter_options po
+                        WHERE po.parameter_id = p.id AND po.active = TRUE) AS options_json,
+                       p.expected_numeric, p.expected_bool,
+                       exp_opt.code AS expected_option_code, exp_opt.label AS expected_option_label,
+                       op.position AS param_order,
+                       p.is_optional
+                FROM operation_parameters op
+                JOIN parameters p ON p.id = op.parameter_id
+                LEFT JOIN parameter_options exp_opt ON exp_opt.id = p.expected_option_id
+                WHERE op.operation_id = ?
+                ORDER BY op.position ASC
+                """,
+                command.masterOperationId());
+        if (opParams.isEmpty()) {
+            throw new BusinessRuleException("Master operation must have at least one parameter");
+        }
+        List<StepParameterCopySupport.MasterParamSpec> masterSpecs = opParams.stream()
+                .map(r -> new StepParameterCopySupport.MasterParamSpec(
+                        (UUID) r.get("source_parameter_id"),
+                        (String) r.get("kind")))
+                .toList();
+        List<StepParameterCopySupport.DynamicLimitSpec> dynSpecs = (command.dynamicParams() == null
+                ? List.<DynamicParameterLimit>of()
+                : command.dynamicParams()).stream()
+                .map(d -> new StepParameterCopySupport.DynamicLimitSpec(
+                        d.parameterId(), d.minValue(), d.maxValue(), d.targetValue()))
+                .toList();
+        StepParameterCopySupport.validateDynamicLimits(masterSpecs, dynSpecs);
+
+        // SQL 3: Lock target pieces + sc_headers (+ sc_products for product scope)
+        boolean isPieceScope = command.pieceIds() != null && !command.pieceIds().isEmpty();
+        List<AddTargetPieceRow> targetPieces = isPieceScope
+                ? lockPiecesForAdd(jdbc, command.pieceIds())
+                : lockProductPiecesForAdd(jdbc, command.scProductId());
+
+        if (targetPieces.isEmpty()) {
+            throw new NotFoundException("No eligible pieces found for add operation");
+        }
+        if (isPieceScope) {
+            if (targetPieces.size() != command.pieceIds().size()) {
+                Set<UUID> found = targetPieces.stream().map(AddTargetPieceRow::pieceId).collect(java.util.stream.Collectors.toSet());
+                for (UUID id : command.pieceIds()) {
+                    if (!found.contains(id)) {
+                        throw new NotFoundException("Piece not found: " + id);
+                    }
+                }
+            }
+            Set<UUID> distinctProducts = targetPieces.stream()
+                    .map(AddTargetPieceRow::scProductId)
+                    .collect(java.util.stream.Collectors.toSet());
+            if (distinctProducts.size() != 1) {
+                throw new BusinessRuleException("All pieces in piece-scoped add must belong to one sc_product");
+            }
+        } else if (targetPieces.size() > OperationControlValidator.MAX_BULK_ITEMS) {
+            throw new BusinessRuleException(
+                    "Product-line add exceeds maximum bulk limit of " + OperationControlValidator.MAX_BULK_ITEMS);
+        }
+
+        UUID scId = targetPieces.getFirst().scId();
+        UUID scProductId = targetPieces.getFirst().scProductId();
+
+        for (AddTargetPieceRow piece : targetPieces) {
+            if (!"ACTIVE".equals(piece.scStatus())) {
+                throw new BusinessRuleException("Size Card must be ACTIVE (was " + piece.scStatus() + ")");
+            }
+            if (isPieceScope) {
+                if (BLOCKED_PIECE_STATUSES.contains(piece.pieceStatus())) {
+                    throw new ConflictException(
+                            ErrorCode.ERR_CONFLICT,
+                            "Piece " + piece.pieceId() + " is in blocked status " + piece.pieceStatus());
+                }
+            } else {
+                // Product scope skips terminal pieces in SQL; blocks ON_HOLD_QC_FAILED / EXTRA_PROCESS / REWORK
+                if ("ON_HOLD_QC_FAILED".equals(piece.pieceStatus())
+                        || "IN_PRODUCTION_EXTRA_PROCESS".equals(piece.pieceStatus())
+                        || "IN_PRODUCTION_REWORK".equals(piece.pieceStatus())) {
+                    throw new ConflictException(
+                            ErrorCode.ERR_CONFLICT,
+                            "Piece " + piece.pieceId() + " is in blocked status " + piece.pieceStatus());
+                }
+            }
+        }
+
+        // SQL 4: Check insert position (1..max+1) and verify all non-SUPERSEDED ops at >= p are PENDING or READY (Q33-18)
+        int insertPos = command.insertAtStepOrder();
+        Integer maxOrder = jdbc.queryForObject(
+                "SELECT COALESCE(MAX(step_order), 0) FROM sc_product_template_steps WHERE sc_product_id = ?",
+                Integer.class,
+                scProductId);
+        int maxStepOrder = maxOrder == null ? 0 : maxOrder;
+        if (insertPos < 1 || insertPos > maxStepOrder + 1) {
+            throw new com.velan.production.shared.error.ValidationException(
+                    "insertAtStepOrder must be between 1 and " + (maxStepOrder + 1));
+        }
+
+        List<UUID> pieceIds = targetPieces.stream().map(AddTargetPieceRow::pieceId).toList();
+        List<ExistingStepOpRow> opsAtOrAfter = jdbc.query(
+                con -> {
+                    PreparedStatement ps = con.prepareStatement(
+                            """
+                            SELECT po.id AS piece_operation_id,
+                                   po.piece_id,
+                                   po.status AS op_status,
+                                   spts.step_order
+                            FROM piece_operations po
+                            JOIN sc_product_template_steps spts
+                              ON spts.id = po.snapshot_step_id AND spts.sc_id = po.sc_id
+                            WHERE po.piece_id = ANY(?)
+                              AND po.status <> 'SUPERSEDED'
+                              AND (spts.scoped_piece_id IS NULL OR spts.scoped_piece_id = po.piece_id)
+                              AND spts.step_order >= ?
+                            """);
+                    ps.setArray(1, con.createArrayOf("uuid", pieceIds.toArray(UUID[]::new)));
+                    ps.setInt(2, insertPos);
+                    return ps;
+                },
+                (rs, rowNum) -> new ExistingStepOpRow(
+                        MasterDataQuerySupport.readUuid(rs, "piece_operation_id"),
+                        MasterDataQuerySupport.readUuid(rs, "piece_id"),
+                        rs.getString("op_status"),
+                        rs.getInt("step_order")));
+
+        List<UUID> readyOpsToRevert = new ArrayList<>();
+        Set<UUID> piecesWithReadyAtOrAfter = new LinkedHashSet<>();
+        for (ExistingStepOpRow opRow : opsAtOrAfter) {
+            if (!"PENDING".equals(opRow.opStatus()) && !"READY".equals(opRow.opStatus())) {
+                throw new ConflictException(
+                        ErrorCode.ERR_CONFLICT,
+                        "Piece " + opRow.pieceId() + " has operation in status " + opRow.opStatus()
+                                + " at step_order >= " + insertPos);
+            }
+            if ("READY".equals(opRow.opStatus())) {
+                readyOpsToRevert.add(opRow.pieceOperationId());
+                piecesWithReadyAtOrAfter.add(opRow.pieceId());
+            }
+        }
+
+        // SQL 5: Shift step_order = step_order + 1 for ALL steps of sc_product with step_order >= insertPos
+        jdbc.update(
+                """
+                UPDATE sc_product_template_steps
+                SET step_order = step_order + 1
+                WHERE sc_product_id = ?
+                  AND step_order >= ?
+                """,
+                scProductId,
+                insertPos);
+
+        // SQL 6: Insert new template step(s) (piece-scoped = 1 per piece; product-scoped = 1 shared)
+        List<UUID> createdStepIds;
+        UUID[] stepIdsArr;
+        UUID[] stepScIdsArr;
+        UUID[] stepProdIdsArr;
+        UUID[] scopedPieceIdsArr;
+        if (isPieceScope) {
+            createdStepIds = new ArrayList<>(targetPieces.size());
+            stepIdsArr = new UUID[targetPieces.size()];
+            stepScIdsArr = new UUID[targetPieces.size()];
+            stepProdIdsArr = new UUID[targetPieces.size()];
+            scopedPieceIdsArr = new UUID[targetPieces.size()];
+            for (int i = 0; i < targetPieces.size(); i++) {
+                UUID stepId = UUID.randomUUID();
+                createdStepIds.add(stepId);
+                stepIdsArr[i] = stepId;
+                stepScIdsArr[i] = scId;
+                stepProdIdsArr[i] = scProductId;
+                scopedPieceIdsArr[i] = targetPieces.get(i).pieceId();
+            }
+        } else {
+            UUID stepId = UUID.randomUUID();
+            createdStepIds = List.of(stepId);
+            stepIdsArr = new UUID[]{stepId};
+            stepScIdsArr = new UUID[]{scId};
+            stepProdIdsArr = new UUID[]{scProductId};
+            scopedPieceIdsArr = new UUID[]{null};
+        }
+
+        jdbc.update(con -> {
+            PreparedStatement ps = con.prepareStatement(
+                    """
+                    INSERT INTO sc_product_template_steps (
+                        id, sc_id, sc_product_id, source_template_id, step_order,
+                        node_type, operation_id, is_extra_process, scoped_piece_id, source_exception_id
+                    )
+                    SELECT u.id, u.sc_id, u.sc_product_id, NULL, ?, 'OPERATION', ?, FALSE, u.scoped_piece_id, NULL
+                    FROM unnest(?::uuid[], ?::uuid[], ?::uuid[], ?::uuid[])
+                        AS u(id, sc_id, sc_product_id, scoped_piece_id)
+                    """);
+            ps.setInt(1, insertPos);
+            ps.setObject(2, command.masterOperationId());
+            ps.setArray(3, con.createArrayOf("uuid", stepIdsArr));
+            ps.setArray(4, con.createArrayOf("uuid", stepScIdsArr));
+            ps.setArray(5, con.createArrayOf("uuid", stepProdIdsArr));
+            ps.setArray(6, con.createArrayOf("uuid", scopedPieceIdsArr));
+            return ps;
+        });
+
+        // SQL 7 & 8: Copy parameters & dynamic limits via shared Q29-12/Q29-17 helper
+        StepParameterCopySupport.copyStepParametersAndDynamicValues(
+                jdbc, opParams, stepIdsArr, stepScIdsArr, stepProdIdsArr, dynSpecs, actorId, executedAt);
+
+        // SQL 9: Revert READY ops at >= insertPos back to PENDING
+        if (!readyOpsToRevert.isEmpty()) {
+            jdbc.update(con -> {
+                PreparedStatement ps = con.prepareStatement(
+                        """
+                        UPDATE piece_operations
+                        SET status = 'PENDING',
+                            version = version + 1
+                        WHERE id = ANY(?)
+                          AND status = 'READY'
+                        """);
+                ps.setArray(1, con.createArrayOf("uuid", readyOpsToRevert.toArray(UUID[]::new)));
+                return ps;
+            });
+        }
+
+        // SQL 10: Set-based INSERT piece_operations (attempt 1; READY if piece had READY at >= p and IN_PRODUCTION)
+        List<UUID> createdPieceOpIds = new ArrayList<>(targetPieces.size());
+        UUID[] poIds = new UUID[targetPieces.size()];
+        UUID[] poScIds = new UUID[targetPieces.size()];
+        UUID[] poPieceIds = new UUID[targetPieces.size()];
+        UUID[] poStepIds = new UUID[targetPieces.size()];
+        String[] poStatuses = new String[targetPieces.size()];
+        List<PieceEventRow> eventRows = new ArrayList<>(targetPieces.size());
+
+        for (int i = 0; i < targetPieces.size(); i++) {
+            AddTargetPieceRow piece = targetPieces.get(i);
+            UUID poId = UUID.randomUUID();
+            UUID stepId = isPieceScope ? createdStepIds.get(i) : createdStepIds.getFirst();
+            boolean makeReady = "IN_PRODUCTION".equals(piece.pieceStatus())
+                    && piecesWithReadyAtOrAfter.contains(piece.pieceId());
+            String status = makeReady ? "READY" : "PENDING";
+
+            createdPieceOpIds.add(poId);
+            poIds[i] = poId;
+            poScIds[i] = scId;
+            poPieceIds[i] = piece.pieceId();
+            poStepIds[i] = stepId;
+            poStatuses[i] = status;
+
+            eventRows.add(new PieceEventRow(
+                    UUID.randomUUID(),
+                    scId,
+                    piece.pieceId(),
+                    poId,
+                    "OPERATION_ADDED",
+                    null,
+                    status,
+                    actorId,
+                    executedAt,
+                    toJson(Map.of(
+                            "reason", trimmedReason,
+                            "masterOperationId", command.masterOperationId().toString(),
+                            "stepOrder", insertPos,
+                            "snapshotStepId", stepId.toString()))));
+        }
+
+        jdbc.update(con -> {
+            PreparedStatement ps = con.prepareStatement(
+                    """
+                    INSERT INTO piece_operations (id, sc_id, piece_id, snapshot_step_id, attempt_no, status)
+                    SELECT u.id, u.sc_id, u.piece_id, u.snapshot_step_id, 1, u.status
+                    FROM unnest(?::uuid[], ?::uuid[], ?::uuid[], ?::uuid[], ?::varchar[])
+                        AS u(id, sc_id, piece_id, snapshot_step_id, status)
+                    """);
+            ps.setArray(1, con.createArrayOf("uuid", poIds));
+            ps.setArray(2, con.createArrayOf("uuid", poScIds));
+            ps.setArray(3, con.createArrayOf("uuid", poPieceIds));
+            ps.setArray(4, con.createArrayOf("uuid", poStepIds));
+            ps.setArray(5, con.createArrayOf("varchar", poStatuses));
+            return ps;
+        });
+
+        // SQL 11: Set-based INSERT piece_events OPERATION_ADDED
+        insertPieceEventsSetBased(jdbc, eventRows);
+
+        List<ProductStepContext> contexts = createdStepIds.stream()
+                .map(sid -> new ProductStepContext(scId, scProductId, sid))
+                .toList();
+
+        return new OperationControlOutcome(
+                new OperationControlResult(
+                        OperationControlType.ADD,
+                        pieceIds,
+                        List.copyOf(createdPieceOpIds),
+                        List.copyOf(createdStepIds),
+                        List.of()),
+                contexts);
     }
 
     @Override
-    public OperationControlResult resequence(ResequenceCommand command, UUID actorId, Instant executedAt) {
-        throw new UnsupportedOperationException("OperationResequence will be implemented in Phase 33.4");
+    public OperationControlOutcome resequenceWithContext(ResequenceCommand command, UUID actorId, Instant executedAt) {
+        JdbcTemplate jdbc = requireJdbc();
+        String trimmedReason = OperationControlValidator.requireValidReason(command.reason());
+
+        // SQL 1: Lock sc_products + sc_headers
+        List<Map<String, Object>> prodRows = jdbc.queryForList(
+                """
+                SELECT sp.id, sp.sc_id, sh.status AS sc_status
+                FROM sc_products sp
+                JOIN sc_headers sh ON sh.id = sp.sc_id
+                WHERE sp.id = ?
+                FOR UPDATE OF sp, sh
+                """,
+                command.scProductId());
+        if (prodRows.isEmpty()) {
+            throw new NotFoundException("Size Card product not found: " + command.scProductId());
+        }
+        Map<String, Object> prod = prodRows.getFirst();
+        UUID scId = (UUID) prod.get("sc_id");
+        String scStatus = (String) prod.get("sc_status");
+        if (!"ACTIVE".equals(scStatus)) {
+            throw new BusinessRuleException("Size Card must be ACTIVE (was " + scStatus + ")");
+        }
+
+        // SQL 2: Load all sc_product_template_steps for sc_product_id
+        List<TemplateStepOrderRow> allSteps = jdbc.query(
+                """
+                SELECT id, step_order, scoped_piece_id, is_extra_process
+                FROM sc_product_template_steps
+                WHERE sc_product_id = ?
+                ORDER BY step_order ASC, id ASC
+                FOR UPDATE
+                """,
+                (rs, rowNum) -> new TemplateStepOrderRow(
+                        MasterDataQuerySupport.readUuid(rs, "id"),
+                        rs.getInt("step_order"),
+                        MasterDataQuerySupport.readUuid(rs, "scoped_piece_id"),
+                        rs.getBoolean("is_extra_process")),
+                command.scProductId());
+
+        Map<UUID, TemplateStepOrderRow> productLevelSteps = new LinkedHashMap<>();
+        List<TemplateStepOrderRow> anchoredSteps = new ArrayList<>();
+        for (TemplateStepOrderRow step : allSteps) {
+            if (step.scopedPieceId() == null && !step.extraProcess()) {
+                productLevelSteps.put(step.id(), step);
+            } else {
+                anchoredSteps.add(step);
+            }
+        }
+
+        if (command.orderedStepIds().size() != productLevelSteps.size()) {
+            throw new BusinessRuleException(
+                    "orderedStepIds must contain all " + productLevelSteps.size()
+                            + " product-level steps (received " + command.orderedStepIds().size() + ")");
+        }
+        for (UUID stepId : command.orderedStepIds()) {
+            if (!productLevelSteps.containsKey(stepId)) {
+                throw new BusinessRuleException("Step " + stepId + " does not belong to sc_product " + command.scProductId());
+            }
+        }
+
+        Map<Integer, Integer> newOrderByOldOrder = new LinkedHashMap<>();
+        List<UUID> changedStepIds = new ArrayList<>();
+        List<Integer> changedNewOrders = new ArrayList<>();
+        boolean anyChange = false;
+
+        for (int i = 0; i < command.orderedStepIds().size(); i++) {
+            UUID stepId = command.orderedStepIds().get(i);
+            TemplateStepOrderRow current = productLevelSteps.get(stepId);
+            int newOrder = i + 1;
+            newOrderByOldOrder.put(current.stepOrder(), newOrder);
+            if (current.stepOrder() != newOrder) {
+                anyChange = true;
+                changedStepIds.add(stepId);
+                changedNewOrders.add(newOrder);
+            }
+        }
+
+        if (!anyChange) {
+            throw new BusinessRuleException("Resequence produces no step_order change");
+        }
+
+        // Anchored scoped/extra steps follow the product-level step that held their old step_order
+        for (TemplateStepOrderRow anchored : anchoredSteps) {
+            Integer mappedOrder = newOrderByOldOrder.get(anchored.stepOrder());
+            if (mappedOrder != null && mappedOrder != anchored.stepOrder()) {
+                changedStepIds.add(anchored.id());
+                changedNewOrders.add(mappedOrder);
+            }
+        }
+
+        // SQL 3: Verify Q33-4 — every non-terminal piece has only PENDING (non-SUPERSEDED) ops on changed steps
+        List<UUID> nonPendingOps = jdbc.query(
+                con -> {
+                    PreparedStatement ps = con.prepareStatement(
+                            """
+                            SELECT po.id
+                            FROM piece_operations po
+                            JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
+                            WHERE pc.sc_product_id = ?
+                              AND po.snapshot_step_id = ANY(?)
+                              AND po.status <> 'SUPERSEDED'
+                              AND pc.status NOT IN ('COMPLETED', 'SCRAPPED', 'CANCELLED', 'REJECTED')
+                              AND po.status <> 'PENDING'
+                            LIMIT 1
+                            """);
+                    ps.setObject(1, command.scProductId());
+                    ps.setArray(2, con.createArrayOf("uuid", changedStepIds.toArray(UUID[]::new)));
+                    return ps;
+                },
+                (rs, rowNum) -> MasterDataQuerySupport.readUuid(rs, "id"));
+        if (!nonPendingOps.isEmpty()) {
+            throw new ConflictException(
+                    ErrorCode.ERR_CONFLICT,
+                    "Cannot resequence steps that are already started or completed on non-terminal pieces");
+        }
+
+        // SQL 4: One UPDATE ... FROM unnest for all changed steps
+        UUID[] updIds = changedStepIds.toArray(UUID[]::new);
+        Integer[] updOrders = changedNewOrders.toArray(Integer[]::new);
+        jdbc.update(con -> {
+            PreparedStatement ps = con.prepareStatement(
+                    """
+                    UPDATE sc_product_template_steps s
+                    SET step_order = u.new_order
+                    FROM unnest(?::uuid[], ?::int[]) AS u(step_id, new_order)
+                    WHERE s.id = u.step_id
+                    """);
+            ps.setArray(1, con.createArrayOf("uuid", updIds));
+            ps.setArray(2, con.createArrayOf("int4", updOrders));
+            return ps;
+        });
+
+        // SQL 5: Set-based INSERT piece_events OPERATIONS_RESEQUENCED for affected non-terminal pieces in 1 SQL
+        String note = toJson(Map.of(
+                "reason", trimmedReason,
+                "scProductId", command.scProductId().toString(),
+                "orderedStepIds", command.orderedStepIds().stream().map(UUID::toString).toList()));
+        List<UUID> affectedPieceIds = jdbc.query(
+                """
+                INSERT INTO piece_events (
+                    id, sc_id, piece_id, piece_operation_id,
+                    event_type, from_status, to_status,
+                    actor_id, occurred_at, note
+                )
+                SELECT gen_random_uuid(), pc.sc_id, pc.id, NULL,
+                       'OPERATIONS_RESEQUENCED', NULL, NULL,
+                       ?, ?, ?
+                FROM pieces pc
+                WHERE pc.sc_product_id = ?
+                  AND pc.status NOT IN ('COMPLETED', 'SCRAPPED', 'CANCELLED', 'REJECTED')
+                RETURNING piece_id
+                """,
+                (rs, rowNum) -> MasterDataQuerySupport.readUuid(rs, "piece_id"),
+                actorId,
+                Timestamp.from(executedAt),
+                note,
+                command.scProductId());
+
+        return new OperationControlOutcome(
+                new OperationControlResult(
+                        OperationControlType.RESEQUENCE,
+                        List.copyOf(affectedPieceIds),
+                        List.of(),
+                        List.of(),
+                        List.of()),
+                List.of(new ProductStepContext(scId, command.scProductId(), null)));
     }
 
     private List<LockedOperationRow> lockByPieceOperationIds(
@@ -608,11 +1098,88 @@ public class JdbcOperationControlRepository implements OperationControlRepositor
         }
     }
 
+    private List<AddTargetPieceRow> lockPiecesForAdd(JdbcTemplate jdbc, List<UUID> pieceIds) {
+        return jdbc.query(
+                con -> {
+                    PreparedStatement ps = con.prepareStatement(
+                            """
+                            SELECT pc.id AS piece_id,
+                                   pc.sc_id,
+                                   pc.sc_product_id,
+                                   pc.status AS piece_status,
+                                   sh.status AS sc_status
+                            FROM pieces pc
+                            JOIN sc_headers sh ON sh.id = pc.sc_id
+                            WHERE pc.id = ANY(?)
+                            ORDER BY pc.id ASC
+                            FOR UPDATE OF pc, sh
+                            """);
+                    ps.setArray(1, con.createArrayOf("uuid", pieceIds.toArray(UUID[]::new)));
+                    return ps;
+                },
+                (rs, rowNum) -> new AddTargetPieceRow(
+                        MasterDataQuerySupport.readUuid(rs, "piece_id"),
+                        MasterDataQuerySupport.readUuid(rs, "sc_id"),
+                        MasterDataQuerySupport.readUuid(rs, "sc_product_id"),
+                        rs.getString("piece_status"),
+                        rs.getString("sc_status")));
+    }
+
+    private List<AddTargetPieceRow> lockProductPiecesForAdd(JdbcTemplate jdbc, UUID scProductId) {
+        return jdbc.query(
+                """
+                SELECT pc.id AS piece_id,
+                       pc.sc_id,
+                       pc.sc_product_id,
+                       pc.status AS piece_status,
+                       sh.status AS sc_status
+                FROM pieces pc
+                JOIN sc_products sp ON sp.id = pc.sc_product_id AND sp.sc_id = pc.sc_id
+                JOIN sc_headers sh ON sh.id = pc.sc_id
+                WHERE pc.sc_product_id = ?
+                  AND pc.status NOT IN ('COMPLETED', 'SCRAPPED', 'CANCELLED', 'REJECTED')
+                ORDER BY pc.id ASC
+                FOR UPDATE OF pc, sp, sh
+                """,
+                (rs, rowNum) -> new AddTargetPieceRow(
+                        MasterDataQuerySupport.readUuid(rs, "piece_id"),
+                        MasterDataQuerySupport.readUuid(rs, "sc_id"),
+                        MasterDataQuerySupport.readUuid(rs, "sc_product_id"),
+                        rs.getString("piece_status"),
+                        rs.getString("sc_status")),
+                scProductId);
+    }
+
     private JdbcTemplate requireJdbc() {
         if (jdbcTemplate == null) {
             throw new IllegalStateException("JdbcTemplate is required");
         }
         return jdbcTemplate;
+    }
+
+    private record AddTargetPieceRow(
+            UUID pieceId,
+            UUID scId,
+            UUID scProductId,
+            String pieceStatus,
+            String scStatus
+    ) {
+    }
+
+    private record ExistingStepOpRow(
+            UUID pieceOperationId,
+            UUID pieceId,
+            String opStatus,
+            int stepOrder
+    ) {
+    }
+
+    private record TemplateStepOrderRow(
+            UUID id,
+            int stepOrder,
+            UUID scopedPieceId,
+            boolean extraProcess
+    ) {
     }
 
     private record LockedOperationRow(
