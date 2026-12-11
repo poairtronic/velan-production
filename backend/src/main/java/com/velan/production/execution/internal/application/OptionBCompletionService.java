@@ -53,7 +53,18 @@ public class OptionBCompletionService implements CompletionRecalculationPort {
                 version = version + 1,
                 updated_at = NOW()
                 WHERE p.id = ANY (?)
-                  AND p.status NOT IN ('SCRAPPED', 'REJECTED', 'CANCELLED', 'AWAITING_REPLACEMENT_RELEASE')
+                  AND p.status IN ('IN_PRODUCTION', 'COMPLETED')
+                  AND p.status IS DISTINCT FROM CASE
+                      WHEN NOT EXISTS (
+                          SELECT 1 FROM piece_operations po
+                          WHERE po.piece_id = p.id
+                            AND po.status NOT IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'RESOLVED_BY_EXTRA', 'SUPERSEDED', 'CANCELLED')
+                      ) AND NOT EXISTS (
+                          SELECT 1 FROM qc_exceptions qe
+                          WHERE qe.piece_id = p.id AND qe.status IN ('OPEN', 'DECIDED', 'PENDING_PM_DISPOSITION', 'IN_PROGRESS')
+                      ) THEN 'COMPLETED'
+                      ELSE 'IN_PRODUCTION'
+                  END
                 """,
                 (Object) ids);
 

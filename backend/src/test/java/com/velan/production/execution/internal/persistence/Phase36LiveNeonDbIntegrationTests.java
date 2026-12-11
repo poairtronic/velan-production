@@ -6,7 +6,6 @@ import com.velan.production.execution.internal.application.DispatchService;
 import com.velan.production.execution.internal.application.DispatchService.DispatchItemSpec;
 import com.velan.production.execution.internal.application.PackingService;
 import com.velan.production.execution.internal.application.PackingService.PackingItemSpec;
-import com.velan.production.execution.internal.application.PieceCompletionEvaluator;
 import com.velan.production.execution.internal.application.ProductSetCompletionService;
 import com.velan.production.execution.internal.application.ProductSetCompletionService.ComponentSpec;
 import com.velan.production.execution.internal.application.ScCompletionService;
@@ -95,10 +94,6 @@ class Phase36LiveNeonDbIntegrationTests {
                         "INSERT INTO pieces (id, sc_id, sc_product_id, serial_number, serial_no, status) VALUES (?, ?, ?, ?, ?, 'IN_PRODUCTION')",
                         pId, scId, scProductId, "SN-" + pId.toString().substring(0, 8), seq++);
             }
-
-            // 1. Piece completion (no ops -> NO_REQUIRED_OPERATIONS)
-            var pieceEvaluator = new PieceCompletionEvaluator(new JdbcPieceCompletionRepository(jdbcTemplate));
-            assertEquals("NO_REQUIRED_OPERATIONS", pieceEvaluator.evaluateAndComplete(piece1, userId).name());
 
             // Mark pieces COMPLETED directly to test Set -> SC -> FinalQC -> Packing -> Dispatch -> Delivery
             jdbcTemplate.update("UPDATE pieces SET status = 'COMPLETED' WHERE sc_id = ?", scId);

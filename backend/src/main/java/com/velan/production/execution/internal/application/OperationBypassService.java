@@ -38,7 +38,7 @@ public class OperationBypassService {
     private final Clock clock;
 
     @Autowired(required = false)
-    private PieceCompletionEvaluator pieceCompletionEvaluator;
+    private com.velan.production.execution.api.CompletionRecalculationPort completionRecalculationPort;
 
     @Autowired
     public OperationBypassService(
@@ -149,10 +149,8 @@ public class OperationBypassService {
                 actor.userId(),
                 primaryRole(actor));
 
-        if (pieceCompletionEvaluator != null && result.affectedPieceIds() != null) {
-            for (UUID affectedPieceId : result.affectedPieceIds()) {
-                pieceCompletionEvaluator.evaluateAndComplete(affectedPieceId, actor.userId());
-            }
+        if (completionRecalculationPort != null && result.affectedPieceIds() != null && !result.affectedPieceIds().isEmpty()) {
+            completionRecalculationPort.recalculateForPieces(result.affectedPieceIds(), actor.userId());
         }
 
         return result;

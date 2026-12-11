@@ -1,7 +1,7 @@
 package com.velan.production.quality.internal.application;
 
+import com.velan.production.execution.api.CompletionRecalculationPort;
 import com.velan.production.execution.api.DailyPriorityEntryCompletionPort;
-import com.velan.production.execution.api.PieceCompletionPort;
 import com.velan.production.order.api.StepTolerancesReadPort;
 import com.velan.production.order.api.ToleranceParameterResponse;
 import com.velan.production.quality.api.ApplyToAllQcRequest;
@@ -116,7 +116,7 @@ public class QcExecutionService {
     private final TransactionTemplate transactionTemplate;
     private final DailyPriorityEntryCompletionPort dailyPriorityEntryCompletionPort;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private PieceCompletionPort pieceCompletionPort;
+    private CompletionRecalculationPort completionRecalculationPort;
     private final QcExceptionService qcExceptionService;
     private final com.velan.production.quality.internal.domain.ExceptionExecutionRepository exceptionExecutionRepository;
 
@@ -1544,10 +1544,12 @@ public class QcExecutionService {
                 dailyPriorityEntryCompletionPort.markDoneIfCompleted(
                         request.scProductId(), request.snapshotStepId(), actor.userId(), now);
             }
-            if (!passedIds.isEmpty() && pieceCompletionPort != null) {
-                for (var update : pieceStatusUpdates) {
-                    pieceCompletionPort.evaluateAndCompleteIfEligible(update.pieceId(), actor.userId());
-                }
+            if (!passedIds.isEmpty() && completionRecalculationPort != null) {
+                var pieceIds = pieceStatusUpdates.stream()
+                        .map(QcExecutionRepository.QcPieceStatusUpdate::pieceId)
+                        .distinct()
+                        .toList();
+                completionRecalculationPort.recalculateForPieces(pieceIds, actor.userId());
             }
 
             auditService.record(

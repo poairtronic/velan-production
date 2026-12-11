@@ -9,3 +9,4 @@
 - **Q36-6 (DECIDED):** After commit, publish `ProductPackedEvent`, `ProductUnpackedEvent`, and `SizeCardDeliveredEvent`. `sc_headers.status` is not changed.
 - **Q36-7 (DECIDED):** `V049__option_b_packed_and_delivered_columns.sql` adds `sc_products.packed_at` and `sc_completion_summaries.delivered_at` + `chk_sc_completion_delivered_at` with preflight check.
 - **Q36-8 (DECIDED):** Option B `sc_completion_summaries.lifecycle_stage` uses `BUILDING`, `PRODUCTION_COMPLETE` (all products Packed, open DC), and `DELIVERED` (all products Packed, no open DC).
+- **Q36-9 (DECIDED):** Engine changes piece status ONLY `IN_PRODUCTION` ↔ `COMPLETED` (`WHERE p.status IN ('IN_PRODUCTION', 'COMPLETED')`). Pieces in any other status are never touched by the engine.
