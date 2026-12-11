@@ -185,18 +185,7 @@ public class JdbcOperationControlRepository implements OperationControlRepositor
                             "Cannot complete AWAITING_MATERIAL piece " + row.pieceId() + " via bypass");
                 }
             }
-            jdbc.update(con -> {
-                PreparedStatement ps = con.prepareStatement(
-                        """
-                        UPDATE pieces
-                        SET status = 'COMPLETED',
-                            updated_at = ?
-                        WHERE id = ANY(?)
-                        """);
-                ps.setTimestamp(1, Timestamp.from(executedAt));
-                ps.setArray(2, con.createArrayOf("uuid", completedPieceIds.toArray(UUID[]::new)));
-                return ps;
-            });
+        // Phase 36.13d2: piece COMPLETED transition is handled by CompletionRecalculationPort
         }
 
         // SQL 7: Set-based INSERT piece_events (OPERATION_BYPASSED + optional PIECE_COMPLETED)

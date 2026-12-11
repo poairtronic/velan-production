@@ -35,7 +35,9 @@ public class OperationReopenService {
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
-    @Autowired
+    @Autowired(required = false)
+    private com.velan.production.execution.api.CompletionRecalculationPort completionRecalculationPort;
+
     public OperationReopenService(
             OperationControlRepository repository,
             AuditService auditService,
@@ -125,6 +127,10 @@ public class OperationReopenService {
                         trimmedReason)),
                 actor.userId(),
                 primaryRole(actor));
+
+        if (completionRecalculationPort != null && result.affectedPieceIds() != null && !result.affectedPieceIds().isEmpty()) {
+            completionRecalculationPort.recalculateForPieces(result.affectedPieceIds(), actor.userId());
+        }
 
         return result;
     }
