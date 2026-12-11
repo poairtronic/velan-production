@@ -303,7 +303,7 @@ public class JdbcMaterialGateRepository implements MaterialGateRepository {
                         + "UPDATE piece_operations po "
                         + "SET status = 'READY', version = version + 1 "
                         + "FROM first_ops f "
-                        + "WHERE po.id = f.id",
+                        + "WHERE po.id = f.id AND f.attempt_no = 1",
                 params.toArray());
     }
 

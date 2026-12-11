@@ -1,9 +1,9 @@
 package com.velan.production.integration.internal.application;
 
 import com.velan.production.integration.api.EcrExceptionPayload;
-import com.velan.production.integration.internal.infrastructure.EcrRequestMapper;
-import com.velan.production.integration.internal.infrastructure.JdbcEcrExceptionPayloadQuery.ExceptionPayloadSourceRow;
-import com.velan.production.integration.internal.infrastructure.JdbcEcrExceptionPayloadQuery.FailedParameterRow;
+import com.velan.production.integration.internal.domain.BuildStatus;
+import com.velan.production.integration.internal.domain.ExceptionPayloadSourceRow;
+import com.velan.production.integration.internal.domain.FailedParameterRow;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Objects;
@@ -18,14 +18,8 @@ import org.springframework.stereotype.Component;
 public class EcrExceptionPayloadBuilder {
 
     public static final int MAX_FAILED_PARAMS = 5;
-
-    public enum BuildStatus {
-        BUILT,
-        SKIPPED_MISSING_PO,
-        SKIPPED_NOT_EXECUTED,
-        SKIPPED_SC_CANCELLED,
-        SKIPPED_NOT_ECR_TYPE
-    }
+    private static final int MAX_TEXT_FIELD_LENGTH = 4000;
+    private static final String ADDITIONAL_PROCESS_PREFIX = "[ADDITIONAL PROCESS] ";
 
     public sealed interface BuildOutcome
             permits BuildOutcome.Built, BuildOutcome.SkippedMissingPo, BuildOutcome.SkippedNotExecuted,
@@ -166,9 +160,9 @@ public class EcrExceptionPayloadBuilder {
             failedPart.append(" +").append(params.size() - MAX_FAILED_PARAMS).append(" more");
         }
 
-        int mapperOverhead = (isExtraProcess ? EcrRequestMapper.ADDITIONAL_PROCESS_PREFIX.length() : 0)
+        int mapperOverhead = (isExtraProcess ? ADDITIONAL_PROCESS_PREFIX.length() : 0)
                 + ("Ref " + row.exceptionId() + ": ").length();
-        int maxReasonLength = EcrRequestMapper.MAX_TEXT_FIELD_LENGTH - mapperOverhead;
+        int maxReasonLength = MAX_TEXT_FIELD_LENGTH - mapperOverhead;
         int remainingForFailed = Math.max(0, maxReasonLength - header.length());
 
         if (failedPart.length() <= remainingForFailed) {

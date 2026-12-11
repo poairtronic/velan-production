@@ -53,7 +53,7 @@ class SqlLiteralCheckConstraintAuditTests {
             "DROP\\s+CONSTRAINT\\s+(?:IF\\s+EXISTS\\s+)?([a-z0-9_]+)",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern ADD_CHECK_IN = Pattern.compile(
-            "(?:ADD\\s+(?:CONSTRAINT\\s+([a-z0-9_]+)\\s+)?)?CHECK\\s*\\(\\s*([a-z_][a-z0-9_]*)\\s+IN\\s*\\(([^)]+)\\)\\s*\\)",
+            "(?:ADD\\s+(?:CONSTRAINT\\s+([a-z0-9_]+)\\s+)?)?CHECK\\s*\\(\\s*(?:[a-z_][a-z0-9_]*\\s+IS\\s+NULL\\s+OR\\s+)?([a-z_][a-z0-9_]*)\\s+IN\\s*\\(([^)]+)\\)\\s*\\)",
             Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
     private static final Pattern INLINE_COL_CHECK_IN = Pattern.compile(
             "^([a-z_][a-z0-9_]*)\\b.*?CHECK\\s*\\(\\s*([a-z_][a-z0-9_]*)\\s+IN\\s*\\(([^)]+)\\)\\s*\\)",

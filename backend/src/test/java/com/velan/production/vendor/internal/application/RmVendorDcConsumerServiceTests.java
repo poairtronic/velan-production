@@ -19,7 +19,7 @@ import com.velan.production.shared.error.BusinessRuleException;
 import com.velan.production.vendor.api.RmVendorDcConsumerPort.ConsumeBatchReport;
 import com.velan.production.vendor.api.domain.RmDcAttentionCode;
 import com.velan.production.vendor.api.domain.VendorDcStatus;
-import com.velan.production.vendor.internal.application.RmVendorDcIntakeWorker.WorkerOutcome;
+import com.velan.production.vendor.internal.domain.WorkerOutcome;
 import com.velan.production.vendor.internal.application.RmVendorDcIntakeWorker.WorkerRunResult;
 import com.velan.production.vendor.internal.domain.RmDcLineKey;
 import com.velan.production.vendor.internal.domain.RmDcLineResolver;

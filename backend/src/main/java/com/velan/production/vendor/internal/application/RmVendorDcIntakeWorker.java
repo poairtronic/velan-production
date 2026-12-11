@@ -3,6 +3,7 @@ package com.velan.production.vendor.internal.application;
 import com.velan.production.integration.api.RmVendorDcInboxPort;
 import com.velan.production.integration.api.RmVendorDcPollCompletedEvent;
 import com.velan.production.vendor.api.RmVendorDcConsumerPort.ConsumeBatchReport;
+import com.velan.production.vendor.internal.domain.WorkerOutcome;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Objects;
@@ -28,12 +29,6 @@ public class RmVendorDcIntakeWorker {
     static final String LOCK_NAME = "rmVendorDcIntake";
     private static final Duration LOCK_AT_MOST_FOR = Duration.ofMinutes(5);
     private static final int DEFAULT_BATCH_SIZE = 50;
-
-    public enum WorkerOutcome {
-        COMPLETED,
-        SKIPPED_DISABLED,
-        SKIPPED_ALREADY_RUNNING
-    }
 
     public record WorkerRunResult(WorkerOutcome outcome, ConsumeBatchReport report) {
     }

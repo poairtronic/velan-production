@@ -1,6 +1,7 @@
 package com.velan.production.integration.internal.infrastructure;
 
 import com.velan.production.integration.api.EcrAttentionQueryPort;
+import com.velan.production.integration.api.domain.AttentionReason;
 import com.velan.production.shared.persistence.PageQuery;
 import java.sql.Timestamp;
 import java.util.List;

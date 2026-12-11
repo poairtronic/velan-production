@@ -30,6 +30,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -53,6 +55,17 @@ public class JdbcOperationControlRepository implements OperationControlRepositor
     private final JdbcTemplate jdbcTemplate;
     private final PieceOperationProgressionPort progressionPort;
     private final ObjectMapper objectMapper;
+
+    @Autowired
+    public JdbcOperationControlRepository(
+            ObjectProvider<JdbcTemplate> jdbcTemplateProvider,
+            PieceOperationProgressionPort progressionPort,
+            ObjectMapper objectMapper) {
+        this(
+                jdbcTemplateProvider != null ? jdbcTemplateProvider.getIfAvailable() : null,
+                progressionPort,
+                objectMapper);
+    }
 
     public JdbcOperationControlRepository(
             JdbcTemplate jdbcTemplate,
@@ -1025,7 +1038,7 @@ public class JdbcOperationControlRepository implements OperationControlRepositor
                         AND later_po.status NOT IN ('PENDING', 'READY', 'CANCELLED')
                   ) AS has_later_active_or_resolved
                   """
-                : ", FALSE AS has_later_active_or_resolved";
+                : ", FALSE AS has_later_active_or_resolved\n";
 
         return jdbc.query(
                 con -> {
@@ -1088,7 +1101,7 @@ public class JdbcOperationControlRepository implements OperationControlRepositor
                         AND later_po.status NOT IN ('PENDING', 'READY', 'CANCELLED')
                   ) AS has_later_active_or_resolved
                   """
-                : ", FALSE AS has_later_active_or_resolved";
+                : ", FALSE AS has_later_active_or_resolved\n";
 
         List<LockedOperationRow> rows = jdbc.query(
                 """

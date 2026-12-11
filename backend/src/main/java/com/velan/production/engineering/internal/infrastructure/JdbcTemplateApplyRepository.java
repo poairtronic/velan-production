@@ -181,10 +181,11 @@ public class JdbcTemplateApplyRepository implements TemplateApplyRepository {
                     FROM audit_logs a
                     WHERE a.entity_type = 'SC_PRODUCT_TEMPLATE_STEP'
                       AND a.action IN ('ADD_OPERATION', 'RESEQUENCE')
-                      AND (a.entity_id = ? OR a.details->>'scProductId' = ?)
+                      AND (a.entity_id = ? OR a.details->>'scProductId' = ? OR a.details->'newValue'->>'scProductId' = ?)
                 )
                 """,
                 Boolean.class,
+                prodStr,
                 prodStr,
                 prodStr);
         return Boolean.TRUE.equals(exists);

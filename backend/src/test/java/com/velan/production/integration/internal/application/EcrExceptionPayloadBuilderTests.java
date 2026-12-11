@@ -8,10 +8,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.velan.production.integration.api.EcrExceptionPayload;
 import com.velan.production.integration.internal.application.EcrExceptionPayloadBuilder.BuildOutcome;
-import com.velan.production.integration.internal.application.EcrExceptionPayloadBuilder.BuildStatus;
+import com.velan.production.integration.internal.domain.BuildStatus;
 import com.velan.production.integration.internal.infrastructure.EcrRequestMapper;
-import com.velan.production.integration.internal.infrastructure.JdbcEcrExceptionPayloadQuery.ExceptionPayloadSourceRow;
-import com.velan.production.integration.internal.infrastructure.JdbcEcrExceptionPayloadQuery.FailedParameterRow;
+import com.velan.production.integration.internal.domain.ExceptionPayloadSourceRow;
+import com.velan.production.integration.internal.domain.FailedParameterRow;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;

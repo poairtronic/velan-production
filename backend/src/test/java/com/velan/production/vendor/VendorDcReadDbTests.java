@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.velan.production.quality.api.OpenQcPieceOperationsRequest;
 import com.velan.production.shared.persistence.DatabaseTestSupport;
-import com.velan.production.vendor.api.VendorDcDtos.AttentionType;
+import com.velan.production.vendor.api.domain.AttentionType;
 import com.velan.production.vendor.api.domain.VendorDcSource;
 import com.velan.production.vendor.api.domain.VendorDcStatus;
 import com.velan.production.vendor.internal.domain.CreateDcCommand;

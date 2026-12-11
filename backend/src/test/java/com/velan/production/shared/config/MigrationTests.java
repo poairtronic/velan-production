@@ -53,7 +53,7 @@ class MigrationTests {
                     .load();
 
             MigrateResult first = flyway.migrate();
-            assertEquals(37, first.migrationsExecuted, "Expected V001 through V037 migrations executed");
+            assertEquals(45, first.migrationsExecuted, "Expected V001 through V045 migrations executed");
 
             for (String table : EXPECTED_TABLES) {
                 try (PreparedStatement ps = conn.prepareStatement(
@@ -336,7 +336,8 @@ class MigrationTests {
                     List<String> exemptScTables = List.of(
                             "audit_logs", "sc_archive_summary", "user_notifications",
                             "outbox_events", "rm_sync_history", "template_apply_report_items",
-                            "rm_intake_attention"
+                            "rm_intake_attention", "sc_set_definitions", "sc_completion_summaries",
+                            "sc_final_qc_inspections", "sc_packing_records"
                     );
                     try (ResultSet rsScCols = st.executeQuery(
                             "SELECT table_name FROM information_schema.columns WHERE table_schema = '" + schema + "' AND column_name = 'sc_id'")) {

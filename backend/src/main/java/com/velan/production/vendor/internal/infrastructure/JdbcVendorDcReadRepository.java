@@ -2,7 +2,7 @@ package com.velan.production.vendor.internal.infrastructure;
 
 import com.velan.production.shared.error.NotFoundException;
 import com.velan.production.shared.persistence.MasterDataQuerySupport;
-import com.velan.production.vendor.api.VendorDcDtos.AttentionType;
+import com.velan.production.vendor.api.domain.AttentionType;
 import com.velan.production.vendor.api.VendorDcDtos.InwardCandidateItem;
 import com.velan.production.vendor.api.VendorDcDtos.InwardCandidatesResponse;
 import com.velan.production.vendor.api.VendorDcDtos.ProductVendorStatusResponse;
@@ -95,7 +95,7 @@ public class JdbcVendorDcReadRepository implements VendorDcReadRepository {
                        vdt.sc_id,
                        sh.sc_number,
                        vdt.sc_product_id,
-                       sp.product_name,
+                       pr.name AS product_name,
                        vdt.snapshot_step_id,
                        op.name AS step_name,
                        vdt.quantity_sent,
@@ -121,6 +121,7 @@ public class JdbcVendorDcReadRepository implements VendorDcReadRepository {
                 JOIN vendors v ON v.id = vdt.vendor_id
                 LEFT JOIN sc_headers sh ON sh.id = vdt.sc_id
                 LEFT JOIN sc_products sp ON sp.id = vdt.sc_product_id
+                LEFT JOIN products pr ON pr.id = sp.product_id
                 LEFT JOIN sc_product_template_steps spts ON spts.id = vdt.snapshot_step_id
                 LEFT JOIN operations op ON op.id = spts.operation_id
                 """ + where + " ORDER BY vdt.created_at DESC, vdt.id DESC LIMIT ? OFFSET ?",
@@ -144,7 +145,7 @@ public class JdbcVendorDcReadRepository implements VendorDcReadRepository {
                        vdt.sc_id,
                        sh.sc_number,
                        vdt.sc_product_id,
-                       sp.product_name,
+                       pr.name AS product_name,
                        vdt.snapshot_step_id,
                        op.name AS step_name,
                        vdt.quantity_sent,
@@ -170,6 +171,7 @@ public class JdbcVendorDcReadRepository implements VendorDcReadRepository {
                 JOIN vendors v ON v.id = vdt.vendor_id
                 LEFT JOIN sc_headers sh ON sh.id = vdt.sc_id
                 LEFT JOIN sc_products sp ON sp.id = vdt.sc_product_id
+                LEFT JOIN products pr ON pr.id = sp.product_id
                 LEFT JOIN sc_product_template_steps spts ON spts.id = vdt.snapshot_step_id
                 LEFT JOIN operations op ON op.id = spts.operation_id
                 WHERE vdt.id = ?
@@ -366,7 +368,7 @@ public class JdbcVendorDcReadRepository implements VendorDcReadRepository {
                                    sp.sc_id,
                                    sh.sc_number,
                                    sp.id AS sc_product_id,
-                                   sp.product_name,
+                                   pr.name AS product_name,
                                    spts.id AS snapshot_step_id,
                                    op.name AS step_name,
                                    NULL::uuid AS dc_id,
@@ -388,6 +390,7 @@ public class JdbcVendorDcReadRepository implements VendorDcReadRepository {
                                 GROUP BY vdt.sc_product_id, vdt.snapshot_step_id
                             ) dc_agg
                             JOIN sc_products sp ON sp.id = dc_agg.sc_product_id
+                            JOIN products pr ON pr.id = sp.product_id
                             JOIN sc_headers sh ON sh.id = sp.sc_id
                             JOIN sc_product_template_steps spts ON spts.id = dc_agg.snapshot_step_id
                             JOIN operations op ON op.id = spts.operation_id
@@ -409,7 +412,7 @@ public class JdbcVendorDcReadRepository implements VendorDcReadRepository {
                                    vdt.sc_id,
                                    sh.sc_number,
                                    vdt.sc_product_id,
-                                   sp.product_name,
+                                   pr.name AS product_name,
                                    vdt.snapshot_step_id,
                                    op.name AS step_name,
                                    vdt.id AS dc_id,
@@ -421,12 +424,13 @@ public class JdbcVendorDcReadRepository implements VendorDcReadRepository {
                             JOIN vendors v ON v.id = vdt.vendor_id
                             JOIN sc_headers sh ON sh.id = vdt.sc_id
                             JOIN sc_products sp ON sp.id = vdt.sc_product_id
+                            JOIN products pr ON pr.id = sp.product_id
                             LEFT JOIN sc_product_template_steps spts ON spts.id = vdt.snapshot_step_id
                             LEFT JOIN operations op ON op.id = spts.operation_id
                             JOIN piece_operations po
                               ON po.vendor_dc_tracker_id = vdt.id
                              AND po.status = 'QC_PENDING'
-                            GROUP BY vdt.sc_id, sh.sc_number, vdt.sc_product_id, sp.product_name,
+                            GROUP BY vdt.sc_id, sh.sc_number, vdt.sc_product_id, pr.name,
                                      vdt.snapshot_step_id, op.name, vdt.id, vdt.dc_number,
                                      vdt.vendor_id, v.name
 
@@ -436,7 +440,7 @@ public class JdbcVendorDcReadRepository implements VendorDcReadRepository {
                                    vdt.sc_id,
                                    sh.sc_number,
                                    vdt.sc_product_id,
-                                   sp.product_name,
+                                   pr.name AS product_name,
                                    vdt.snapshot_step_id,
                                    op.name AS step_name,
                                    vdt.id AS dc_id,
@@ -448,6 +452,7 @@ public class JdbcVendorDcReadRepository implements VendorDcReadRepository {
                             JOIN sc_headers sh ON sh.id = vdt.sc_id
                             JOIN vendors v ON v.id = vdt.vendor_id
                             LEFT JOIN sc_products sp ON sp.id = vdt.sc_product_id
+                            LEFT JOIN products pr ON pr.id = sp.product_id
                             LEFT JOIN sc_product_template_steps spts ON spts.id = vdt.snapshot_step_id
                             LEFT JOIN operations op ON op.id = spts.operation_id
                             WHERE vdt.status = ANY(?)

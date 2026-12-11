@@ -23,6 +23,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.BatchPreparedStatementSetter;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -36,6 +37,7 @@ public class JdbcRmVendorDcConsumerRepository implements RmVendorDcConsumerRepos
 
     private final JdbcTemplate jdbcTemplate;
 
+    @Autowired
     public JdbcRmVendorDcConsumerRepository(ObjectProvider<JdbcTemplate> jdbcTemplateProvider) {
         this(jdbcTemplateProvider != null ? jdbcTemplateProvider.getIfAvailable() : null);
     }

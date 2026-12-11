@@ -1,5 +1,6 @@
 package com.velan.production.integration.api;
 
+import com.velan.production.integration.api.domain.AttentionReason;
 import com.velan.production.shared.persistence.PageQuery;
 import java.time.Instant;
 import java.util.UUID;
@@ -9,12 +10,6 @@ import java.util.UUID;
  * {@code DEAD_LETTER} / {@code AMBIGUOUS_TIMEOUT} (Q31-8).
  */
 public interface EcrAttentionQueryPort {
-
-    enum AttentionReason {
-        MISSING_PO,
-        DEAD_LETTER,
-        AMBIGUOUS_TIMEOUT
-    }
 
     record EcrAttentionItem(
             UUID exceptionId,

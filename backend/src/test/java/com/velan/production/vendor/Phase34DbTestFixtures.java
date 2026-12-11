@@ -179,11 +179,16 @@ final class Phase34DbTestFixtures {
         UUID id = UUID.randomUUID();
         jdbc.update(
                 """
-                INSERT INTO users (id, email, name, employee_code, department_id, section_id, password_hash, active, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, 'hash', TRUE, ?, ?)
+                INSERT INTO users (id, name, login, password_hash, employee_id, department_id, email, active, created_at, updated_at)
+                VALUES (?, ?, ?, 'hash', ?, ?, ?, TRUE, ?, ?)
                 """,
-                id, suffix + "@velan.test", "User " + suffix, "EMP-" + suffix,
-                DEPT_ID, sectionId, Timestamp.from(NOW), Timestamp.from(NOW));
+                id, "User " + suffix, "u." + suffix, "EMP-" + suffix,
+                DEPT_ID, suffix + "@velan.test", Timestamp.from(NOW), Timestamp.from(NOW));
+        if (sectionId != null) {
+            jdbc.update(
+                    "INSERT INTO user_sections (id, user_id, section_id) VALUES (?, ?, ?)",
+                    UUID.randomUUID(), id, sectionId);
+        }
         return id;
     }
 
@@ -211,7 +216,7 @@ final class Phase34DbTestFixtures {
         jdbc.update(
                 """
                 INSERT INTO purchase_orders (id, po_number, source, status, created_by, created_at, updated_at)
-                VALUES (?, ?, 'MANUAL', 'OPEN', ?, ?, ?)
+                VALUES (?, ?, 'MANUAL', 'ACTIVE', ?, ?, ?)
                 """,
                 poId, "PO-" + scNumber, userId, Timestamp.from(NOW), Timestamp.from(NOW));
         UUID scId = UUID.randomUUID();
@@ -225,13 +230,20 @@ final class Phase34DbTestFixtures {
     }
 
     static UUID seedScProduct(JdbcTemplate jdbc, UUID scId, String name, int qty) {
+        UUID prodId = UUID.randomUUID();
+        jdbc.update(
+                """
+                INSERT INTO products (id, name, created_at, updated_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                prodId, name, Timestamp.from(NOW), Timestamp.from(NOW));
         UUID id = UUID.randomUUID();
         jdbc.update(
                 """
-                INSERT INTO sc_products (id, sc_id, product_name, quantity, created_at, updated_at)
+                INSERT INTO sc_products (id, sc_id, product_id, quantity, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?)
                 """,
-                id, scId, name, qty, Timestamp.from(NOW), Timestamp.from(NOW));
+                id, scId, prodId, qty, Timestamp.from(NOW), Timestamp.from(NOW));
         return id;
     }
 

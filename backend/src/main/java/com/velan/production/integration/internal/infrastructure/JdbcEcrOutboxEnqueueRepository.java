@@ -5,7 +5,7 @@ import com.velan.production.integration.internal.application.EcrExceptionPayload
 import com.velan.production.integration.internal.application.EcrExceptionPayloadBuilder.BuildOutcome;
 import com.velan.production.integration.internal.domain.OutboxEventStatus;
 import com.velan.production.integration.internal.domain.OutboxEventType;
-import com.velan.production.integration.internal.infrastructure.JdbcEcrExceptionPayloadQuery.ExceptionPayloadSourceRow;
+import com.velan.production.integration.internal.domain.ExceptionPayloadSourceRow;
 import java.sql.PreparedStatement;
 import java.sql.Timestamp;
 import java.time.Clock;

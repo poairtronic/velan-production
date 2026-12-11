@@ -37,6 +37,9 @@ public class OperationBypassService {
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
+    @Autowired(required = false)
+    private PieceCompletionEvaluator pieceCompletionEvaluator;
+
     @Autowired
     public OperationBypassService(
             OperationControlRepository repository,
@@ -145,6 +148,12 @@ public class OperationBypassService {
                         trimmedReason)),
                 actor.userId(),
                 primaryRole(actor));
+
+        if (pieceCompletionEvaluator != null && result.affectedPieceIds() != null) {
+            for (UUID affectedPieceId : result.affectedPieceIds()) {
+                pieceCompletionEvaluator.evaluateAndComplete(affectedPieceId, actor.userId());
+            }
+        }
 
         return result;
     }

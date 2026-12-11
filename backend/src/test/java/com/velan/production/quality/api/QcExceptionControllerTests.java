@@ -144,7 +144,7 @@ class QcExceptionControllerTests {
         when(ecrAttentionQueryPort.findAttentionItems(0, 50))
                 .thenReturn(new PageQuery.PageResult<>(
                         List.of(new EcrAttentionQueryPort.EcrAttentionItem(
-                                excId, EcrAttentionQueryPort.AttentionReason.MISSING_PO,
+                                excId, com.velan.production.integration.api.domain.AttentionReason.MISSING_PO,
                                 "SC-100", "Body", "SN-01", "REJECT_AND_RESTART", now, null, null)),
                         0, 50, 1L, 1));
 

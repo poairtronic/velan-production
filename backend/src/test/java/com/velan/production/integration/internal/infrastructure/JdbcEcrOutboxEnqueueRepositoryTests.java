@@ -13,7 +13,7 @@ import com.velan.production.integration.api.EcrOutboxEnqueuePort.EnqueueResult;
 import com.velan.production.integration.api.domain.EcrConnectorMode;
 import com.velan.production.integration.internal.application.EcrExceptionPayloadBuilder;
 import com.velan.production.integration.internal.infrastructure.IntegrationProperties.EcrProperties;
-import com.velan.production.integration.internal.infrastructure.JdbcEcrExceptionPayloadQuery.ExceptionPayloadSourceRow;
+import com.velan.production.integration.internal.domain.ExceptionPayloadSourceRow;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;

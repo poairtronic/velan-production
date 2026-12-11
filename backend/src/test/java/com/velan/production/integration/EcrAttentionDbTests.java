@@ -2,7 +2,7 @@ package com.velan.production.integration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-import com.velan.production.integration.api.EcrAttentionQueryPort.AttentionReason;
+import com.velan.production.integration.api.domain.AttentionReason;
 import com.velan.production.integration.api.EcrAttentionQueryPort.EcrAttentionItem;
 import com.velan.production.integration.internal.infrastructure.JdbcEcrAttentionQueryRepository;
 import com.velan.production.shared.persistence.DatabaseTestSupport;

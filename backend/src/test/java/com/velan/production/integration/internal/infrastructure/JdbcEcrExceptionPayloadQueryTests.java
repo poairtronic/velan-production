@@ -8,7 +8,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.velan.production.integration.internal.infrastructure.JdbcEcrExceptionPayloadQuery.ExceptionPayloadSourceRow;
+import com.velan.production.integration.internal.domain.ExceptionPayloadSourceRow;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;

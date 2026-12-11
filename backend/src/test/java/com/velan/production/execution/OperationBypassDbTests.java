@@ -120,8 +120,8 @@ class OperationBypassDbTests {
             UUID po1 = Phase33DbTestFixtures.seedPieceOp(jdbc, sc, pc, s1, 1, "READY");
             UUID dpId = UUID.randomUUID();
             jdbc.update(
-                    "INSERT INTO daily_priority_entries (id, priority_date, operator_id, sc_id, sc_product_id, snapshot_step_id, target_quantity, priority_order, status, created_by, updated_by) VALUES (?, ?, ?, ?, ?, ?, 1, 1, 'ACTIVE', ?, ?)",
-                    dpId, LocalDate.of(2026, 12, 11), pm, sc, prod, s1, pm, pm);
+                    "INSERT INTO daily_priority_entries (id, priority_date, operator_id, sc_id, sc_product_id, snapshot_step_id, operation_id, target_quantity, priority_rank, status, created_by, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1, 'ACTIVE', ?, ?)",
+                    dpId, LocalDate.of(2026, 12, 11), pm, sc, prod, s1, op1, pm, pm);
 
             svc.execute(new BypassCommand(List.of(po1), null, null, REASON), "k-bp4", Phase33DbTestFixtures.pmActor(pm));
             assertEquals("COMPLETED", jdbc.queryForObject("SELECT status FROM pieces WHERE id = ?", String.class, pc));

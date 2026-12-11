@@ -9,7 +9,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.velan.production.integration.api.EcrAttentionQueryPort.AttentionReason;
+import com.velan.production.integration.api.domain.AttentionReason;
 import com.velan.production.integration.api.EcrAttentionQueryPort.EcrAttentionItem;
 import com.velan.production.shared.persistence.PageQuery;
 import java.nio.file.Files;

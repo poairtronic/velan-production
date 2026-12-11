@@ -9,7 +9,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import com.velan.production.vendor.api.VendorDcDtos.AttentionType;
+import com.velan.production.vendor.api.domain.AttentionType;
 import com.velan.production.vendor.api.VendorDcDtos.InwardCandidatesResponse;
 import com.velan.production.vendor.api.VendorDcDtos.ProductVendorStatusResponse;
 import com.velan.production.vendor.api.VendorDcDtos.VendorAttentionResponse;

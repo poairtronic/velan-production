@@ -203,13 +203,13 @@ class ThreeOperatorsAccessIntegrationTests {
                         .andExpect(status().isOk())
                         .andExpect(jsonPath("$.modules[?(@.module=='QUALITY')].state").value("MIXED"));
 
-                // 4. ROLE_DEFAULT restores Operator A's VENDOR access
-                mvc.perform(put("/api/v1/users/" + opA.id + "/access/modules/VENDOR")
+                // 4. ROLE_DEFAULT restores Operator A's EXECUTION access
+                mvc.perform(put("/api/v1/users/" + opA.id + "/access/modules/EXECUTION")
                                 .header("Authorization", "Bearer " + adminToken)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("{\"state\":\"ROLE_DEFAULT\",\"reason\":\"Restored\"}"))
                         .andExpect(status().isOk());
-                mvc.perform(get("/api/v1/test-probe/vendor").header("Authorization", "Bearer " + opA.token))
+                mvc.perform(get("/api/v1/test-probe/execution").header("Authorization", "Bearer " + opA.token))
                         .andExpect(status().isOk());
 
                 // 5. Role change on Operator B clears all overrides and audits them

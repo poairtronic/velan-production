@@ -3,9 +3,13 @@ name: Deploy Production
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   deploy-prod:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     environment: production
     steps:
       - name: Trigger Render production deploy hook

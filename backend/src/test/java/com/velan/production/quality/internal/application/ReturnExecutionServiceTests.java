@@ -5,7 +5,6 @@ import com.velan.production.quality.api.ExceptionExecutionResult;
 import com.velan.production.quality.api.domain.ExecutionType;
 import com.velan.production.quality.api.domain.QcExceptionStatus;
 import com.velan.production.quality.internal.domain.ExceptionExecutionRepository;
-import com.velan.production.shared.audit.AuditEvent;
 import com.velan.production.shared.audit.AuditService;
 import com.velan.production.shared.error.ConflictException;
 import com.velan.production.shared.error.ValidationException;
@@ -24,7 +23,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -49,7 +47,7 @@ class ReturnExecutionServiceTests {
         assertEquals(2, results.size());
         assertEquals(QcExceptionStatus.EXECUTED, results.get(0).status());
         assertEquals(TARGET_STEP_ID, results.get(0).targetSnapshotStepId());
-        verify(audit, times(2)).record(any(AuditEvent.class));
+        verify(audit).recordBatch(Mockito.argThat(events -> events != null && events.size() == 2), any(), any());
     }
 
     @Test

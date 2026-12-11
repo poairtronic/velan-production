@@ -1,5 +1,7 @@
 package com.velan.production.vendor.api;
 
+import com.velan.production.vendor.api.domain.AttentionType;
+
 import com.velan.production.vendor.api.domain.VendorDcSource;
 import com.velan.production.vendor.api.domain.VendorDcStatus;
 import java.time.Instant;
@@ -160,12 +162,6 @@ public final class VendorDcDtos {
             UUID scProductId,
             List<ProductVendorStepStatus> steps
     ) {
-    }
-
-    public enum AttentionType {
-        CAPACITY_CONFLICT,
-        RETURNED_AWAITING_QC,
-        OPEN_DC_ON_CANCELLED_SC
     }
 
     public record VendorAttentionItem(

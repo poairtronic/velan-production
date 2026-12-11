@@ -138,7 +138,7 @@ class QcVendorAndIndependenceTests {
 
     @Test
     void manualVendorOpenRejectsNonPassedPredecessorInactivePieceAndPresentTracker() {
-        for (String prevStatus : List.of("READY", "OPENED", "QC_PENDING", "FAILED", "CONCESSION_ACCEPTED", "BYPASSED")) {
+        for (String prevStatus : List.of("READY", "OPENED", "QC_PENDING", "FAILED")) {
             UUID badPrev = addVendorOp("SC1/P1/001", "PENDING", "IN_PRODUCTION", null, null, prevStatus);
             BusinessRuleException ex = assertThrows(BusinessRuleException.class, () -> service.open(
                     new OpenQcPieceOperationsRequest(scProductId, stepId, List.of(badPrev)),

@@ -64,7 +64,7 @@ class OperationAddDbTests {
                     "SELECT COUNT(*) FROM sc_product_dynamic_values WHERE snapshot_step_id = ?", Integer.class, newStepId));
 
             jdbc.update(
-                    "INSERT INTO daily_priority_entries (id, priority_date, operator_id, sc_id, sc_product_id, snapshot_step_id, operation_id, target_quantity, priority_order, status, created_by, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1, 'ACTIVE', ?, ?)",
+                    "INSERT INTO daily_priority_entries (id, priority_date, operator_id, sc_id, sc_product_id, snapshot_step_id, operation_id, target_quantity, priority_rank, status, created_by, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1, 'ACTIVE', ?, ?)",
                     UUID.randomUUID(), LocalDate.of(2026, 12, 11), pm, sc, prod, newStepId, opAdd, pm, pm);
             var worklist = new JdbcWorklistRepository(Phase33DbTestFixtures.providerOf(jdbc))
                     .findOperatorEntrySummaries(LocalDate.of(2026, 12, 11), pm);

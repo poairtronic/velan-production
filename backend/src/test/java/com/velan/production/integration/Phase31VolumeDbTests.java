@@ -6,7 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.velan.production.integration.api.EcrOutboxEnqueuePort.EnqueueResult;
 import com.velan.production.integration.internal.application.EcrExceptionPayloadBuilder;
 import com.velan.production.integration.internal.infrastructure.JdbcEcrExceptionPayloadQuery;
-import com.velan.production.integration.internal.infrastructure.JdbcEcrExceptionPayloadQuery.ExceptionPayloadSourceRow;
+import com.velan.production.integration.internal.domain.ExceptionPayloadSourceRow;
 import com.velan.production.integration.internal.infrastructure.JdbcEcrOutboxEnqueueRepository;
 import com.velan.production.shared.persistence.DatabaseTestSupport;
 import java.lang.reflect.Proxy;
