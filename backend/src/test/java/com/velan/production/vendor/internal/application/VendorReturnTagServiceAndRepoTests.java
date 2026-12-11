@@ -23,7 +23,6 @@ import com.velan.production.vendor.api.domain.VendorDcStatus;
 import com.velan.production.vendor.internal.domain.InwardCommand;
 import com.velan.production.vendor.internal.domain.VendorDcTracker;
 import com.velan.production.vendor.internal.infrastructure.JdbcVendorDcRepository;
-import java.sql.ResultSet;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -374,7 +373,6 @@ class VendorReturnTagServiceAndRepoTests {
                 });
     }
 
-    @SuppressWarnings("unchecked")
     private void stubDcLock(AtomicInteger sqlCount, VendorDcTracker dc) {
         when(jdbcTemplate.query(anyString(), org.mockito.ArgumentMatchers.<RowMapper<Object>>any(), any(UUID.class)))
                 .thenAnswer(inv -> {
@@ -383,7 +381,6 @@ class VendorReturnTagServiceAndRepoTests {
                 });
     }
 
-    @SuppressWarnings("unchecked")
     private void stubPieceOpLock(AtomicInteger sqlCount, List<Object> rows) {
         when(jdbcTemplate.query(
                 any(PreparedStatementCreator.class),
@@ -402,7 +399,6 @@ class VendorReturnTagServiceAndRepoTests {
                 });
     }
 
-    @SuppressWarnings("unchecked")
     private void stubDcUpdateReturning(AtomicInteger sqlCount, VendorDcTracker updated) {
         when(jdbcTemplate.query(
                 anyString(), org.mockito.ArgumentMatchers.<RowMapper<Object>>any(),

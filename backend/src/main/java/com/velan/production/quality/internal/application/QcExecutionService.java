@@ -551,7 +551,7 @@ public class QcExecutionService {
         }
 
         List<UUID> trackerIds = claimedRows.stream()
-                .map(QcExecutionRepository.QcPieceOperationRow::vendorDcTrackerId)
+                .map(row -> row.vendorDcTrackerId())
                 .filter(Objects::nonNull)
                 .distinct()
                 .toList();

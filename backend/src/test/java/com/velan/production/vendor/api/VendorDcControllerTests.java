@@ -174,7 +174,7 @@ class VendorDcControllerTests {
     @EnumSource(WriteEndpoint.class)
     void writeMissingIdempotencyKeyReturns422(WriteEndpoint ep) throws Exception {
         mockMvc.perform(buildWriteRequest(ep, null, validWriteBody(ep)))
-                .andExpect(status().isUnprocessableEntity());
+                .andExpect(status().is(422));
     }
 
     @ParameterizedTest
@@ -225,7 +225,7 @@ class VendorDcControllerTests {
                     "pieceIds", IntStream.range(0, 151).mapToObj(i -> UUID.randomUUID()).toList()));
         };
         mockMvc.perform(buildWriteRequest(ep, "idem-422", invalidBody))
-                .andExpect(status().isUnprocessableEntity());
+                .andExpect(status().is(422));
     }
 
     @ParameterizedTest
@@ -251,7 +251,7 @@ class VendorDcControllerTests {
                 .thenThrow(new BusinessRuleException("RM DC blocked"));
 
         mockMvc.perform(buildWriteRequest(ep, "idem-svc-422", validWriteBody(ep)))
-                .andExpect(status().isUnprocessableEntity())
+                .andExpect(status().is(422))
                 .andExpect(jsonPath("$.status").value(422));
     }
 

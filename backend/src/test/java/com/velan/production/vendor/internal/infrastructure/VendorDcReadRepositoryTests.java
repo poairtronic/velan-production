@@ -46,7 +46,6 @@ class VendorDcReadRepositoryTests {
     }
 
     @Test
-    @SuppressWarnings("unchecked")
     void listVendorDcsAppliesFiltersPagingAndUsesTwoSqls() {
         AtomicInteger sqlCount = new AtomicInteger(0);
         AtomicReference<String> countSql = new AtomicReference<>();
@@ -82,7 +81,6 @@ class VendorDcReadRepositoryTests {
     }
 
     @Test
-    @SuppressWarnings("unchecked")
     void getVendorDcDetailReturnsHeaderAndTaggedPiecesInTwoSqls() {
         AtomicInteger sqlCount = new AtomicInteger(0);
         UUID dcId = UUID.randomUUID();
@@ -113,7 +111,6 @@ class VendorDcReadRepositoryTests {
     }
 
     @Test
-    @SuppressWarnings("unchecked")
     void getInwardCandidatesMatchesInwardRulesInTwoSqls() {
         AtomicInteger sqlCount = new AtomicInteger(0);
         AtomicReference<String> candSql = new AtomicReference<>();
@@ -160,7 +157,6 @@ class VendorDcReadRepositoryTests {
     }
 
     @Test
-    @SuppressWarnings("unchecked")
     void getProductVendorStatusComputesCapacityConflictTrueAndFalseInTwoSqls() throws Exception {
         AtomicInteger sqlCount = new AtomicInteger(0);
         UUID scProdId = UUID.randomUUID();
@@ -197,7 +193,6 @@ class VendorDcReadRepositoryTests {
     }
 
     @Test
-    @SuppressWarnings("unchecked")
     void getVendorAttentionReturnsAllAlertTypesInOneSql() throws Exception {
         AtomicInteger sqlCount = new AtomicInteger(0);
         Connection con = mock(Connection.class);

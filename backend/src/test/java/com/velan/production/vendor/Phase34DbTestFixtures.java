@@ -1,6 +1,5 @@
 package com.velan.production.vendor;
 
-import com.velan.production.execution.api.DailyPriorityEntryCompletionPort;
 import com.velan.production.order.api.StepTolerancesReadPort;
 import com.velan.production.order.api.ToleranceParameterResponse;
 import com.velan.production.quality.api.VendorReturnQcPort;
