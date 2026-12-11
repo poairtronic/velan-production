@@ -13,6 +13,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.velan.production.execution.api.DailyPriorityEntryCompletionPort;
+import com.velan.production.order.api.StepTolerancesReadPort;
 import com.velan.production.quality.api.OpenQcPieceOperationsRequest;
 import com.velan.production.quality.api.OpenQcPieceOperationsResponse;
 import com.velan.production.quality.api.SubmitQcPieceOperationsRequest;
@@ -322,6 +323,39 @@ class QcExecutionQ34TenTests {
         assertEquals(1, res.openedCount());
     }
 
+    @Test
+    void getGridPopulatesDcIdDcNumberAndVendorNameForTaggedVendorOp() {
+        QcExecutionRepository repo = mock(QcExecutionRepository.class);
+        QcExecutionService service = buildService(repo, mock(QcExceptionService.class));
+        AuthenticatedUser qc = new AuthenticatedUser(UUID.randomUUID(), "qc@velan.local", List.of("QC"), false);
+
+        UUID scId = UUID.randomUUID();
+        UUID prodId = UUID.randomUUID();
+        UUID vendorStepId = UUID.randomUUID();
+        UUID pieceId = UUID.randomUUID();
+        UUID opId = UUID.randomUUID();
+        UUID dcId = UUID.randomUUID();
+
+        when(repo.findStepContext(prodId, vendorStepId)).thenReturn(Optional.of(
+                new QcExecutionRepository.QcStepContextRow(
+                        scId, prodId, vendorStepId, UUID.randomUUID(), UUID.randomUUID(), "VENDOR", "ACTIVE")));
+        when(repo.findQcInProgressPieceOperations(prodId, vendorStepId, qc.userId())).thenReturn(List.of(
+                new QcExecutionRepository.QcPieceOperationRow(
+                        opId, scId, pieceId, prodId, vendorStepId, 20, "SN-01",
+                        "QC_IN_PROGRESS", "IN_PRODUCTION", qc.userId(), "qc", NOW, null, null, 1L,
+                        UUID.randomUUID(), dcId, "RECEIVED", "PASSED", Set.of())));
+        when(repo.findStepParameterSpecs(vendorStepId)).thenReturn(List.of());
+        when(repo.findVendorDcInfoByTrackerIds(List.of(dcId))).thenReturn(java.util.Map.of(
+                dcId, new QcExecutionRepository.QcVendorDcInfo(dcId, "DC-777", "Acme Plating")));
+
+        com.velan.production.quality.api.QcGridResponse grid = service.getGrid(prodId, vendorStepId, qc);
+
+        assertEquals(1, grid.rows().size());
+        assertEquals(dcId, grid.rows().getFirst().dcId());
+        assertEquals("DC-777", grid.rows().getFirst().dcNumber());
+        assertEquals("Acme Plating", grid.rows().getFirst().vendorName());
+    }
+
     private void stubVendorOpen(
             QcExecutionRepository repo, UUID scId, UUID prodId, UUID vendorStepId, UUID pieceId, UUID opId) {
         when(repo.lockStepContext(prodId, vendorStepId)).thenReturn(Optional.of(
@@ -377,6 +411,8 @@ class QcExecutionQ34TenTests {
     private QcExecutionService buildService(QcExecutionRepository repo, QcExceptionService excService) {
         SectionScopeResolver scopeResolver = mock(SectionScopeResolver.class);
         when(scopeResolver.resolve(any(), any())).thenReturn(SectionScope.all());
+        StepTolerancesReadPort tolerancesPort = mock(StepTolerancesReadPort.class);
+        when(tolerancesPort.getStepTolerances(any())).thenReturn(List.of());
         return new QcExecutionService(
                 repo,
                 scopeResolver,
@@ -384,7 +420,7 @@ class QcExecutionQ34TenTests {
                 mock(AuditService.class),
                 JsonMapper.builder().build(),
                 Clock.fixed(NOW, ZoneOffset.UTC),
-                null,
+                tolerancesPort,
                 null,
                 null,
                 null,

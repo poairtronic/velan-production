@@ -25,7 +25,23 @@ public record QcGridResponse(
             Instant qcStartedAt,
             UUID qcStartedBy,
             long version,
-            List<GridCell> cells) {
+            List<GridCell> cells,
+            UUID dcId,
+            String dcNumber,
+            String vendorName) {
+
+        public GridRow(
+                UUID pieceOperationId,
+                UUID pieceId,
+                String serialNumber,
+                String status,
+                Instant qcStartedAt,
+                UUID qcStartedBy,
+                long version,
+                List<GridCell> cells) {
+            this(pieceOperationId, pieceId, serialNumber, status, qcStartedAt, qcStartedBy, version, cells,
+                    null, null, null);
+        }
     }
 
     public record GridCell(

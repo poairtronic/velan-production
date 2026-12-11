@@ -2,7 +2,7 @@
 
 **Phase:** 34 (`Vendor tracking manual entry`, aligned with Phase 35 `Vendor tracking from RM`)  
 **Date:** 2026-12-11  
-**Status:** `Q34-1`–`Q34-15` **DECIDED** (Po confirmed on `2026-12-11`)
+**Status:** `Q34-1`–`Q34-16` **DECIDED** (Po confirmed on `2026-12-11`)
 
 ---
 
@@ -81,4 +81,9 @@
 ## Q34-15. Untracked vendor-QC fallback capacity guard (`NEW`)
 
 - **Decision (`NEW`):** Phase 27 untracked vendor-QC fallback (`vendor_dc_tracker_id IS NULL`) stays, but only if untagged `PENDING` ops of that `(sc_product_id, snapshot_step_id)` remaining after it `>= outstanding` on open DCs; else `409 Conflict` ("inward through the DC").
+- **Status:** `DECIDED` (2026-12-11)
+
+## Q34-16. Capacity drift visibility & resolution (`NEW`)
+
+- **Decision (`NEW`):** Capacity drift (`outstanding > eligible` for a `sc_product_id` + `VENDOR` step) is not blocked at the source (hold/reject/rework); it is shown as `CAPACITY_CONFLICT` on the read side and in the PM vendor attention list; PM resolves by short-closing the DC.
 - **Status:** `DECIDED` (2026-12-11)

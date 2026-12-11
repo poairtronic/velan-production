@@ -550,6 +550,15 @@ public class QcExecutionService {
             }
         }
 
+        List<UUID> trackerIds = claimedRows.stream()
+                .map(QcExecutionRepository.QcPieceOperationRow::vendorDcTrackerId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        Map<UUID, QcExecutionRepository.QcVendorDcInfo> dcInfoById = trackerIds.isEmpty()
+                ? Map.of()
+                : repository.findVendorDcInfoByTrackerIds(trackerIds);
+
         List<QcGridResponse.GridRow> gridRows = new ArrayList<>(claimedRows.size());
         for (QcExecutionRepository.QcPieceOperationRow op : claimedRows) {
             Map<UUID, QcExecutionRepository.OperatorSubmittedValueRow> opRowMap =
@@ -590,6 +599,9 @@ public class QcExecutionService {
 
                 cells.add(new QcGridResponse.GridCell(param.parameterId(), opCell, qcCell));
             }
+            QcExecutionRepository.QcVendorDcInfo dcInfo = op.vendorDcTrackerId() != null
+                    ? dcInfoById.get(op.vendorDcTrackerId())
+                    : null;
             gridRows.add(new QcGridResponse.GridRow(
                     op.id(),
                     op.pieceId(),
@@ -598,7 +610,10 @@ public class QcExecutionService {
                     op.qcStartedAt(),
                     op.qcStartedBy(),
                     op.version(),
-                    List.copyOf(cells)));
+                    List.copyOf(cells),
+                    op.vendorDcTrackerId(),
+                    dcInfo != null ? dcInfo.dcNumber() : null,
+                    dcInfo != null ? dcInfo.vendorName() : null));
         }
 
         return new QcGridResponse(

@@ -5,6 +5,7 @@ import com.velan.production.shared.audit.AuditEvent;
 import com.velan.production.shared.audit.AuditService;
 import com.velan.production.shared.error.ConflictException;
 import com.velan.production.shared.error.ErrorCode;
+import com.velan.production.shared.idempotency.IdempotencyService;
 import com.velan.production.shared.security.AuthenticatedUser;
 import com.velan.production.shared.security.PermissionService;
 import com.velan.production.vendor.api.domain.VendorDcStatus;
@@ -17,11 +18,13 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.Map;
 import java.util.Objects;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
 
 @Service
 public class VendorDcService {
@@ -31,6 +34,8 @@ public class VendorDcService {
     private final VendorDcRepository repository;
     private final AuditService auditService;
     private final PermissionService permissionService;
+    private final IdempotencyService idempotencyService;
+    private final ObjectMapper objectMapper;
     private final boolean vendorDcLive;
     private final Clock clock;
 
@@ -39,8 +44,17 @@ public class VendorDcService {
             VendorDcRepository repository,
             AuditService auditService,
             PermissionService permissionService,
+            ObjectProvider<IdempotencyService> idempotencyServiceProvider,
+            ObjectMapper objectMapper,
             @Value("${app.integration.rm.vendor-dc-live:false}") boolean vendorDcLive) {
-        this(repository, auditService, permissionService, vendorDcLive, Clock.systemUTC());
+        this(
+                repository,
+                auditService,
+                permissionService,
+                idempotencyServiceProvider != null ? idempotencyServiceProvider.getIfAvailable() : null,
+                objectMapper,
+                vendorDcLive,
+                Clock.systemUTC());
     }
 
     public VendorDcService(
@@ -49,15 +63,45 @@ public class VendorDcService {
             PermissionService permissionService,
             boolean vendorDcLive,
             Clock clock) {
+        this(repository, auditService, permissionService, null, null, vendorDcLive, clock);
+    }
+
+    public VendorDcService(
+            VendorDcRepository repository,
+            AuditService auditService,
+            PermissionService permissionService,
+            IdempotencyService idempotencyService,
+            ObjectMapper objectMapper,
+            boolean vendorDcLive,
+            Clock clock) {
         this.repository = Objects.requireNonNull(repository, "repository must not be null");
         this.auditService = Objects.requireNonNull(auditService, "auditService must not be null");
         this.permissionService = permissionService;
+        this.idempotencyService = idempotencyService;
+        this.objectMapper = objectMapper;
         this.vendorDcLive = vendorDcLive;
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
 
     public boolean isVendorDcLive() {
         return vendorDcLive;
+    }
+
+    @Transactional
+    public VendorDcTracker create(CreateDcCommand command, String idempotencyKey, AuthenticatedUser actor) {
+        Objects.requireNonNull(actor, "actor must not be null");
+        if (permissionService != null && !permissionService.has(PERMISSION_VENDOR_DC_MANAGE)) {
+            throw new AccessDeniedException("Missing permission: " + PERMISSION_VENDOR_DC_MANAGE);
+        }
+        VendorDcValidator.validateCreate(command);
+        return VendorDcIdempotencySupport.executeIdempotent(
+                idempotencyService,
+                objectMapper,
+                actor.userId(),
+                "VENDOR_DC_CREATE",
+                idempotencyKey,
+                command,
+                () -> create(command, actor));
     }
 
     @Transactional
@@ -96,6 +140,23 @@ public class VendorDcService {
                 primaryRole(actor));
 
         return created;
+    }
+
+    @Transactional
+    public VendorDcTracker shortClose(ShortCloseCommand command, String idempotencyKey, AuthenticatedUser actor) {
+        Objects.requireNonNull(actor, "actor must not be null");
+        if (permissionService != null && !permissionService.has(PERMISSION_VENDOR_DC_MANAGE)) {
+            throw new AccessDeniedException("Missing permission: " + PERMISSION_VENDOR_DC_MANAGE);
+        }
+        VendorDcValidator.validateShortClose(command);
+        return VendorDcIdempotencySupport.executeIdempotent(
+                idempotencyService,
+                objectMapper,
+                actor.userId(),
+                "VENDOR_DC_SHORT_CLOSE:" + command.dcId(),
+                idempotencyKey,
+                command,
+                () -> shortClose(command, actor));
     }
 
     @Transactional

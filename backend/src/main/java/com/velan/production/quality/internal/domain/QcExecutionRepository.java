@@ -118,6 +118,13 @@ public interface QcExecutionRepository {
         return new VendorFallbackCapacity(Integer.MAX_VALUE, 0);
     }
 
+    default java.util.Map<UUID, QcVendorDcInfo> findVendorDcInfoByTrackerIds(List<UUID> trackerIds) {
+        return java.util.Map.of();
+    }
+
+    record QcVendorDcInfo(UUID dcId, String dcNumber, String vendorName) {
+    }
+
     record VendorFallbackCapacity(int remainingEligible, int outstandingCount) {
     }
 

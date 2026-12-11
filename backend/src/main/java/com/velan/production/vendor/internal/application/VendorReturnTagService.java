@@ -4,6 +4,7 @@ import com.velan.production.quality.api.VendorReturnQcPort;
 import com.velan.production.shared.audit.AuditAction;
 import com.velan.production.shared.audit.AuditEvent;
 import com.velan.production.shared.audit.AuditService;
+import com.velan.production.shared.idempotency.IdempotencyService;
 import com.velan.production.shared.security.AuthenticatedUser;
 import com.velan.production.shared.security.PermissionService;
 import com.velan.production.vendor.internal.domain.InwardCommand;
@@ -15,10 +16,12 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
 
 @Service
 public class VendorReturnTagService {
@@ -30,6 +33,8 @@ public class VendorReturnTagService {
     private final VendorReturnQcPort vendorReturnQcPort;
     private final AuditService auditService;
     private final PermissionService permissionService;
+    private final IdempotencyService idempotencyService;
+    private final ObjectMapper objectMapper;
     private final Clock clock;
 
     @Autowired
@@ -37,8 +42,17 @@ public class VendorReturnTagService {
             VendorDcRepository repository,
             VendorReturnQcPort vendorReturnQcPort,
             AuditService auditService,
-            PermissionService permissionService) {
-        this(repository, vendorReturnQcPort, auditService, permissionService, Clock.systemUTC());
+            PermissionService permissionService,
+            ObjectProvider<IdempotencyService> idempotencyServiceProvider,
+            ObjectMapper objectMapper) {
+        this(
+                repository,
+                vendorReturnQcPort,
+                auditService,
+                permissionService,
+                idempotencyServiceProvider != null ? idempotencyServiceProvider.getIfAvailable() : null,
+                objectMapper,
+                Clock.systemUTC());
     }
 
     public VendorReturnTagService(
@@ -47,16 +61,41 @@ public class VendorReturnTagService {
             AuditService auditService,
             PermissionService permissionService,
             Clock clock) {
+        this(repository, vendorReturnQcPort, auditService, permissionService, null, null, clock);
+    }
+
+    public VendorReturnTagService(
+            VendorDcRepository repository,
+            VendorReturnQcPort vendorReturnQcPort,
+            AuditService auditService,
+            PermissionService permissionService,
+            IdempotencyService idempotencyService,
+            ObjectMapper objectMapper,
+            Clock clock) {
         this.repository = Objects.requireNonNull(repository, "repository must not be null");
         this.vendorReturnQcPort = Objects.requireNonNull(vendorReturnQcPort, "vendorReturnQcPort must not be null");
         this.auditService = Objects.requireNonNull(auditService, "auditService must not be null");
         this.permissionService = permissionService;
+        this.idempotencyService = idempotencyService;
+        this.objectMapper = objectMapper;
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
 
     @Transactional
     public VendorDcTracker inwardAndTag(InwardCommand command, String idempotencyKey, AuthenticatedUser actor) {
-        return inward(command, actor);
+        Objects.requireNonNull(actor, "actor must not be null");
+        if (permissionService != null && !permissionService.has(PERMISSION_VENDOR_RETURN_TAG)) {
+            throw new AccessDeniedException("Missing permission: " + PERMISSION_VENDOR_RETURN_TAG);
+        }
+        VendorDcValidator.validateInward(command);
+        return VendorDcIdempotencySupport.executeIdempotent(
+                idempotencyService,
+                objectMapper,
+                actor.userId(),
+                "VENDOR_DC_INWARD:" + command.dcId(),
+                idempotencyKey,
+                command,
+                () -> inward(command, actor));
     }
 
     @Transactional

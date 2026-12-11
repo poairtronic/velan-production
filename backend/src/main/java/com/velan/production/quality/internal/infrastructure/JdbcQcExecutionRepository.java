@@ -1292,4 +1292,31 @@ public class JdbcQcExecutionRepository implements QcExecutionRepository {
                         : new VendorFallbackCapacity(0, 0));
         return result != null ? result : new VendorFallbackCapacity(0, 0);
     }
+
+    @Override
+    public java.util.Map<UUID, QcVendorDcInfo> findVendorDcInfoByTrackerIds(List<UUID> trackerIds) {
+        if (jdbcTemplate == null || trackerIds == null || trackerIds.isEmpty()) {
+            return java.util.Map.of();
+        }
+        java.util.Map<UUID, QcVendorDcInfo> map = new java.util.LinkedHashMap<>();
+        jdbcTemplate.query(
+                con -> {
+                    PreparedStatement ps = con.prepareStatement(
+                            """
+                            SELECT vdt.id AS dc_id,
+                                   vdt.dc_number,
+                                   v.name AS vendor_name
+                            FROM vendor_dc_trackers vdt
+                            JOIN vendors v ON v.id = vdt.vendor_id
+                            WHERE vdt.id = ANY(?)
+                            """);
+                    ps.setArray(1, con.createArrayOf("uuid", trackerIds.toArray(UUID[]::new)));
+                    return ps;
+                },
+                rs -> {
+                    UUID id = MasterDataQuerySupport.readUuid(rs, "dc_id");
+                    map.put(id, new QcVendorDcInfo(id, rs.getString("dc_number"), rs.getString("vendor_name")));
+                });
+        return map;
+    }
 }
