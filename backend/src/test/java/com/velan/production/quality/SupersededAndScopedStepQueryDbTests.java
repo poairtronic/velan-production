@@ -11,7 +11,6 @@ import com.velan.production.order.internal.infrastructure.JdbcOrderRepository;
 import com.velan.production.quality.internal.domain.QcExecutionRepository.NextOperationCandidateRow;
 import com.velan.production.quality.internal.infrastructure.JdbcQcExecutionRepository;
 import com.velan.production.shared.persistence.DatabaseTestSupport;
-import java.sql.Statement;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;

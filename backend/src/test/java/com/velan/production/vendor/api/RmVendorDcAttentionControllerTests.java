@@ -1,6 +1,5 @@
 package com.velan.production.vendor.api;
 
-import com.velan.production.vendor.api.VendorDcController;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.security.access.prepost.PreAuthorize;

@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.times;
@@ -135,7 +136,7 @@ class Phase36OptionBCompletionTests {
 
     @Test void scenario20_deliveredGuard_409OnDelivered() {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
-        when(jdbc.queryForObject(anyString(), any(Class.class), any(UUID.class))).thenReturn(1);
+        when(jdbc.queryForObject(anyString(), eq(Integer.class), any(UUID.class))).thenReturn(1);
         var guard = new SizeCardDeliveredGuard(jdbc);
         var ex = assertThrows(ResponseStatusException.class, () -> guard.assertNotDelivered(UUID.randomUUID()));
         assertEquals(409, ex.getStatusCode().value());
@@ -143,7 +144,7 @@ class Phase36OptionBCompletionTests {
 
     @Test void scenario21_deliveredGuardBulk_409WhenAnyDelivered() {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
-        when(jdbc.queryForObject(anyString(), any(Class.class), any(Object.class))).thenReturn(1);
+        when(jdbc.queryForObject(anyString(), eq(Integer.class), any(Object.class))).thenReturn(1);
         var guard = new SizeCardDeliveredGuard(jdbc);
         var ex = assertThrows(ResponseStatusException.class,
                 () -> guard.assertNoneDelivered(List.of(UUID.randomUUID(), UUID.randomUUID())));
@@ -159,7 +160,7 @@ class Phase36OptionBCompletionTests {
     })
     void scenario22_all16GuardedMutations_rejectDeliveredWith409(String mutation) {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
-        when(jdbc.queryForObject(anyString(), any(Class.class), any(Object.class))).thenReturn(1);
+        when(jdbc.queryForObject(anyString(), eq(Integer.class), any(Object.class))).thenReturn(1);
         var guard = new SizeCardDeliveredGuard(jdbc);
         var ex = assertThrows(ResponseStatusException.class,
                 () -> guard.assertNoneDelivered(List.of(UUID.randomUUID())),
