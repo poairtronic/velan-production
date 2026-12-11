@@ -20,11 +20,16 @@ public final class RmAttentionPolicy {
     public static final String MSG_HANDLED_BY_REVISION_REVIEW = "handled by revision review";
     public static final String MSG_IDENTITY_CHANGE_NO_REEVALUATE =
             "SC/PO identity changes cannot be re-evaluated automatically; fix in RM or dismiss/resolve";
+    public static final String MSG_DC_DISMISS_ONLY =
+            "Cancelled Size Card DC alerts can only be dismissed";
+    public static final String MSG_DC_NO_REEVALUATE =
+            "This vendor DC attention item requires PM resolution or dismissal, not re-evaluation";
 
     public enum ReasonGroup {
         RM_ONLY,
         PRODUCTION_FIXABLE,
-        REVISION_18_5
+        REVISION_18_5,
+        VENDOR_DC
     }
 
     public record AllowedActions(boolean canDismiss, boolean canResolve, boolean canReEvaluate) {
@@ -80,6 +85,20 @@ public final class RmAttentionPolicy {
         map.put(RmAttentionReasonCode.RM_SC_DELETED, ReasonGroup.REVISION_18_5);
         map.put(RmAttentionReasonCode.RM_ITEM_DELETED, ReasonGroup.REVISION_18_5);
 
+        // Phase 35 VENDOR_DC consumer causes (12)
+        map.put(RmAttentionReasonCode.RM_DC_SC_UNKNOWN, ReasonGroup.VENDOR_DC);
+        map.put(RmAttentionReasonCode.RM_DC_SC_MATCH_NON_RM, ReasonGroup.VENDOR_DC);
+        map.put(RmAttentionReasonCode.RM_DC_SC_CANCELLED, ReasonGroup.VENDOR_DC);
+        map.put(RmAttentionReasonCode.RM_DC_PRODUCT_UNMATCHED, ReasonGroup.VENDOR_DC);
+        map.put(RmAttentionReasonCode.RM_DC_SET_SPLIT_REQUIRED, ReasonGroup.VENDOR_DC);
+        map.put(RmAttentionReasonCode.RM_DC_STEP_AMBIGUOUS, ReasonGroup.VENDOR_DC);
+        map.put(RmAttentionReasonCode.RM_DC_DUPLICATES_MANUAL, ReasonGroup.VENDOR_DC);
+        map.put(RmAttentionReasonCode.RM_DC_QTY_BELOW_TAGGED, ReasonGroup.VENDOR_DC);
+        map.put(RmAttentionReasonCode.RM_DC_RECEIVED_EXCEEDS_SENT, ReasonGroup.VENDOR_DC);
+        map.put(RmAttentionReasonCode.RM_DC_STATUS_REGRESSED, ReasonGroup.VENDOR_DC);
+        map.put(RmAttentionReasonCode.RM_DC_PRE_CUTOVER, ReasonGroup.VENDOR_DC);
+        map.put(RmAttentionReasonCode.RM_DC_DELETED, ReasonGroup.VENDOR_DC);
+
         return Map.copyOf(map);
     }
 
@@ -112,6 +131,25 @@ public final class RmAttentionPolicy {
                     true,
                     rmScId != null && !rmScId.isBlank() && importedScId == null);
             case REVISION_18_5 -> new AllowedActions(true, true, false);
+            case VENDOR_DC -> vendorDcAllowedActions(reasonCode);
+        };
+    }
+
+    private static AllowedActions vendorDcAllowedActions(RmAttentionReasonCode reasonCode) {
+        return switch (reasonCode) {
+            case RM_DC_SC_CANCELLED -> new AllowedActions(true, false, false);
+            case RM_DC_SC_UNKNOWN,
+                 RM_DC_SC_MATCH_NON_RM,
+                 RM_DC_PRODUCT_UNMATCHED,
+                 RM_DC_STEP_AMBIGUOUS -> new AllowedActions(true, true, true);
+            case RM_DC_SET_SPLIT_REQUIRED,
+                 RM_DC_DUPLICATES_MANUAL,
+                 RM_DC_QTY_BELOW_TAGGED,
+                 RM_DC_RECEIVED_EXCEEDS_SENT,
+                 RM_DC_STATUS_REGRESSED,
+                 RM_DC_PRE_CUTOVER,
+                 RM_DC_DELETED -> new AllowedActions(true, true, false);
+            default -> throw new IllegalStateException("Unexpected VENDOR_DC reason code: " + reasonCode);
         };
     }
 
@@ -132,6 +170,9 @@ public final class RmAttentionPolicy {
         if (group == ReasonGroup.RM_ONLY) {
             throw new BusinessRuleException(MSG_RM_ONLY_FIX_IN_RM);
         }
+        if (reasonCode == RmAttentionReasonCode.RM_DC_SC_CANCELLED) {
+            throw new BusinessRuleException(MSG_DC_DISMISS_ONLY);
+        }
         requireOpenStatus(currentStatus);
         return requireMinNote(rawNote);
     }
@@ -147,6 +188,13 @@ public final class RmAttentionPolicy {
         }
         if (group == ReasonGroup.REVISION_18_5) {
             throw new BusinessRuleException(MSG_HANDLED_BY_REVISION_REVIEW);
+        }
+        if (group == ReasonGroup.VENDOR_DC) {
+            requireOpenStatus(currentStatus);
+            if (!vendorDcAllowedActions(reasonCode).canReEvaluate()) {
+                throw new BusinessRuleException(MSG_DC_NO_REEVALUATE);
+            }
+            return;
         }
         if (reasonCode == RmAttentionReasonCode.RM_SC_IDENTITY_CHANGED
                 || reasonCode == RmAttentionReasonCode.MATERIAL_REDUCED

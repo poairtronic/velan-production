@@ -403,10 +403,29 @@ final class RmPayloadMapper {
     static List<RmMappedItem<VendorReturnNotice>> mapVendorReturns(
             JsonNode listRoot,
             Function<String, Optional<JsonNode>> detailFetcher) {
-        if (listRoot == null || !listRoot.isArray()) {
-            return List.of();
+        return mapVendorReturnsWithIssues(listRoot, detailFetcher).mapped();
+    }
+
+    static MappingOutcome<VendorReturnNotice> mapVendorReturnsWithIssues(
+            JsonNode listRoot,
+            Function<String, Optional<JsonNode>> detailFetcher) {
+        if (listRoot == null || listRoot.isNull() || listRoot.isMissingNode()) {
+            return new MappingOutcome<>(List.of(), List.of());
+        }
+        if (!listRoot.isArray()) {
+            return new MappingOutcome<>(
+                    List.of(),
+                    List.of(new RmMappingIssue(
+                            RmMappingIssueCode.INVALID_CONTRACT_PAYLOAD,
+                            null,
+                            null,
+                            null,
+                            null,
+                            "Expected JSON array for VENDOR_DC payload",
+                            truncateRaw(listRoot))));
         }
         List<RmMappedItem<VendorReturnNotice>> results = new ArrayList<>();
+        List<RmMappingIssue> issues = new ArrayList<>();
         for (JsonNode dcNode : listRoot) {
             if (!DC_TYPE_PRODUCTION_OUTWARD.equalsIgnoreCase(textOrNull(dcNode, "type"))) {
                 continue;
@@ -418,21 +437,43 @@ final class RmPayloadMapper {
             }
 
             String dcNumber = textOrNull(effectiveDc, "challanNumber");
-            String scNumber = textOrNull(effectiveDc.path("sc"), "scNumber");
+            JsonNode scNode = effectiveDc.path("sc");
+            String rmScId = firstNonBlank(textOrNull(scNode, "id"), textOrNull(effectiveDc, "scId"));
+            String scNumber = textOrNull(scNode, "scNumber");
             JsonNode vendorNode = effectiveDc.path("vendor");
             String vendorCode = textOrNull(vendorNode, "code");
             String vendorName = textOrNull(vendorNode, "name");
             String dcProcessName = textOrNull(effectiveDc, "processName");
+            Instant rmCreatedAt = instantOrNull(effectiveDc, "createdAt");
+            String dcRawRef = truncateRaw(effectiveDc);
 
             if (dcNumber == null || scNumber == null || vendorName == null) {
+                issues.add(new RmMappingIssue(
+                        scNumber == null ? RmMappingIssueCode.BLANK_SC_NUMBER : RmMappingIssueCode.INVALID_CONTRACT_PAYLOAD,
+                        rmScId,
+                        null,
+                        scNumber,
+                        null,
+                        "Malformed VENDOR_DC header (dcNumber=" + dcNumber + ", scNumber=" + scNumber
+                                + ", vendorName=" + vendorName + ")",
+                        dcRawRef));
                 continue;
             }
 
             JsonNode itemsArray = effectiveDc.path("items");
-            if (!itemsArray.isArray()) {
+            if (!itemsArray.isArray() || itemsArray.isEmpty()) {
+                issues.add(new RmMappingIssue(
+                        RmMappingIssueCode.EMPTY_ITEMS,
+                        rmScId,
+                        null,
+                        scNumber,
+                        null,
+                        "VENDOR_DC " + dcNumber + " has no items",
+                        dcRawRef));
                 continue;
             }
             for (JsonNode itemNode : itemsArray) {
+                String rmItemId = textOrNull(itemNode, "id");
                 // Match DC items by part name (or poPartLabel fallback), NEVER by partNumber
                 String productName = firstNonBlank(
                         textOrNull(itemNode, "partName"),
@@ -442,15 +483,58 @@ final class RmPayloadMapper {
                         dcProcessName);
                 int dispatched = decimalOrZero(itemNode, "quantityDispatched").intValue();
                 int received = decimalOrZero(itemNode, "actualReceivedQty").intValue();
-                if (productName == null || processName == null || dispatched <= 0 || received < 0) {
+                String itemRawRef = truncateRaw(itemNode);
+                if (productName == null) {
+                    issues.add(new RmMappingIssue(
+                            RmMappingIssueCode.BLANK_PART_NAME,
+                            rmScId,
+                            rmItemId,
+                            scNumber,
+                            null,
+                            "VENDOR_DC " + dcNumber + " item missing partName/poPartLabel",
+                            itemRawRef));
+                    continue;
+                }
+                if (processName == null) {
+                    issues.add(new RmMappingIssue(
+                            RmMappingIssueCode.INVALID_CONTRACT_PAYLOAD,
+                            rmScId,
+                            rmItemId,
+                            scNumber,
+                            null,
+                            "VENDOR_DC " + dcNumber + " item missing processName",
+                            itemRawRef));
+                    continue;
+                }
+                if (dispatched <= 0) {
+                    issues.add(new RmMappingIssue(
+                            RmMappingIssueCode.NON_POSITIVE_QUANTITY,
+                            rmScId,
+                            rmItemId,
+                            scNumber,
+                            null,
+                            "VENDOR_DC " + dcNumber + " item quantityDispatched must be > 0 (got " + dispatched + ")",
+                            itemRawRef));
+                    continue;
+                }
+                if (received < 0) {
+                    issues.add(new RmMappingIssue(
+                            RmMappingIssueCode.INVALID_QUANTITY_FORMAT,
+                            rmScId,
+                            rmItemId,
+                            scNumber,
+                            null,
+                            "VENDOR_DC " + dcNumber + " item actualReceivedQty must be >= 0 (got " + received + ")",
+                            itemRawRef));
                     continue;
                 }
                 VendorDcStatus derivedStatus = VendorReturnNotice.deriveReturnStatus(dispatched, received);
                 VendorReturnNotice notice = new VendorReturnNotice(
                         dcId,
                         dcNumber,
+                        rmScId,
                         scNumber,
-                        textOrNull(itemNode, "id"),
+                        rmItemId,
                         productName,
                         vendorCode,
                         vendorName,
@@ -458,11 +542,12 @@ final class RmPayloadMapper {
                         textOrNull(itemNode, "batchNumber"),
                         dispatched,
                         received,
-                        derivedStatus);
+                        derivedStatus,
+                        rmCreatedAt);
                 results.add(new RmMappedItem<>(notice, effectiveDc));
             }
         }
-        return List.copyOf(results);
+        return new MappingOutcome<>(results, issues);
     }
 
     static List<RmMappedItem<EcrReplacementIssueNotice>> mapEcrIssues(JsonNode root) {

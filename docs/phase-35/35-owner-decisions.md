@@ -2,65 +2,40 @@
 
 **Phase:** 35 (`Vendor tracking from RM`)  
 **Date:** 2026-12-11  
-**Status:** `Q35-1`–`Q35-14` **PROPOSED**; `Q35-A`–`Q35-D` **OPEN (raised by Step 0)** — awaiting Po confirmation before `35.2`.
+**Status:** `Q35-1`–`Q35-14` and `Q35-A`–`Q35-F` **DECIDED** (Po confirmed on `2026-12-11`).
 
 ---
 
-## Proposed Decisions (`Q35-1`–`Q35-14`)
+## Decided (`Q35-1`–`Q35-14`)
 
-- **Q35-1 (`PROPOSED` — see `Q35-A`):** DC -> SC lookup by `rm_sc_id` only; unknown SC raises attention `RM_DC_SC_UNKNOWN` with re-evaluate support.
-- **Q35-2 (`PROPOSED`):** DC line -> `sc_product` by normalized part name (`ProductNameNormalizer`) within that SC; 0 or 2+ matches raises `RM_DC_PRODUCT_UNMATCHED`.
-- **Q35-3 (`PROPOSED`):** Set items (`hm`/`lm`): no auto-split; PM splits DC quantity into `hm` / `lm` on the attention item.
-- **Q35-4 (`PROPOSED` — see `Q35-B`):** Step resolution: match target process on a `VENDOR` step, else pick the only unresolved `VENDOR` step, else raise `RM_DC_STEP_AMBIGUOUS` and PM picks.
-- **Q35-5 (`PROPOSED`):** Unknown vendor code: auto-create vendor from RM (`code` + `name`, audited).
-- **Q35-6 (`PROPOSED`):** One `vendor_dc_trackers` row per DC line, unique on `(rm_dc_id, rm_dc_line_key)` for `source = 'RM'` (requires `V040` index/constraint update).
-- **Q35-7 (`PROPOSED`):** Store `rm_received_qty` (cumulative) + `rm_return_status`; awaiting tag = `rm_received_qty - quantity_received` (tagged).
-- **Q35-8 (`PROPOSED`):** Reuse Phase 34.4 `POST /api/v1/vendor-dcs/{dcId}/inward` for `RM` DCs, removing the `MANUAL`-only 422 (`JdbcVendorDcRepository.java:252-255`) and capping inward at `rm_received_qty - tagged`.
-- **Q35-9 (`PROPOSED`):** No auto-tagging in v1.
-- **Q35-10 (`PROPOSED`):** RM DC over capacity is recorded and surfaced as `CAPACITY_CONFLICT` on read/attention views (never rejected).
-- **Q35-11 (`PROPOSED` — see `Q35-C`):** When `app.integration.rm.vendor-dc-live=false`, consumer worker is off and `VENDOR_DC` inbox events stay `PENDING`; on switch-on, only DCs created after cutover auto-import, older open DCs go to an attention list (PM imports or dismisses), and open `MANUAL` DCs stay manual.
-- **Q35-12 (`PROPOSED`):** RM DC duplicating an open `MANUAL` DC raises `RM_DC_DUPLICATES_MANUAL`; PM short-closes or dismisses (no auto-merge).
-- **Q35-13 (`PROPOSED` — see `Q35-D`):** Revisions: quantity changes before tagging are applied; values dropping below `tagged` are flagged (never untagged, `quantity_sent` not lowered below `tagged`); DC deleted in RM raises `RM_DC_DELETED` and PM short-closes; status regressions are flagged.
-- **Q35-14 (`PROPOSED`):** DC for a `CANCELLED` Size Card is not recorded and raises a dismiss-only attention item.
+- **Q35-1 (`DECIDED`):** DC -> SC lookup by `rm_sc_id` (`sc_headers.rm_sc_ref`) first (see `Q35-A` for `sizeCardNo` fallback); unknown SC raises attention `RM_DC_SC_UNKNOWN` with re-evaluate support.
+- **Q35-2 (`DECIDED`):** DC line -> `sc_product` by normalized part name (`ProductNameNormalizer`) within that SC; 0 or 2+ matches raises `RM_DC_PRODUCT_UNMATCHED`. `itemNode.id` (`rmItemId`) is used **only** as `rm_dc_line_key`, never for product matching.
+- **Q35-3 (`DECIDED`):** Set items (`hm`/`lm`): no auto-split; PM splits DC quantity into `hm` / `lm` on the `RM_DC_SET_SPLIT_REQUIRED` attention item (see `Q35-E`).
+- **Q35-4 (`DECIDED`):** Step resolution: match `processName` (normalized) against `operations.name` on a `VENDOR` step of that `sc_product`, else pick the sole unresolved `VENDOR` step, else raise `RM_DC_STEP_AMBIGUOUS` and PM picks (see `Q35-B`).
+- **Q35-5 (`DECIDED`):** Unknown vendor code: auto-create vendor from RM (`code` + `name`, audited).
+- **Q35-6 (`DECIDED`):** One `vendor_dc_trackers` row per DC line (or 2 rows `hm`/`lm` for a split set line per `Q35-E`), unique on `(rm_dc_id, rm_dc_line_key, sc_product_id)` for `source = 'RM'`.
+- **Q35-7 (`DECIDED`):** Store `rm_received_qty` (cumulative) + `rm_return_status`; awaiting tag = `rm_received_qty - quantity_received` (tagged).
+- **Q35-8 (`DECIDED`):** Reuse Phase 34.4 `POST /api/v1/vendor-dcs/{dcId}/inward` for `RM` DCs, removing the `MANUAL`-only 422 (`JdbcVendorDcRepository.java:252-255`) and capping inward at `rm_received_qty - tagged` (and at line level for split set trackers per `Q35-E`).
+- **Q35-9 (`DECIDED`):** No auto-tagging in v1.
+- **Q35-10 (`DECIDED`):** RM DC over capacity is recorded and surfaced as `CAPACITY_CONFLICT` on read/attention views (never rejected).
+- **Q35-11 (`DECIDED`):** When `app.integration.rm.vendor-dc-live=false`, consumer worker is off and `VENDOR_DC` inbox events stay `PENDING`; on switch-on, only DCs created after cutover (`Q35-F`) auto-import, older open DCs go to `RM_DC_PRE_CUTOVER` (PM imports or dismisses), and open `MANUAL` DCs stay manual.
+- **Q35-12 (`DECIDED`):** RM DC duplicating an open `MANUAL` DC raises `RM_DC_DUPLICATES_MANUAL`; PM short-closes or dismisses (no auto-merge).
+- **Q35-13 (`DECIDED`):** Revisions: quantity changes before tagging are applied; values dropping below `tagged` are not applied and raise `RM_DC_QTY_BELOW_TAGGED` (never untagged); `received > sent` raises `RM_DC_RECEIVED_EXCEEDS_SENT`; status regressions raise `RM_DC_STATUS_REGRESSED`; DC deleted in RM raises `RM_DC_DELETED` and PM short-closes (`Q35-D`).
+- **Q35-14 (`DECIDED`):** DC for a `CANCELLED` Size Card is not recorded and raises dismiss-only `RM_DC_SC_CANCELLED`.
 
-**Permissions & Scope Constants (`PROPOSED`):**
+**Unresolved Line Rule (`DECIDED`):** An unresolved DC line creates **no** `vendor_dc_trackers` row; the `rm_intake_attention` item carries the full line context, and PM resolution creates the tracker row(s).
+
+**Permissions & Scope Constants (`DECIDED`):**
 - No new permissions: `VENDOR_DC_MANAGE` (resolve/import/split/short-close), `VENDOR_RETURN_TAG` (inward tag), `INTEGRATION_SYNC_MANAGE` (re-evaluate).
 - `batch_no` stored for display only. No vendor expected/actual return dates.
 
 ---
 
-## New Questions Raised by Step 0 (`Q35-A`–`Q35-D`)
+## Decided Follow-Ups (`Q35-A`–`Q35-F`)
 
-### Q35-A. `VendorReturnNotice` lacks `rmScId` (Blocks `Q35-1`)
-- **Fact (`VendorReturnNotice.java:12-24`, `RmPayloadMapper.java:421`):** `VendorReturnNotice` carries `sizeCardNo` (`sc.scNumber`) only; there is no `rmScId` field.
-- **Options:**
-  - **Option A (`Recommended`):** Extract `rmScId` (`sc.id` / `scId`) in `RmPayloadMapper.mapVendorReturns` and `VendorReturnNotice` when present, matching `sc_headers.rm_sc_ref` first and falling back to `sc_headers.sc_number` (`sizeCardNo`) when `rmScId` is absent (e.g. current `FakeRmFixtures`).
-    - *Consequence:* Works immediately with existing `FakeRmFixtures` and current RM payloads while preferring `rm_sc_id` as soon as RM sends it.
-  - **Option B:** Strictly require `rmScId` in RM's DC payload (no `sizeCardNo` fallback); payloads without `rmScId` raise `RM_DC_SC_UNKNOWN`.
-    - *Consequence:* Blocks live/fake DCs until RM and `FakeRmFixtures` are updated.
-  - **Option C:** Match by `sizeCardNo` (`sc_headers.sc_number`) only.
-    - *Consequence:* Works with zero RM changes (Production enforces global `sc_number` uniqueness), but cannot distinguish recreated SCs with the same `sc_number`.
-
-### Q35-B. Target Process Field & "Unresolved `VENDOR` Step" (`Q35-4`)
-- **Fact (`VendorReturnNotice.java:20`):** `VendorReturnNotice` has `processName` only (no `targetProductionProcess` field).
-- **Options:**
-  - **Option A (`Recommended`):** Match `VendorReturnNotice.processName` (normalized) against `operations.name` of `VENDOR` steps on that `sc_product`'s template; if 0 name matches, pick the only `VENDOR` step with `> 0` `PENDING` non-`SUPERSEDED` `piece_operations` on `IN_PRODUCTION` pieces (or the sole `VENDOR` step if none have started); otherwise raise `RM_DC_STEP_AMBIGUOUS`.
-    - *Consequence:* Handles both exact process-name matches and single-vendor-step templates cleanly.
-  - **Option B:** Match by `processName` only (no fallback to sole unresolved `VENDOR` step).
-    - *Consequence:* More `RM_DC_STEP_AMBIGUOUS` attention items when RM process names differ slightly from Production operation names.
-
-### Q35-C. Cutover Timestamp Source (`Q35-11`)
-- **Fact (`VendorReturnNotice.java:12-24`, `FakeRmFixtures.java:98-137`):** Neither `VendorReturnNotice` nor `FakeRmFixtures.VENDOR_RETURNS` carries a DC `createdAt` timestamp.
-- **Options:**
-  - **Option A (`Recommended`):** Add nullable `rmCreatedAt` (`Instant`) to `VendorReturnNotice` / `RmPayloadMapper` (`dcNode.createdAt`) and treat `rmCreatedAt >= cutoverAt` as post-cutover; when `rmCreatedAt` is null, fall back to a baseline/first-seen check (`rm_inbox_events.first_seen_at >= cutoverAt` after baseline).
-    - *Consequence:* Accurate when RM supplies `createdAt`, deterministic fallback when absent.
-  - **Option B:** Use `rm_inbox_events.first_seen_at >= cutoverAt` only.
-    - *Consequence:* No `VendorReturnNotice` change needed, but a newly polled pre-cutover open DC in RM would look "new" unless baselined on first poll.
-
-### Q35-D. RM DC Deletion Detection (`Q35-13`)
-- **Fact (`VendorReturnNotice.java:12-24`, `RmPayloadMapper.java:403-466`):** `VendorReturnNotice` has no deletion/tombstone field.
-- **Options:**
-  - **Option A (`Recommended`):** Implement `RM_DC_DELETED` attention + PM short-close workflow in Phase 35, triggered only when RM sends an explicit deletion/cancellation signal (future contract tombstone), never from absence in a single incremental poll.
-    - *Consequence:* Safe against false-positive deletions on incremental polls.
-  - **Option B:** Infer deletion from absence in `fetchVendorReturns()`.
-    - *Consequence:* High risk of false-positive `RM_DC_DELETED` alerts if RM paginates or filters by `updatedSince`.
+- **Q35-A (`DECIDED`):** SC lookup by `rmScId -> sc_headers.rm_sc_ref`; else `sizeCardNo` only against RM-source Size Cards (`rm_sc_ref IS NOT NULL`) with exactly 1 match; if `sizeCardNo` matches a non-RM Size Card (`rm_sc_ref IS NULL`), raise `RM_DC_SC_MATCH_NON_RM` (PM links).
+- **Q35-B (`DECIDED`):** Step by normalized `processName = operations.name` on a `VENDOR` step of that `sc_product`, else the sole unresolved `VENDOR` step, else `RM_DC_STEP_AMBIGUOUS`.
+- **Q35-C (`DECIDED`):** Cutover comparison uses `rmCreatedAt` (nullable) when present, else `rm_inbox_events.first_seen_at`, compared against `rm_sync_cursors.vendor_dc_cutover_at`.
+- **Q35-D (`DECIDED`):** RM `quantity_sent` or `received` dropping below `tagged` is not applied and raises `RM_DC_QTY_BELOW_TAGGED`; `RM_DC_DELETED` triggers only on a future explicit tombstone (carry-over; no absence inference).
+- **Q35-E (`DECIDED`):** A set line splits into 2 `vendor_dc_trackers` rows (`hm`, `lm`) sharing `(rm_dc_id, rm_dc_line_key)` with distinct `sc_product_id`; PM split sets `quantity_sent` per half; `rm_received_qty` cap is enforced at the line level (sum of tagged `hm` + `lm`).
+- **Q35-F (`DECIDED`):** Cutover timestamp is `rm_sync_cursors.vendor_dc_cutover_at`, set once by the first worker run with `app.integration.rm.vendor-dc-live=true`, audited, and never changed automatically.

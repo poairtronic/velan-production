@@ -136,6 +136,224 @@ final class FakeRmFixtures {
                     4,
                     VendorDcStatus.RECEIVED));
 
+    // --- Phase 35.2 VENDOR_DC consumer fixture cases ---
+
+    static final Instant PRE_CUTOVER_TIME = Instant.parse("2026-11-15T08:00:00Z");
+    static final Instant POST_CUTOVER_TIME = Instant.parse("2026-12-05T10:00:00Z");
+
+    static final VendorReturnNotice DC_NOT_RECEIVED = VENDOR_RETURNS.get(0);
+    static final VendorReturnNotice DC_PARTIAL = VENDOR_RETURNS.get(1);
+    static final VendorReturnNotice DC_FULL = VENDOR_RETURNS.get(2);
+
+    static final List<VendorReturnNotice> DC_MULTI_LINE = List.of(
+            new VendorReturnNotice(
+                    "rm-dc-201",
+                    "SDC/2026/0201",
+                    "rm-sc-2579",
+                    "SC-2579",
+                    "rm-dc-line-201-1",
+                    "Flange",
+                    "VEND-HT-01",
+                    "Precision Heat Treaters",
+                    "Heat Treatment",
+                    "HEAT-2026-M1",
+                    4,
+                    2,
+                    VendorDcStatus.PARTIAL,
+                    POST_CUTOVER_TIME),
+            new VendorReturnNotice(
+                    "rm-dc-201",
+                    "SDC/2026/0201",
+                    "rm-sc-2579",
+                    "SC-2579",
+                    "rm-dc-line-201-2",
+                    "Spindle",
+                    "VEND-HT-01",
+                    "Precision Heat Treaters",
+                    "Heat Treatment",
+                    "HEAT-2026-M2",
+                    8,
+                    0,
+                    VendorDcStatus.NOT_RECEIVED,
+                    POST_CUTOVER_TIME));
+
+    static final VendorReturnNotice DC_SET_LINE = new VendorReturnNotice(
+            "rm-dc-202",
+            "SDC/2026/0202",
+            "3a7e1f2c-8b4d-4d9a-9c12-100000000002",
+            "SC-2580",
+            "rm-dc-line-202-1",
+            "SRG",
+            "VEND-HT-01",
+            "Precision Heat Treaters",
+            "Heat Treatment",
+            "HEAT-2026-SET",
+            10,
+            4,
+            VendorDcStatus.PARTIAL,
+            POST_CUTOVER_TIME);
+
+    static final VendorReturnNotice DC_UNKNOWN_VENDOR = new VendorReturnNotice(
+            "rm-dc-203",
+            "SDC/2026/0203",
+            "rm-sc-2579",
+            "SC-2579",
+            "rm-dc-line-203-1",
+            "Flange",
+            "VEND-NEW-99",
+            "New Star Surface Tech",
+            "Heat Treatment",
+            "HEAT-2026-NV",
+            2,
+            0,
+            VendorDcStatus.NOT_RECEIVED,
+            POST_CUTOVER_TIME);
+
+    static final VendorReturnNotice DC_UNKNOWN_SC = new VendorReturnNotice(
+            "rm-dc-204",
+            "SDC/2026/0204",
+            "rm-sc-missing-999",
+            "SC-9999",
+            "rm-dc-line-204-1",
+            "Flange",
+            "VEND-HT-01",
+            "Precision Heat Treaters",
+            "Heat Treatment",
+            null,
+            4,
+            0,
+            VendorDcStatus.NOT_RECEIVED,
+            POST_CUTOVER_TIME);
+
+    static final VendorReturnNotice DC_SIZE_CARD_NO_ONLY_MANUAL_SC = new VendorReturnNotice(
+            "rm-dc-205",
+            "SDC/2026/0205",
+            null,
+            "SC-MANUAL-100",
+            "rm-dc-line-205-1",
+            "Flange",
+            "VEND-HT-01",
+            "Precision Heat Treaters",
+            "Heat Treatment",
+            null,
+            3,
+            0,
+            VendorDcStatus.NOT_RECEIVED,
+            POST_CUTOVER_TIME);
+
+    static final VendorReturnNotice DC_CANCELLED_SC = new VendorReturnNotice(
+            "rm-dc-206",
+            "SDC/2026/0206",
+            "rm-sc-cancelled",
+            "SC-CANCEL-01",
+            "rm-dc-line-206-1",
+            "Flange",
+            "VEND-HT-01",
+            "Precision Heat Treaters",
+            "Heat Treatment",
+            null,
+            4,
+            0,
+            VendorDcStatus.NOT_RECEIVED,
+            POST_CUTOVER_TIME);
+
+    static final VendorReturnNotice DC_DUPLICATE_MANUAL = new VendorReturnNotice(
+            "rm-dc-207",
+            "MAN-DC-001",
+            "rm-sc-2579",
+            "SC-2579",
+            "rm-dc-line-207-1",
+            "Flange",
+            "VEND-HT-01",
+            "Precision Heat Treaters",
+            "Heat Treatment",
+            null,
+            4,
+            0,
+            VendorDcStatus.NOT_RECEIVED,
+            POST_CUTOVER_TIME);
+
+    static final VendorReturnNotice DC_RECEIVED_EXCEEDS_SENT = new VendorReturnNotice(
+            "rm-dc-208",
+            "SDC/2026/0208",
+            "rm-sc-2579",
+            "SC-2579",
+            "rm-dc-line-208-1",
+            "Flange",
+            "VEND-HT-01",
+            "Precision Heat Treaters",
+            "Heat Treatment",
+            "HEAT-2026-OVR",
+            4,
+            6,
+            VendorDcStatus.RECEIVED,
+            POST_CUTOVER_TIME);
+
+    static final VendorReturnNotice DC_STATUS_REGRESS_INITIAL = new VendorReturnNotice(
+            "rm-dc-209",
+            "SDC/2026/0209",
+            "rm-sc-2579",
+            "SC-2579",
+            "rm-dc-line-209-1",
+            "Flange",
+            "VEND-HT-01",
+            "Precision Heat Treaters",
+            "Heat Treatment",
+            "HEAT-2026-REG",
+            4,
+            4,
+            VendorDcStatus.RECEIVED,
+            POST_CUTOVER_TIME);
+
+    static final VendorReturnNotice DC_STATUS_REGRESS_LATER = new VendorReturnNotice(
+            "rm-dc-209",
+            "SDC/2026/0209",
+            "rm-sc-2579",
+            "SC-2579",
+            "rm-dc-line-209-1",
+            "Flange",
+            "VEND-HT-01",
+            "Precision Heat Treaters",
+            "Heat Treatment",
+            "HEAT-2026-REG",
+            4,
+            1,
+            VendorDcStatus.PARTIAL,
+            POST_CUTOVER_TIME);
+
+    static final VendorReturnNotice DC_PRE_CUTOVER = new VendorReturnNotice(
+            "rm-dc-210",
+            "SDC/2026/0210",
+            "rm-sc-2579",
+            "SC-2579",
+            "rm-dc-line-210-1",
+            "Flange",
+            "VEND-HT-01",
+            "Precision Heat Treaters",
+            "Heat Treatment",
+            "HEAT-2026-OLD",
+            4,
+            2,
+            VendorDcStatus.PARTIAL,
+            PRE_CUTOVER_TIME);
+
+    static final List<VendorReturnNotice> VENDOR_DC_PHASE35_CASES = List.of(
+            DC_NOT_RECEIVED,
+            DC_PARTIAL,
+            DC_FULL,
+            DC_MULTI_LINE.get(0),
+            DC_MULTI_LINE.get(1),
+            DC_SET_LINE,
+            DC_UNKNOWN_VENDOR,
+            DC_UNKNOWN_SC,
+            DC_SIZE_CARD_NO_ONLY_MANUAL_SC,
+            DC_CANCELLED_SC,
+            DC_DUPLICATE_MANUAL,
+            DC_RECEIVED_EXCEEDS_SENT,
+            DC_STATUS_REGRESS_INITIAL,
+            DC_STATUS_REGRESS_LATER,
+            DC_PRE_CUTOVER);
+
     // --- Frozen Contract V1 Examples (docs/phase-18/18.1-rm-payload-contract.md) ---
 
     static final String CONTRACT_V1_NORMAL_SC_JSON = """

@@ -1,6 +1,7 @@
 package com.velan.production.integration.api;
 
 import com.velan.production.vendor.api.domain.VendorDcStatus;
+import java.time.Instant;
 import java.util.Objects;
 
 /**
@@ -12,6 +13,7 @@ import java.util.Objects;
 public record VendorReturnNotice(
         String rmDcId,
         String dcNumber,
+        String rmScId,
         String sizeCardNo,
         String rmItemId,
         String productName,
@@ -21,7 +23,8 @@ public record VendorReturnNotice(
         String batchNumber,
         int dispatchedQuantity,
         int receivedQuantity,
-        VendorDcStatus status) {
+        VendorDcStatus status,
+        Instant rmCreatedAt) {
 
     public VendorReturnNotice {
         if (dcNumber == null || dcNumber.isBlank()) {
@@ -55,6 +58,23 @@ public record VendorReturnNotice(
     }
 
     public VendorReturnNotice(
+            String rmDcId,
+            String dcNumber,
+            String sizeCardNo,
+            String rmItemId,
+            String productName,
+            String vendorCode,
+            String vendorName,
+            String processName,
+            String batchNumber,
+            int dispatchedQuantity,
+            int receivedQuantity,
+            VendorDcStatus status) {
+        this(rmDcId, dcNumber, null, sizeCardNo, rmItemId, productName, vendorCode, vendorName,
+                processName, batchNumber, dispatchedQuantity, receivedQuantity, status, null);
+    }
+
+    public VendorReturnNotice(
             String dcNumber,
             String sizeCardNo,
             String productName,
@@ -63,8 +83,8 @@ public record VendorReturnNotice(
             int dispatchedQuantity,
             int receivedQuantity,
             VendorDcStatus status) {
-        this(null, dcNumber, sizeCardNo, null, productName, null, vendorName, processName, null,
-                dispatchedQuantity, receivedQuantity, status);
+        this(null, dcNumber, null, sizeCardNo, null, productName, null, vendorName, processName, null,
+                dispatchedQuantity, receivedQuantity, status, null);
     }
 
     public static VendorDcStatus deriveReturnStatus(int dispatchedQuantity, int receivedQuantity) {

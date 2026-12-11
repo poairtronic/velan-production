@@ -18,12 +18,13 @@ class RmAttentionPolicyTests {
 
     @Test
     void everyAttentionReasonCodeHasExplicitGroupAndExpectedCount() {
-        assertEquals(37, RmAttentionReasonCode.values().length,
+        assertEquals(49, RmAttentionReasonCode.values().length,
                 "Update RmAttentionPolicyTests when adding new RmAttentionReasonCode values");
 
         int rmOnly = 0;
         int prodFixable = 0;
         int revision185 = 0;
+        int vendorDc = 0;
         for (RmAttentionReasonCode code : RmAttentionReasonCode.values()) {
             ReasonGroup group = RmAttentionPolicy.groupOf(code);
             assertNotNull(group, "Missing policy entry for " + code);
@@ -31,11 +32,13 @@ class RmAttentionPolicyTests {
                 case RM_ONLY -> rmOnly++;
                 case PRODUCTION_FIXABLE -> prodFixable++;
                 case REVISION_18_5 -> revision185++;
+                case VENDOR_DC -> vendorDc++;
             }
         }
         assertEquals(20, rmOnly);
         assertEquals(11, prodFixable);
         assertEquals(6, revision185);
+        assertEquals(12, vendorDc);
     }
 
     @Test
@@ -109,6 +112,41 @@ class RmAttentionPolicyTests {
                     assertThrows(BusinessRuleException.class,
                             () -> RmAttentionPolicy.validateReEvaluate(code, RmAttentionStatus.OPEN, "rm-1", null))
                             .getMessage());
+        }
+    }
+
+    @Test
+    void vendorDcCodesEnforceDismissResolveAndReEvaluateRules() {
+        for (RmAttentionReasonCode code : RmAttentionReasonCode.values()) {
+            if (RmAttentionPolicy.groupOf(code) != ReasonGroup.VENDOR_DC) {
+                continue;
+            }
+            AllowedActions actions = RmAttentionPolicy.allowedActions(code, RmAttentionStatus.OPEN, null, UUID.randomUUID());
+            assertTrue(actions.canDismiss(), code + " must allow dismiss");
+            assertEquals("Dismiss note >= 10",
+                    RmAttentionPolicy.validateDismiss(code, RmAttentionStatus.OPEN, "Dismiss note >= 10"));
+
+            if (code == RmAttentionReasonCode.RM_DC_SC_CANCELLED) {
+                assertFalse(actions.canResolve());
+                assertFalse(actions.canReEvaluate());
+                assertEquals(RmAttentionPolicy.MSG_DC_DISMISS_ONLY,
+                        assertThrows(BusinessRuleException.class,
+                                () -> RmAttentionPolicy.validateResolve(code, RmAttentionStatus.OPEN, "Resolve note >= 10"))
+                                .getMessage());
+            } else {
+                assertTrue(actions.canResolve(), code + " must allow resolve");
+                assertEquals("Resolve note >= 10",
+                        RmAttentionPolicy.validateResolve(code, RmAttentionStatus.OPEN, "Resolve note >= 10"));
+            }
+
+            if (actions.canReEvaluate()) {
+                RmAttentionPolicy.validateReEvaluate(code, RmAttentionStatus.OPEN, null, UUID.randomUUID());
+            } else {
+                assertEquals(RmAttentionPolicy.MSG_DC_NO_REEVALUATE,
+                        assertThrows(BusinessRuleException.class,
+                                () -> RmAttentionPolicy.validateReEvaluate(code, RmAttentionStatus.OPEN, null, UUID.randomUUID()))
+                                .getMessage());
+            }
         }
     }
 
