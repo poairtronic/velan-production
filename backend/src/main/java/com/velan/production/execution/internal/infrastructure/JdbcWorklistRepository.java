@@ -204,13 +204,13 @@ public class JdbcWorklistRepository implements WorklistRepository {
                                JOIN sc_product_template_steps prev_spts
                                  ON prev_spts.id = prev_po.snapshot_step_id AND prev_spts.sc_id = prev_po.sc_id
                                WHERE prev_po.piece_id = po.piece_id
-                                 AND prev_po.attempt_no = 1
+                                 AND prev_po.status <> 'SUPERSEDED'
                                  AND prev_spts.is_extra_process = FALSE
                                  AND (prev_spts.step_order < spts.step_order
                                       OR (prev_spts.step_order = spts.step_order AND prev_po.id < po.id))
                                ORDER BY prev_spts.step_order DESC, prev_po.id DESC
                                LIMIT 1
-                           ), 'PASSED') = 'PASSED'
+                           ), 'PASSED') IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'RESOLVED_BY_EXTRA')
                        )
                    ))
                )

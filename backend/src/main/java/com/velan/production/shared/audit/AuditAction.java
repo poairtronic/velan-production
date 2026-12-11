@@ -9,6 +9,7 @@ public enum AuditAction {
     PERMISSION_OVERRIDE,
     CANCELLATION,
     BYPASS,
+    REOPEN,
     REASSIGNMENT,
     LOGIN_SUCCESS,
     LOGIN_FAILURE,

@@ -1617,10 +1617,9 @@ public class QcExecutionService {
                 return false;
             }
             if (row.vendorDcTrackerId() == null
-                    && row.previousOperationStatus() != null
-                    && !STATUS_PASSED.equals(row.previousOperationStatus())) {
+                    && !isResolvedPreviousOperationStatus(row.previousOperationStatus())) {
                 ruleFailures.add(label(row) + ": previous operation status is " + row.previousOperationStatus()
-                        + " (must be PASSED for MANUAL vendor route)");
+                        + " (must be PASSED, CONCESSION_ACCEPTED, BYPASSED, or RESOLVED_BY_EXTRA for MANUAL vendor route)");
                 return false;
             }
             return true;
@@ -1644,9 +1643,9 @@ public class QcExecutionService {
                         + ": VENDOR operation in PENDING with a DC tracker must be returned via RM before QC");
                 return false;
             }
-            if (row.previousOperationStatus() != null && !STATUS_PASSED.equals(row.previousOperationStatus())) {
+            if (!isResolvedPreviousOperationStatus(row.previousOperationStatus())) {
                 ruleFailures.add(label(row) + ": previous operation status is " + row.previousOperationStatus()
-                        + " (must be PASSED for MANUAL vendor route)");
+                        + " (must be PASSED, CONCESSION_ACCEPTED, BYPASSED, or RESOLVED_BY_EXTRA for MANUAL vendor route)");
                 return false;
             }
             return true;
@@ -1654,6 +1653,16 @@ public class QcExecutionService {
         ruleFailures.add(label(row) + ": VENDOR operation status is " + row.status()
                 + " (must be QC_PENDING with tracker or PENDING without tracker)");
         return false;
+    }
+
+    private static boolean isResolvedPreviousOperationStatus(String previousStatus) {
+        if (previousStatus == null) {
+            return true;
+        }
+        return STATUS_PASSED.equals(previousStatus)
+                || "CONCESSION_ACCEPTED".equals(previousStatus)
+                || "BYPASSED".equals(previousStatus)
+                || "RESOLVED_BY_EXTRA".equals(previousStatus);
     }
 
     private Map<UUID, QcExecutionRepository.QcPieceOperationRow> validateGridPieceOperations(
@@ -1709,11 +1718,11 @@ public class QcExecutionService {
                                 "VENDOR piece operation " + id + " has invalid tracker status: "
                                         + row.vendorDcStatus());
                     }
-                } else if (row.previousOperationStatus() != null
-                        && !STATUS_PASSED.equals(row.previousOperationStatus())) {
+                } else if (!isResolvedPreviousOperationStatus(row.previousOperationStatus())) {
                     throw new BusinessRuleException(
                             "MANUAL VENDOR piece operation " + id + " previous operation status is "
-                                    + row.previousOperationStatus() + " (must be PASSED)");
+                                    + row.previousOperationStatus()
+                                    + " (must be PASSED, CONCESSION_ACCEPTED, BYPASSED, or RESOLVED_BY_EXTRA)");
                 }
             }
             Long expectedVersion = expectedVersions.get(id);

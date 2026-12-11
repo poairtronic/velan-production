@@ -2,7 +2,7 @@
 
 **Phase:** 33 (`PM operation controls`: add, skip/bypass, resequence, reopen with mandatory reason)  
 **Date:** 2026-12-11  
-**Status:** `Q33-1`–`Q33-13` **DECIDED** (Po confirmed on `2026-12-11`)
+**Status:** `Q33-1`–`Q33-15` **DECIDED** (Po confirmed on `2026-12-11`)
 
 ---
 
@@ -56,4 +56,12 @@
 
 ### Q33-13. Reopen & daily priority entries (`NEW`)
 - **Decision (`NEW`):** Reopen leaves `daily_priority_entries` unchanged; PM re-plans. (By contrast, bypass of the last open step transitions the piece to `COMPLETED` and calls `markDoneIfCompleted`.)
+- **Status:** `DECIDED` (2026-12-11)
+
+### Q33-14. Extra-process steps (`is_extra_process = TRUE`) (`NEW`)
+- **Decision (`NEW`):** Extra-process steps (`is_extra_process = TRUE`) cannot be bypassed or reopened (`422`).
+- **Status:** `DECIDED` (2026-12-11)
+
+### Q33-15. `VENDOR` steps in reopen vs. bypass (`NEW`)
+- **Decision (`NEW`):** `VENDOR` steps cannot be reopened in v1 (`422`); bypass of `PENDING`/`READY` `VENDOR` steps is allowed.
 - **Status:** `DECIDED` (2026-12-11)

@@ -121,11 +121,36 @@ class PieceOperationSqlAuditTests {
     }
 
     @Test
+    void vendorPreviousOperationQueriesTreatBypassedAsResolvedAndExcludeSuperseded() throws IOException {
+        String worklist = Files.readString(Path.of(
+                "src/main/java/com/velan/production/execution/internal/infrastructure/JdbcWorklistRepository.java"));
+        assertTrue(worklist.contains("'BYPASSED'"));
+        assertTrue(worklist.contains("prev_po.status <> 'SUPERSEDED'"));
+
+        String qcRepo = Files.readString(Path.of(
+                "src/main/java/com/velan/production/quality/internal/infrastructure/JdbcQcExecutionRepository.java"));
+        assertTrue(qcRepo.contains("prev_po.status <> 'SUPERSEDED'"));
+        assertTrue(!qcRepo.contains("prev_po.attempt_no = 1"),
+                "JdbcQcExecutionRepository must not hardcode prev_po.attempt_no = 1");
+
+        String qcService = Files.readString(Path.of(
+                "src/main/java/com/velan/production/quality/internal/application/QcExecutionService.java"));
+        assertTrue(qcService.contains("\"BYPASSED\".equals(previousStatus)"));
+        assertTrue(qcService.contains("\"CONCESSION_ACCEPTED\".equals(previousStatus)"));
+        assertTrue(qcService.contains("\"RESOLVED_BY_EXTRA\".equals(previousStatus)"));
+
+        String orderRepo = Files.readString(Path.of(
+                "src/main/java/com/velan/production/order/internal/infrastructure/JdbcOrderRepository.java"));
+        assertTrue(orderRepo.contains("'BYPASSED'"));
+    }
+
+    @Test
     void listedRepositoriesFilterSupersededAndScopedStepsOrHaveSpecificAllowList() throws IOException {
         List<Path> repos = List.of(
                 Path.of("src/main/java/com/velan/production/engineering/internal/infrastructure/JdbcTemplateApplyRepository.java"),
                 Path.of("src/main/java/com/velan/production/execution/internal/infrastructure/JdbcDailyPriorityRepository.java"),
                 Path.of("src/main/java/com/velan/production/execution/internal/infrastructure/JdbcOperatorExecutionRepository.java"),
+                Path.of("src/main/java/com/velan/production/execution/internal/infrastructure/JdbcOperationControlRepository.java"),
                 Path.of("src/main/java/com/velan/production/execution/internal/infrastructure/JdbcWorklistRepository.java"),
                 Path.of("src/main/java/com/velan/production/order/internal/infrastructure/JdbcImportBatchRepository.java"),
                 Path.of("src/main/java/com/velan/production/order/internal/infrastructure/JdbcMaterialGateRepository.java"),

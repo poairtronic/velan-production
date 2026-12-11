@@ -63,7 +63,7 @@ class PermissionCatalogTests {
     }
 
     @Test
-    void everySeededPermissionInV014MatchesCatalogExactly() throws Exception {
+    void everySeededPermissionAcrossMigrationsMatchesCatalogExactly() throws Exception {
         var cfg = DatabaseTestSupport.requireDirectOrPooledUrl();
         DatabaseTestSupport.withMigratedSchema(cfg, "velan_perm_catalog", (conn, schema) -> {
             JdbcTemplate jdbc = new JdbcTemplate(DatabaseTestSupport.getSharedDataSource(cfg, schema));
