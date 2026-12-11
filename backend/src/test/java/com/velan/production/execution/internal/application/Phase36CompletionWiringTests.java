@@ -39,7 +39,6 @@ import com.velan.production.quality.internal.infrastructure.JdbcContinueExecutio
 import com.velan.production.order.api.StepTolerancesReadPort;
 import com.velan.production.shared.audit.AuditService;
 import com.velan.production.shared.security.AuthenticatedUser;
-import com.velan.production.shared.security.PermissionService;
 import com.velan.production.shared.security.SectionScope;
 import com.velan.production.shared.security.SectionScopeResolver;
 import java.lang.reflect.Constructor;
