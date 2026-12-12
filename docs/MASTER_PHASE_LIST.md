@@ -160,3 +160,4 @@
 - **36.1–36.12**: Original manual fulfilment build (superseded; gated behind `app.completion.manual-fulfilment-enabled=false`).
 - **36.13–36.13d2**: Option B automatic Packed/Delivered (D-10), `V049`, `SizeCardDeliveredGuard`, engine wiring.
 - **36.15 / 36.15R**: Phase 36 close-out — `OptionBCompletionService` (`recalculateForSizeCards`, `auditService.recordBatch`, after-commit events), `V049` `purge_sc`, `Phase36OptionBDbTests` (14 methods), `V049SqlTests`. Phase 36 status: **IN PROGRESS** (DB gate not run; `V041`–`V047` applied on dev, `V049` unapplied).
+- **2026-12-12**: Added `docs/status/PHASE_35_36_REPORT.md` (HEAD `2ff8c4b`) — Phase 35 & Phase 36 **DONE with open items** (71 offline tests green; 35 DB-gated tests + `V048`/`V049` pending consolidated Neon DB gate).
