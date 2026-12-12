@@ -1,0 +1,73 @@
+package com.velan.production.notification.internal.api;
+
+import com.velan.production.notification.api.NotificationEventType;
+import com.velan.production.notification.api.NotificationPriority;
+import com.velan.production.notification.api.NotificationRepositoryPort;
+import com.velan.production.notification.internal.application.NotificationInboxService;
+import com.velan.production.shared.security.AuthenticatedUser;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+@RestController
+@RequestMapping("/api/v1/notifications")
+public class NotificationInboxController {
+
+    private final NotificationInboxService inboxService;
+
+    public NotificationInboxController(NotificationInboxService inboxService) {
+        this.inboxService = inboxService;
+    }
+
+    @GetMapping
+    public NotificationRepositoryPort.InboxPage list(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Boolean unreadOnly,
+            @RequestParam(required = false) NotificationPriority priority,
+            @RequestParam(required = false) NotificationEventType eventType) {
+        return inboxService.list(user.userId(), page, size, unreadOnly, priority, eventType);
+    }
+
+    @GetMapping("/unread-count")
+    public Map<String, Long> unreadCount(@AuthenticationPrincipal AuthenticatedUser user) {
+        return Map.of("unreadCount", inboxService.unreadCount(user.userId()));
+    }
+
+    @PatchMapping("/{id}/read")
+    public Map<String, Integer> markRead(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @PathVariable UUID id) {
+        return Map.of("updated", inboxService.markRead(user.userId(), id));
+    }
+
+    @PostMapping("/read-batch")
+    public Map<String, Integer> markReadBatch(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @RequestBody List<UUID> notificationIds) {
+        return Map.of("updated", inboxService.markReadBatch(user.userId(), notificationIds));
+    }
+
+    @PostMapping("/read-all")
+    public Map<String, Integer> markAllRead(@AuthenticationPrincipal AuthenticatedUser user) {
+        return Map.of("updated", inboxService.markAllRead(user.userId()));
+    }
+
+    @PatchMapping("/{id}/dismiss")
+    public Map<String, Integer> dismiss(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @PathVariable UUID id) {
+        return Map.of("updated", inboxService.dismiss(user.userId(), id));
+    }
+}
