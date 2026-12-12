@@ -2,10 +2,12 @@ package com.velan.production.notification.internal.infrastructure;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
+import com.velan.production.notification.api.NotificationPriority;
 import com.velan.production.notification.api.NotificationProducerPort;
 import com.velan.production.notification.api.NotificationProperties;
 import com.velan.production.notification.api.NotificationRecipientResolverPort;
 import com.velan.production.notification.api.NotificationRepositoryPort;
+import com.velan.production.notification.internal.application.NotificationPriorityResolver;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
@@ -47,11 +49,14 @@ public class PersistentNotificationProducerAdapter implements NotificationProduc
         }
         Instant now = clock.instant();
         Instant expiresAt = now.plus(properties.retentionDays(), ChronoUnit.DAYS);
+        NotificationPriority resolvedPriority = NotificationPriorityResolver.resolveHighest(
+                repository.findEnabledRulePriorities(command.eventType()),
+                command.priority());
         String metadataJson = toJson(command.metadata());
         NotificationRepositoryPort.NotificationRecord record = new NotificationRepositoryPort.NotificationRecord(
                 UUID.randomUUID(),
                 command.eventType(),
-                command.priority(),
+                resolvedPriority,
                 command.title(),
                 command.body(),
                 command.linkType(),

@@ -24,6 +24,7 @@ public class RecipientResolver implements NotificationRecipientResolverPort {
 
     @Override
     public Set<UUID> resolveRecipients(NotificationEventType eventType, RecipientScope scope) {
+        String moduleCode = NotificationModuleMap.moduleFor(eventType).name();
         if (eventType == NotificationEventType.DAILY_PRIORITY_ASSIGNED) {
             if (scope == null || scope.assignedOperatorId() == null) {
                 return Set.of();
@@ -38,10 +39,15 @@ public class RecipientResolver implements NotificationRecipientResolverPort {
                           SELECT 1 FROM user_notification_overrides o
                           WHERE o.user_id = u.id AND o.event_type = :eventType AND o.enabled = FALSE
                       )
+                      AND NOT EXISTS (
+                          SELECT 1 FROM user_module_overrides umo
+                          WHERE umo.user_id = u.id AND umo.module_code = :moduleCode AND umo.access_mode = 'DENY'
+                      )
                     """, new MapSqlParameterSource()
                     .addValue("userId", scope.assignedOperatorId())
                     .addValue("systemId", SYSTEM_USER_ID)
-                    .addValue("eventType", eventType.name()), UUID.class);
+                    .addValue("eventType", eventType.name())
+                    .addValue("moduleCode", moduleCode), UUID.class);
             return new LinkedHashSet<>(ids);
         }
 
@@ -67,10 +73,15 @@ public class RecipientResolver implements NotificationRecipientResolverPort {
                       SELECT 1 FROM user_notification_overrides o
                       WHERE o.user_id = u.id AND o.event_type = :eventType AND o.enabled = FALSE
                   )
+                  AND NOT EXISTS (
+                      SELECT 1 FROM user_module_overrides umo
+                      WHERE umo.user_id = u.id AND umo.module_code = :moduleCode AND umo.access_mode = 'DENY'
+                  )
                 """, new MapSqlParameterSource()
                 .addValue("eventType", eventType.name())
                 .addValue("systemId", SYSTEM_USER_ID)
-                .addValue("sectionId", sectionId), UUID.class);
+                .addValue("sectionId", sectionId)
+                .addValue("moduleCode", moduleCode), UUID.class);
         return new LinkedHashSet<>(ids);
     }
 }

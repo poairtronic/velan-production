@@ -22,6 +22,16 @@ public class JdbcNotificationRepository implements NotificationRepositoryPort {
     }
 
     @Override
+    public List<NotificationPriority> findEnabledRulePriorities(NotificationEventType eventType) {
+        return jdbc.query("""
+                SELECT default_priority
+                FROM notification_policy_rules
+                WHERE event_type = :eventType AND enabled = TRUE
+                """, new MapSqlParameterSource("eventType", eventType.name()),
+                (rs, i) -> NotificationPriority.valueOf(rs.getString("default_priority")));
+    }
+
+    @Override
     public UUID insertNotification(NotificationRecord n, List<UUID> recipientUserIds) {
         if (recipientUserIds == null || recipientUserIds.isEmpty()) {
             return null;

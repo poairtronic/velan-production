@@ -109,4 +109,57 @@ class NotificationEngine374Tests {
         assertEquals(12, job.cleanupExpired());
         verify(repo).deleteExpired(NOW);
     }
+
+    @Test
+    void adapterUsesHighestPriorityOfMixedEnabledRules() {
+        NotificationRecipientResolverPort resolver = mock(NotificationRecipientResolverPort.class);
+        NotificationRepositoryPort repo = mock(NotificationRepositoryPort.class);
+        UUID userId = UUID.randomUUID();
+        when(resolver.resolveRecipients(any(), any())).thenReturn(Set.of(userId));
+        when(repo.findEnabledRulePriorities(NotificationEventType.VENDOR_DC_ATTENTION))
+                .thenReturn(List.of(NotificationPriority.NORMAL, NotificationPriority.CRITICAL));
+
+        PersistentNotificationProducerAdapter adapter = new PersistentNotificationProducerAdapter(
+                resolver, repo, NotificationProperties.defaults(), JsonMapper.builder().build(), FIXED_CLOCK);
+        adapter.publish(new NotificationProducerPort.NotificationCommand(
+                NotificationEventType.VENDOR_DC_ATTENTION,
+                NotificationPriority.LOW,
+                "Title",
+                "Body",
+                "VENDOR_DC",
+                UUID.randomUUID(),
+                "VENDOR_DC_ATTENTION:1",
+                Map.of(),
+                NotificationRecipientResolverPort.RecipientScope.global()));
+
+        verify(repo).insertNotification(
+                org.mockito.ArgumentMatchers.argThat(r -> r.priority() == NotificationPriority.CRITICAL),
+                eq(List.of(userId)));
+    }
+
+    @Test
+    void adapterFallsBackToEventPriorityWhenNoRulePriority() {
+        NotificationRecipientResolverPort resolver = mock(NotificationRecipientResolverPort.class);
+        NotificationRepositoryPort repo = mock(NotificationRepositoryPort.class);
+        UUID userId = UUID.randomUUID();
+        when(resolver.resolveRecipients(any(), any())).thenReturn(Set.of(userId));
+        when(repo.findEnabledRulePriorities(NotificationEventType.SC_DELIVERED)).thenReturn(List.of());
+
+        PersistentNotificationProducerAdapter adapter = new PersistentNotificationProducerAdapter(
+                resolver, repo, NotificationProperties.defaults(), JsonMapper.builder().build(), FIXED_CLOCK);
+        adapter.publish(new NotificationProducerPort.NotificationCommand(
+                NotificationEventType.SC_DELIVERED,
+                NotificationPriority.HIGH,
+                "Title",
+                "Body",
+                "SIZE_CARD",
+                UUID.randomUUID(),
+                "SC_DELIVERED:1",
+                Map.of(),
+                NotificationRecipientResolverPort.RecipientScope.global()));
+
+        verify(repo).insertNotification(
+                org.mockito.ArgumentMatchers.argThat(r -> r.priority() == NotificationPriority.HIGH),
+                eq(List.of(userId)));
+    }
 }

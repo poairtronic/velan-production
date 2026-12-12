@@ -6,6 +6,8 @@ import java.util.UUID;
 
 public interface NotificationRepositoryPort {
 
+    List<NotificationPriority> findEnabledRulePriorities(NotificationEventType eventType);
+
     UUID insertNotification(NotificationRecord notification, List<UUID> recipientUserIds);
 
     InboxPage listInbox(
