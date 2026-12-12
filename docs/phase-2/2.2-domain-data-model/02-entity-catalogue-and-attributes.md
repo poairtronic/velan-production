@@ -259,7 +259,7 @@ This document provides the exhaustive Entity Catalogue for the Velan Production 
 | `is_extra_operation`| `BOOLEAN` | No | DEFAULT `false` | True if inserted dynamically by PM disposition. |
 | `station_id` | `VARCHAR(100)` | Yes | - | Physical shop-floor work station. |
 | `assigned_operator_id`| `UUID`| Yes | FK (`users.id`) | Operator assigned. |
-| `ready_at` | `TIMESTAMPTZ` | Yes | - | Timestamp operation became eligible to start (gated sequentially: Op 1 by product material ready; Op N by Op N-1 QC pass). |
+| `ready_at` | `TIMESTAMPTZ` | Yes | - | Timestamp operation became eligible to start (gated sequentially: Op 1 by product material ready; Op N by Op N-1 QC pass). *(**Planned - Phase 52, not built:** after previous step passes QC, piece is `WAITING` (`R3`), scheduling moves it to `PENDING` (`R5`), turnaround = scheduling to operator submit (`R7`).)* |
 | `opened_at` | `TIMESTAMPTZ` | Yes | - | Timestamp operator opened job on screen. |
 | `submitted_at` | `TIMESTAMPTZ` | Yes | - | Timestamp operator submitted measurements. |
 | `completed_at` | `TIMESTAMPTZ` | Yes | - | Timestamp QC passed operation or PM approved concession (`CONCESSION_ACCEPTED`). |

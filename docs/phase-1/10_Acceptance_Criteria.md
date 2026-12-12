@@ -80,7 +80,7 @@ Use Given–When–Then. Each test should be automated where practical and linke
 **Given** a user with Designer role, **when** accessing the system, **then** the user can enter SCs and select flows per product, upload/replace drawings (`DRAWING_UPLOAD`, replace in `DRAFT_INTAKE` only), and view drawings (`DRAWING_VIEW`), but cannot approve tolerances, edit reusable templates, delete drawings (`RECORD_CANCEL_DELETE`, Admin only), enter operator/QC values, or decide QC flags.
 
 ## AC-026 — PM daily priority list
-**Given** the PM sets an operator's daily priority list, **when** the operator logs in, **then** the operator's queue orders pieces strictly by PM priority; operators see only their assigned pieces.
+**Given** the PM sets an operator's daily priority list, **when** the operator logs in, **then** the operator's queue orders pieces strictly by PM priority; operators see only their assigned pieces. *(**Planned - Phase 52, not built:** operators see only scheduled jobs (`PENDING`) from the waiting queue (`R3`–`R6`).)*
 
 ## AC-027 — Daily 9 AM report
 **Given** active production records, **when** the daily 9 AM scheduled task fires, **then** a comprehensive Excel report with charts is generated and matches central dashboard metrics.

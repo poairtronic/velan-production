@@ -23,9 +23,9 @@ Feature IDs are stable references for planning, user stories and testing (IDs FE
 | FEAT-015 | Tolerance verification | Designer review/correction and PM approval | Approved tolerance revision |
 | FEAT-016 | Tolerance change | PM approval, impact analysis, notification and version history; Designer requests changes | Controlled changes |
 | FEAT-017 | Planning | Calendar, workdays, holidays, shift, workload and capacity | Realistic schedule |
-| FEAT-018 | Priority | PM daily priority list per operator | Clear daily work order |
+| FEAT-018 | Priority | PM daily priority list per operator *(**Planned - Phase 52, not built:** waiting queue & scheduling to `PENDING` (`R3`–`R5`))* | Clear daily work order |
 | FEAT-019 | Assignment | Assign/reassign operator/department and track workload | Ownership of work |
-| FEAT-020 | Operation execution | Operation execution with ready/opened/submitted timestamps; no start/stop buttons | Operation history |
+| FEAT-020 | Operation execution | Operation execution with ready/opened/submitted timestamps; no start/stop buttons *(**Planned - Phase 52, not built:** scheduled-only operator queue, turnaround = scheduling to submit (`R6`, `R7`))* | Operation history |
 | FEAT-021 | Piece status counts | Piece status counts (pending, ready, submitted, QC, flagged, at vendor, packed); no manual quantity buckets | Conservation and traceability |
 | FEAT-022 | Material view | Material-issued flag per product (RM sync or manual); blocks the product's pieces until set | Material gate enforcement |
 | FEAT-023 | Operator measurements | Operator values per piece in a bulk grid; five parameter types | Operator measurement record |

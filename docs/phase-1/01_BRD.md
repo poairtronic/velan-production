@@ -21,7 +21,7 @@ Manufacturing work spans multiple products, components, operations, departments,
 3. Track every **piece** individually and calculate product and SC completion from piece status. (D-02)
 4. Apply reusable, product-specific process templates and operation sequences.
 5. Manage standard/static parameters and SC-specific tolerance values with approval and revision history.
-6. Allocate work, show PM daily priority list per operator, plan capacity and show priorities to operators. (D-15)
+6. Allocate work, show PM daily priority list per operator, plan capacity and show priorities to operators. (D-15) *(**Planned - Phase 52, not built:** calculated `WAITING` queue filterable by operation, scheduling jobs to `PENDING` (`R3`–`R5`).)*
 7. Capture operator measurements and independent QC measurements.
 8. Control quantity splits, rework, restart, rejection and additional processes without losing quantity history, including replacement pieces with linked serials. (D-08)
 9. Show pieces processed by vendors and whether the return is received; all DC transactions stay in RM. (D-05)
@@ -29,7 +29,7 @@ Manufacturing work spans multiple products, components, operations, departments,
 11. Send rework, rejection and additional-process information to **ECR**. (remove RM) (D-09)
 12. Complete automatically: piece Packed → product complete → SC Delivered. (D-10)
 13. Provide role-appropriate dashboards, reports, notifications and audit history.
-14. Reduce operator data-entry effort (bulk grid, no start/stop). (D-16)
+14. Reduce operator data-entry effort (bulk grid, no start/stop). (D-16) *(**Planned - Phase 52, not built:** operators see only scheduled jobs, no Start/Stop, turnaround = scheduling to submit (`R6`, `R7`).)*
 15. Let the PM add a process to a piece after a mistake without a slow rework tab.
 
 ## 4. Business scope

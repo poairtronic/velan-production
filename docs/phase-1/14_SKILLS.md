@@ -78,7 +78,7 @@ Mark unresolved points as `OPEN — BUSINESS DECISION REQUIRED` (with their O-xx
 - Show active tolerance revision and parameter units beside measurement inputs.
 - Make operator and QC entry screens visibly distinct.
 - Operator entry is a bulk grid (rows = pieces, columns = parameters) with paste from Excel. (D-16)
-- No start/stop buttons; capture ready/opened/submitted timestamps. (D-16)
+- No start/stop buttons; capture ready/opened/submitted timestamps. (D-16) *(**Planned - Phase 52, not built:** operators see only scheduled jobs, turnaround = scheduling to submit (`R6`, `R7`).)*
 - Display a clear block reason when work cannot proceed.
 - No packing or dispatch screens. (D-10)
 

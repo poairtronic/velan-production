@@ -18,7 +18,7 @@ Confirmed six primary roles: **Admin, PM, Designer, Operator, QC, Management**. 
 - **Admin:** User/role/permission administration, individual login credentials, notification policy, deletion/cancellation, administrative/security logs.
 - **PM:** Production planning, operator daily priority lists, QC failure decisions (CONTINUE with reason, EXTRA PROCESS, RETURN TO EARLIER OP, REJECT AND RESTART), manual material gate / replacement release overrides, tolerance approval.
 - **Designer:** Manual SC entry and Excel import, selects process flow per product, uploads drawings and tolerance sheets, verifies extracted values. Cannot approve tolerances, edit reusable templates, enter operator/QC values, or decide QC flags.
-- **Operator:** Assigned operation work and bulk measurement entry; no start/stop buttons.
+- **Operator:** Assigned operation work and bulk measurement entry; no start/stop buttons. *(**Planned - Phase 52, not built:** sees only scheduled jobs (`PENDING`), turnaround = scheduling to submit (`R6`, `R7`).)*
 - **QC:** Independent measurements on every process; flags non-conformance.
 - **Management:** Permitted dashboards, reports, and daily 9 AM report.
 - Final business acceptance: PM or Admin. Individual login per employee.

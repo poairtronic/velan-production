@@ -12,8 +12,8 @@ This document defines what Velan Production will and will not do, and clarifies 
 4. Unique piece serials, lineage, and search (QR labels and scanning deferred; OPEN — BUSINESS DECISION REQUIRED: O-08).
 5. Process template and operation master management.
 6. Design drawing/tolerance upload, extraction, Designer verification and PM approval.
-7. PM daily priority, calendar, capacity, forecast and work allocation. (D-15)
-8. Operator worklists and operation execution (bulk entry grid, ready/opened/submitted timestamps, no start/stop buttons). (D-16)
+7. PM daily priority, calendar, capacity, forecast and work allocation. (D-15) *(**Planned - Phase 52, not built:** waiting queue & scheduling to `PENDING` (`R3`–`R5`).)*
+8. Operator worklists and operation execution (bulk entry grid, ready/opened/submitted timestamps, no start/stop buttons). (D-16) *(**Planned - Phase 52, not built:** scheduled-only operator queue, turnaround = scheduling to submit (`R6`, `R7`).)*
 9. Operator measurement entry (five parameter types). (D-14)
 10. Independent QC inspection on every process and PM decisions on flags. (D-06, D-07)
 11. Quantity splitting, extra process, return to earlier operation, reject and restart, replacement pieces. (D-08, D-19)

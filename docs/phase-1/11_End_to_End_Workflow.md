@@ -32,7 +32,7 @@ This document explains the application in operational language, alongside the di
 1. New SCs enter the planning queue.
 2. PM reviews delivery date (OPEN — BUSINESS DECISION REQUIRED: O-01), SC age, manager priority, workload and capacity.
 3. System calculates workload from template operation times and employee availability; detects bottlenecks; generates 7/15/30-day forecasts.
-4. PM confirms priorities, schedule, and sets each operator's daily priority list. (D-15)
+4. PM confirms priorities, schedule, and sets each operator's daily priority list. (D-15) *(**Planned - Phase 52, not built:** waiting queue filterable by operation, scheduling moves job to `PENDING` (`R3`–`R5`).)*
 5. Operator sees a priority-ordered worklist.
 
 ## Stage 5 — Material readiness gate
@@ -45,7 +45,7 @@ This document explains the application in operational language, alongside the di
 1. Operator opens own queue in PM priority order and selects pieces and operation (no scanning; D-16).
 2. System displays instructions, drawings, and approved static and dynamic tolerances.
 3. Operator enters values per piece in a bulk grid (rows = pieces, columns = parameters) with paste from Excel capability.
-4. No start/stop buttons; timestamps are captured at ready, opened, and submitted. (D-16)
+4. No start/stop buttons; timestamps are captured at ready, opened, and submitted. (D-16) *(**Planned - Phase 52, not built:** operators see only scheduled jobs, turnaround = scheduling to operator submit (`R6`, `R7`).)*
 5. Operator submits completed pieces to QC worklist.
 
 ## Stage 7 — QC inspection on every operation

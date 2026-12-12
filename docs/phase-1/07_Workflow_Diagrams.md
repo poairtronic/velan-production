@@ -14,6 +14,7 @@ flowchart TD
   D --> E["Designer uploads drawing and tolerance sheet"]
   E --> F["Extraction, Designer verification, PM approval"]
   F --> G["PM daily priority and assignment"]
+  %% Planned - Phase 52, not built: piece enters calculated WAITING queue (R3), PM schedules to PENDING (R4-R5), operator sees only scheduled jobs (R6)
   G --> H{"Stores marked material issued?"}
   H -->|No| H1["Pieces blocked at material gate"]
   H1 --> H

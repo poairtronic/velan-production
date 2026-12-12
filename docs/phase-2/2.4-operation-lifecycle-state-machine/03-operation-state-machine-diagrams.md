@@ -52,6 +52,7 @@ Linear happy-path execution of a single routing operation on the shop floor:
 flowchart TD
     A["Predecessor Op Passed or Material Ready<br/>(status: PENDING)"] --> B["System Evaluates Preconditions<br/>• Material Gate Checked<br/>• Predecessor QC Passed"]
     B --> C["Operation Transitions to READY<br/>ready_at = NOW()<br/>Appears on Operator Priority Worklist"]
+    %% Planned - Phase 52, not built: piece enters calculated WAITING queue (R3), PM schedules to PENDING (R4-R5), operator sees only scheduled jobs (R6)
     C --> D["Operator Scans Barcode & Opens Job Card<br/>opened_at = NOW()<br/>status: OPENED"]
     D --> E["Operator Performs Machining & Enters Values<br/>• Bulk Grid Data Entry<br/>• Non-blocking Out-of-Tolerance Warnings"]
     E --> F["Operator Clicks 'Submit Operation Measurements'<br/>submitted_at = NOW()<br/>status: QC_PENDING"]

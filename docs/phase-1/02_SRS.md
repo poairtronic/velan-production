@@ -76,7 +76,7 @@ Confirmed primary roles: **Admin, PM, Designer, Operator, QC, Management**. (D-0
 ### FR-007 Planning and scheduling
 
 - Add new SCs to planning automatically.
-- Provide the PM daily priority list per operator. (D-15)
+- Provide the PM daily priority list per operator. (D-15) *(**Planned - Phase 52, not built:** waiting queue filterable by operation, scheduling to `PENDING` (`R3`–`R5`).)*
 - PM confirms priority, considering delivery date (source of delivery/due date is OPEN — BUSINESS DECISION REQUIRED: O-01), SC age, and manager priority.
 - Calculate workload using template standard times and authorized adjustments.
 - Calculate employee capacity using common company shift, working days, holidays and existing assignments.
@@ -88,7 +88,7 @@ Confirmed primary roles: **Admin, PM, Designer, Operator, QC, Management**. (D-0
 - Show work by SC, product, piece, operation, department, assigned employee and status.
 - PM assigns/reassigns work and defines each operator's daily priority list.
 - Operator sees assigned work in priority order and picks pieces from their own queue (no scanning; D-16).
-- Replace start/stop buttons with ready / opened / submitted timestamps; elapsed time is derived.
+- Replace start/stop buttons with ready / opened / submitted timestamps; elapsed time is derived. *(**Planned - Phase 52, not built:** operators see only scheduled jobs (`PENDING`), no Start/Stop, turnaround time = scheduling to operator submit (`R6`, `R7`).)*
 - Operator can process only eligible pending pieces and cannot exceed available quantity.
 - Support in-house and vendor routes where permitted.
 - Support split quantity outcomes without loss, duplication or overlap.
