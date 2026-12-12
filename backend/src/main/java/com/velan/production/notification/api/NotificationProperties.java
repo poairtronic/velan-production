@@ -4,6 +4,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 @ConfigurationProperties(prefix = "app.notifications")
 public record NotificationProperties(
+        boolean enabled,
         int retentionDays,
         int pollingIntervalSeconds,
         boolean sseEnabled
@@ -18,6 +19,6 @@ public record NotificationProperties(
     }
 
     public static NotificationProperties defaults() {
-        return new NotificationProperties(30, 30, false);
+        return new NotificationProperties(false, 30, 30, false);
     }
 }

@@ -1,0 +1,112 @@
+package com.velan.production.notification;
+
+import tools.jackson.databind.json.JsonMapper;
+import com.velan.production.notification.api.NotificationEventType;
+import com.velan.production.notification.api.NotificationPriority;
+import com.velan.production.notification.api.NotificationProducerPort;
+import com.velan.production.notification.api.NotificationProperties;
+import com.velan.production.notification.api.NotificationRecipientResolverPort;
+import com.velan.production.notification.api.NotificationRepositoryPort;
+import com.velan.production.notification.internal.application.NotificationInboxService;
+import com.velan.production.notification.internal.application.NotificationRetentionJob;
+import com.velan.production.notification.internal.infrastructure.PersistentNotificationProducerAdapter;
+import org.junit.jupiter.api.Test;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+class NotificationEngine374Tests {
+
+    private static final Instant NOW = Instant.parse("2026-12-12T10:00:00Z");
+    private static final Clock FIXED_CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
+
+    @Test
+    void persistentAdapterSkipsInsertWhenNoRecipients() {
+        NotificationRecipientResolverPort resolver = mock(NotificationRecipientResolverPort.class);
+        NotificationRepositoryPort repo = mock(NotificationRepositoryPort.class);
+        when(resolver.resolveRecipients(any(), any())).thenReturn(Set.of());
+
+        PersistentNotificationProducerAdapter adapter = new PersistentNotificationProducerAdapter(
+                resolver, repo, NotificationProperties.defaults(), JsonMapper.builder().build(), FIXED_CLOCK);
+
+        adapter.publish(new NotificationProducerPort.NotificationCommand(
+                NotificationEventType.SC_DELIVERED,
+                NotificationPriority.NORMAL,
+                "Title",
+                "Body",
+                "SIZE_CARD",
+                UUID.randomUUID(),
+                "SC_DELIVERED:1",
+                Map.of(),
+                NotificationRecipientResolverPort.RecipientScope.global()));
+
+        verify(repo, never()).insertNotification(any(), any());
+    }
+
+    @Test
+    void persistentAdapterSets30DayExpiryAndInsertsOnce() {
+        NotificationRecipientResolverPort resolver = mock(NotificationRecipientResolverPort.class);
+        NotificationRepositoryPort repo = mock(NotificationRepositoryPort.class);
+        UUID userId = UUID.randomUUID();
+        when(resolver.resolveRecipients(any(), any())).thenReturn(Set.of(userId));
+
+        PersistentNotificationProducerAdapter adapter = new PersistentNotificationProducerAdapter(
+                resolver, repo, NotificationProperties.defaults(), JsonMapper.builder().build(), FIXED_CLOCK);
+
+        adapter.publish(new NotificationProducerPort.NotificationCommand(
+                NotificationEventType.MATERIAL_READY,
+                NotificationPriority.NORMAL,
+                "Title",
+                "Body",
+                "SIZE_CARD",
+                UUID.randomUUID(),
+                "MATERIAL_READY:1",
+                Map.of("count", 5),
+                NotificationRecipientResolverPort.RecipientScope.global()));
+
+        verify(repo).insertNotification(
+                org.mockito.ArgumentMatchers.argThat(r -> r.expiresAt().equals(NOW.plus(30, ChronoUnit.DAYS))),
+                eq(List.of(userId)));
+    }
+
+    @Test
+    void inboxServiceDelegatesUnreadMarkReadAndDismiss() {
+        NotificationRepositoryPort repo = mock(NotificationRepositoryPort.class);
+        UUID userId = UUID.randomUUID();
+        UUID notifId = UUID.randomUUID();
+        when(repo.countUnread(userId)).thenReturn(3L);
+        when(repo.markRead(userId, notifId, NOW)).thenReturn(1);
+        when(repo.markAllRead(userId, NOW)).thenReturn(3);
+        when(repo.dismiss(userId, notifId, NOW)).thenReturn(1);
+
+        NotificationInboxService inbox = new NotificationInboxService(repo, FIXED_CLOCK);
+        assertEquals(3L, inbox.unreadCount(userId));
+        assertEquals(1, inbox.markRead(userId, notifId));
+        assertEquals(3, inbox.markAllRead(userId));
+        assertEquals(1, inbox.dismiss(userId, notifId));
+    }
+
+    @Test
+    void retentionJobDeletesExpiredUsingFixedClock() {
+        NotificationRepositoryPort repo = mock(NotificationRepositoryPort.class);
+        when(repo.deleteExpired(NOW)).thenReturn(12);
+
+        NotificationRetentionJob job = new NotificationRetentionJob(repo, NotificationProperties.defaults(), FIXED_CLOCK);
+        assertEquals(12, job.cleanupExpired());
+        verify(repo).deleteExpired(NOW);
+    }
+}
