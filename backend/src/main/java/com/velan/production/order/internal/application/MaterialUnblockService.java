@@ -12,6 +12,10 @@ import java.util.Objects;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
+import com.velan.production.order.api.MaterialStatusChangedEvent;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -23,10 +27,30 @@ public class MaterialUnblockService {
 
     private final MaterialGateRepository repository;
     private final AuditService auditService;
+    private final ApplicationEventPublisher eventPublisher;
+
+    @Autowired
+    public MaterialUnblockService(
+            MaterialGateRepository repository,
+            AuditService auditService,
+            ObjectProvider<ApplicationEventPublisher> eventPublisherProvider) {
+        this(
+                repository,
+                auditService,
+                eventPublisherProvider != null ? eventPublisherProvider.getIfAvailable() : null);
+    }
 
     public MaterialUnblockService(MaterialGateRepository repository, AuditService auditService) {
+        this(repository, auditService, (ApplicationEventPublisher) null);
+    }
+
+    public MaterialUnblockService(
+            MaterialGateRepository repository,
+            AuditService auditService,
+            ApplicationEventPublisher eventPublisher) {
         this.repository = Objects.requireNonNull(repository, "repository must not be null");
         this.auditService = Objects.requireNonNull(auditService, "auditService must not be null");
+        this.eventPublisher = eventPublisher;
     }
 
     /**
@@ -80,6 +104,13 @@ public class MaterialUnblockService {
                 diff.oldValue(),
                 diff.newValue(),
                 note));
+        if (eventPublisher != null) {
+            long version = now.toEpochMilli();
+            for (UUID scProductId : scProductIds) {
+                eventPublisher.publishEvent(new MaterialStatusChangedEvent(
+                        scId, scProductId, true, version, unblockedPieceIds.size()));
+            }
+        }
         return unblockedPieceIds.size();
     }
 

@@ -1,6 +1,7 @@
 package com.velan.production.quality.internal.application;
 
 import com.velan.production.quality.api.DecideQcExceptionCommand;
+import com.velan.production.quality.api.QcPendingDispositionEvent;
 import com.velan.production.quality.api.DecideQcExceptionResponse;
 import com.velan.production.quality.api.QcExceptionRecord;
 import com.velan.production.quality.api.domain.QcExceptionStatus;
@@ -26,6 +27,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -47,6 +49,7 @@ public class QcExceptionService {
     private final AuditService auditService;
     private final ObjectMapper objectMapper;
     private final Clock clock;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Autowired
     public QcExceptionService(
@@ -55,7 +58,8 @@ public class QcExceptionService {
             ObjectProvider<IdempotencyService> idempotencyServiceProvider,
             AuditService auditService,
             ObjectProvider<ObjectMapper> objectMapperProvider,
-            ObjectProvider<Clock> clockProvider) {
+            ObjectProvider<Clock> clockProvider,
+            ObjectProvider<ApplicationEventPublisher> eventPublisherProvider) {
         this(
                 repository,
                 permissionServiceProvider != null ? permissionServiceProvider.getIfAvailable() : null,
@@ -64,7 +68,8 @@ public class QcExceptionService {
                 objectMapperProvider != null
                         ? objectMapperProvider.getIfAvailable(() -> JsonMapper.builder().build())
                         : JsonMapper.builder().build(),
-                clockProvider != null ? clockProvider.getIfAvailable(Clock::systemUTC) : Clock.systemUTC());
+                clockProvider != null ? clockProvider.getIfAvailable(Clock::systemUTC) : Clock.systemUTC(),
+                eventPublisherProvider != null ? eventPublisherProvider.getIfAvailable() : null);
     }
 
     public QcExceptionService(
@@ -74,12 +79,24 @@ public class QcExceptionService {
             AuditService auditService,
             ObjectMapper objectMapper,
             Clock clock) {
+        this(repository, permissionService, idempotencyService, auditService, objectMapper, clock, null);
+    }
+
+    public QcExceptionService(
+            QcExceptionRepository repository,
+            PermissionService permissionService,
+            IdempotencyService idempotencyService,
+            AuditService auditService,
+            ObjectMapper objectMapper,
+            Clock clock,
+            ApplicationEventPublisher eventPublisher) {
         this.repository = Objects.requireNonNull(repository, "repository must not be null");
         this.permissionService = permissionService;
         this.idempotencyService = idempotencyService;
         this.auditService = Objects.requireNonNull(auditService, "auditService must not be null");
         this.objectMapper = objectMapper != null ? objectMapper : JsonMapper.builder().build();
         this.clock = clock != null ? clock : Clock.systemUTC();
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional(readOnly = true)
@@ -131,6 +148,15 @@ public class QcExceptionService {
         List<UUID> createdIds = repository.createExceptionsForFailedPieceOperations(
                 contexts, DEFAULT_QC_FAIL_REASON, actorId, occurredAt);
         repository.insertAttentionItemsForExceptions(createdIds, contexts, actorId, occurredAt);
+        if (eventPublisher != null && !createdIds.isEmpty()) {
+            UUID submitId = UUID.randomUUID();
+            Map<List<UUID>, Long> countsByScAndProduct = contexts.stream()
+                    .collect(java.util.stream.Collectors.groupingBy(
+                            ctx -> List.of(ctx.scId(), ctx.scProductId()),
+                            java.util.stream.Collectors.counting()));
+            countsByScAndProduct.forEach((key, count) -> eventPublisher.publishEvent(
+                    new QcPendingDispositionEvent(key.get(0), key.get(1), submitId, count.intValue())));
+        }
         return createdIds;
     }
 
