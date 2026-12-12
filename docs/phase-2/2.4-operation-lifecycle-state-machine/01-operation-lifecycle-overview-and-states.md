@@ -1,6 +1,8 @@
 # Part 2.4 – Operation Lifecycle State Machine
 ## Document 01: Operation Lifecycle Overview, Principles, and State Catalogue
 
+> **Planned - Phase 52, not built (2026-12-12):** Current code uses fixed `operation_kind` (`IN_HOUSE` vs `VENDOR`) and sequential `READY` transitions. In Phase 52, template operation type is only the default route (`R1`), any operation can be in-house or vendor when its turn comes (`R2`), pieces enter a calculated `WAITING` state after previous QC pass (`R3`), scheduling moves them to `PENDING` (`R4`, `R5`), and operators see only scheduled jobs with no Start/Stop (`R6`). See `docs/updates/2026-12-12-flexible-routing.md`.
+
 ---
 
 ### 1. Executive Summary & Objective

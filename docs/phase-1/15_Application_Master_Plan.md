@@ -42,7 +42,7 @@ SC queue, priority, employee workload/capacity, shift/calendar/holiday setup, PM
 
 ### 3.7 Operator execution
 
-Operator queue ordered by PM daily priority, operation instructions, material readiness gate, bulk measurement entry grid (rows = pieces, columns = parameters) with paste from Excel, ready/opened/submitted timestamps, no start/stop buttons, and submission to QC. (D-16)
+Operator queue ordered by PM daily priority, operation instructions, material readiness gate, bulk measurement entry grid (rows = pieces, columns = parameters) with paste from Excel, ready/opened/submitted timestamps, no start/stop buttons, and submission to QC. (D-16) *(**Planned - Phase 52, not built:** operators see only scheduled jobs (`PENDING`), no Start/Stop actions, turnaround time = scheduling to operator submit (`R6`, `R7`).)*
 
 ### 3.8 QC and exception management
 
@@ -53,6 +53,8 @@ Independent QC inspection on every operation (blind QC), tolerance comparison, n
 Vendor tracking from RM DC details (vendor, DC number, process, product, quantity), RM return status (received/partial/not received), tagging returned pieces at inward, QC inspection on return, and sequential progression. No vendor selection, no alerts to RM, no vendor dates. (D-05)
 
 **Change 2026-12-09 (vendor QC flow):** Vendor operations use a single QC check sheet (no operator values) via two routes: (1) RM-linked (`VendorReturnQcPort` `PENDING -> QC_PENDING` with `vendor_dc_tracker_id`), and (2) Manual fallback (`PENDING -> QC_IN_PROGRESS` with `vendor_dc_tracker_id = NULL` when the previous operation is `PASSED`). Phase 27 delivers the QC side (`VendorReturnQcPort`, claim release, independence, worklist enrichment); Phase 34 delivers manual vendor tracking; Phase 35 delivers the RM DC link. (D-20)
+
+**Planned - Phase 52, not built (2026-12-12):** Flexible routing and waiting queue (`docs/updates/2026-12-12-flexible-routing.md`): template operation type is only the default route; any operation can be done in-house or by a vendor when its turn comes (`R1`, `R2`); after previous step passes QC, piece is `WAITING` (calculated) for the next operation (`R3`) and scheduled to `PENDING` (`R4`, `R5`); RM DC has process name in header only, no free-text parsing (`R8`, `R9`).
 
 ### 3.10 Material gate
 

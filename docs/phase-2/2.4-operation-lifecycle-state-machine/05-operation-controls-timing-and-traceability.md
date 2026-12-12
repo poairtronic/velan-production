@@ -1,6 +1,8 @@
 # Part 2.4 – Operation Lifecycle State Machine
 ## Document 05: PM Controls, Timing Metrics, Concurrency, and Traceability
 
+> **Planned - Phase 52, not built (2026-12-12):** Current code measures `ready_at` / `opened_at` / `submitted_at`. In Phase 52, turnaround time is defined as **scheduling to operator submit** (not machining time, `R7`), and operators see only scheduled jobs (`PENDING`) with no Start/Stop actions (`R6`). See `docs/updates/2026-12-12-flexible-routing.md`.
+
 ---
 
 ### 1. Material Readiness Gate and Sequential Operation Activation

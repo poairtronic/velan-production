@@ -6,6 +6,7 @@
 > **Target Roadmap Phase:** Transition to Phase 3 (Standards and Technical Specification)  
 > **Repository Path:** `docs/PROJECT_CONTEXT_FOR_CLAUDE.md`  
 > **Later Update (updated 2026-12-02, Po decision):** Phases 1–17 are complete (`V001`–`V025`). Per Po's 2026-12-02 decisions: set products split via `SetProductSplitter` into `"<part name> hm"` and `"<part name> lm"` (`total NOS / 2` each, odd rejected, `O-03` closed); `MAX_PRODUCTS_PER_SIZE_CARD` is raised from `8` to `16` (`150` max per product/half); **SC/PO/Product Excel import was dropped** (SCs enter only via Manual Phase 16 or RM Phase 18; `SC_MANUAL_EXCEL_INTAKE` governs manual Size Card creation only); Phase 17 delivered the 6-column Dynamic Interval Values `.xlsx` import (`Product Code`, `Operation Code`, `Parameters Name`, `Min`, `Max`, `Target`, 2 MB, 1,000 rows, SC/PO scope, no R2 file storage) plus `PATCH /api/v1/products/{productId}/extension`. See `docs/phase-17/17.7-closeout-notes.md`.  
+> **Planned - Phase 52, not built (updated 2026-12-12, Po decision):** Phase 52 (`Flexible routing and waiting queue`, `NOT STARTED`) adds per-piece-operation routing (template type is default only, `R1`–`R2`), calculated `WAITING` state (`R3`), waiting queue scheduling to `PENDING` (`R4`–`R5`), scheduled-only operator checksheet with turnaround = scheduling to submit (`R6`–`R7`), and header-only RM DC process name with no free-text parsing (`R8`–`R9`). See `docs/updates/2026-12-12-flexible-routing.md`.
 
 ---
 
