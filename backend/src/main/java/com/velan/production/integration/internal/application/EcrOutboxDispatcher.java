@@ -2,6 +2,7 @@ package com.velan.production.integration.internal.application;
 
 import com.velan.production.integration.api.EcrExceptionPayload;
 import com.velan.production.integration.api.EcrGateway;
+import com.velan.production.integration.api.EcrDeliveryFailedEvent;
 import com.velan.production.integration.api.EcrReportDelivered;
 import com.velan.production.integration.api.EcrSendResult;
 import com.velan.production.integration.api.domain.EcrConnectorMode;
@@ -148,12 +149,17 @@ public class EcrOutboxDispatcher {
                         store.update(event.scheduleRetry(now.plus(delay), result.httpStatus(), err));
                     } else {
                         store.update(event.markDeadLetter(result.httpStatus(), err));
+                        eventPublisher.publishEvent(new EcrDeliveryFailedEvent(event.id(), "DEAD_LETTER", null));
                     }
                 }
-                case AMBIGUOUS_TIMEOUT -> store.update(
-                        event.markAmbiguousTimeout(result.httpStatus(), truncateError(result.message())));
-                case FATAL -> store.update(
-                        event.markDeadLetter(result.httpStatus(), truncateError(result.message())));
+                case AMBIGUOUS_TIMEOUT -> {
+                    store.update(event.markAmbiguousTimeout(result.httpStatus(), truncateError(result.message())));
+                    eventPublisher.publishEvent(new EcrDeliveryFailedEvent(event.id(), "AMBIGUOUS_TIMEOUT", null));
+                }
+                case FATAL -> {
+                    store.update(event.markDeadLetter(result.httpStatus(), truncateError(result.message())));
+                    eventPublisher.publishEvent(new EcrDeliveryFailedEvent(event.id(), "DEAD_LETTER", null));
+                }
                 case DISABLED -> store.update(event.releaseFromDisabled());
             }
         });

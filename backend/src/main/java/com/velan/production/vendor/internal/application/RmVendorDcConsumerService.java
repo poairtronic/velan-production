@@ -10,6 +10,7 @@ import com.velan.production.shared.audit.AuditService;
 import com.velan.production.shared.error.BusinessRuleException;
 import com.velan.production.shared.error.NotFoundException;
 import com.velan.production.vendor.api.RmVendorDcConsumerPort;
+import com.velan.production.vendor.api.VendorDcAttentionRaisedEvent;
 import com.velan.production.vendor.api.domain.RmDcAttentionCode;
 import com.velan.production.vendor.api.domain.VendorDcStatus;
 import com.velan.production.vendor.internal.domain.RmDcLine;
@@ -40,6 +41,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
@@ -62,6 +64,7 @@ public class RmVendorDcConsumerService implements RmVendorDcConsumerPort {
     private final AuditService auditService;
     private final TransactionTemplate transactionTemplate;
     private final Clock clock;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Autowired
     public RmVendorDcConsumerService(
@@ -69,14 +72,16 @@ public class RmVendorDcConsumerService implements RmVendorDcConsumerPort {
             RmVendorDcConsumerRepository repository,
             AuditService auditService,
             ObjectProvider<TransactionTemplate> transactionTemplateProvider,
-            ObjectProvider<Clock> clockProvider) {
+            ObjectProvider<Clock> clockProvider,
+            ObjectProvider<ApplicationEventPublisher> eventPublisherProvider) {
         this(
                 inboxPort,
                 repository,
                 new RmDcLineResolver(),
                 auditService,
                 transactionTemplateProvider != null ? transactionTemplateProvider.getIfAvailable() : null,
-                clockProvider != null ? clockProvider.getIfAvailable(Clock::systemUTC) : Clock.systemUTC());
+                clockProvider != null ? clockProvider.getIfAvailable(Clock::systemUTC) : Clock.systemUTC(),
+                eventPublisherProvider != null ? eventPublisherProvider.getIfAvailable() : null);
     }
 
     public RmVendorDcConsumerService(
@@ -86,12 +91,24 @@ public class RmVendorDcConsumerService implements RmVendorDcConsumerPort {
             AuditService auditService,
             TransactionTemplate transactionTemplate,
             Clock clock) {
+        this(inboxPort, repository, resolver, auditService, transactionTemplate, clock, null);
+    }
+
+    public RmVendorDcConsumerService(
+            RmVendorDcInboxPort inboxPort,
+            RmVendorDcConsumerRepository repository,
+            RmDcLineResolver resolver,
+            AuditService auditService,
+            TransactionTemplate transactionTemplate,
+            Clock clock,
+            ApplicationEventPublisher eventPublisher) {
         this.inboxPort = Objects.requireNonNull(inboxPort, "inboxPort must not be null");
         this.repository = Objects.requireNonNull(repository, "repository must not be null");
         this.resolver = Objects.requireNonNull(resolver, "resolver must not be null");
         this.auditService = auditService;
         this.transactionTemplate = transactionTemplate;
         this.clock = clock == null ? Clock.systemUTC() : clock;
+        this.eventPublisher = eventPublisher;
     }
 
     @Override
@@ -250,6 +267,14 @@ public class RmVendorDcConsumerService implements RmVendorDcConsumerPort {
             repository.insertRmTrackersBatch(trackerInserts);
             repository.applyRevisionUpdatesBatch(revisionUpdates);
             repository.insertAttentionsBatch(attentionInserts);
+            if (eventPublisher != null && !attentionInserts.isEmpty()) {
+                Map<UUID, List<DcAttentionInsert>> bySc = new LinkedHashMap<>();
+                for (DcAttentionInsert ins : attentionInserts) {
+                    bySc.computeIfAbsent(ins.scId(), k -> new ArrayList<>()).add(ins);
+                }
+                bySc.forEach((scId, list) -> eventPublisher.publishEvent(
+                        new VendorDcAttentionRaisedEvent(scId, list.get(0).id(), list.size())));
+            }
             repository.autoResolveOpenAttentionsByFingerprints(
                     autoResolveFingerprints, "auto-resolved: RM VENDOR_DC line resolved", now);
             inboxPort.markConsumedBatch(consumedEventIds, now);
