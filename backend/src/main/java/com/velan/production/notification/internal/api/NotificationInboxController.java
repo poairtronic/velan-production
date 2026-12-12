@@ -4,6 +4,7 @@ import com.velan.production.notification.api.NotificationEventType;
 import com.velan.production.notification.api.NotificationPriority;
 import com.velan.production.notification.api.NotificationRepositoryPort;
 import com.velan.production.notification.internal.application.NotificationInboxService;
+import com.velan.production.shared.error.ValidationException;
 import com.velan.production.shared.security.AuthenticatedUser;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -56,7 +57,20 @@ public class NotificationInboxController {
     public Map<String, Integer> markReadBatch(
             @AuthenticationPrincipal AuthenticatedUser user,
             @RequestBody List<UUID> notificationIds) {
+        if (notificationIds != null && notificationIds.size() > 150) {
+            throw new ValidationException("At most 150 notification IDs allowed");
+        }
         return Map.of("updated", inboxService.markReadBatch(user.userId(), notificationIds));
+    }
+
+    @PostMapping("/dismiss-batch")
+    public Map<String, Integer> dismissBatch(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @RequestBody List<UUID> notificationIds) {
+        if (notificationIds != null && notificationIds.size() > 150) {
+            throw new ValidationException("At most 150 notification IDs allowed");
+        }
+        return Map.of("updated", inboxService.dismissBatch(user.userId(), notificationIds));
     }
 
     @PostMapping("/read-all")

@@ -55,6 +55,14 @@ public class NotificationInboxService {
     }
 
     @Transactional
+    public int dismissBatch(UUID userId, List<UUID> notificationIds) {
+        if (notificationIds == null || notificationIds.isEmpty()) {
+            return 0;
+        }
+        return repository.dismissBatch(userId, notificationIds, clock.instant());
+    }
+
+    @Transactional
     public int markReadBatch(UUID userId, List<UUID> notificationIds) {
         if (notificationIds == null || notificationIds.isEmpty()) {
             return 0;

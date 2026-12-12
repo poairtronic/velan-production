@@ -28,6 +28,8 @@ public interface NotificationRepositoryPort {
 
     int dismiss(UUID userId, UUID notificationId, Instant dismissedAt);
 
+    int dismissBatch(UUID userId, List<UUID> notificationIds, Instant dismissedAt);
+
     int deleteExpired(Instant now);
 
     record NotificationRecord(

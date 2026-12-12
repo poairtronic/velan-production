@@ -5,6 +5,7 @@ import com.velan.production.notification.api.NotificationPriority;
 import com.velan.production.shared.audit.AuditAction;
 import com.velan.production.shared.audit.AuditEvent;
 import com.velan.production.shared.audit.AuditService;
+import com.velan.production.shared.error.BusinessRuleException;
 import com.velan.production.shared.error.ValidationException;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -52,6 +53,18 @@ public class NotificationPolicyService {
             UUID actorId) {
         if (eventType == null || roleCode == null || roleCode.isBlank() || priority == null) {
             throw new ValidationException("eventType, roleCode, and priority are required");
+        }
+        if (!enabled) {
+            Long otherEnabled = jdbc.queryForObject("""
+                    SELECT COUNT(*) FROM notification_policy_rules
+                    WHERE event_type = :eventType AND enabled = TRUE AND role_code <> :roleCode
+                    """, new MapSqlParameterSource()
+                    .addValue("eventType", eventType.name())
+                    .addValue("roleCode", roleCode), Long.class);
+            if (otherEnabled == null || otherEnabled == 0L) {
+                throw new BusinessRuleException(
+                        "At least one enabled role is required for " + eventType);
+            }
         }
         int updated = jdbc.update("""
                 UPDATE notification_policy_rules
