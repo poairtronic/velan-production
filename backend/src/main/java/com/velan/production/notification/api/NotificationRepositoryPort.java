@@ -12,6 +12,8 @@ public interface NotificationRepositoryPort {
 
     int markRead(UUID userId, UUID notificationId, Instant readAt);
 
+    int markReadBatch(UUID userId, List<UUID> notificationIds, Instant readAt);
+
     int markAllRead(UUID userId, Instant readAt);
 
     int dismiss(UUID userId, UUID notificationId, Instant dismissedAt);

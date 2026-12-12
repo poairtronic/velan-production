@@ -84,6 +84,23 @@ public class JdbcNotificationRepository implements NotificationRepositoryPort {
     }
 
     @Override
+    public int markReadBatch(UUID userId, List<UUID> notificationIds, Instant readAt) {
+        if (notificationIds == null || notificationIds.isEmpty()) {
+            return 0;
+        }
+        return jdbc.update("""
+                UPDATE notification_recipients
+                SET is_read = TRUE, read_at = COALESCE(read_at, :readAt)
+                WHERE user_id = :userId
+                  AND notification_id = ANY(:notificationIds)
+                  AND is_read = FALSE
+                """, new MapSqlParameterSource()
+                .addValue("userId", userId)
+                .addValue("notificationIds", notificationIds.toArray(new UUID[0]))
+                .addValue("readAt", Timestamp.from(readAt)));
+    }
+
+    @Override
     public int markAllRead(UUID userId, Instant readAt) {
         return jdbc.update("""
                 UPDATE notification_recipients

@@ -45,11 +45,6 @@ public class NotificationInboxService {
         if (notificationIds == null || notificationIds.isEmpty()) {
             return 0;
         }
-        Instant now = clock.instant();
-        int updated = 0;
-        for (UUID id : notificationIds) {
-            updated += repository.markRead(userId, id, now);
-        }
-        return updated;
+        return repository.markReadBatch(userId, notificationIds, clock.instant());
     }
 }

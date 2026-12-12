@@ -104,6 +104,30 @@ public class NotificationPolicyService {
                 "Updated user notification override"));
     }
 
+    @Transactional
+    public int clearUserOverride(UUID userId, NotificationEventType eventType, UUID actorId) {
+        if (userId == null || eventType == null || actorId == null) {
+            throw new ValidationException("userId, eventType, and actorId are required");
+        }
+        int deleted = jdbc.update("""
+                DELETE FROM user_notification_overrides
+                WHERE user_id = :userId AND event_type = :eventType
+                """, new MapSqlParameterSource()
+                .addValue("userId", userId)
+                .addValue("eventType", eventType.name()));
+        if (deleted > 0) {
+            auditService.record(AuditEvent.of(
+                    AuditAction.DELETE,
+                    "user_notification_overrides",
+                    userId + ":" + eventType.name(),
+                    null,
+                    null,
+                    Map.of("cleared", true),
+                    "Cleared user notification override"));
+        }
+        return deleted;
+    }
+
     public record PolicyRuleView(
             UUID id,
             NotificationEventType eventType,
