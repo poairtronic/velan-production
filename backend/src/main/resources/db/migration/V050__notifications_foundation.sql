@@ -13,7 +13,11 @@ CREATE TABLE notifications (
     metadata_json   JSONB,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     expires_at      TIMESTAMPTZ,
-    CONSTRAINT chk_notifications_priority CHECK (priority IN ('CRITICAL', 'HIGH', 'NORMAL', 'LOW'))
+    CONSTRAINT chk_notifications_priority CHECK (priority IN ('CRITICAL', 'HIGH', 'NORMAL', 'LOW')),
+    CONSTRAINT chk_notifications_event_type CHECK (event_type IN (
+        'QC_PENDING_DISPOSITION', 'MATERIAL_READY', 'MATERIAL_REDUCED', 'VENDOR_DC_ATTENTION',
+        'ECR_DELIVERY_FAILED', 'REPLACEMENT_AWAITING_RELEASE', 'SC_DELIVERED', 'DAILY_PRIORITY_ASSIGNED'
+    ))
 );
 
 CREATE INDEX idx_notifications_expires_at
@@ -36,6 +40,10 @@ CREATE TABLE notification_recipients (
 CREATE INDEX idx_notification_recipients_inbox
     ON notification_recipients (user_id, is_dismissed, created_at DESC);
 
+CREATE INDEX idx_notification_recipients_unread
+    ON notification_recipients (user_id, is_read)
+    WHERE is_dismissed = FALSE;
+
 CREATE UNIQUE INDEX uq_notification_recipients_user_dedupe
     ON notification_recipients (user_id, dedupe_key)
     WHERE dedupe_key IS NOT NULL;
@@ -49,7 +57,11 @@ CREATE TABLE notification_policy_rules (
     updated_by       UUID REFERENCES users(id),
     updated_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT uq_notification_policy_event_role UNIQUE (event_type, role_code),
-    CONSTRAINT chk_notification_policy_priority CHECK (default_priority IN ('CRITICAL', 'HIGH', 'NORMAL', 'LOW'))
+    CONSTRAINT chk_notification_policy_priority CHECK (default_priority IN ('CRITICAL', 'HIGH', 'NORMAL', 'LOW')),
+    CONSTRAINT chk_notification_policy_event_type CHECK (event_type IN (
+        'QC_PENDING_DISPOSITION', 'MATERIAL_READY', 'MATERIAL_REDUCED', 'VENDOR_DC_ATTENTION',
+        'ECR_DELIVERY_FAILED', 'REPLACEMENT_AWAITING_RELEASE', 'SC_DELIVERED', 'DAILY_PRIORITY_ASSIGNED'
+    ))
 );
 
 CREATE TABLE user_notification_overrides (
@@ -59,7 +71,11 @@ CREATE TABLE user_notification_overrides (
     enabled     BOOLEAN NOT NULL,
     updated_by  UUID NOT NULL REFERENCES users(id),
     updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    CONSTRAINT uq_user_notification_overrides_user_event UNIQUE (user_id, event_type)
+    CONSTRAINT uq_user_notification_overrides_user_event UNIQUE (user_id, event_type),
+    CONSTRAINT chk_user_notification_overrides_event_type CHECK (event_type IN (
+        'QC_PENDING_DISPOSITION', 'MATERIAL_READY', 'MATERIAL_REDUCED', 'VENDOR_DC_ATTENTION',
+        'ECR_DELIVERY_FAILED', 'REPLACEMENT_AWAITING_RELEASE', 'SC_DELIVERED', 'DAILY_PRIORITY_ASSIGNED'
+    ))
 );
 
 -- Default policy matrix seeds (8 v1 event types x relevant roles).
