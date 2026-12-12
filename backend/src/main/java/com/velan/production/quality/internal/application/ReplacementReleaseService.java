@@ -117,7 +117,7 @@ public class ReplacementReleaseService {
         List<ReleaseReplacementResult> results = releasePort.releaseBulk(command, actor.userId(), now);
         if (completionRecalculationPort != null) {
             List<UUID> pieceIds = results.stream()
-                    .map(ReleaseReplacementResult::pieceId)
+                    .map(r -> r.pieceId())
                     .filter(Objects::nonNull)
                     .distinct()
                     .toList();

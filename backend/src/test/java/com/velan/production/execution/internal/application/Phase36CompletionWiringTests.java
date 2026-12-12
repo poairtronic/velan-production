@@ -371,7 +371,7 @@ class Phase36CompletionWiringTests {
 
     private static JdbcTemplate engineJdbc(List<PieceChange> changes) {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
-        when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class)))
+        when(jdbc.query(anyString(), org.mockito.ArgumentMatchers.<RowMapper<Object>>any(), any(Object[].class)))
                 .thenAnswer(invocation -> mapQueryRows(invocation, changes));
         when(jdbc.queryForList(anyString(), any(Object[].class))).thenReturn(List.of());
         when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);

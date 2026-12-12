@@ -110,10 +110,10 @@ public class OptionBCompletionService implements CompletionRecalculationPort {
                 (Object) ids);
 
         if (!pieceChanges.isEmpty()) {
-            UUID[] changedScIds = pieceChanges.stream().map(PieceStatusChange::scId).toArray(UUID[]::new);
-            UUID[] changedPieceIds = pieceChanges.stream().map(PieceStatusChange::id).toArray(UUID[]::new);
-            String[] fromStatuses = pieceChanges.stream().map(PieceStatusChange::fromStatus).toArray(String[]::new);
-            String[] toStatuses = pieceChanges.stream().map(PieceStatusChange::toStatus).toArray(String[]::new);
+            UUID[] changedScIds = pieceChanges.stream().map(c -> c.scId()).toArray(UUID[]::new);
+            UUID[] changedPieceIds = pieceChanges.stream().map(c -> c.id()).toArray(UUID[]::new);
+            String[] fromStatuses = pieceChanges.stream().map(c -> c.fromStatus()).toArray(String[]::new);
+            String[] toStatuses = pieceChanges.stream().map(c -> c.toStatus()).toArray(String[]::new);
             jdbcTemplate.update(
                     """
                     INSERT INTO piece_events (

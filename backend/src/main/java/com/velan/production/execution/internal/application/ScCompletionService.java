@@ -31,6 +31,7 @@ public class ScCompletionService implements ScLifecyclePort {
     public static final String STAGE_DELIVERED = "DELIVERED";
 
     private final ScCompletionRepository repository;
+    @SuppressWarnings("unused")
     private final ProductSetCompletionService setCompletionService;
     private final AuditService auditService;
 

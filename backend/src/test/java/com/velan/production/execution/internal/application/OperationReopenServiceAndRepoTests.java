@@ -206,7 +206,7 @@ class OperationReopenServiceAndRepoTests {
 
         assertEquals(2, res.affectedPieceOperationIds().size());
         org.mockito.ArgumentCaptor<String> sql = org.mockito.ArgumentCaptor.forClass(String.class);
-        verify(jdbcTemplate).query(sql.capture(), any(RowMapper.class), any(), any());
+        verify(jdbcTemplate).query(sql.capture(), org.mockito.ArgumentMatchers.<RowMapper<Object>>any(), any(), any());
         assertFalse(sql.getValue().contains("pc.status NOT IN ('COMPLETED', 'SCRAPPED', 'CANCELLED', 'REJECTED')"));
         verify(auditService).recordBatch(any(), any(), any());
     }
