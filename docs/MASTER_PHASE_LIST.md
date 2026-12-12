@@ -1,8 +1,8 @@
 # Velan Production — Master Phase List (Single Source of Truth)
 
 **Purpose:** Single source of truth for the Velan Production development roadmap. Phases may be added, merged, or removed over time under the governance rules below.  
-**Last Updated:** 2026-12-10  
-**Totals:** **51** roadmap phases (**50** active: **31** `DONE`, **4** `IN PROGRESS` (33, 34, 35, 36), **15** `NOT STARTED`; **1** `MERGED`; **0** `REMOVED`; **0** `ADDED`).
+**Last Updated:** 2026-12-12  
+**Totals:** **52** roadmap phases (**51** active: **31** `DONE`, **5** `IN PROGRESS` (33, 34, 35, 36, 37), **16** `NOT STARTED`; **1** `MERGED`; **0** `REMOVED`; **1** `ADDED` (Phase 52)).
 
 ---
 
@@ -61,12 +61,12 @@
 | 36 | Completion engine | Piece Packed, product complete, and SC Delivered automatically. | F Execution | IN PROGRESS | 27, 35 | `docs/phase-36/`, `36.1` (`36.1-architecture-audit-report.md`, `36.1-business-rules.md`, `36.1-database-impact-analysis.md`, `36.1-api-and-service-map.md`, `36.1-phase-dependency-map.md`, `36.1-open-decisions.md`, `36.1-carry-over.md`). | `15_Application_Master_Plan.md:124` |
 | 37 | Notifications | In-app notifications, priorities, and Admin-managed notification policy. | G Management and UI | IN PROGRESS | 10 | `docs/phase-37/`, `V050` (unapplied), `37.1`–`37.6` (code + offline tests done; develop-only DB gate written, not run). | `15_Application_Master_Plan.md:127` |
 | 38 | Email notifications | SMTP email dispatch with database queue. | G Management and UI | NOT STARTED | 37 | — | `15_Application_Master_Plan.md:128` |
-| 39 | Dashboard | Live metrics for machines, vendors, out-of-tolerance, and progress. | G Management and UI | NOT STARTED | 36 | — | `15_Application_Master_Plan.md:129` |
-| 40 | Reports and daily 9 AM report | Role-controlled exports and scheduled 9 AM Excel report with charts. | G Management and UI | NOT STARTED | 39 | — | `15_Application_Master_Plan.md:130` |
-| 41 | Scheduling, targets, bottleneck detection and forecast engine | Calendar, capacity, targets, bottlenecks, and 7/15/30-day forecasts. | G Management and UI | NOT STARTED | 23, 39 | — | `15_Application_Master_Plan.md:131` |
+| 39 | Dashboard | Live metrics for machines, vendors, out-of-tolerance, and progress. *(Phase 52 effect: add waiting hall counts & scheduling-to-submit turnaround.)* | G Management and UI | NOT STARTED | 36, 52 | — | `15_Application_Master_Plan.md:129` |
+| 40 | Reports and daily 9 AM report | Role-controlled exports and scheduled 9 AM Excel report with charts. *(Phase 52 effect: reflect waiting queue, flexible routing, and scheduling-to-submit turnaround.)* | G Management and UI | NOT STARTED | 39 | — | `15_Application_Master_Plan.md:130` |
+| 41 | Scheduling, targets, bottleneck detection and forecast engine | Calendar, capacity, targets, bottlenecks, and 7/15/30-day forecasts. *(Phase 52 effect: integrate with Phase 52 waiting queue & scheduling model.)* | G Management and UI | NOT STARTED | 23, 39, 52 | — | `15_Application_Master_Plan.md:131` |
 | 42 | Reconciliation screen | Cross-system reconciliation of Production vs RM and ECR. | G Management and UI | NOT STARTED | 18, 31, 35 | — | `15_Application_Master_Plan.md:132` |
-| 43 | Frontend pages per role | React + Tailwind + shadcn/ui screens for all 6 roles. | G Management and UI | NOT STARTED | 42 | — | `15_Application_Master_Plan.md:133` |
-| 44 | Frontend and API connection | Connect frontend to backend OpenAPI client and SSE/TanStack Query. | G Management and UI | NOT STARTED | 43 | — | `15_Application_Master_Plan.md:134` |
+| 43 | Frontend pages per role | React + Tailwind + shadcn/ui screens for all 6 roles. *(Phase 52 effect: includes UI screens for Phase 52 waiting queue, scheduling, send-to-vendor, DC attention list.)* | G Management and UI | NOT STARTED | 42, 52 | — | `15_Application_Master_Plan.md:133` |
+| 44 | Frontend and API connection | Connect frontend to backend OpenAPI client and SSE/TanStack Query. *(Phase 52 effect: connects Phase 52 UI screens.)* | G Management and UI | NOT STARTED | 43 | — | `15_Application_Master_Plan.md:134` |
 | 45 | Security and audit hardening | End-to-end security and audit hardening across all modules. | H Quality and release | NOT STARTED | 44 | — | `15_Application_Master_Plan.md:137` |
 | 46 | Performance tuning and load testing | Query plans, caching, batching, and load verification. | H Quality and release | NOT STARTED | 44 | — | `15_Application_Master_Plan.md:138` |
 | 47 | Testing | Full unit, integration, and Playwright E2E regression suite. | H Quality and release | NOT STARTED | 45, 46 | — | `15_Application_Master_Plan.md:139` |
@@ -74,6 +74,7 @@
 | 49 | CI/CD, Render deployment, backup automation | Production CI/CD, Render blueprints, and backup automation. | H Quality and release | NOT STARTED | 47 | CI/CD & `render.yaml` started in 8.10 (`a85dda8`) | `15_Application_Master_Plan.md:141` |
 | 50 | Monitoring and maintenance | Production monitoring, health alerts, and maintenance procedures. | H Quality and release | NOT STARTED | 49 | — | `15_Application_Master_Plan.md:142` |
 | 51 | MERC and Velan Dashboard read access | Read-only analytics integration (write only if required in future; D-12). | I Later | NOT STARTED | 50 | — | `15_Application_Master_Plan.md:145` |
+| 52 | Flexible routing and waiting queue | **Planned - Phase 52, not built.** Route per piece operation (in-house/vendor decided when turn comes), calculated waiting queue, scheduling to `PENDING`, operator scheduled-only checksheet, DC matching & quantity blocking (`52.1` alignment, `52.2` route per piece operation, `52.3` waiting queue and scheduling, `52.4` DC matching and quantity blocking, `52.5` develop-only DB tests and gate doc). Execution order: after DB gate 33–37, before Phase 38. | F Execution | NOT STARTED | 33–37 (DB gate) | — | `docs/updates/2026-12-12-flexible-routing.md` |
 
 ---
 
@@ -154,6 +155,7 @@
 | 2026-12-11 | Marked Phase 34 (`Vendor tracking manual entry`) `IN PROGRESS` (`31` `DONE`, `2` `IN PROGRESS`, `17` `NOT STARTED`, `1` `MERGED`). | Completed `34.1`–`34.6` (`Q34-1`–`Q34-16` `DECIDED`, `V039` unapplied, `VendorDcService`/`VendorReturnTagService`/`VendorDcReadService`/`VendorDcController`, `Q34-8`/`Q34-10`/`Q34-15` guards, offline tests green; 9 develop-only DB test classes written, not run). | Po |
 | 2026-12-11 | Phase 35 (`35.1`–`35.6`) code-complete (`V040`, `RmDcLineResolver`, `RmVendorDcConsumerService`, `RmVendorDcResolveService`, offline tests + 2 DB test classes). | Sync Phase 35 status (`IN PROGRESS`, DB gate not run). | Po |
 | 2026-12-11 | Part `35.7` / `35.7b` close-out (`V048` unapplied, `Q35-G`–`Q35-L`, `SeedRowIdCollisionTests`, `RolePermissionGrantMatrixTests`, `Phase35CloseOutScenarioTests` 10 methods, `Phase35CloseOutDbTests` 14 methods). | Close out Phase 35 offline gaps; totals updated (`31` `DONE`, `4` `IN PROGRESS`). | Po |
+| 2026-12-12 | Added Phase 52 (`Flexible routing and waiting queue`, `NOT STARTED`, `52.1`–`52.5`) without renumbering existing phase IDs; set execution order (phases up to 37 → DB gate 33–37 → Phase 52 → Phase 38 onwards); noted effects on Phases 39, 40, 41, 43, 44. | Owner requirement change for flexible in-house/vendor routing, calculated waiting queue, and scheduling-to-submit turnaround (`docs/updates/2026-12-12-flexible-routing.md`). | Po |
 
 ---
 ## Phase 36.15R Change-Log
