@@ -8,6 +8,14 @@ public interface NotificationRepositoryPort {
 
     UUID insertNotification(NotificationRecord notification, List<UUID> recipientUserIds);
 
+    InboxPage listInbox(
+            UUID userId,
+            int page,
+            int size,
+            Boolean unreadOnly,
+            NotificationPriority priority,
+            NotificationEventType eventType);
+
     long countUnread(UUID userId);
 
     int markRead(UUID userId, UUID notificationId, Instant readAt);
@@ -32,6 +40,29 @@ public interface NotificationRepositoryPort {
             String metadataJson,
             Instant createdAt,
             Instant expiresAt
+    ) {
+    }
+
+    record InboxItem(
+            UUID id,
+            NotificationEventType eventType,
+            NotificationPriority priority,
+            String title,
+            String body,
+            String linkType,
+            UUID linkTargetId,
+            String metadataJson,
+            boolean isRead,
+            Instant readAt,
+            Instant createdAt
+    ) {
+    }
+
+    record InboxPage(
+            List<InboxItem> items,
+            long totalElements,
+            int page,
+            int size
     ) {
     }
 }

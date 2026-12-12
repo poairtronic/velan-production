@@ -1,5 +1,7 @@
 package com.velan.production.notification.internal.application;
 
+import com.velan.production.notification.api.NotificationEventType;
+import com.velan.production.notification.api.NotificationPriority;
 import com.velan.production.notification.api.NotificationRepositoryPort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,6 +20,18 @@ public class NotificationInboxService {
     public NotificationInboxService(NotificationRepositoryPort repository, Clock clock) {
         this.repository = repository;
         this.clock = clock != null ? clock : Clock.systemUTC();
+    }
+
+    @Transactional(readOnly = true)
+    public NotificationRepositoryPort.InboxPage list(
+            UUID userId,
+            int page,
+            int size,
+            Boolean unreadOnly,
+            NotificationPriority priority,
+            NotificationEventType eventType) {
+        int safeSize = size <= 0 ? 20 : Math.min(size, 100);
+        return repository.listInbox(userId, Math.max(0, page), safeSize, unreadOnly, priority, eventType);
     }
 
     @Transactional(readOnly = true)

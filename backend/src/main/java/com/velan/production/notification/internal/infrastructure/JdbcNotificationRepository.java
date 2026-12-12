@@ -1,5 +1,7 @@
 package com.velan.production.notification.internal.infrastructure;
 
+import com.velan.production.notification.api.NotificationEventType;
+import com.velan.production.notification.api.NotificationPriority;
 import com.velan.production.notification.api.NotificationRepositoryPort;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -59,6 +61,63 @@ public class JdbcNotificationRepository implements NotificationRepositoryPort {
                 .addValue("userIds", recipientUserIds.toArray(new UUID[0])));
 
         return n.id();
+    }
+
+    @Override
+    public InboxPage listInbox(
+            UUID userId,
+            int page,
+            int size,
+            Boolean unreadOnly,
+            NotificationPriority priority,
+            NotificationEventType eventType) {
+        int safePage = Math.max(0, page);
+        int safeSize = size <= 0 ? 20 : Math.min(size, 100);
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("userId", userId)
+                .addValue("unreadOnly", unreadOnly)
+                .addValue("priority", priority != null ? priority.name() : null)
+                .addValue("eventType", eventType != null ? eventType.name() : null)
+                .addValue("limit", safeSize)
+                .addValue("offset", (long) safePage * safeSize);
+
+        Long total = jdbc.queryForObject("""
+                SELECT COUNT(*)
+                FROM notification_recipients nr
+                JOIN notifications n ON n.id = nr.notification_id
+                WHERE nr.user_id = :userId
+                  AND nr.is_dismissed = FALSE
+                  AND (:unreadOnly IS NULL OR (:unreadOnly = TRUE AND nr.is_read = FALSE) OR (:unreadOnly = FALSE AND nr.is_read = TRUE))
+                  AND (:priority IS NULL OR n.priority = :priority)
+                  AND (:eventType IS NULL OR n.event_type = :eventType)
+                """, params, Long.class);
+
+        List<InboxItem> items = jdbc.query("""
+                SELECT n.id, n.event_type, n.priority, n.title, n.body, n.link_type, n.link_target_id,
+                       n.metadata_json::text AS metadata_json, nr.is_read, nr.read_at, nr.created_at
+                FROM notification_recipients nr
+                JOIN notifications n ON n.id = nr.notification_id
+                WHERE nr.user_id = :userId
+                  AND nr.is_dismissed = FALSE
+                  AND (:unreadOnly IS NULL OR (:unreadOnly = TRUE AND nr.is_read = FALSE) OR (:unreadOnly = FALSE AND nr.is_read = TRUE))
+                  AND (:priority IS NULL OR n.priority = :priority)
+                  AND (:eventType IS NULL OR n.event_type = :eventType)
+                ORDER BY nr.created_at DESC
+                LIMIT :limit OFFSET :offset
+                """, params, (rs, i) -> new InboxItem(
+                rs.getObject("id", UUID.class),
+                NotificationEventType.valueOf(rs.getString("event_type")),
+                NotificationPriority.valueOf(rs.getString("priority")),
+                rs.getString("title"),
+                rs.getString("body"),
+                rs.getString("link_type"),
+                rs.getObject("link_target_id", UUID.class),
+                rs.getString("metadata_json"),
+                rs.getBoolean("is_read"),
+                rs.getTimestamp("read_at") != null ? rs.getTimestamp("read_at").toInstant() : null,
+                rs.getTimestamp("created_at").toInstant()));
+
+        return new InboxPage(items, total != null ? total : 0L, safePage, safeSize);
     }
 
     @Override
