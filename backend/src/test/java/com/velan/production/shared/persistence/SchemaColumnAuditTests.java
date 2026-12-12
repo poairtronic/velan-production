@@ -44,7 +44,11 @@ class SchemaColumnAuditTests {
             "qc_inspections",
             "measurement_values",
             "rm_intake_attention",
-            "vendor_dc_trackers"
+            "vendor_dc_trackers",
+            "notifications",
+            "notification_recipients",
+            "notification_policy_rules",
+            "user_notification_overrides"
     );
 
     private static final Pattern MIGRATION_VERSION = Pattern.compile("^V(\\d+)__.*\\.sql$");
