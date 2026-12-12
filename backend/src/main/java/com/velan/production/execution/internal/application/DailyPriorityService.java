@@ -1,6 +1,7 @@
 package com.velan.production.execution.internal.application;
 
 import com.velan.production.execution.api.AddDailyPriorityRequest;
+import com.velan.production.execution.api.DailyPriorityAssignedEvent;
 import com.velan.production.execution.api.CopyDailyPriorityRequest;
 import com.velan.production.execution.api.CopyDailyPriorityResponse;
 import com.velan.production.execution.api.DailyPriorityCandidateResponse;
@@ -42,6 +43,7 @@ import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -59,6 +61,7 @@ public class DailyPriorityService {
     private final AuditService auditService;
     private final ObjectMapper objectMapper;
     private final Clock clock;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Autowired
     public DailyPriorityService(
@@ -66,7 +69,8 @@ public class DailyPriorityService {
             ObjectProvider<IdempotencyService> idempotencyServiceProvider,
             AuditService auditService,
             ObjectProvider<ObjectMapper> objectMapperProvider,
-            ObjectProvider<Clock> clockProvider) {
+            ObjectProvider<Clock> clockProvider,
+            ObjectProvider<ApplicationEventPublisher> eventPublisherProvider) {
         this(
                 repository,
                 idempotencyServiceProvider != null ? idempotencyServiceProvider.getIfAvailable() : null,
@@ -74,7 +78,8 @@ public class DailyPriorityService {
                 objectMapperProvider != null
                         ? objectMapperProvider.getIfAvailable(() -> JsonMapper.builder().build())
                         : JsonMapper.builder().build(),
-                clockProvider != null ? clockProvider.getIfAvailable(Clock::systemUTC) : Clock.systemUTC());
+                clockProvider != null ? clockProvider.getIfAvailable(Clock::systemUTC) : Clock.systemUTC(),
+                eventPublisherProvider != null ? eventPublisherProvider.getIfAvailable() : null);
     }
 
     public DailyPriorityService(
@@ -83,11 +88,22 @@ public class DailyPriorityService {
             AuditService auditService,
             ObjectMapper objectMapper,
             Clock clock) {
+        this(repository, idempotencyService, auditService, objectMapper, clock, null);
+    }
+
+    public DailyPriorityService(
+            DailyPriorityRepository repository,
+            IdempotencyService idempotencyService,
+            AuditService auditService,
+            ObjectMapper objectMapper,
+            Clock clock,
+            ApplicationEventPublisher eventPublisher) {
         this.repository = Objects.requireNonNull(repository, "repository must not be null");
         this.idempotencyService = idempotencyService;
         this.auditService = Objects.requireNonNull(auditService, "auditService must not be null");
         this.objectMapper = objectMapper != null ? objectMapper : JsonMapper.builder().build();
         this.clock = clock != null ? clock : Clock.systemUTC();
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional
@@ -194,6 +210,11 @@ public class DailyPriorityService {
                         null),
                 actor.userId(),
                 primaryRole(actor));
+
+        if (eventPublisher != null) {
+            eventPublisher.publishEvent(new DailyPriorityAssignedEvent(
+                    created.operatorId(), created.id(), step.sectionId(), 1));
+        }
 
         return toResponse(
                 created,
@@ -491,6 +512,10 @@ public class DailyPriorityService {
                 entry.version() + 1,
                 entry.createdAt(),
                 now);
+        if (eventPublisher != null) {
+            eventPublisher.publishEvent(new DailyPriorityAssignedEvent(
+                    reassigned.operatorId(), reassigned.id(), step.sectionId(), 1));
+        }
         return toResponse(
                 reassigned,
                 step.scNumber(),
