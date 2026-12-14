@@ -86,7 +86,9 @@ class UserAccessServiceTests {
                 new UserOverrideRecord(UUID.randomUUID(), userId, "QC_MEASUREMENTS_WRITE",
                         PermissionEffect.ALLOW, "backup", adminId, NOW),
                 new UserOverrideRecord(UUID.randomUUID(), userId, "REPORTS_VIEW",
-                        PermissionEffect.DENY, "no reports", adminId, NOW)));
+                        PermissionEffect.DENY, "no reports", adminId, NOW),
+                new UserOverrideRecord(UUID.randomUUID(), userId, "DASHBOARD_VIEW",
+                        PermissionEffect.DENY, "no dashboard", adminId, NOW)));
 
         UserAccessResponse response = service.getUserAccess(userId);
 

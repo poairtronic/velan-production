@@ -37,7 +37,7 @@ class ShopFloorRepositoryDbSmokeTests {
             UUID dcId = UUID.randomUUID();
 
             jdbc.update("INSERT INTO departments (id, code, name) VALUES (?, 'D1', 'Dept 1')", deptId);
-            jdbc.update("INSERT INTO sections (id, department_id, code, name) VALUES (?, ?, 'S1', 'Sec 1')", secId, deptId);
+            jdbc.update("INSERT INTO sections (id, code, name) VALUES (?, 'S1', 'Sec 1')", secId);
             jdbc.update("INSERT INTO users (id, name, login, password_hash, employee_id, department_id) VALUES (?, 'Op One', 'op1', 'hash', 'EMP-1', ?)",
                     userId, deptId);
             jdbc.update("INSERT INTO operations (id, code, name, section_id, kind) VALUES (?, 'OP_IN', 'Turn', ?, 'IN_HOUSE')", opIn, secId);

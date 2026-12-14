@@ -1,6 +1,7 @@
 package com.velan.production.dashboard;
 
 import com.velan.production.dashboard.ShopFloorDtos.ShopFloorResponse;
+import com.velan.production.dashboard.domain.DashboardSection;
 import com.velan.production.shared.security.AuthenticatedUser;
 import java.util.Set;
 import java.util.UUID;

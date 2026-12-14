@@ -1,4 +1,4 @@
-package com.velan.production.dashboard;
+package com.velan.production.dashboard.domain;
 
 /**
  * Dashboard sections exposed according to role and per-user permission overrides (Q39-1).

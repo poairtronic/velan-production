@@ -1,5 +1,6 @@
 package com.velan.production.dashboard;
 
+import com.velan.production.dashboard.api.DashboardController;
 import com.velan.production.shared.security.AuthenticatedUser;
 import com.velan.production.shared.security.PermissionRepository;
 import com.velan.production.shared.security.PermissionService;

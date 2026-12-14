@@ -1,6 +1,12 @@
-package com.velan.production.dashboard;
+package com.velan.production.dashboard.api;
 
+import com.velan.production.dashboard.DashboardFilter;
+import com.velan.production.dashboard.DashboardResponse;
+import com.velan.production.dashboard.DashboardScopeResolver;
+import com.velan.production.dashboard.DashboardScopeResponse;
 import com.velan.production.dashboard.ShopFloorDtos.ShopFloorResponse;
+import com.velan.production.dashboard.ShopFloorService;
+import com.velan.production.dashboard.domain.DashboardSection;
 import com.velan.production.shared.security.AuthenticatedUser;
 import java.time.LocalDate;
 import java.util.List;
