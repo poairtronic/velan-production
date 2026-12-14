@@ -42,7 +42,7 @@ class ShopFloorRepositoryDbSmokeTests {
                     userId, deptId);
             jdbc.update("INSERT INTO operations (id, code, name, section_id, kind) VALUES (?, 'OP_IN', 'Turn', ?, 'IN_HOUSE')", opIn, secId);
             jdbc.update("INSERT INTO operations (id, code, name, section_id, kind) VALUES (?, 'OP_VEN', 'Coat', ?, 'VENDOR')", opVen, secId);
-            jdbc.update("INSERT INTO products (id, part_name) VALUES (?, 'Valve')", prodId);
+            jdbc.update("INSERT INTO products (id, name) VALUES (?, 'Valve')", prodId);
             jdbc.update("INSERT INTO sc_headers (id, sc_number, source, status, created_by) VALUES (?, 'SC-1', 'MANUAL', 'ACTIVE', ?)", scId, userId);
             jdbc.update("INSERT INTO sc_products (id, sc_id, product_id, quantity) VALUES (?, ?, ?, 2)", scProdId, scId, prodId);
             jdbc.update("INSERT INTO sc_product_template_steps (id, sc_id, sc_product_id, step_order, node_type, operation_id) VALUES (?, ?, ?, 1, 'OPERATION', ?)",
