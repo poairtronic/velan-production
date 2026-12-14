@@ -5,6 +5,7 @@ import com.velan.production.dashboard.ShopFloorAggregator.VendorStepKey;
 import com.velan.production.dashboard.ShopFloorDtos.MachineLoadRow;
 import com.velan.production.dashboard.ShopFloorDtos.OperatorLoadRow;
 import com.velan.production.dashboard.ShopFloorDtos.TurnaroundSummary;
+import com.velan.production.vendor.api.domain.VendorDcStatus;
 import java.sql.Timestamp;
 import java.sql.Types;
 import java.util.LinkedHashMap;
@@ -94,14 +95,16 @@ public class JdbcDashboardShopFloorRepository implements DashboardShopFloorRepos
                     WHERE vendor_dc_tracker_id IS NOT NULL
                     GROUP BY vendor_dc_tracker_id
                 ) tagged ON tagged.vendor_dc_tracker_id = vdt.id
-                WHERE vdt.status IN ('NOT_RECEIVED', 'PARTIAL')
+                WHERE vdt.status IN (:openStates)
                   AND (CAST(:scId AS uuid) IS NULL OR vdt.sc_id = :scId)
                   AND (CAST(:productId AS uuid) IS NULL OR sp.product_id = :productId)
                   AND (CAST(:poId AS uuid) IS NULL OR sh.po_id = :poId)
                 GROUP BY p.sc_product_id, po.snapshot_step_id
                 """;
+        MapSqlParameterSource params = commonParams(filter)
+                .addValue("openStates", VendorDcStatus.OPEN_STATES.stream().map(Enum::name).toList());
         Map<VendorStepKey, Long> result = new LinkedHashMap<>();
-        jdbc().query(sql, commonParams(filter), rs -> {
+        jdbc().query(sql, params, rs -> {
             VendorStepKey key = new VendorStepKey(
                     rs.getObject("sc_product_id", UUID.class),
                     rs.getObject("snapshot_step_id", UUID.class));

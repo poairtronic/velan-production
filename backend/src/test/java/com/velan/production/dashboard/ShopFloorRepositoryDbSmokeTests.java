@@ -35,6 +35,7 @@ class ShopFloorRepositoryDbSmokeTests {
             UUID pieceVen = UUID.randomUUID();
             UUID vendorId = UUID.randomUUID();
             UUID dcId = UUID.randomUUID();
+            UUID openDcId = UUID.randomUUID();
 
             jdbc.update("INSERT INTO departments (id, code, name) VALUES (?, 'D1', 'Dept 1')", deptId);
             jdbc.update("INSERT INTO sections (id, code, name) VALUES (?, 'S1', 'Sec 1')", secId);
@@ -58,11 +59,15 @@ class ShopFloorRepositoryDbSmokeTests {
             jdbc.update("INSERT INTO vendors (id, code, name) VALUES (?, 'V1', 'Vendor 1')", vendorId);
             jdbc.update("INSERT INTO vendor_dc_trackers (id, sc_id, vendor_id, dc_number, quantity_sent, status) VALUES (?, ?, ?, 'DC-1', 2, 'PARTIAL')",
                     dcId, scId, vendorId);
+            jdbc.update("INSERT INTO vendor_dc_trackers (id, sc_id, vendor_id, dc_number, quantity_sent, status) VALUES (?, ?, ?, 'DC-2', 3, 'OPEN')",
+                    openDcId, scId, vendorId);
 
             jdbc.update("INSERT INTO piece_operations (id, sc_id, piece_id, snapshot_step_id, status, scheduled_operator_id) VALUES (?, ?, ?, ?, 'PENDING', ?)",
                     UUID.randomUUID(), scId, pieceIn, stepIn, userId);
             jdbc.update("INSERT INTO piece_operations (id, sc_id, piece_id, snapshot_step_id, status, vendor_dc_tracker_id) VALUES (?, ?, ?, ?, 'PENDING', ?)",
                     UUID.randomUUID(), scId, pieceVen, stepVen, dcId);
+            jdbc.update("INSERT INTO piece_operations (id, sc_id, piece_id, snapshot_step_id, status, vendor_dc_tracker_id) VALUES (?, ?, ?, ?, 'PENDING', ?)",
+                    UUID.randomUUID(), scId, pieceIn, stepVen, openDcId);
 
             var beanFactory = new org.springframework.beans.factory.support.StaticListableBeanFactory(
                     java.util.Map.of("namedParameterJdbcTemplate", new NamedParameterJdbcTemplate(ds)));
@@ -71,7 +76,7 @@ class ShopFloorRepositoryDbSmokeTests {
             DashboardFilter filter = new DashboardFilter(null, null, scId, null, null, null);
 
             assertEquals(2, repo.findActivePiecesWithOperations(filter).size());
-            assertEquals(1L, repo.findUntaggedOpenDcQuantities(filter).values().stream().mapToLong(Long::longValue).sum());
+            assertEquals(3L, repo.findUntaggedOpenDcQuantities(filter).values().stream().mapToLong(Long::longValue).sum());
             assertNotNull(repo.findMachineLoads(filter));
             assertEquals(1, repo.findOperatorLoads(filter, null).size());
             assertEquals(0L, repo.findTurnaroundSummary(filter, null).sampleCount());

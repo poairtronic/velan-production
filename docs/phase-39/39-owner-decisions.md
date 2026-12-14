@@ -43,6 +43,21 @@
 ### `Q39-12` — Common Filters — **DECIDED**
 - **Decision:** Common filters include `poId` and `sectionId`. No department filter.
 
+### `Q39-16` — Vendor Dashboard (`39.4`) — **DECIDED**
+- **Decision:** Quantity at vendor = `quantity_sent - tagged` (open DCs only, `VendorDcStatus.OPEN_STATES`) by vendor, DC, SC, product, and operation. Include partial returns, capacity conflicts, returns awaiting QC (`VENDOR`-route operations with a DC in `QC_PENDING` or `QC_IN_PROGRESS`), and vendor attention items. `QC` role gets only returns awaiting QC. No vendor dates.
+
+### `Q39-17` — Quality Dashboard (`39.5`) — **DECIDED**
+- **Decision:** Out-of-tolerance = distinct `piece_operation_id` with any `FAIL` in `SUBMITTED` `operator_values` or in `measurement_values`, counted once. Decisions waiting = `qc_exceptions` `OPEN` (no date filter). Rejections and rework/extra process from `pm_dispositions` by `decided_at` (`REJECT_AND_RESTART`, `RETURN`, `EXTRA_PROCESS`). History figures use IST date filters.
+
+### `Q39-18` — SC Progress (`39.6`) — **DECIDED**
+- **Decision:** Completion % per SC and product = resolved operations (`PASSED`, `CONCESSION_ACCEPTED`, `BYPASSED`, `RESOLVED_BY_EXTRA`) / all operations except `SUPERSEDED` and `CANCELLED`; exclude `SCRAPPED`, `REJECTED`, `CANCELLED` pieces. Near-complete per `Q39-2` and `Q39-10`. Packed = `sc_products.packed_at`; delivered = `sc_completion_summaries.delivered_at`.
+
+### `Q39-19` — Designer Readiness (`39.6`) — **DECIDED**
+- **Decision:** Products on open SCs missing a template, drawing, or tolerance import, as three counts with lists. `DESIGNER` sees progress and readiness.
+
+### `Q39-20` — Pagination & Common Rules (`39.4`–`39.6`) — **DECIDED**
+- **Decision:** Lists are paginated (default `50`, max `200`) and support `scId` and `productId`. Scope follows `Q39-1` and module overrides. Current-state figures have no date filter. Fixed number of queries. No cache yet.
+
 ### `Q39-13` — Active Piece Bucket Precedence — **DECIDED**
 - **Decision:** One bucket per active piece, in this order:
   - a) piece status `AWAITING_MATERIAL`, `AWAITING_REPLACEMENT_RELEASE`, or `ON_HOLD_QC_FAILED`
