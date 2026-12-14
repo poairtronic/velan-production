@@ -82,9 +82,9 @@ class DrillDownDataScopeDbTests {
             }
 
             List<PieceSummaryResponse> allPieces = List.of(
-                    new PieceSummaryResponse(pOp1, scId, scProdId, "SN-1", 1, "IN_PRODUCTION", false, Instant.now(), Instant.now()),
-                    new PieceSummaryResponse(pOp2, scId, scProdId, "SN-2", 2, "IN_PRODUCTION", false, Instant.now(), Instant.now()),
-                    new PieceSummaryResponse(pQc, scId, scProdId, "SN-3", 3, "ON_HOLD_QC_FAILED", false, Instant.now(), Instant.now()));
+                    new PieceSummaryResponse(pOp1, 1, "SN-1", "IN_PRODUCTION", false, 0, 1, null),
+                    new PieceSummaryResponse(pOp2, 2, "SN-2", "IN_PRODUCTION", false, 0, 1, null),
+                    new PieceSummaryResponse(pQc, 3, "SN-3", "ON_HOLD_QC_FAILED", false, 0, 1, null));
             PieceReadPort pieceReadPort = (s, p, st, sn, pg, sz) -> {
                 var items = st == null ? allPieces : allPieces.stream().filter(x -> st.equals(x.status())).toList();
                 return new PageQuery.PageResult<>(items, items.size(), pg, sz, 1);
