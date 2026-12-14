@@ -87,9 +87,10 @@ public class JdbcRmVendorDcConsumerRepository implements RmVendorDcConsumerRepos
         List<ProductCandidate> products = jdbc.query(
                 con -> {
                     PreparedStatement ps = con.prepareStatement("""
-                            SELECT id, sc_id, product_name, quantity
-                            FROM sc_products
-                            WHERE sc_id = ANY(?)
+                            SELECT sp.id, sp.sc_id, p.name AS product_name, sp.quantity
+                            FROM sc_products sp
+                            JOIN products p ON p.id = sp.product_id
+                            WHERE sp.sc_id = ANY(?)
                             """);
                     ps.setArray(1, con.createArrayOf("uuid", scIds));
                     return ps;

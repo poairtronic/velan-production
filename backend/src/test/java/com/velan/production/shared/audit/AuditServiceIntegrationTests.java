@@ -39,6 +39,7 @@ class AuditServiceIntegrationTests {
                     });
             AuditQueryService queryService = new AuditQueryService(repo);
 
+            org.springframework.security.core.context.SecurityContextHolder.clearContext();
             String entityId = "test-" + UUID.randomUUID();
             UUID scId = UUID.randomUUID();
             try {

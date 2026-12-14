@@ -48,7 +48,7 @@ class VendorDcApiDbTests {
                     Phase34DbTestFixtures.qcActor(qc));
             var sub = qcSvc.submit(
                     new SubmitQcPieceOperationsRequest(prod, step,
-                            List.of(new SubmitQcPieceOperationsRequest.SubmitRowRef(opId, 2L))),
+                            List.of(new SubmitQcPieceOperationsRequest.SubmitRowRef(opId, 3L))),
                     "k-qcs", Phase34DbTestFixtures.qcActor(qc));
             assertEquals(1, sub.submittedCount());
         });

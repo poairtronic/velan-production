@@ -45,6 +45,9 @@ class EmailOutboxDbTests {
                     .load()
                     .migrate();
 
+            try (var st = conn.createStatement()) {
+                st.execute("SET search_path TO " + schema);
+            }
             NamedParameterJdbcTemplate jdbc = new NamedParameterJdbcTemplate(new SingleConnectionDataSource(conn, true));
             UUID deptId = UUID.randomUUID();
             UUID userId = UUID.randomUUID();

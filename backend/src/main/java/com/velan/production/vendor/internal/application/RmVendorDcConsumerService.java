@@ -382,7 +382,7 @@ public class RmVendorDcConsumerService implements RmVendorDcConsumerPort {
         String raw = "VENDOR_DC|" + key.rmDcId() + "|" + key.rmDcLineKey();
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256").digest(raw.getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(digest).substring(0, 32);
+            return HexFormat.of().formatHex(digest);
         } catch (Exception ex) {
             return Integer.toHexString(raw.hashCode());
         }
