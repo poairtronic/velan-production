@@ -3,7 +3,7 @@ package com.velan.production.notification;
 import com.icegreen.greenmail.configuration.GreenMailConfiguration;
 import com.icegreen.greenmail.junit5.GreenMailExtension;
 import com.icegreen.greenmail.util.ServerSetupTest;
-import com.velan.production.notification.api.EmailMode;
+import com.velan.production.notification.api.domain.EmailMode;
 import com.velan.production.notification.api.EmailProperties;
 import com.velan.production.notification.api.MailGatewayPort;
 import com.velan.production.notification.internal.infrastructure.SmtpMailGateway;
@@ -48,7 +48,7 @@ class SmtpMailGatewayGreenMailTest {
                 "QC Pending Disposition",
                 "Piece P-101 is awaiting disposition.");
 
-        assertThat(result.outcome()).isEqualTo(MailGatewayPort.Outcome.SENT);
+        assertThat(result.outcome()).isEqualTo(com.velan.production.notification.api.domain.MailOutcome.SENT);
         MimeMessage[] received = greenMail.getReceivedMessages();
         assertThat(received).hasSize(1);
         assertThat(received[0].getAllRecipients()[0].toString()).isEqualTo("pm@velan.test");

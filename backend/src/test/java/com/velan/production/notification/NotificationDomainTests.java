@@ -1,7 +1,7 @@
 package com.velan.production.notification;
 
-import com.velan.production.notification.api.NotificationEventType;
-import com.velan.production.notification.api.NotificationPriority;
+import com.velan.production.notification.api.domain.NotificationEventType;
+import com.velan.production.notification.api.domain.NotificationPriority;
 import com.velan.production.notification.api.NotificationProperties;
 import com.velan.production.notification.api.NotificationRecipientResolverPort;
 import org.junit.jupiter.api.Test;

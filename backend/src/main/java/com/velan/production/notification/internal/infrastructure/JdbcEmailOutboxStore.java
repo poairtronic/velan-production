@@ -1,6 +1,9 @@
 package com.velan.production.notification.internal.infrastructure;
 
 import com.velan.production.notification.api.EmailOutboxStorePort;
+import com.velan.production.notification.api.domain.EmailOutboxStatus;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -17,6 +20,11 @@ public class JdbcEmailOutboxStore implements EmailOutboxStorePort {
 
     public JdbcEmailOutboxStore(NamedParameterJdbcTemplate jdbc) {
         this.jdbc = jdbc;
+    }
+
+    @Autowired
+    public JdbcEmailOutboxStore(ObjectProvider<NamedParameterJdbcTemplate> jdbcProvider) {
+        this(jdbcProvider != null ? jdbcProvider.getIfAvailable() : null);
     }
 
     @Override
@@ -64,7 +72,7 @@ public class JdbcEmailOutboxStore implements EmailOutboxStorePort {
                         rs.getString("to_email"),
                         rs.getString("subject"),
                         rs.getString("body"),
-                        Status.valueOf(rs.getString("status")),
+                        EmailOutboxStatus.valueOf(rs.getString("status")),
                         rs.getInt("attempts"),
                         rs.getTimestamp("next_attempt_at").toInstant(),
                         rs.getString("last_error"),

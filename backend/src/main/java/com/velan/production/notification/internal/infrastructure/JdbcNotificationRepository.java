@@ -1,8 +1,10 @@
 package com.velan.production.notification.internal.infrastructure;
 
-import com.velan.production.notification.api.NotificationEventType;
-import com.velan.production.notification.api.NotificationPriority;
+import com.velan.production.notification.api.domain.NotificationEventType;
+import com.velan.production.notification.api.domain.NotificationPriority;
 import com.velan.production.notification.api.NotificationRepositoryPort;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -19,6 +21,11 @@ public class JdbcNotificationRepository implements NotificationRepositoryPort {
 
     public JdbcNotificationRepository(NamedParameterJdbcTemplate jdbc) {
         this.jdbc = jdbc;
+    }
+
+    @Autowired
+    public JdbcNotificationRepository(ObjectProvider<NamedParameterJdbcTemplate> jdbcProvider) {
+        this(jdbcProvider != null ? jdbcProvider.getIfAvailable() : null);
     }
 
     @Override

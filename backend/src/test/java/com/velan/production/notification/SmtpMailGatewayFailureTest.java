@@ -1,6 +1,6 @@
 package com.velan.production.notification;
 
-import com.velan.production.notification.api.EmailMode;
+import com.velan.production.notification.api.domain.EmailMode;
 import com.velan.production.notification.api.EmailProperties;
 import com.velan.production.notification.api.MailGatewayPort;
 import com.velan.production.notification.internal.infrastructure.SmtpMailGateway;
@@ -53,7 +53,7 @@ class SmtpMailGatewayFailureTest {
         p.put("mail.smtp.connectiontimeout", "1000");
 
         MailGatewayPort.MailSendResult res = gatewayWith(sender).send("to@velan.test", "Sub", "Body");
-        assertThat(res.outcome()).isEqualTo(MailGatewayPort.Outcome.RETRYABLE_FAILURE);
+        assertThat(res.outcome()).isEqualTo(com.velan.production.notification.api.domain.MailOutcome.RETRYABLE_FAILURE);
     }
 
     @Test
@@ -64,7 +64,7 @@ class SmtpMailGatewayFailureTest {
                 .when(sender).send(any(SimpleMailMessage.class));
 
         MailGatewayPort.MailSendResult res = gatewayWith(sender).send("to@velan.test", "Sub", "Body");
-        assertThat(res.outcome()).isEqualTo(MailGatewayPort.Outcome.AMBIGUOUS);
+        assertThat(res.outcome()).isEqualTo(com.velan.production.notification.api.domain.MailOutcome.AMBIGUOUS);
     }
 
     @Test
@@ -99,7 +99,7 @@ class SmtpMailGatewayFailureTest {
             sender.setPort(server.getLocalPort());
             sender.getJavaMailProperties().put("mail.smtp.timeout", "2000");
             MailGatewayPort.MailSendResult res = gatewayWith(sender).send("to@velan.test", "Sub", "Body");
-            assertThat(res.outcome()).isEqualTo(MailGatewayPort.Outcome.RETRYABLE_FAILURE);
+            assertThat(res.outcome()).isEqualTo(com.velan.production.notification.api.domain.MailOutcome.RETRYABLE_FAILURE);
         }
     }
 
@@ -111,6 +111,6 @@ class SmtpMailGatewayFailureTest {
                 .when(sender).send(any(SimpleMailMessage.class));
 
         MailGatewayPort.MailSendResult res = gatewayWith(sender).send("to@velan.test", "Sub", "Body");
-        assertThat(res.outcome()).isEqualTo(MailGatewayPort.Outcome.PERMANENT_FAILURE);
+        assertThat(res.outcome()).isEqualTo(com.velan.production.notification.api.domain.MailOutcome.PERMANENT_FAILURE);
     }
 }

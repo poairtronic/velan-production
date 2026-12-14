@@ -1,8 +1,8 @@
 package com.velan.production.notification.internal.application;
 
 import com.velan.production.execution.api.DailyPriorityAssignedEvent;
-import com.velan.production.notification.api.NotificationEventType;
-import com.velan.production.notification.api.NotificationPriority;
+import com.velan.production.notification.api.domain.NotificationEventType;
+import com.velan.production.notification.api.domain.NotificationPriority;
 import com.velan.production.notification.api.NotificationProducerPort;
 import com.velan.production.notification.api.NotificationRecipientResolverPort;
 import org.slf4j.Logger;

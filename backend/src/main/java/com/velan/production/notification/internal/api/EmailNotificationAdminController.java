@@ -1,7 +1,7 @@
 package com.velan.production.notification.internal.api;
 
 import com.velan.production.notification.api.MailGatewayPort;
-import com.velan.production.notification.api.NotificationEventType;
+import com.velan.production.notification.api.domain.NotificationEventType;
 import com.velan.production.notification.internal.application.EmailNotificationAdminService;
 import com.velan.production.shared.error.ValidationException;
 import com.velan.production.shared.idempotency.IdempotencyService;

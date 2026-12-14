@@ -1,6 +1,6 @@
 package com.velan.production.notification.internal.application;
 
-import com.velan.production.notification.api.EmailMode;
+import com.velan.production.notification.api.domain.EmailMode;
 import com.velan.production.notification.api.EmailOutboxStorePort;
 import com.velan.production.notification.api.EmailProperties;
 import com.velan.production.notification.api.MailGatewayPort;

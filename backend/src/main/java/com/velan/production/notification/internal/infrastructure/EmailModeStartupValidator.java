@@ -1,6 +1,6 @@
 package com.velan.production.notification.internal.infrastructure;
 
-import com.velan.production.notification.api.EmailMode;
+import com.velan.production.notification.api.domain.EmailMode;
 import com.velan.production.notification.api.EmailProperties;
 import jakarta.annotation.PostConstruct;
 import org.springframework.beans.factory.annotation.Value;

@@ -1,9 +1,9 @@
 package com.velan.production.notification;
 
-import com.velan.production.notification.api.EmailMode;
+import com.velan.production.notification.api.domain.EmailMode;
 import com.velan.production.notification.api.EmailProperties;
-import com.velan.production.notification.api.NotificationEventType;
-import com.velan.production.notification.api.NotificationPriority;
+import com.velan.production.notification.api.domain.NotificationEventType;
+import com.velan.production.notification.api.domain.NotificationPriority;
 import com.velan.production.notification.api.NotificationRepositoryPort;
 import com.velan.production.notification.internal.infrastructure.JdbcEmailOutboxEnqueueAdapter;
 import org.junit.jupiter.api.BeforeEach;

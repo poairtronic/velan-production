@@ -1,5 +1,7 @@
 package com.velan.production.notification.api;
 
+import com.velan.production.notification.api.domain.EmailMode;
+
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.time.Duration;

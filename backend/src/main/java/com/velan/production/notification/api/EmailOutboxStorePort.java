@@ -1,5 +1,7 @@
 package com.velan.production.notification.api;
 
+import com.velan.production.notification.api.domain.EmailOutboxStatus;
+
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -20,15 +22,6 @@ public interface EmailOutboxStorePort {
 
     int deleteOlderThan(Instant cutoff);
 
-    enum Status {
-        PENDING,
-        IN_FLIGHT,
-        SENT,
-        RETRYABLE_FAILURE,
-        DEAD_LETTER,
-        AMBIGUOUS
-    }
-
     record EmailOutboxRow(
             UUID id,
             UUID notificationId,
@@ -36,7 +29,7 @@ public interface EmailOutboxStorePort {
             String toEmail,
             String subject,
             String body,
-            Status status,
+            EmailOutboxStatus status,
             int attempts,
             Instant nextAttemptAt,
             String lastError,

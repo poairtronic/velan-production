@@ -1,8 +1,10 @@
 package com.velan.production.notification.internal.application;
 
-import com.velan.production.notification.api.NotificationEventType;
-import com.velan.production.notification.api.NotificationPriority;
+import com.velan.production.notification.api.domain.NotificationEventType;
+import com.velan.production.notification.api.domain.NotificationPriority;
 import com.velan.production.notification.api.NotificationRepositoryPort;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,6 +21,11 @@ public class NotificationInboxService {
     public NotificationInboxService(NotificationRepositoryPort repository, Clock clock) {
         this.repository = repository;
         this.clock = clock != null ? clock : Clock.systemUTC();
+    }
+
+    @Autowired
+    public NotificationInboxService(NotificationRepositoryPort repository, ObjectProvider<Clock> clockProvider) {
+        this(repository, clockProvider != null ? clockProvider.getIfAvailable(Clock::systemUTC) : Clock.systemUTC());
     }
 
     @Transactional(readOnly = true)

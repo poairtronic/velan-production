@@ -1,7 +1,9 @@
 package com.velan.production.notification.internal.application;
 
-import com.velan.production.notification.api.NotificationEventType;
+import com.velan.production.notification.api.domain.NotificationEventType;
 import com.velan.production.notification.api.NotificationRecipientResolverPort;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -20,6 +22,11 @@ public class RecipientResolver implements NotificationRecipientResolverPort {
 
     public RecipientResolver(NamedParameterJdbcTemplate jdbc) {
         this.jdbc = jdbc;
+    }
+
+    @Autowired
+    public RecipientResolver(ObjectProvider<NamedParameterJdbcTemplate> jdbcProvider) {
+        this(jdbcProvider != null ? jdbcProvider.getIfAvailable() : null);
     }
 
     @Override

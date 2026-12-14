@@ -1,5 +1,7 @@
 package com.velan.production.notification.api;
 
+import com.velan.production.notification.api.domain.NotificationEventType;
+
 import java.util.Set;
 import java.util.UUID;
 

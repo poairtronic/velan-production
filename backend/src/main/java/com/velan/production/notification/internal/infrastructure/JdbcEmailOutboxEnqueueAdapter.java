@@ -1,11 +1,13 @@
 package com.velan.production.notification.internal.infrastructure;
 
-import com.velan.production.notification.api.EmailMode;
+import com.velan.production.notification.api.domain.EmailMode;
 import com.velan.production.notification.api.EmailOutboxEnqueuePort;
 import com.velan.production.notification.api.EmailProperties;
 import com.velan.production.notification.api.NotificationRepositoryPort;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -27,6 +29,13 @@ public class JdbcEmailOutboxEnqueueAdapter implements EmailOutboxEnqueuePort {
     public JdbcEmailOutboxEnqueueAdapter(NamedParameterJdbcTemplate jdbc, EmailProperties emailProperties) {
         this.jdbc = jdbc;
         this.emailProperties = emailProperties != null ? emailProperties : EmailProperties.defaults();
+    }
+
+    @Autowired
+    public JdbcEmailOutboxEnqueueAdapter(
+            ObjectProvider<NamedParameterJdbcTemplate> jdbcProvider,
+            EmailProperties emailProperties) {
+        this(jdbcProvider != null ? jdbcProvider.getIfAvailable() : null, emailProperties);
     }
 
     @Override

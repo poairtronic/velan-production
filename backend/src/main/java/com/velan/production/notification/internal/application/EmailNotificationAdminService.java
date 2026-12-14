@@ -2,7 +2,7 @@ package com.velan.production.notification.internal.application;
 
 import com.velan.production.notification.api.EmailOutboxStorePort;
 import com.velan.production.notification.api.MailGatewayPort;
-import com.velan.production.notification.api.NotificationEventType;
+import com.velan.production.notification.api.domain.NotificationEventType;
 import com.velan.production.shared.audit.AuditAction;
 import com.velan.production.shared.audit.AuditEvent;
 import com.velan.production.shared.audit.AuditService;
@@ -10,6 +10,8 @@ import com.velan.production.shared.error.BusinessRuleException;
 import com.velan.production.shared.error.NotFoundException;
 import com.velan.production.shared.error.ValidationException;
 import com.velan.production.shared.persistence.PageQuery;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -35,6 +37,14 @@ public class EmailNotificationAdminService {
         this.jdbc = jdbc;
         this.mailGateway = mailGateway;
         this.auditService = auditService;
+    }
+
+    @Autowired
+    public EmailNotificationAdminService(
+            ObjectProvider<NamedParameterJdbcTemplate> jdbcProvider,
+            MailGatewayPort mailGateway,
+            AuditService auditService) {
+        this(jdbcProvider != null ? jdbcProvider.getIfAvailable() : null, mailGateway, auditService);
     }
 
     @Transactional(readOnly = true)
@@ -85,7 +95,7 @@ public class EmailNotificationAdminService {
         if (status != null && !status.isBlank()) {
             normalizedStatus = status.trim().toUpperCase();
             try {
-                EmailOutboxStorePort.Status.valueOf(normalizedStatus);
+                com.velan.production.notification.api.domain.EmailOutboxStatus.valueOf(normalizedStatus);
             } catch (IllegalArgumentException ex) {
                 throw new ValidationException("Unknown email outbox status: " + status);
             }
@@ -116,7 +126,7 @@ public class EmailNotificationAdminService {
                 rs.getObject("recipient_user_id", UUID.class),
                 rs.getString("to_email"),
                 rs.getString("subject"),
-                EmailOutboxStorePort.Status.valueOf(rs.getString("status")),
+                com.velan.production.notification.api.domain.EmailOutboxStatus.valueOf(rs.getString("status")),
                 rs.getInt("attempts"),
                 rs.getTimestamp("next_attempt_at").toInstant(),
                 rs.getString("last_error"),
@@ -205,7 +215,7 @@ public class EmailNotificationAdminService {
             UUID recipientUserId,
             String toEmail,
             String subject,
-            EmailOutboxStorePort.Status status,
+            com.velan.production.notification.api.domain.EmailOutboxStatus status,
             int attempts,
             Instant nextAttemptAt,
             String lastError,

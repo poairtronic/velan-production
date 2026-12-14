@@ -1,31 +1,26 @@
 package com.velan.production.notification.api;
 
+import com.velan.production.notification.api.domain.MailOutcome;
+
 public interface MailGatewayPort {
 
     MailSendResult send(String to, String subject, String body);
 
-    enum Outcome {
-        SENT,
-        RETRYABLE_FAILURE,
-        PERMANENT_FAILURE,
-        AMBIGUOUS
-    }
-
-    record MailSendResult(Outcome outcome, String errorMessage) {
+    record MailSendResult(MailOutcome outcome, String errorMessage) {
         public static MailSendResult sent() {
-            return new MailSendResult(Outcome.SENT, null);
+            return new MailSendResult(MailOutcome.SENT, null);
         }
 
         public static MailSendResult retryable(String errorMessage) {
-            return new MailSendResult(Outcome.RETRYABLE_FAILURE, errorMessage);
+            return new MailSendResult(MailOutcome.RETRYABLE_FAILURE, errorMessage);
         }
 
         public static MailSendResult permanent(String errorMessage) {
-            return new MailSendResult(Outcome.PERMANENT_FAILURE, errorMessage);
+            return new MailSendResult(MailOutcome.PERMANENT_FAILURE, errorMessage);
         }
 
         public static MailSendResult ambiguous(String errorMessage) {
-            return new MailSendResult(Outcome.AMBIGUOUS, errorMessage);
+            return new MailSendResult(MailOutcome.AMBIGUOUS, errorMessage);
         }
     }
 }

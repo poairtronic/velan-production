@@ -1,8 +1,8 @@
 package com.velan.production.notification;
 
 import com.velan.production.execution.api.SizeCardDeliveredEvent;
-import com.velan.production.notification.api.NotificationEventType;
-import com.velan.production.notification.api.NotificationPriority;
+import com.velan.production.notification.api.domain.NotificationEventType;
+import com.velan.production.notification.api.domain.NotificationPriority;
 import com.velan.production.notification.api.NotificationProducerPort;
 import com.velan.production.notification.internal.application.ScDeliveredNotificationListener;
 import org.junit.jupiter.api.Test;

@@ -1,12 +1,14 @@
 package com.velan.production.notification.internal.application;
 
-import com.velan.production.notification.api.NotificationEventType;
-import com.velan.production.notification.api.NotificationPriority;
+import com.velan.production.notification.api.domain.NotificationEventType;
+import com.velan.production.notification.api.domain.NotificationPriority;
 import com.velan.production.shared.audit.AuditAction;
 import com.velan.production.shared.audit.AuditEvent;
 import com.velan.production.shared.audit.AuditService;
 import com.velan.production.shared.error.BusinessRuleException;
 import com.velan.production.shared.error.ValidationException;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -27,6 +29,11 @@ public class NotificationPolicyService {
     public NotificationPolicyService(NamedParameterJdbcTemplate jdbc, AuditService auditService) {
         this.jdbc = jdbc;
         this.auditService = auditService;
+    }
+
+    @Autowired
+    public NotificationPolicyService(ObjectProvider<NamedParameterJdbcTemplate> jdbcProvider, AuditService auditService) {
+        this(jdbcProvider != null ? jdbcProvider.getIfAvailable() : null, auditService);
     }
 
     @Transactional(readOnly = true)

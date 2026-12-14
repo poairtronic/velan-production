@@ -1,6 +1,6 @@
 package com.velan.production.notification;
 
-import com.velan.production.notification.api.EmailMode;
+import com.velan.production.notification.api.domain.EmailMode;
 import com.velan.production.notification.api.EmailOutboxStorePort;
 import com.velan.production.notification.api.EmailProperties;
 import com.velan.production.notification.api.MailGatewayPort;
@@ -58,7 +58,7 @@ class EmailOutboxDispatcherTest {
         return new EmailOutboxStorePort.EmailOutboxRow(
                 UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
                 "user@velan.test", "Subject", "Body",
-                EmailOutboxStorePort.Status.IN_FLIGHT, attempts, NOW, null, null, NOW, NOW);
+                com.velan.production.notification.api.domain.EmailOutboxStatus.IN_FLIGHT, attempts, NOW, null, null, NOW, NOW);
     }
 
     @Test

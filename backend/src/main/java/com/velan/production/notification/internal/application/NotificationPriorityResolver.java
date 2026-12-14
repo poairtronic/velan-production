@@ -1,6 +1,6 @@
 package com.velan.production.notification.internal.application;
 
-import com.velan.production.notification.api.NotificationPriority;
+import com.velan.production.notification.api.domain.NotificationPriority;
 
 import java.util.List;
 

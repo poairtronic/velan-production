@@ -1,5 +1,8 @@
 package com.velan.production.notification.api;
 
+import com.velan.production.notification.api.domain.NotificationEventType;
+import com.velan.production.notification.api.domain.NotificationPriority;
+
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;

@@ -1,6 +1,6 @@
 package com.velan.production.notification.internal.application;
 
-import com.velan.production.notification.api.NotificationEventType;
+import com.velan.production.notification.api.domain.NotificationEventType;
 import com.velan.production.shared.security.domain.AppModule;
 
 import java.util.EnumMap;
