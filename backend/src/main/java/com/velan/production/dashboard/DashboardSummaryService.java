@@ -27,6 +27,7 @@ public class DashboardSummaryService {
     private final QualityDashboardService qualityDashboardService;
     private final ScProgressDashboardService scProgressDashboardService;
     private final PieceReadPort pieceReadPort;
+    private final DashboardShopFloorRepository shopFloorRepository;
 
     public DashboardSummaryService(
             DashboardScopeResolver scopeResolver,
@@ -35,7 +36,8 @@ public class DashboardSummaryService {
             VendorDashboardService vendorDashboardService,
             QualityDashboardService qualityDashboardService,
             ScProgressDashboardService scProgressDashboardService,
-            PieceReadPort pieceReadPort) {
+            PieceReadPort pieceReadPort,
+            DashboardShopFloorRepository shopFloorRepository) {
         this.scopeResolver = scopeResolver;
         this.cacheService = cacheService;
         this.shopFloorService = shopFloorService;
@@ -43,6 +45,7 @@ public class DashboardSummaryService {
         this.qualityDashboardService = qualityDashboardService;
         this.scProgressDashboardService = scProgressDashboardService;
         this.pieceReadPort = pieceReadPort;
+        this.shopFloorRepository = shopFloorRepository;
     }
 
     public DashboardSummaryResponse getSummary(
@@ -77,7 +80,16 @@ public class DashboardSummaryService {
         }
         List<String> roles = user != null && user.roles() != null ? user.roles() : List.of();
         if (roles.contains("OPERATOR") && !roles.contains("ADMIN") && !roles.contains("PM") && !roles.contains("MANAGEMENT")) {
-            return pieceReadPort.listProductPieces(scId, scProductId, "IN_PRODUCTION", null, page, size);
+            Set<UUID> ownPieceIds = shopFloorRepository
+                    .findActivePiecesWithOperations(new DashboardFilter(null, null, scId, scProductId, null, null))
+                    .stream()
+                    .filter(r -> user.userId().equals(r.scheduledOperatorId())
+                            && ("PENDING".equals(r.opStatus()) || "OPENED".equals(r.opStatus())))
+                    .map(ShopFloorAggregator.ActivePieceOpRow::pieceId)
+                    .collect(java.util.stream.Collectors.toSet());
+            var all = pieceReadPort.listProductPieces(scId, scProductId, null, null, page, size);
+            var filtered = all.items().stream().filter(p -> ownPieceIds.contains(p.pieceId())).toList();
+            return new PageQuery.PageResult<>(filtered, filtered.size(), all.page(), all.size());
         }
         if (roles.contains("QC") && !roles.contains("ADMIN") && !roles.contains("PM") && !roles.contains("MANAGEMENT")) {
             return pieceReadPort.listProductPieces(scId, scProductId, "ON_HOLD_QC_FAILED", null, page, size);

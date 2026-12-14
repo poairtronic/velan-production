@@ -58,7 +58,7 @@ class DashboardSummaryServiceTests {
         DashboardSummaryService service = new DashboardSummaryService(
                 new DashboardScopeResolver(new PermissionService(permRepo)),
                 new DashboardCacheService(),
-                sf, vd, qd, sp, mock(PieceReadPort.class));
+                sf, vd, qd, sp, mock(PieceReadPort.class), mock(DashboardShopFloorRepository.class));
 
         var r1 = service.getSummary(u1, filter, 50, 0, false);
         var r1Cached = service.getSummary(u1, filter, 50, 0, false);
@@ -87,7 +87,7 @@ class DashboardSummaryServiceTests {
                 new DashboardScopeResolver(new PermissionService(permRepo)),
                 new DashboardCacheService(),
                 sf, mock(VendorDashboardService.class), mock(QualityDashboardService.class),
-                mock(ScProgressDashboardService.class), mock(PieceReadPort.class));
+                mock(ScProgressDashboardService.class), mock(PieceReadPort.class), mock(DashboardShopFloorRepository.class));
 
         var r1 = service.getSummary(op, filter, 50, 0, false);
         service.getSummary(op, filter, 50, 0, false);
