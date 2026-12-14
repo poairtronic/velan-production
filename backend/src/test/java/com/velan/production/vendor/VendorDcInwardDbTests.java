@@ -17,6 +17,18 @@ import org.springframework.jdbc.core.JdbcTemplate;
 @EnabledIfEnvironmentVariable(named = "REQUIRE_DB_TESTS", matches = "true")
 class VendorDcInwardDbTests {
 
+    @org.junit.jupiter.api.BeforeEach
+    void setUpAuth() {
+        var auth = new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                Phase34DbTestFixtures.pmActor(UUID.randomUUID()), null, java.util.List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("VENDOR_DC_MANAGE")));
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(auth);
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void tearDownAuth() {
+        org.springframework.security.core.context.SecurityContextHolder.clearContext();
+    }
+
     @Test
     void inwardPartialTransitionsToPartial() throws Exception {
         var cfg = DatabaseTestSupport.requireDirectOrPooledUrl();

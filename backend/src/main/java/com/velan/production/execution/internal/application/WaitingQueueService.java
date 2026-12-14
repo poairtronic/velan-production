@@ -46,7 +46,7 @@ public class WaitingQueueService {
                        o.id AS operation_id,
                        o.name AS operation_name,
                        po.status,
-                       COALESCE(po.route_type, o.operation_kind) AS effective_route
+                       COALESCE(po.route_type, o.kind) AS effective_route
                 FROM piece_operations po
                 JOIN pieces p ON p.id = po.piece_id
                 JOIN sc_products sp ON sp.id = p.sc_product_id
@@ -58,7 +58,7 @@ public class WaitingQueueService {
                   AND (CAST(:sectionId AS uuid) IS NULL OR o.section_id = CAST(:sectionId AS uuid))
                   AND (CAST(:operationId AS uuid) IS NULL OR o.id = CAST(:operationId AS uuid))
                   AND (CAST(:productId AS uuid) IS NULL OR pr.id = CAST(:productId AS uuid))
-                ORDER BY po.created_at ASC
+                ORDER BY po.id ASC
                 """, new MapSqlParameterSource()
                 .addValue("sectionId", sectionId)
                 .addValue("operationId", operationId)

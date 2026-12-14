@@ -58,7 +58,9 @@ class OperationControlApiDbTests {
 
             ctrl.reopen("k-api-ro", new ReopenRequest(List.of(po1), null, null, REASON), actor);
             ctrl.resequence(prod, "k-api-req", new ResequenceRequest(List.of(s1, s3, s2), REASON), actor);
-            ctrl.add("k-api-add", new AddOperationRequest(List.of(pc), null, 2, op2, List.of(), REASON), actor);
+            UUID pc2 = Phase33DbTestFixtures.seedPiece(jdbc, sc, prod, 2, "IN_PRODUCTION");
+            Phase33DbTestFixtures.seedPieceOp(jdbc, sc, pc2, s1, 1, "READY");
+            ctrl.add("k-api-add", new AddOperationRequest(List.of(pc2), null, 2, op2, List.of(), REASON), actor);
         });
     }
 }

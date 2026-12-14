@@ -36,7 +36,7 @@ public class VendorRoutingQuantityGuard {
                 JOIN operations o ON o.id = s.operation_id
                 WHERE p.sc_product_id = :scProductId
                   AND po.snapshot_step_id = :snapshotStepId
-                  AND COALESCE(po.route_type, o.operation_kind) = 'VENDOR'
+                  AND COALESCE(po.route_type, o.kind) = 'VENDOR'
                   AND po.status IN ('WAITING', 'READY', 'PENDING')
                 """, new MapSqlParameterSource()
                 .addValue("scProductId", scProductId)
