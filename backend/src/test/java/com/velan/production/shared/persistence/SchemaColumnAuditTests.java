@@ -48,7 +48,9 @@ class SchemaColumnAuditTests {
             "notifications",
             "notification_recipients",
             "notification_policy_rules",
-            "user_notification_overrides"
+            "user_notification_overrides",
+            "email_event_settings",
+            "email_outbox"
     );
 
     private static final Pattern MIGRATION_VERSION = Pattern.compile("^V(\\d+)__.*\\.sql$");

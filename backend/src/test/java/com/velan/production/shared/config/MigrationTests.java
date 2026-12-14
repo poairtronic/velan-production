@@ -36,7 +36,8 @@ class MigrationTests {
             "template_apply_reports", "template_apply_report_items",
             "import_batches",
             "rm_sc_registry", "rm_intake_attention",
-            "daily_priority_entries"
+            "daily_priority_entries",
+            "email_event_settings", "email_outbox"
     );
 
     @Test
@@ -53,7 +54,7 @@ class MigrationTests {
                     .load();
 
             MigrateResult first = flyway.migrate();
-            assertEquals(50, first.migrationsExecuted, "Expected V001 through V050 migrations executed");
+            assertEquals(51, first.migrationsExecuted, "Expected V001 through V051 migrations executed");
 
             for (String table : EXPECTED_TABLES) {
                 try (PreparedStatement ps = conn.prepareStatement(

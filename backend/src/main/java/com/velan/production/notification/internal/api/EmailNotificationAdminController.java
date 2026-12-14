@@ -12,6 +12,8 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -38,14 +40,18 @@ public class EmailNotificationAdminController {
     private final EmailNotificationAdminService adminService;
     private final IdempotencyService idempotencyService;
     private final ObjectMapper objectMapper;
+    private final TransactionTemplate txTemplate;
 
     public EmailNotificationAdminController(
             EmailNotificationAdminService adminService,
             ObjectProvider<IdempotencyService> idempotencyServiceProvider,
-            ObjectProvider<ObjectMapper> objectMapperProvider) {
+            ObjectProvider<ObjectMapper> objectMapperProvider,
+            ObjectProvider<PlatformTransactionManager> txManagerProvider) {
         this.adminService = adminService;
         this.idempotencyService = idempotencyServiceProvider != null ? idempotencyServiceProvider.getIfAvailable() : null;
         this.objectMapper = objectMapperProvider != null ? objectMapperProvider.getIfAvailable(ObjectMapper::new) : new ObjectMapper();
+        PlatformTransactionManager txManager = txManagerProvider != null ? txManagerProvider.getIfAvailable() : null;
+        this.txTemplate = txManager != null ? new TransactionTemplate(txManager) : null;
     }
 
     @Operation(summary = "List email on/off toggles per notification event type")
@@ -91,12 +97,16 @@ public class EmailNotificationAdminController {
         Boolean confirmAmbiguous = request != null ? request.confirmAmbiguous() : null;
         if (idempotencyService != null) {
             String hash = sha256("retry:" + id + ":" + reason + ":" + confirmAmbiguous);
-            Optional<String> replay = idempotencyService.begin(idempotencyKey, hash);
-            if (replay.isPresent()) {
-                return;
-            }
-            adminService.retryOutbox(id, reason, confirmAmbiguous, actor != null ? actor.userId() : null);
-            idempotencyService.complete(idempotencyKey, "{}");
+            UUID actorId = actor != null ? actor.userId() : null;
+            runInTx(() -> {
+                Optional<String> replay = idempotencyService.begin(idempotencyKey, hash);
+                if (replay.isPresent()) {
+                    return null;
+                }
+                adminService.retryOutbox(id, reason, confirmAmbiguous, actorId);
+                idempotencyService.complete(idempotencyKey, "{}");
+                return null;
+            });
             return;
         }
         adminService.retryOutbox(id, reason, confirmAmbiguous, actor != null ? actor.userId() : null);
@@ -112,23 +122,32 @@ public class EmailNotificationAdminController {
         UUID actorId = actor != null ? actor.userId() : null;
         if (idempotencyService != null) {
             String hash = sha256("test:" + actorId);
-            Optional<String> replay = idempotencyService.begin(idempotencyKey, hash);
-            if (replay.isPresent()) {
-                try {
-                    return objectMapper.readValue(replay.get(), MailGatewayPort.MailSendResult.class);
-                } catch (Exception ignored) {
-                    return MailGatewayPort.MailSendResult.sent();
+            return runInTx(() -> {
+                Optional<String> replay = idempotencyService.begin(idempotencyKey, hash);
+                if (replay.isPresent()) {
+                    try {
+                        return objectMapper.readValue(replay.get(), MailGatewayPort.MailSendResult.class);
+                    } catch (Exception ignored) {
+                        return MailGatewayPort.MailSendResult.sent();
+                    }
                 }
-            }
-            MailGatewayPort.MailSendResult result = adminService.sendTestEmail(actorId);
-            try {
-                idempotencyService.complete(idempotencyKey, objectMapper.writeValueAsString(result));
-            } catch (Exception ignored) {
-                idempotencyService.complete(idempotencyKey, "{}");
-            }
-            return result;
+                MailGatewayPort.MailSendResult result = adminService.sendTestEmail(actorId);
+                try {
+                    idempotencyService.complete(idempotencyKey, objectMapper.writeValueAsString(result));
+                } catch (Exception ignored) {
+                    idempotencyService.complete(idempotencyKey, "{}");
+                }
+                return result;
+            });
         }
         return adminService.sendTestEmail(actorId);
+    }
+
+    private <T> T runInTx(java.util.function.Supplier<T> action) {
+        if (txTemplate != null) {
+            return txTemplate.execute(status -> action.get());
+        }
+        return action.get();
     }
 
     private static void requireIdempotencyKey(String idempotencyKey) {

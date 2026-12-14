@@ -12,6 +12,8 @@ import org.springframework.http.MediaType;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 
 import java.lang.reflect.Method;
 import java.util.Optional;
@@ -42,9 +44,13 @@ class EmailNotificationAdminControllerTest {
         when(idemProvider.getIfAvailable()).thenReturn(idempotencyService);
         ObjectProvider<tools.jackson.databind.ObjectMapper> mapperProvider = mock(ObjectProvider.class);
         when(mapperProvider.getIfAvailable(any())).thenReturn(new tools.jackson.databind.ObjectMapper());
+        ObjectProvider<PlatformTransactionManager> txProvider = mock(ObjectProvider.class);
+        PlatformTransactionManager txManager = mock(PlatformTransactionManager.class);
+        when(txManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        when(txProvider.getIfAvailable()).thenReturn(txManager);
 
         EmailNotificationAdminController controller = new EmailNotificationAdminController(
-                adminService, idemProvider, mapperProvider);
+                adminService, idemProvider, mapperProvider, txProvider);
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setCustomArgumentResolvers(new org.springframework.security.web.method.annotation.AuthenticationPrincipalArgumentResolver())
                 .setControllerAdvice(new GlobalExceptionHandler())
@@ -79,5 +85,25 @@ class EmailNotificationAdminControllerTest {
                 .andExpect(status().isOk());
 
         verify(adminService, never()).sendTestEmail(any());
+    }
+
+    @Test
+    void failedCallRollsBackTransactionAndAllowsSameIdempotencyKeyAgain() throws Exception {
+        when(idempotencyService.begin(anyString(), anyString())).thenReturn(Optional.empty());
+        when(adminService.sendTestEmail(any()))
+                .thenThrow(new com.velan.production.shared.error.ValidationException("no email"))
+                .thenReturn(MailGatewayPort.MailSendResult.sent());
+
+        mockMvc.perform(post("/api/v1/admin/notifications/email/test")
+                        .header("Idempotency-Key", "key-retry")
+                        .contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/api/v1/admin/notifications/email/test")
+                        .header("Idempotency-Key", "key-retry")
+                        .contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk());
+
+        verify(idempotencyService).complete(anyString(), anyString());
     }
 }
