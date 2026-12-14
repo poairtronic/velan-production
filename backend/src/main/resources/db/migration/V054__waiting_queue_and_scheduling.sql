@@ -20,7 +20,11 @@ ALTER TABLE piece_operations
         'RESOLVED_BY_EXTRA', 'CANCELLED'
     ));
 
-INSERT INTO role_permissions (role, permission_code)
-VALUES ('PM', 'OPERATION_CONTROL_MANAGE'),
-       ('ADMIN', 'OPERATION_CONTROL_MANAGE')
+INSERT INTO role_permissions (id, role_id, permission)
+SELECT
+    '22222222-2222-4222-8222-000000000054'::uuid,
+    r.id,
+    'OPERATION_CONTROL_MANAGE'
+FROM roles r
+WHERE r.name = 'PM'
 ON CONFLICT DO NOTHING;
