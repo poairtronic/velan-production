@@ -52,6 +52,12 @@ class Phase34VolumeDbTests {
                 Phase34DbTestFixtures.seedPieceOp(rawJdbc, sc, pc, step2, 1, "PENDING");
             }
 
+            var auth = new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                    Phase34DbTestFixtures.pmActor(pm), null,
+                    java.util.List.of(
+                            new org.springframework.security.core.authority.SimpleGrantedAuthority("VENDOR_DC_MANAGE"),
+                            new org.springframework.security.core.authority.SimpleGrantedAuthority("VENDOR_TRACKING_VIEW")));
+            org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(auth);
             var dcSvc = Phase34DbTestFixtures.vendorDcService(rawJdbc, false);
             var dc1 = dcSvc.create(new CreateDcCommand(sc, prod1, step1, vendor, "DC-V1", 1), Phase34DbTestFixtures.pmActor(pm));
             var dc150 = dcSvc.create(new CreateDcCommand(sc, prod2, step2, vendor, "DC-V150", 150), Phase34DbTestFixtures.pmActor(pm));
