@@ -2,6 +2,7 @@ package com.velan.production.execution.internal.domain;
 
 public enum PieceOperationStatus {
     PENDING,
+    WAITING,
     READY,
     OPENED,
     QC_PENDING,
