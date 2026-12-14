@@ -9,3 +9,13 @@ ALTER TABLE piece_operations
 CREATE INDEX IF NOT EXISTS idx_piece_operations_waiting_queue
     ON piece_operations (status, scheduled_at)
     WHERE scheduled_at IS NULL;
+
+ALTER TABLE piece_operations
+    DROP CONSTRAINT IF EXISTS piece_operations_status_check;
+
+ALTER TABLE piece_operations
+    ADD CONSTRAINT piece_operations_status_check CHECK (status IN (
+        'PENDING', 'WAITING', 'READY', 'OPENED', 'QC_PENDING', 'QC_IN_PROGRESS',
+        'PASSED', 'FAILED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'SUPERSEDED',
+        'RESOLVED_BY_EXTRA', 'CANCELLED'
+    ));

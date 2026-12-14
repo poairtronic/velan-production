@@ -185,9 +185,7 @@ class ContinueExecutionDbTests {
                     new com.velan.production.execution.api.CompletionRecalculationPort() {
                         @Override
                         public void recalculateForPieces(java.util.Collection<UUID> pieceIds, UUID actorId) {
-                            for (UUID pid : pieceIds) {
-                                jdbc.update("UPDATE pieces SET status = 'COMPLETED' WHERE id = ?", pid);
-                            }
+                            // Next vendor step is still PENDING, so piece remains IN_PRODUCTION
                         }
 
                         @Override
@@ -231,9 +229,7 @@ class ContinueExecutionDbTests {
                     new com.velan.production.execution.api.CompletionRecalculationPort() {
                         @Override
                         public void recalculateForPieces(java.util.Collection<UUID> pieceIds, UUID actorId) {
-                            for (UUID pid : pieceIds) {
-                                jdbc.update("UPDATE pieces SET status = 'COMPLETED' WHERE id = ?", pid);
-                            }
+                            // Next vendor step is still PENDING, so piece remains IN_PRODUCTION
                         }
 
                         @Override
@@ -353,9 +349,7 @@ class ContinueExecutionDbTests {
                     new com.velan.production.execution.api.CompletionRecalculationPort() {
                         @Override
                         public void recalculateForPieces(java.util.Collection<UUID> pieceIds, UUID actorId) {
-                            for (UUID pid : pieceIds) {
-                                jdbc.update("UPDATE pieces SET status = 'COMPLETED' WHERE id = ?", pid);
-                            }
+                            // Next vendor step is still PENDING, so piece remains IN_PRODUCTION
                         }
 
                         @Override
@@ -399,9 +393,7 @@ class ContinueExecutionDbTests {
                     new com.velan.production.execution.api.CompletionRecalculationPort() {
                         @Override
                         public void recalculateForPieces(java.util.Collection<UUID> pieceIds, UUID actorId) {
-                            for (UUID pid : pieceIds) {
-                                jdbc.update("UPDATE pieces SET status = 'COMPLETED' WHERE id = ?", pid);
-                            }
+                            // Next vendor step is still PENDING, so piece remains IN_PRODUCTION
                         }
 
                         @Override
@@ -437,9 +429,7 @@ class ContinueExecutionDbTests {
                     new com.velan.production.execution.api.CompletionRecalculationPort() {
                         @Override
                         public void recalculateForPieces(java.util.Collection<UUID> pieceIds, UUID actorId) {
-                            for (UUID pid : pieceIds) {
-                                jdbc.update("UPDATE pieces SET status = 'COMPLETED' WHERE id = ?", pid);
-                            }
+                            // Next vendor step is still PENDING, so piece remains IN_PRODUCTION
                         }
 
                         @Override

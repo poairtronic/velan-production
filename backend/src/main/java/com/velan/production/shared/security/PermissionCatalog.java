@@ -44,6 +44,7 @@ public final class PermissionCatalog {
             new PermissionDefinition("PLANNING_VIEW", AppModule.PLANNING, "View assigned priority queues"),
             new PermissionDefinition("WORK_ASSIGN", AppModule.PLANNING, "Assign and reassign work to operators"),
             new PermissionDefinition("OPERATION_CONTROL", AppModule.PLANNING, "Add, bypass, resequence, and reopen piece operations with mandatory reason"),
+            new PermissionDefinition("OPERATION_CONTROL_MANAGE", AppModule.PLANNING, "Manage piece operation routing and waiting queue controls"),
 
             new PermissionDefinition("OPERATOR_MEASUREMENTS_WRITE", AppModule.EXECUTION, "Enter operator measurements in bulk grid"),
 
