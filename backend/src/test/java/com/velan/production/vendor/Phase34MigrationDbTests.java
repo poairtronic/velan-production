@@ -64,7 +64,7 @@ class Phase34MigrationDbTests {
                     UUID.randomUUID(), sc, vendor));
 
             jdbc.update(
-                    "INSERT INTO vendor_dc_trackers (id, sc_id, vendor_id, dc_number, quantity_sent, quantity_received, status, source, rm_dc_id, rm_dc_line_key, rm_sc_id) VALUES (?, ?, ?, 'DC-RM-1', 2, 0, 'OPEN', 'RM', 'RM-100', 'line-1', 'RM-SC-1')",
+                    "INSERT INTO vendor_dc_trackers (id, sc_id, vendor_id, dc_number, quantity_sent, quantity_received, status, source, rm_dc_id, rm_dc_line_key) VALUES (?, ?, ?, 'DC-RM-1', 2, 0, 'OPEN', 'RM', 'RM-100', 'line-1')",
                     UUID.randomUUID(), sc, vendor);
             assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
                     "INSERT INTO vendor_dc_trackers (id, sc_id, vendor_id, dc_number, quantity_sent, quantity_received, status, source, rm_dc_id) VALUES (?, ?, ?, 'DC-RM-2', 2, 0, 'OPEN', 'RM', 'RM-100')",

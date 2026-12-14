@@ -215,7 +215,7 @@ public class RmVendorDcConsumerService implements RmVendorDcConsumerPort {
                 if (effectiveCreatedAt != null && effectiveCreatedAt.isBefore(cutover.cutoverAt())) {
                     attentionInserts.add(buildAttention(
                             RmDcAttentionCode.RM_DC_PRE_CUTOVER,
-                            "INFO",
+                            "WARN",
                             null,
                             line,
                             "Pre-cutover RM DC " + line.dcNumber() + " awaiting PM import or dismissal",

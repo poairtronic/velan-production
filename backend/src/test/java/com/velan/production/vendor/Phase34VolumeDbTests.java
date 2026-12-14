@@ -47,7 +47,7 @@ class Phase34VolumeDbTests {
             UUID step2 = Phase34DbTestFixtures.seedStep(rawJdbc, sc, prod2, 1, vOp, null);
             List<UUID> pieces150 = new ArrayList<>(150);
             for (int i = 1; i <= 150; i++) {
-                UUID pc = Phase34DbTestFixtures.seedPiece(rawJdbc, sc, prod2, i, "IN_PRODUCTION");
+                UUID pc = Phase34DbTestFixtures.seedPiece(rawJdbc, sc, prod2, 1000 + i, "IN_PRODUCTION");
                 pieces150.add(pc);
                 Phase34DbTestFixtures.seedPieceOp(rawJdbc, sc, pc, step2, 1, "PENDING");
             }
@@ -97,6 +97,10 @@ class Phase34VolumeDbTests {
                 }
             }
 
+            var auth = new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                    Phase34DbTestFixtures.pmActor(pm), null,
+                    java.util.List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("VENDOR_TRACKING_VIEW")));
+            org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(auth);
             var readSvc = Phase34DbTestFixtures.vendorDcReadService(countingJdbc);
             sqlCount.set(0);
             var page = readSvc.listVendorDcs(sc, null, vendor, null, null, 0, 50);
