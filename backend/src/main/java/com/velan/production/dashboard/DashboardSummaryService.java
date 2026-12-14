@@ -70,6 +70,6 @@ public class DashboardSummaryService {
 
     public PageQuery.PageResult<PieceSummaryResponse> drillDownPieces(
             UUID scId, UUID scProductId, int page, int size) {
-        return pieceReadPort.listProductPieces(scId, scProductId, null, null, PageQuery.of(page, size));
+        return pieceReadPort.listProductPieces(scId, scProductId, null, null, page, size);
     }
 }

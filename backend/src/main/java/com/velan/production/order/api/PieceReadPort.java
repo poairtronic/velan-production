@@ -13,5 +13,6 @@ public interface PieceReadPort {
             UUID scProductId,
             String status,
             Integer serialNo,
-            PageQuery pageQuery);
+            Integer page,
+            Integer size);
 }
