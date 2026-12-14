@@ -60,16 +60,16 @@ class Phase35MigrationDbTests {
             // Split set sharing (rm_dc_id, rm_dc_line_key) across distinct sc_product_id
             jdbc.update("""
                     INSERT INTO vendor_dc_trackers (
-                        id, sc_id, sc_product_id, vendor_id, dc_number, quantity_sent, quantity_received,
+                        id, sc_id, sc_product_id, snapshot_step_id, vendor_id, dc_number, quantity_sent, quantity_received,
                         status, source, rm_dc_id, rm_dc_line_key, rm_received_qty, rm_return_status
-                    ) VALUES (?, ?, ?, ?, 'SDC/2026/0202', 6, 0, 'NOT_RECEIVED', 'RM', 'rm-dc-202', 'set-line', 4, 'PARTIAL')
-                    """, UUID.randomUUID(), sc, p1, vendor);
+                    ) VALUES (?, ?, ?, ?, ?, 'SDC/2026/0202', 6, 0, 'NOT_RECEIVED', 'RM', 'rm-dc-202', 'set-line', 4, 'PARTIAL')
+                    """, UUID.randomUUID(), sc, p1, s1, vendor);
             jdbc.update("""
                     INSERT INTO vendor_dc_trackers (
-                        id, sc_id, sc_product_id, vendor_id, dc_number, quantity_sent, quantity_received,
+                        id, sc_id, sc_product_id, snapshot_step_id, vendor_id, dc_number, quantity_sent, quantity_received,
                         status, source, rm_dc_id, rm_dc_line_key, rm_received_qty, rm_return_status
-                    ) VALUES (?, ?, ?, ?, 'SDC/2026/0202', 4, 0, 'NOT_RECEIVED', 'RM', 'rm-dc-202', 'set-line', 4, 'PARTIAL')
-                    """, UUID.randomUUID(), sc, p2, vendor);
+                    ) VALUES (?, ?, ?, ?, ?, 'SDC/2026/0202', 4, 0, 'NOT_RECEIVED', 'RM', 'rm-dc-202', 'set-line', 4, 'PARTIAL')
+                    """, UUID.randomUUID(), sc, p2, s2, vendor);
 
             // Duplicate (rm_dc_id, rm_dc_line_key, sc_product_id) rejected
             assertThrows(DataIntegrityViolationException.class, () -> jdbc.update("""
