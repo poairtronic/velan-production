@@ -164,7 +164,7 @@ public class JdbcDashboardShopFloorRepository implements DashboardShopFloorRepos
                 GROUP BY u.id, u.name
                 ORDER BY total_load DESC, u.name ASC
                 """;
-        MapSqlParameterSource params = commonParams(filter).addValue("operatorId", operatorOnlyUserId, Types.UUID);
+        MapSqlParameterSource params = commonParams(filter).addValue("operatorId", operatorOnlyUserId, Types.OTHER);
         return jdbc().query(sql, params, (rs, rowNum) -> new OperatorLoadRow(
                 rs.getObject("operator_id", UUID.class),
                 rs.getString("operator_name"),
@@ -197,7 +197,7 @@ public class JdbcDashboardShopFloorRepository implements DashboardShopFloorRepos
                   AND (:poId IS NULL OR sh.po_id = :poId)
                 """;
         MapSqlParameterSource params = commonParams(filter)
-                .addValue("operatorId", operatorOnlyUserId, Types.UUID)
+                .addValue("operatorId", operatorOnlyUserId, Types.OTHER)
                 .addValue("fromUtc", filter.fromInstantUtc() == null ? null : Timestamp.from(filter.fromInstantUtc()), Types.TIMESTAMP)
                 .addValue("toUtc", filter.toExclusiveInstantUtc() == null ? null : Timestamp.from(filter.toExclusiveInstantUtc()), Types.TIMESTAMP);
         return jdbc().queryForObject(sql, params, (rs, rowNum) -> new TurnaroundSummary(
@@ -207,9 +207,9 @@ public class JdbcDashboardShopFloorRepository implements DashboardShopFloorRepos
 
     private static MapSqlParameterSource commonParams(DashboardFilter filter) {
         return new MapSqlParameterSource()
-                .addValue("scId", filter.scId(), Types.UUID)
-                .addValue("productId", filter.productId(), Types.UUID)
-                .addValue("poId", filter.poId(), Types.UUID)
-                .addValue("sectionId", filter.sectionId(), Types.UUID);
+                .addValue("scId", filter.scId(), Types.OTHER)
+                .addValue("productId", filter.productId(), Types.OTHER)
+                .addValue("poId", filter.poId(), Types.OTHER)
+                .addValue("sectionId", filter.sectionId(), Types.OTHER);
     }
 }
