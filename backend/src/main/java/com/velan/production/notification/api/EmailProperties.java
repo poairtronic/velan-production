@@ -24,7 +24,7 @@ public record EmailProperties(
             pollInterval = Duration.ofSeconds(10);
         }
         if (staleInFlightAfter == null || staleInFlightAfter.isNegative() || staleInFlightAfter.isZero()) {
-            staleInFlightAfter = Duration.ofMinutes(2);
+            staleInFlightAfter = Duration.ofMinutes(5);
         }
         if (retentionDays <= 0) {
             retentionDays = 30;
@@ -32,6 +32,6 @@ public record EmailProperties(
     }
 
     public static EmailProperties defaults() {
-        return new EmailProperties(EmailMode.DISABLED, null, 10, Duration.ofSeconds(10), Duration.ofMinutes(2), 30);
+        return new EmailProperties(EmailMode.DISABLED, null, 10, Duration.ofSeconds(10), Duration.ofMinutes(5), 30);
     }
 }

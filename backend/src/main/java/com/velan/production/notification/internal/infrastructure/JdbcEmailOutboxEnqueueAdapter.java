@@ -53,10 +53,8 @@ public class JdbcEmailOutboxEnqueueAdapter implements EmailOutboxEnqueuePort {
                 FROM notification_recipients nr
                 JOIN users u ON u.id = nr.user_id
                 WHERE nr.notification_id = :notificationId
-                  AND nr.user_id = ANY(:userIds)
                 """, new MapSqlParameterSource()
-                .addValue("notificationId", notification.id())
-                .addValue("userIds", recipientUserIds.toArray(new UUID[0])),
+                .addValue("notificationId", notification.id()),
                 (rs, i) -> new RecipientEmail(rs.getObject("user_id", UUID.class), rs.getString("email")));
 
         for (RecipientEmail recipient : recipients) {

@@ -3,7 +3,9 @@ package com.velan.production.notification.internal.infrastructure;
 import com.velan.production.notification.api.EmailMode;
 import com.velan.production.notification.api.EmailProperties;
 import com.velan.production.notification.api.MailGatewayPort;
+import jakarta.mail.MessagingException;
 import jakarta.mail.SendFailedException;
+import jakarta.mail.internet.AddressException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -14,7 +16,11 @@ import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Component;
 
+import java.io.IOException;
+import java.net.ConnectException;
 import java.net.SocketTimeoutException;
+import java.util.ArrayList;
+import java.util.List;
 
 @Component
 public class SmtpMailGateway implements MailGatewayPort {
@@ -54,26 +60,72 @@ public class SmtpMailGateway implements MailGatewayPort {
         } catch (MailParseException | MailAuthenticationException ex) {
             return MailSendResult.permanent(ex.getMessage());
         } catch (MailSendException ex) {
-            if (hasCause(ex, SocketTimeoutException.class)) {
-                return MailSendResult.ambiguous("SMTP timeout: " + ex.getMessage());
-            }
-            if (hasCause(ex, SendFailedException.class)) {
-                return MailSendResult.permanent(ex.getMessage());
-            }
-            return MailSendResult.retryable(ex.getMessage());
+            return classifyMailSendException(ex);
         } catch (RuntimeException ex) {
             return MailSendResult.retryable(ex.getMessage());
         }
     }
 
-    private static boolean hasCause(Throwable ex, Class<? extends Throwable> type) {
-        Throwable cur = ex;
-        while (cur != null) {
-            if (type.isInstance(cur)) {
-                return true;
+    private static MailSendResult classifyMailSendException(MailSendException ex) {
+        List<Throwable> candidates = new ArrayList<>();
+        candidates.add(ex);
+        if (ex.getMessageExceptions() != null) {
+            for (Exception me : ex.getMessageExceptions()) {
+                candidates.add(me);
             }
-            cur = cur.getCause();
         }
-        return false;
+
+        for (Throwable root : candidates) {
+            for (Throwable cur = root; cur != null; cur = getNextThrowable(cur)) {
+                String simpleName = cur.getClass().getSimpleName();
+                if ("MailConnectException".equals(simpleName) || cur instanceof ConnectException) {
+                    return MailSendResult.retryable(cur.getMessage());
+                }
+                if (cur instanceof AddressException) {
+                    return MailSendResult.permanent(cur.getMessage());
+                }
+                if ("SMTPSendFailedException".equals(simpleName) || "SMTPAddressFailedException".equals(simpleName)) {
+                    int rc = extractReturnCode(cur);
+                    if (rc >= 400 && rc < 500) {
+                        return MailSendResult.retryable(cur.getMessage());
+                    }
+                    if (rc >= 500 && rc < 600) {
+                        return MailSendResult.permanent(cur.getMessage());
+                    }
+                }
+                if (cur instanceof SocketTimeoutException) {
+                    String msg = cur.getMessage() != null ? cur.getMessage().toLowerCase() : "";
+                    if (msg.contains("connect")) {
+                        return MailSendResult.retryable(cur.getMessage());
+                    }
+                    return MailSendResult.ambiguous("SMTP timeout during send: " + cur.getMessage());
+                }
+                if (cur instanceof IOException) {
+                    return MailSendResult.ambiguous("SMTP I/O failure during send: " + cur.getMessage());
+                }
+                if (cur instanceof SendFailedException) {
+                    return MailSendResult.permanent(cur.getMessage());
+                }
+            }
+        }
+        return MailSendResult.retryable(ex.getMessage());
+    }
+
+    private static int extractReturnCode(Throwable cur) {
+        try {
+            Object rc = cur.getClass().getMethod("getReturnCode").invoke(cur);
+            if (rc instanceof Integer i) {
+                return i;
+            }
+        } catch (Exception ignored) {
+        }
+        return -1;
+    }
+
+    private static Throwable getNextThrowable(Throwable cur) {
+        if (cur instanceof MessagingException me && me.getNextException() != null) {
+            return me.getNextException();
+        }
+        return cur.getCause();
     }
 }

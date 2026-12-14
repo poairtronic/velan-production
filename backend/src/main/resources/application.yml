@@ -23,6 +23,21 @@ spring:
       max-request-size: 21MB
   lifecycle:
     timeout-per-shutdown-phase: 30s
+  mail:
+    host: ${SMTP_HOST:}
+    port: ${SMTP_PORT:587}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: ${SMTP_AUTH:true}
+          starttls:
+            enable: ${SMTP_STARTTLS_ENABLE:true}
+            required: ${SMTP_STARTTLS_REQUIRED:true}
+          connectiontimeout: ${SMTP_CONNECTION_TIMEOUT_MS:5000}
+          timeout: ${SMTP_TIMEOUT_MS:10000}
+          writetimeout: ${SMTP_WRITE_TIMEOUT_MS:10000}
 
 server:
   port: ${PORT:8080}
@@ -148,25 +163,8 @@ app:
       from: ${SMTP_FROM:}
       batch-size: ${EMAIL_BATCH_SIZE:10}
       poll-interval: ${EMAIL_POLL_INTERVAL:PT10S}
-      stale-in-flight-after: ${EMAIL_STALE_IN_FLIGHT_AFTER:PT2M}
+      stale-in-flight-after: ${EMAIL_STALE_IN_FLIGHT_AFTER:PT5M}
       retention-days: ${EMAIL_RETENTION_DAYS:30}
-
-spring:
-  mail:
-    host: ${SMTP_HOST:}
-    port: ${SMTP_PORT:587}
-    username: ${SMTP_USERNAME:}
-    password: ${SMTP_PASSWORD:}
-    properties:
-      mail:
-        smtp:
-          auth: ${SMTP_AUTH:true}
-          starttls:
-            enable: ${SMTP_STARTTLS_ENABLE:true}
-            required: ${SMTP_STARTTLS_REQUIRED:true}
-          connectiontimeout: ${SMTP_CONNECTION_TIMEOUT_MS:5000}
-          timeout: ${SMTP_TIMEOUT_MS:10000}
-          writetimeout: ${SMTP_WRITE_TIMEOUT_MS:10000}
 
 springdoc:
   api-docs:

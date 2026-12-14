@@ -81,7 +81,15 @@ public class EmailNotificationAdminService {
     public PageQuery.PageResult<EmailOutboxSummaryView> listOutbox(Integer page, Integer size, String status) {
         int safePage = page == null || page < 0 ? 0 : page;
         int safeSize = size == null || size <= 0 ? 20 : Math.min(size, 100);
-        String normalizedStatus = status != null && !status.isBlank() ? status.trim().toUpperCase() : null;
+        String normalizedStatus = null;
+        if (status != null && !status.isBlank()) {
+            normalizedStatus = status.trim().toUpperCase();
+            try {
+                EmailOutboxStorePort.Status.valueOf(normalizedStatus);
+            } catch (IllegalArgumentException ex) {
+                throw new ValidationException("Unknown email outbox status: " + status);
+            }
+        }
 
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("status", normalizedStatus)
@@ -91,7 +99,7 @@ public class EmailNotificationAdminService {
         Long total = jdbc.queryForObject("""
                 SELECT COUNT(*)
                 FROM email_outbox
-                WHERE (:status IS NULL OR status = :status)
+                WHERE (CAST(:status AS VARCHAR) IS NULL OR status = CAST(:status AS VARCHAR))
                 """, params, Long.class);
         long totalElements = total != null ? total : 0L;
 
@@ -99,7 +107,7 @@ public class EmailNotificationAdminService {
                 SELECT id, notification_id, recipient_user_id, to_email, subject,
                        status, attempts, next_attempt_at, last_error, sent_at, created_at, updated_at
                 FROM email_outbox
-                WHERE (:status IS NULL OR status = :status)
+                WHERE (CAST(:status AS VARCHAR) IS NULL OR status = CAST(:status AS VARCHAR))
                 ORDER BY created_at DESC
                 LIMIT :limit OFFSET :offset
                 """, params, (rs, i) -> new EmailOutboxSummaryView(
@@ -140,17 +148,21 @@ public class EmailNotificationAdminService {
             throw new BusinessRuleException("Only DEAD_LETTER or AMBIGUOUS rows can be retried; current=" + currentStatus);
         }
         Instant now = Instant.now();
-        jdbc.update("""
+        int updated = jdbc.update("""
                 UPDATE email_outbox
                 SET status = 'PENDING',
                     attempts = 0,
                     next_attempt_at = :now,
                     last_error = NULL,
                     updated_at = :now
-                WHERE id = :id
+                WHERE id = :id AND status = :expectedStatus
                 """, new MapSqlParameterSource()
                 .addValue("id", id)
+                .addValue("expectedStatus", currentStatus)
                 .addValue("now", Timestamp.from(now)));
+        if (updated == 0) {
+            throw new com.velan.production.shared.error.ConflictException("Email outbox row status changed concurrently: " + id);
+        }
 
         auditService.record(AuditEvent.of(
                 AuditAction.UPDATE,
