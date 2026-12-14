@@ -64,7 +64,10 @@ class ShopFloorRepositoryDbSmokeTests {
             jdbc.update("INSERT INTO piece_operations (id, sc_id, piece_id, snapshot_step_id, status, vendor_dc_tracker_id) VALUES (?, ?, ?, ?, 'WAITING', ?)",
                     UUID.randomUUID(), scId, pieceVen, stepVen, dcId);
 
-            JdbcDashboardShopFloorRepository repo = new JdbcDashboardShopFloorRepository(new NamedParameterJdbcTemplate(ds));
+            var beanFactory = new org.springframework.beans.factory.support.StaticListableBeanFactory(
+                    java.util.Map.of("namedParameterJdbcTemplate", new NamedParameterJdbcTemplate(ds)));
+            JdbcDashboardShopFloorRepository repo = new JdbcDashboardShopFloorRepository(
+                    beanFactory.getBeanProvider(NamedParameterJdbcTemplate.class));
             DashboardFilter filter = new DashboardFilter(null, null, scId, null, null, null);
 
             assertEquals(2, repo.findActivePiecesWithOperations(filter).size());

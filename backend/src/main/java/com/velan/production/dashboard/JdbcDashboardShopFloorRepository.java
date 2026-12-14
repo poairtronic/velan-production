@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -21,10 +22,18 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class JdbcDashboardShopFloorRepository implements DashboardShopFloorRepository {
 
-    private final NamedParameterJdbcTemplate jdbc;
+    private final ObjectProvider<NamedParameterJdbcTemplate> jdbcProvider;
 
-    public JdbcDashboardShopFloorRepository(NamedParameterJdbcTemplate jdbc) {
-        this.jdbc = jdbc;
+    public JdbcDashboardShopFloorRepository(ObjectProvider<NamedParameterJdbcTemplate> jdbcProvider) {
+        this.jdbcProvider = jdbcProvider;
+    }
+
+    private NamedParameterJdbcTemplate jdbc() {
+        NamedParameterJdbcTemplate template = jdbcProvider.getIfAvailable();
+        if (template == null) {
+            throw new IllegalStateException("NamedParameterJdbcTemplate is not available");
+        }
+        return template;
     }
 
     @Override
@@ -53,7 +62,7 @@ public class JdbcDashboardShopFloorRepository implements DashboardShopFloorRepos
                   AND (:poId IS NULL OR sh.po_id = :poId)
                   AND (:sectionId IS NULL OR o.section_id = :sectionId)
                 """;
-        return jdbc.query(sql, commonParams(filter), (rs, rowNum) -> new ActivePieceOpRow(
+        return jdbc().query(sql, commonParams(filter), (rs, rowNum) -> new ActivePieceOpRow(
                 rs.getObject("piece_id", UUID.class),
                 rs.getString("piece_status"),
                 rs.getObject("sc_product_id", UUID.class),
@@ -91,7 +100,7 @@ public class JdbcDashboardShopFloorRepository implements DashboardShopFloorRepos
                 GROUP BY p.sc_product_id, po.snapshot_step_id
                 """;
         Map<VendorStepKey, Long> result = new LinkedHashMap<>();
-        jdbc.query(sql, commonParams(filter), rs -> {
+        jdbc().query(sql, commonParams(filter), rs -> {
             VendorStepKey key = new VendorStepKey(
                     rs.getObject("sc_product_id", UUID.class),
                     rs.getObject("snapshot_step_id", UUID.class));
@@ -123,7 +132,7 @@ public class JdbcDashboardShopFloorRepository implements DashboardShopFloorRepos
                 GROUP BY m.id, m.code, m.name
                 ORDER BY total_load DESC, m.code ASC
                 """;
-        return jdbc.query(sql, commonParams(filter), (rs, rowNum) -> new MachineLoadRow(
+        return jdbc().query(sql, commonParams(filter), (rs, rowNum) -> new MachineLoadRow(
                 rs.getObject("machine_id", UUID.class),
                 rs.getString("machine_code"),
                 rs.getString("machine_name"),
@@ -155,7 +164,7 @@ public class JdbcDashboardShopFloorRepository implements DashboardShopFloorRepos
                 ORDER BY total_load DESC, u.name ASC
                 """;
         MapSqlParameterSource params = commonParams(filter).addValue("operatorId", operatorOnlyUserId);
-        return jdbc.query(sql, params, (rs, rowNum) -> new OperatorLoadRow(
+        return jdbc().query(sql, params, (rs, rowNum) -> new OperatorLoadRow(
                 rs.getObject("operator_id", UUID.class),
                 rs.getString("operator_name"),
                 rs.getLong("pending_count"),
@@ -190,7 +199,7 @@ public class JdbcDashboardShopFloorRepository implements DashboardShopFloorRepos
                 .addValue("operatorId", operatorOnlyUserId)
                 .addValue("fromUtc", filter.fromInstantUtc() == null ? null : Timestamp.from(filter.fromInstantUtc()))
                 .addValue("toUtc", filter.toExclusiveInstantUtc() == null ? null : Timestamp.from(filter.toExclusiveInstantUtc()));
-        return jdbc.queryForObject(sql, params, (rs, rowNum) -> new TurnaroundSummary(
+        return jdbc().queryForObject(sql, params, (rs, rowNum) -> new TurnaroundSummary(
                 rs.getLong("sample_count"),
                 rs.getObject("avg_minutes") == null ? null : rs.getDouble("avg_minutes")));
     }
