@@ -61,6 +61,11 @@ public class NotificationPolicyService {
         if (eventType == null || roleCode == null || roleCode.isBlank() || priority == null) {
             throw new ValidationException("eventType, roleCode, and priority are required");
         }
+        if (eventType == NotificationEventType.DAILY_REPORT_READY
+                && !"ADMIN".equals(roleCode)
+                && !"MANAGEMENT".equals(roleCode)) {
+            throw new ValidationException("DAILY_REPORT_READY policy may include only ADMIN and MANAGEMENT roles");
+        }
         if (!enabled) {
             Long otherEnabled = jdbc.queryForObject("""
                     SELECT COUNT(*) FROM notification_policy_rules

@@ -102,6 +102,29 @@ public class JdbcDailyReportRunRepository implements DailyReportRunRepository {
                 .addValue("lastError", lastError));
     }
 
+    @Override
+    public List<DailyReportRun> findExpiredFiles(Instant cutoff) {
+        return jdbc.query("""
+                SELECT * FROM daily_report_runs
+                WHERE status = 'GENERATED'
+                  AND storage_key IS NOT NULL
+                  AND file_deleted_at IS NULL
+                  AND generated_at < :cutoff
+                ORDER BY report_date ASC
+                """, new MapSqlParameterSource("cutoff", Timestamp.from(cutoff)), this::mapRow);
+    }
+
+    @Override
+    public void markFileDeleted(LocalDate reportDate, Instant deletedAt) {
+        jdbc.update("""
+                UPDATE daily_report_runs
+                SET file_deleted_at = :deletedAt, updated_at = :deletedAt
+                WHERE report_date = :reportDate
+                """, new MapSqlParameterSource()
+                .addValue("reportDate", reportDate)
+                .addValue("deletedAt", Timestamp.from(deletedAt)));
+    }
+
     private DailyReportRun mapRow(ResultSet rs, int rowNum) throws SQLException {
         return new DailyReportRun(
                 rs.getObject("id", UUID.class),

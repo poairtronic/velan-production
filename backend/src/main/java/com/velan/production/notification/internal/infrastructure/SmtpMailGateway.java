@@ -9,11 +9,13 @@ import jakarta.mail.internet.AddressException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.mail.MailAuthenticationException;
 import org.springframework.mail.MailParseException;
 import org.springframework.mail.MailSendException;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
@@ -57,6 +59,47 @@ public class SmtpMailGateway implements MailGatewayPort {
             message.setText(body);
             mailSender.send(message);
             return MailSendResult.sent();
+        } catch (MailParseException | MailAuthenticationException ex) {
+            return MailSendResult.permanent(ex.getMessage());
+        } catch (MailSendException ex) {
+            return classifyMailSendException(ex);
+        } catch (RuntimeException ex) {
+            return MailSendResult.retryable(ex.getMessage());
+        }
+    }
+
+    @Override
+    public MailSendResult sendWithAttachment(
+            String to,
+            String subject,
+            String body,
+            String attachmentFilename,
+            byte[] attachmentBytes,
+            String contentType) {
+        if (emailProperties.mode() == EmailMode.FAKE) {
+            log.info("[FAKE EMAIL] to={} subject={} attachment={}", to, subject, attachmentFilename);
+            return MailSendResult.sent();
+        }
+        if (emailProperties.mode() == EmailMode.DISABLED) {
+            return MailSendResult.permanent("Email mode is DISABLED");
+        }
+        if (mailSender == null) {
+            return MailSendResult.permanent("JavaMailSender bean is not configured");
+        }
+        try {
+            jakarta.mail.internet.MimeMessage mimeMessage = mailSender.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, true, "UTF-8");
+            if (emailProperties.from() != null && !emailProperties.from().isBlank()) {
+                helper.setFrom(emailProperties.from());
+            }
+            helper.setTo(to);
+            helper.setSubject(subject);
+            helper.setText(body, false);
+            helper.addAttachment(attachmentFilename, new ByteArrayResource(attachmentBytes), contentType);
+            mailSender.send(mimeMessage);
+            return MailSendResult.sent();
+        } catch (MessagingException ex) {
+            return MailSendResult.permanent(ex.getMessage());
         } catch (MailParseException | MailAuthenticationException ex) {
             return MailSendResult.permanent(ex.getMessage());
         } catch (MailSendException ex) {

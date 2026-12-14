@@ -16,4 +16,11 @@ public interface DailyReportRunRepository {
     void markGenerated(LocalDate reportDate, String storageKey, Instant generatedAt);
 
     void markFailed(LocalDate reportDate, String lastError);
+
+    default List<DailyReportRun> findExpiredFiles(Instant cutoff) {
+        return List.of();
+    }
+
+    default void markFileDeleted(LocalDate reportDate, Instant deletedAt) {
+    }
 }

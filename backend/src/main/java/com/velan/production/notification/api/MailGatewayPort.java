@@ -6,6 +6,16 @@ public interface MailGatewayPort {
 
     MailSendResult send(String to, String subject, String body);
 
+    default MailSendResult sendWithAttachment(
+            String to,
+            String subject,
+            String body,
+            String attachmentFilename,
+            byte[] attachmentBytes,
+            String contentType) {
+        return send(to, subject, body);
+    }
+
     record MailSendResult(MailOutcome outcome, String errorMessage) {
         public static MailSendResult sent() {
             return new MailSendResult(MailOutcome.SENT, null);

@@ -1,0 +1,89 @@
+package com.velan.production.report;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.velan.production.notification.api.EmailOutboxStorePort;
+import com.velan.production.notification.internal.infrastructure.JdbcEmailOutboxStore;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.annotation.Transactional;
+
+@SpringBootTest
+@ActiveProfiles("test")
+@Transactional
+class DailyReportPhase403DbIntegrationTest {
+
+    @Autowired
+    private NamedParameterJdbcTemplate jdbc;
+
+    @Autowired
+    private JdbcEmailOutboxStore emailOutboxStore;
+
+    @Autowired
+    private JdbcDailyReportRunRepository dailyReportRunRepository;
+
+    @Test
+    void migrationSeededPolicyAndEnforcesUniqueReportDateRecipient() {
+        List<String> roles = jdbc.queryForList("""
+                SELECT role_code FROM notification_policy_rules
+                WHERE event_type = 'DAILY_REPORT_READY' AND enabled = TRUE
+                ORDER BY role_code
+                """, new MapSqlParameterSource(), String.class);
+        assertEquals(List.of("ADMIN", "MANAGEMENT"), roles);
+
+        LocalDate reportDate = LocalDate.of(2026, 12, 14);
+        Instant now = Instant.now();
+        UUID userId = UUID.randomUUID();
+        boolean first = emailOutboxStore.enqueueReportEmail(
+                userId, "exec@velan.test", "Subject", "Body",
+                "reports/daily/2026/12/14/report.xlsx", "velan-daily-report-2026-12-14.xlsx",
+                reportDate, false, now);
+        boolean duplicate = emailOutboxStore.enqueueReportEmail(
+                userId, "exec@velan.test", "Subject", "Body",
+                "reports/daily/2026/12/14/report.xlsx", "velan-daily-report-2026-12-14.xlsx",
+                reportDate, false, now);
+        boolean forced = emailOutboxStore.enqueueReportEmail(
+                userId, "exec@velan.test", "Subject 2", "Body 2",
+                "reports/daily/2026/12/14/report.xlsx", "velan-daily-report-2026-12-14.xlsx",
+                reportDate, true, now.plusSeconds(10));
+
+        assertTrue(first);
+        assertFalse(duplicate);
+        assertTrue(forced);
+
+        List<EmailOutboxStorePort.EmailOutboxRow> claimed = emailOutboxStore.claimBatch(10, now.plusSeconds(20));
+        assertTrue(claimed.stream().anyMatch(r -> "exec@velan.test".equals(r.toEmail())
+                && "reports/daily/2026/12/14/report.xlsx".equals(r.attachmentStorageKey())
+                && reportDate.equals(r.reportDate())));
+    }
+
+    @Test
+    void retentionQueryFindsExpiredFilesAndKeepsMetadataRow() {
+        LocalDate oldDate = LocalDate.of(2026, 8, 1);
+        Instant oldGeneratedAt = Instant.now().minus(95, ChronoUnit.DAYS);
+        dailyReportRunRepository.createOrResetForRetry(oldDate);
+        dailyReportRunRepository.markGenerated(oldDate, "reports/daily/2026/08/01/report.xlsx", oldGeneratedAt);
+
+        List<DailyReportRun> expired = dailyReportRunRepository.findExpiredFiles(Instant.now().minus(90, ChronoUnit.DAYS));
+        assertTrue(expired.stream().anyMatch(r -> oldDate.equals(r.reportDate())));
+
+        Instant deletedAt = Instant.now();
+        dailyReportRunRepository.markFileDeleted(oldDate, deletedAt);
+
+        DailyReportRun after = dailyReportRunRepository.findByReportDate(oldDate).orElseThrow();
+        assertNotNull(after.fileDeletedAt());
+        assertEquals(DailyReportRun.Status.GENERATED, after.status());
+    }
+}

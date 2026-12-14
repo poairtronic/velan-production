@@ -8,8 +8,10 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import java.sql.Date;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
@@ -61,7 +63,8 @@ public class JdbcEmailOutboxStore implements EmailOutboxStorePort {
                 FROM claimed
                 WHERE e.id = claimed.id
                 RETURNING e.id, e.notification_id, e.recipient_user_id, e.to_email, e.subject, e.body,
-                          e.status, e.attempts, e.next_attempt_at, e.last_error, e.sent_at, e.created_at, e.updated_at
+                          e.status, e.attempts, e.next_attempt_at, e.last_error, e.sent_at, e.created_at, e.updated_at,
+                          e.attachment_storage_key, e.attachment_filename, e.report_date
                 """, new MapSqlParameterSource()
                 .addValue("batchSize", batchSize)
                 .addValue("now", Timestamp.from(now)),
@@ -78,7 +81,10 @@ public class JdbcEmailOutboxStore implements EmailOutboxStorePort {
                         rs.getString("last_error"),
                         rs.getTimestamp("sent_at") != null ? rs.getTimestamp("sent_at").toInstant() : null,
                         rs.getTimestamp("created_at").toInstant(),
-                        rs.getTimestamp("updated_at").toInstant()
+                        rs.getTimestamp("updated_at").toInstant(),
+                        rs.getString("attachment_storage_key"),
+                        rs.getString("attachment_filename"),
+                        rs.getDate("report_date") != null ? rs.getDate("report_date").toLocalDate() : null
                 ));
     }
 
@@ -152,5 +158,55 @@ public class JdbcEmailOutboxStore implements EmailOutboxStorePort {
                 DELETE FROM email_outbox
                 WHERE created_at < :cutoff
                 """, new MapSqlParameterSource("cutoff", Timestamp.from(cutoff)));
+    }
+
+    @Override
+    public boolean enqueueReportEmail(
+            UUID recipientUserId,
+            String toEmail,
+            String subject,
+            String body,
+            String attachmentStorageKey,
+            String attachmentFilename,
+            LocalDate reportDate,
+            boolean forceResend,
+            Instant now) {
+        String conflictClause = forceResend
+                ? """
+                  ON CONFLICT (report_date, to_email) WHERE report_date IS NOT NULL DO UPDATE
+                  SET status = 'PENDING',
+                      attempts = 0,
+                      next_attempt_at = EXCLUDED.next_attempt_at,
+                      last_error = NULL,
+                      sent_at = NULL,
+                      subject = EXCLUDED.subject,
+                      body = EXCLUDED.body,
+                      attachment_storage_key = EXCLUDED.attachment_storage_key,
+                      attachment_filename = EXCLUDED.attachment_filename,
+                      updated_at = EXCLUDED.updated_at
+                  """
+                : "ON CONFLICT (report_date, to_email) WHERE report_date IS NOT NULL DO NOTHING";
+        int affected = jdbc.update("""
+                INSERT INTO email_outbox (
+                    id, notification_id, recipient_user_id, to_email, subject, body,
+                    status, attempts, next_attempt_at, attachment_storage_key, attachment_filename,
+                    report_date, created_at, updated_at
+                ) VALUES (
+                    :id, NULL, :recipientUserId, :toEmail, :subject, :body,
+                    'PENDING', 0, :now, :attachmentStorageKey, :attachmentFilename,
+                    :reportDate, :now, :now
+                )
+                """ + conflictClause,
+                new MapSqlParameterSource()
+                        .addValue("id", UUID.randomUUID())
+                        .addValue("recipientUserId", recipientUserId)
+                        .addValue("toEmail", toEmail)
+                        .addValue("subject", subject)
+                        .addValue("body", body)
+                        .addValue("now", Timestamp.from(now))
+                        .addValue("attachmentStorageKey", attachmentStorageKey)
+                        .addValue("attachmentFilename", attachmentFilename)
+                        .addValue("reportDate", Date.valueOf(reportDate)));
+        return affected > 0;
     }
 }

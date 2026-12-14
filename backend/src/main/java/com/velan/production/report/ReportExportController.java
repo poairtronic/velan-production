@@ -12,6 +12,8 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -21,6 +23,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -36,16 +39,31 @@ public class ReportExportController {
     private final DailyReportWorkbookBuilder workbookBuilder;
     private final DailyReportRunRepository runRepository;
     private final FileStoragePort fileStorage;
+    private final DailyReportGenerationService generationService;
+    private final DailyReportEmailService emailService;
 
     public ReportExportController(
             DashboardSummaryService dashboardSummaryService,
             DailyReportWorkbookBuilder workbookBuilder,
             DailyReportRunRepository runRepository,
             FileStoragePort fileStorage) {
+        this(dashboardSummaryService, workbookBuilder, runRepository, fileStorage, null, null);
+    }
+
+    @Autowired
+    public ReportExportController(
+            DashboardSummaryService dashboardSummaryService,
+            DailyReportWorkbookBuilder workbookBuilder,
+            DailyReportRunRepository runRepository,
+            FileStoragePort fileStorage,
+            ObjectProvider<DailyReportGenerationService> generationServiceProvider,
+            ObjectProvider<DailyReportEmailService> emailServiceProvider) {
         this.dashboardSummaryService = dashboardSummaryService;
         this.workbookBuilder = workbookBuilder;
         this.runRepository = runRepository;
         this.fileStorage = fileStorage;
+        this.generationService = generationServiceProvider != null ? generationServiceProvider.getIfAvailable() : null;
+        this.emailService = emailServiceProvider != null ? emailServiceProvider.getIfAvailable() : null;
     }
 
     @GetMapping("/export")
@@ -97,6 +115,28 @@ public class ReportExportController {
                     .contentType(XLSX_MEDIA_TYPE)
                     .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"velan-daily-report-" + reportDate + ".xlsx\"")
                     .body(bytes);
+        }
+    }
+
+    @PostMapping("/daily/{reportDate}/trigger")
+    @PreAuthorize("hasRole('ADMIN')")
+    public DailyReportRun triggerDailyReport(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate reportDate,
+            @RequestParam(defaultValue = "false") boolean forceResend) {
+        requireAdmin(user);
+        Instant now = Instant.now();
+        DailyReportRun run = generationService.generateForScheduledRun(reportDate, now);
+        if (run.status() == DailyReportRun.Status.GENERATED && emailService != null) {
+            emailService.enqueueDailyReportEmails(run, forceResend, now);
+        }
+        return run;
+    }
+
+    private static void requireAdmin(AuthenticatedUser user) {
+        List<String> roles = user != null && user.roles() != null ? user.roles() : List.of();
+        if (!roles.contains("ADMIN")) {
+            throw new AccessDeniedException("Manual daily report trigger is restricted to ADMIN");
         }
     }
 

@@ -31,6 +31,7 @@ public class StorageDeleteDispatcher {
 
     private static final Logger log = LoggerFactory.getLogger(StorageDeleteDispatcher.class);
     private static final String REQUIRED_KEY_PREFIX = "sc/";
+    private static final String DAILY_REPORT_KEY_PREFIX = "reports/daily/";
     private static final int MAX_ERROR_LENGTH = 500;
 
     private final StorageDeleteOutboxPort store;
@@ -123,12 +124,15 @@ public class StorageDeleteDispatcher {
 
             StorageDeleteOutboxEvent event = batch.get(i);
             String storageKey = extractStorageKey(event.payloadJson());
-            if (storageKey == null || !storageKey.startsWith(REQUIRED_KEY_PREFIX)) {
+            if (storageKey == null || (!storageKey.startsWith(REQUIRED_KEY_PREFIX)
+                    && !storageKey.startsWith(DAILY_REPORT_KEY_PREFIX))) {
                 int nextAttempts = event.attempts() + 1;
+                String message = "Invalid or missing storage_key prefix (expected '"
+                        + REQUIRED_KEY_PREFIX + "' or '" + DAILY_REPORT_KEY_PREFIX + "')";
                 txTemplate.executeWithoutResult(status -> store.markDeadLetter(
                         event.id(),
                         nextAttempts,
-                        "Invalid or missing storage_key prefix (expected '" + REQUIRED_KEY_PREFIX + "')"));
+                        message));
                 deadLettered++;
                 continue;
             }
