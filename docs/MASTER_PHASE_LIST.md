@@ -74,7 +74,7 @@
 | 49 | CI/CD, Render deployment, backup automation | Production CI/CD, Render blueprints, and backup automation. | H Quality and release | NOT STARTED | 47 | CI/CD & `render.yaml` started in 8.10 (`a85dda8`) | `15_Application_Master_Plan.md:141` |
 | 50 | Monitoring and maintenance | Production monitoring, health alerts, and maintenance procedures. | H Quality and release | NOT STARTED | 49 | — | `15_Application_Master_Plan.md:142` |
 | 51 | MERC and Velan Dashboard read access | Read-only analytics integration (write only if required in future; D-12). | I Later | NOT STARTED | 50 | — | `15_Application_Master_Plan.md:145` |
-| 52 | Flexible routing and waiting queue | **Planned - Phase 52, not built.** Route per piece operation (in-house/vendor decided when turn comes), calculated waiting queue, scheduling to `PENDING`, operator scheduled-only checksheet, DC matching & quantity blocking (`52.1` alignment, `52.2` route per piece operation, `52.3` waiting queue and scheduling, `52.4` DC matching and quantity blocking, `52.5` develop-only DB tests and gate doc). Execution order: after DB gate 33–37, before Phase 38. | F Execution | NOT STARTED | 33–37 (DB gate) | — | `docs/updates/2026-12-12-flexible-routing.md` |
+| 52 | Flexible routing and waiting queue | Route per piece operation (in-house/vendor decided when turn comes), calculated waiting queue, scheduling to `PENDING`, operator scheduled-only checksheet, DC matching & quantity blocking. | F Execution | IN PROGRESS | 33–37 (DB gate) | `docs/phase-52/`, `V053`–`V054` (unapplied), `52.1`–`52.5` (code + offline tests done; develop-only DB gate written, not run). | `docs/updates/2026-12-12-flexible-routing.md` |
 
 ---
 
