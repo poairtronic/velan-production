@@ -38,7 +38,7 @@ public class JdbcDashboardShopFloorRepository implements DashboardShopFloorRepos
                        o.id AS operation_id,
                        o.code AS operation_code,
                        o.name AS operation_name,
-                       COALESCE(po.route_type, o.operation_kind) AS effective_route,
+                       COALESCE(po.route_type, o.kind) AS effective_route,
                        po.status AS op_status,
                        po.scheduled_operator_id
                 FROM pieces p
@@ -136,7 +136,7 @@ public class JdbcDashboardShopFloorRepository implements DashboardShopFloorRepos
     public List<OperatorLoadRow> findOperatorLoads(DashboardFilter filter, UUID operatorOnlyUserId) {
         String sql = """
                 SELECT u.id AS operator_id,
-                       u.full_name AS operator_name,
+                       u.name AS operator_name,
                        COUNT(*) FILTER (WHERE po.status = 'PENDING') AS pending_count,
                        COUNT(*) FILTER (WHERE po.status = 'OPENED') AS opened_count,
                        COUNT(*) AS total_load
@@ -151,8 +151,8 @@ public class JdbcDashboardShopFloorRepository implements DashboardShopFloorRepos
                   AND (:scId IS NULL OR p.sc_id = :scId)
                   AND (:productId IS NULL OR sp.product_id = :productId)
                   AND (:poId IS NULL OR sh.po_id = :poId)
-                GROUP BY u.id, u.full_name
-                ORDER BY total_load DESC, u.full_name ASC
+                GROUP BY u.id, u.name
+                ORDER BY total_load DESC, u.name ASC
                 """;
         MapSqlParameterSource params = commonParams(filter).addValue("operatorId", operatorOnlyUserId);
         return jdbc.query(sql, params, (rs, rowNum) -> new OperatorLoadRow(
