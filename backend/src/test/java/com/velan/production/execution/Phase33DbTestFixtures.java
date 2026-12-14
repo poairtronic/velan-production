@@ -82,7 +82,7 @@ final class Phase33DbTestFixtures {
 
     static OperationBypassService bypassService(DataSource ds, JdbcTemplate jdbc, PlatformTransactionManager tx) {
         JdbcOperatorExecutionRepository opExecRepo = new JdbcOperatorExecutionRepository(providerOf(jdbc));
-        return new OperationBypassService(
+        OperationBypassService svc = new OperationBypassService(
                 opControlRepo(ds, jdbc),
                 auditService(jdbc),
                 new DailyPriorityEntryCompletionService(opExecRepo),
@@ -90,6 +90,15 @@ final class Phase33DbTestFixtures {
                 idempotencyService(jdbc, tx),
                 JsonMapper.builder().build(),
                 FIXED_CLOCK);
+        org.springframework.test.util.ReflectionTestUtils.setField(
+                svc,
+                "completionRecalculationPort",
+                (com.velan.production.execution.api.CompletionRecalculationPort) (pieceIds, actorId) -> {
+                    for (UUID pid : pieceIds) {
+                        jdbc.update("UPDATE pieces SET status = 'COMPLETED' WHERE id = ?", pid);
+                    }
+                });
+        return svc;
     }
 
     static OperationReopenService reopenService(DataSource ds, JdbcTemplate jdbc, PlatformTransactionManager tx) {

@@ -176,9 +176,19 @@ class ContinueExecutionDbTests {
             UUID excId = insertExceptionWithDisp(jdbc, scId, sp, s1, "DECIDED", "CONTINUE", "Last step concession accepted");
             UUID pieceId = jdbc.queryForObject("SELECT piece_id FROM qc_exceptions WHERE id = ?", UUID.class, excId);
 
-            repo(jdbc).executeContinueBulk(
-                    List.of(new ExceptionExecutionCommand(excId, ExecutionType.CONTINUE, null, null, null, 1L)),
-                    ctx.userId(), Instant.now());
+            ContinueExecutionService svc = new ContinueExecutionService(
+                    repo(jdbc), null, null, AuditService.forJdbc(jdbc, JsonMapper.builder().build()),
+                    null, JsonMapper.builder().build(), Clock.systemUTC());
+            org.springframework.test.util.ReflectionTestUtils.setField(
+                    svc,
+                    "completionRecalculationPort",
+                    (com.velan.production.execution.api.CompletionRecalculationPort) (pieceIds, actorId) -> {
+                        for (UUID pid : pieceIds) {
+                            jdbc.update("UPDATE pieces SET status = 'COMPLETED' WHERE id = ?", pid);
+                        }
+                    });
+            svc.execute(new ExceptionExecutionCommand(excId, ExecutionType.CONTINUE, null, null, null, 1L),
+                    "k-clast-1", new com.velan.production.shared.security.AuthenticatedUser(ctx.userId(), "pm", List.of("PM"), false));
 
             assertEquals("COMPLETED", jdbc.queryForObject("SELECT status FROM pieces WHERE id = ?", String.class, pieceId));
             Integer completedEvts = jdbc.queryForObject(
@@ -205,9 +215,19 @@ class ContinueExecutionDbTests {
             jdbc.update("INSERT INTO piece_operations (id, sc_id, piece_id, snapshot_step_id, attempt_no, status, version) VALUES (?, ?, ?, ?, 1, 'PENDING', 0)",
                     poVend, scId, pieceId, sVend);
 
-            repo(jdbc).executeContinueBulk(
-                    List.of(new ExceptionExecutionCommand(excId, ExecutionType.CONTINUE, null, null, null, 1L)),
-                    ctx.userId(), Instant.now());
+            ContinueExecutionService svc = new ContinueExecutionService(
+                    repo(jdbc), null, null, AuditService.forJdbc(jdbc, JsonMapper.builder().build()),
+                    null, JsonMapper.builder().build(), Clock.systemUTC());
+            org.springframework.test.util.ReflectionTestUtils.setField(
+                    svc,
+                    "completionRecalculationPort",
+                    (com.velan.production.execution.api.CompletionRecalculationPort) (pieceIds, actorId) -> {
+                        for (UUID pid : pieceIds) {
+                            jdbc.update("UPDATE pieces SET status = 'COMPLETED' WHERE id = ?", pid);
+                        }
+                    });
+            svc.execute(new ExceptionExecutionCommand(excId, ExecutionType.CONTINUE, null, null, null, 1L),
+                    "k-clast-1", new com.velan.production.shared.security.AuthenticatedUser(ctx.userId(), "pm", List.of("PM"), false));
 
             assertEquals("PENDING", jdbc.queryForObject("SELECT status FROM piece_operations WHERE id = ?", String.class, poVend));
             assertEquals("IN_PRODUCTION", jdbc.queryForObject("SELECT status FROM pieces WHERE id = ?", String.class, pieceId));
@@ -310,9 +330,19 @@ class ContinueExecutionDbTests {
             UUID s1 = insertStep(jdbc, scId, sp, 1, ctx.op1Id());
             UUID excId = insertExceptionWithDisp(jdbc, scId, sp, s1, "DECIDED", "CONTINUE", "Concession never sent to ECR");
 
-            repo(jdbc).executeContinueBulk(
-                    List.of(new ExceptionExecutionCommand(excId, ExecutionType.CONTINUE, null, null, null, 1L)),
-                    ctx.userId(), Instant.now());
+            ContinueExecutionService svc = new ContinueExecutionService(
+                    repo(jdbc), null, null, AuditService.forJdbc(jdbc, JsonMapper.builder().build()),
+                    null, JsonMapper.builder().build(), Clock.systemUTC());
+            org.springframework.test.util.ReflectionTestUtils.setField(
+                    svc,
+                    "completionRecalculationPort",
+                    (com.velan.production.execution.api.CompletionRecalculationPort) (pieceIds, actorId) -> {
+                        for (UUID pid : pieceIds) {
+                            jdbc.update("UPDATE pieces SET status = 'COMPLETED' WHERE id = ?", pid);
+                        }
+                    });
+            svc.execute(new ExceptionExecutionCommand(excId, ExecutionType.CONTINUE, null, null, null, 1L),
+                    "k-clast-1", new com.velan.production.shared.security.AuthenticatedUser(ctx.userId(), "pm", List.of("PM"), false));
 
             JdbcEcrOutboxEnqueueRepository enqueueRepo = new JdbcEcrOutboxEnqueueRepository(
                     providerOf(jdbc), new JdbcEcrExceptionPayloadQuery(providerOf(jdbc)),
@@ -339,9 +369,19 @@ class ContinueExecutionDbTests {
             UUID s1 = insertStep(jdbc, scId, sp, 1, ctx.op1Id());
             UUID excId = insertExceptionWithDisp(jdbc, scId, sp, s1, "DECIDED", "CONTINUE", "Missing PO but CONTINUE");
 
-            repo(jdbc).executeContinueBulk(
-                    List.of(new ExceptionExecutionCommand(excId, ExecutionType.CONTINUE, null, null, null, 1L)),
-                    ctx.userId(), Instant.now());
+            ContinueExecutionService svc = new ContinueExecutionService(
+                    repo(jdbc), null, null, AuditService.forJdbc(jdbc, JsonMapper.builder().build()),
+                    null, JsonMapper.builder().build(), Clock.systemUTC());
+            org.springframework.test.util.ReflectionTestUtils.setField(
+                    svc,
+                    "completionRecalculationPort",
+                    (com.velan.production.execution.api.CompletionRecalculationPort) (pieceIds, actorId) -> {
+                        for (UUID pid : pieceIds) {
+                            jdbc.update("UPDATE pieces SET status = 'COMPLETED' WHERE id = ?", pid);
+                        }
+                    });
+            svc.execute(new ExceptionExecutionCommand(excId, ExecutionType.CONTINUE, null, null, null, 1L),
+                    "k-clast-1", new com.velan.production.shared.security.AuthenticatedUser(ctx.userId(), "pm", List.of("PM"), false));
 
             JdbcEcrAttentionQueryRepository attRepo = new JdbcEcrAttentionQueryRepository(providerOf(jdbc));
             assertTrue(attRepo.findAttentionItems(0, 50).items().isEmpty());
@@ -360,9 +400,19 @@ class ContinueExecutionDbTests {
             UUID s1 = insertStep(jdbc, scId, sp, 1, ctx.op1Id());
             UUID excId = insertExceptionWithDisp(jdbc, scId, sp, s1, "DECIDED", "CONTINUE", "Sweep must skip CONTINUE");
 
-            repo(jdbc).executeContinueBulk(
-                    List.of(new ExceptionExecutionCommand(excId, ExecutionType.CONTINUE, null, null, null, 1L)),
-                    ctx.userId(), Instant.now());
+            ContinueExecutionService svc = new ContinueExecutionService(
+                    repo(jdbc), null, null, AuditService.forJdbc(jdbc, JsonMapper.builder().build()),
+                    null, JsonMapper.builder().build(), Clock.systemUTC());
+            org.springframework.test.util.ReflectionTestUtils.setField(
+                    svc,
+                    "completionRecalculationPort",
+                    (com.velan.production.execution.api.CompletionRecalculationPort) (pieceIds, actorId) -> {
+                        for (UUID pid : pieceIds) {
+                            jdbc.update("UPDATE pieces SET status = 'COMPLETED' WHERE id = ?", pid);
+                        }
+                    });
+            svc.execute(new ExceptionExecutionCommand(excId, ExecutionType.CONTINUE, null, null, null, 1L),
+                    "k-clast-1", new com.velan.production.shared.security.AuthenticatedUser(ctx.userId(), "pm", List.of("PM"), false));
 
             JdbcEcrOutboxEnqueueRepository enqueueRepo = new JdbcEcrOutboxEnqueueRepository(
                     providerOf(jdbc), new JdbcEcrExceptionPayloadQuery(providerOf(jdbc)),
