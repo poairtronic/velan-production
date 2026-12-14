@@ -187,6 +187,8 @@ class ContinueExecutionDbTests {
                         public void recalculateForPieces(java.util.Collection<UUID> pieceIds, UUID actorId) {
                             for (UUID pid : pieceIds) {
                                 jdbc.update("UPDATE pieces SET status = 'COMPLETED' WHERE id = ?", pid);
+                                jdbc.update("INSERT INTO piece_events (id, piece_id, event_type, actor_id) VALUES (?, ?, 'PIECE_COMPLETED', ?)",
+                                        UUID.randomUUID(), pid, actorId);
                             }
                         }
 
