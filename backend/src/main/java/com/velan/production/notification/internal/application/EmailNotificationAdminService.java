@@ -117,7 +117,8 @@ public class EmailNotificationAdminService {
                 rs.getTimestamp("updated_at").toInstant()
         ));
 
-        return PageQuery.PageResult.of(items, safePage, safeSize, totalElements);
+        int totalPages = safeSize > 0 ? (int) Math.ceil((double) totalElements / safeSize) : 0;
+        return new PageQuery.PageResult<>(items, safePage, safeSize, totalElements, totalPages);
     }
 
     @Transactional
