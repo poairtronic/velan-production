@@ -58,10 +58,10 @@ public class JdbcDashboardShopFloorRepository implements DashboardShopFloorRepos
                 LEFT JOIN sc_product_template_steps pts ON pts.id = po.snapshot_step_id AND pts.sc_id = po.sc_id
                 LEFT JOIN operations o ON o.id = pts.operation_id
                 WHERE p.status NOT IN ('COMPLETED', 'SCRAPPED', 'REJECTED', 'CANCELLED')
-                  AND (:scId IS NULL OR p.sc_id = :scId)
-                  AND (:productId IS NULL OR sp.product_id = :productId)
-                  AND (:poId IS NULL OR sh.po_id = :poId)
-                  AND (:sectionId IS NULL OR o.section_id = :sectionId)
+                  AND (CAST(:scId AS uuid) IS NULL OR p.sc_id = :scId)
+                  AND (CAST(:productId AS uuid) IS NULL OR sp.product_id = :productId)
+                  AND (CAST(:poId AS uuid) IS NULL OR sh.po_id = :poId)
+                  AND (CAST(:sectionId AS uuid) IS NULL OR o.section_id = :sectionId)
                 """;
         return jdbc().query(sql, commonParams(filter), (rs, rowNum) -> new ActivePieceOpRow(
                 rs.getObject("piece_id", UUID.class),
@@ -95,9 +95,9 @@ public class JdbcDashboardShopFloorRepository implements DashboardShopFloorRepos
                     GROUP BY vendor_dc_tracker_id
                 ) tagged ON tagged.vendor_dc_tracker_id = vdt.id
                 WHERE vdt.status IN ('NOT_RECEIVED', 'PARTIAL')
-                  AND (:scId IS NULL OR vdt.sc_id = :scId)
-                  AND (:productId IS NULL OR sp.product_id = :productId)
-                  AND (:poId IS NULL OR sh.po_id = :poId)
+                  AND (CAST(:scId AS uuid) IS NULL OR vdt.sc_id = :scId)
+                  AND (CAST(:productId AS uuid) IS NULL OR sp.product_id = :productId)
+                  AND (CAST(:poId AS uuid) IS NULL OR sh.po_id = :poId)
                 GROUP BY p.sc_product_id, po.snapshot_step_id
                 """;
         Map<VendorStepKey, Long> result = new LinkedHashMap<>();
@@ -126,10 +126,10 @@ public class JdbcDashboardShopFloorRepository implements DashboardShopFloorRepos
                 JOIN sc_products sp ON sp.id = p.sc_product_id AND sp.sc_id = p.sc_id
                 WHERE po.status IN ('PENDING', 'OPENED')
                   AND p.status NOT IN ('COMPLETED', 'SCRAPPED', 'REJECTED', 'CANCELLED')
-                  AND (:scId IS NULL OR p.sc_id = :scId)
-                  AND (:productId IS NULL OR sp.product_id = :productId)
-                  AND (:poId IS NULL OR sh.po_id = :poId)
-                  AND (:sectionId IS NULL OR m.section_id = :sectionId)
+                  AND (CAST(:scId AS uuid) IS NULL OR p.sc_id = :scId)
+                  AND (CAST(:productId AS uuid) IS NULL OR sp.product_id = :productId)
+                  AND (CAST(:poId AS uuid) IS NULL OR sh.po_id = :poId)
+                  AND (CAST(:sectionId AS uuid) IS NULL OR m.section_id = :sectionId)
                 GROUP BY m.id, m.code, m.name
                 ORDER BY total_load DESC, m.code ASC
                 """;
@@ -157,10 +157,10 @@ public class JdbcDashboardShopFloorRepository implements DashboardShopFloorRepos
                 JOIN sc_products sp ON sp.id = p.sc_product_id AND sp.sc_id = p.sc_id
                 WHERE po.status IN ('PENDING', 'OPENED')
                   AND p.status NOT IN ('COMPLETED', 'SCRAPPED', 'REJECTED', 'CANCELLED')
-                  AND (:operatorId IS NULL OR po.scheduled_operator_id = :operatorId)
-                  AND (:scId IS NULL OR p.sc_id = :scId)
-                  AND (:productId IS NULL OR sp.product_id = :productId)
-                  AND (:poId IS NULL OR sh.po_id = :poId)
+                  AND (CAST(:operatorId AS uuid) IS NULL OR po.scheduled_operator_id = :operatorId)
+                  AND (CAST(:scId AS uuid) IS NULL OR p.sc_id = :scId)
+                  AND (CAST(:productId AS uuid) IS NULL OR sp.product_id = :productId)
+                  AND (CAST(:poId AS uuid) IS NULL OR sh.po_id = :poId)
                 GROUP BY u.id, u.name
                 ORDER BY total_load DESC, u.name ASC
                 """;
@@ -189,12 +189,12 @@ public class JdbcDashboardShopFloorRepository implements DashboardShopFloorRepos
                 JOIN sc_headers sh ON sh.id = p.sc_id
                 JOIN sc_products sp ON sp.id = p.sc_product_id AND sp.sc_id = p.sc_id
                 WHERE po.scheduled_at IS NOT NULL
-                  AND (:operatorId IS NULL OR po.scheduled_operator_id = :operatorId)
-                  AND (:fromUtc IS NULL OR sub.latest_submitted_at >= :fromUtc)
-                  AND (:toUtc IS NULL OR sub.latest_submitted_at < :toUtc)
-                  AND (:scId IS NULL OR p.sc_id = :scId)
-                  AND (:productId IS NULL OR sp.product_id = :productId)
-                  AND (:poId IS NULL OR sh.po_id = :poId)
+                  AND (CAST(:operatorId AS uuid) IS NULL OR po.scheduled_operator_id = :operatorId)
+                  AND (CAST(:fromUtc AS timestamptz) IS NULL OR sub.latest_submitted_at >= :fromUtc)
+                  AND (CAST(:toUtc AS timestamptz) IS NULL OR sub.latest_submitted_at < :toUtc)
+                  AND (CAST(:scId AS uuid) IS NULL OR p.sc_id = :scId)
+                  AND (CAST(:productId AS uuid) IS NULL OR sp.product_id = :productId)
+                  AND (CAST(:poId AS uuid) IS NULL OR sh.po_id = :poId)
                 """;
         MapSqlParameterSource params = commonParams(filter)
                 .addValue("operatorId", operatorOnlyUserId, Types.OTHER)
