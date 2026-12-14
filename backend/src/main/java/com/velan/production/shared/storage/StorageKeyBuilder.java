@@ -50,6 +50,13 @@ public final class StorageKeyBuilder {
                 + UUID.randomUUID() + "." + normalizeExt(extension);
     }
 
+    public static String forDailyReport(java.time.LocalDate reportDate, String extension) {
+        if (reportDate == null) {
+            throw new IllegalArgumentException("reportDate must not be null");
+        }
+        return "reports/daily/" + reportDate + "/" + UUID.randomUUID() + "." + normalizeExt(extension);
+    }
+
     private static String normalizeExt(String extension) {
         if (extension == null || extension.isBlank()) {
             throw new IllegalArgumentException("extension must not be blank");
