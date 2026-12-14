@@ -152,6 +152,11 @@ class DashboardControllerSecurityTests {
             return mock(ScProgressDashboardService.class);
         }
 
+        @Bean
+        DashboardSummaryService dashboardSummaryService() {
+            return mock(DashboardSummaryService.class);
+        }
+
         @Bean("permissions")
         PermissionService permissionService(PermissionRepository repo) {
             return new PermissionService(repo);

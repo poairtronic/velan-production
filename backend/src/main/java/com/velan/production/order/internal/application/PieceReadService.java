@@ -1,6 +1,7 @@
 package com.velan.production.order.internal.application;
 
 import com.velan.production.order.api.PieceDetailResponse;
+import com.velan.production.order.api.PieceReadPort;
 import com.velan.production.order.api.PieceSummaryResponse;
 import com.velan.production.order.api.SizeCardPiecesSummaryResponse;
 import com.velan.production.shared.error.MasterDataErrors;
@@ -14,7 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
-public class PieceReadService {
+public class PieceReadService implements PieceReadPort {
 
     private final OrderRepository repository;
 

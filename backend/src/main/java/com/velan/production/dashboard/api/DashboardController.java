@@ -4,6 +4,8 @@ import com.velan.production.dashboard.DashboardFilter;
 import com.velan.production.dashboard.DashboardResponse;
 import com.velan.production.dashboard.DashboardScopeResolver;
 import com.velan.production.dashboard.DashboardScopeResponse;
+import com.velan.production.dashboard.DashboardSummaryResponse;
+import com.velan.production.dashboard.DashboardSummaryService;
 import com.velan.production.dashboard.QualityDashboardDtos.QualityDashboardResponse;
 import com.velan.production.dashboard.QualityDashboardService;
 import com.velan.production.dashboard.ScProgressDashboardDtos.ScProgressDashboardResponse;
@@ -13,6 +15,8 @@ import com.velan.production.dashboard.ShopFloorService;
 import com.velan.production.dashboard.VendorDashboardDtos.VendorDashboardResponse;
 import com.velan.production.dashboard.VendorDashboardService;
 import com.velan.production.dashboard.domain.DashboardSection;
+import com.velan.production.order.api.PieceSummaryResponse;
+import com.velan.production.shared.persistence.PageQuery;
 import com.velan.production.shared.security.AuthenticatedUser;
 import java.time.LocalDate;
 import java.util.List;
@@ -38,18 +42,21 @@ public class DashboardController {
     private final VendorDashboardService vendorDashboardService;
     private final QualityDashboardService qualityDashboardService;
     private final ScProgressDashboardService scProgressDashboardService;
+    private final DashboardSummaryService summaryService;
 
     public DashboardController(
             DashboardScopeResolver scopeResolver,
             ShopFloorService shopFloorService,
             VendorDashboardService vendorDashboardService,
             QualityDashboardService qualityDashboardService,
-            ScProgressDashboardService scProgressDashboardService) {
+            ScProgressDashboardService scProgressDashboardService,
+            DashboardSummaryService summaryService) {
         this.scopeResolver = scopeResolver;
         this.shopFloorService = shopFloorService;
         this.vendorDashboardService = vendorDashboardService;
         this.qualityDashboardService = qualityDashboardService;
         this.scProgressDashboardService = scProgressDashboardService;
+        this.summaryService = summaryService;
     }
 
     @GetMapping("/scope")
@@ -126,5 +133,35 @@ public class DashboardController {
         int clampedOffset = Math.max(offset, 0);
         DashboardFilter filter = new DashboardFilter(fromDate, toDate, scId, productId, poId, sectionId);
         return DashboardResponse.live(scProgressDashboardService.getScProgress(user, filter, clampedLimit, clampedOffset));
+    }
+
+    @GetMapping("/summary")
+    @PreAuthorize("@permissions.has('DASHBOARD_VIEW')")
+    public DashboardResponse<DashboardSummaryResponse> getSummary(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @RequestParam(required = false) UUID scId,
+            @RequestParam(required = false) UUID productId,
+            @RequestParam(required = false) UUID poId,
+            @RequestParam(required = false) UUID sectionId,
+            @RequestParam(defaultValue = "50") int limit,
+            @RequestParam(defaultValue = "0") int offset,
+            @RequestParam(defaultValue = "false") boolean refresh) {
+        int clampedLimit = Math.min(Math.max(limit, 1), 200);
+        int clampedOffset = Math.max(offset, 0);
+        DashboardFilter filter = new DashboardFilter(fromDate, toDate, scId, productId, poId, sectionId);
+        return DashboardResponse.live(summaryService.getSummary(user, filter, clampedLimit, clampedOffset, refresh));
+    }
+
+    @GetMapping("/drilldown/pieces")
+    @PreAuthorize("@permissions.has('DASHBOARD_VIEW')")
+    public DashboardResponse<PageQuery.PageResult<PieceSummaryResponse>> drillDownPieces(
+            @RequestParam UUID scId,
+            @RequestParam(required = false) UUID productId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "50") int size) {
+        int clampedSize = Math.min(Math.max(size, 1), 200);
+        return DashboardResponse.live(summaryService.drillDownPieces(scId, productId, Math.max(page, 0), clampedSize));
     }
 }

@@ -1,0 +1,75 @@
+package com.velan.production.dashboard;
+
+import com.velan.production.dashboard.QualityDashboardDtos.QualityDashboardResponse;
+import com.velan.production.dashboard.ScProgressDashboardDtos.ScProgressDashboardResponse;
+import com.velan.production.dashboard.ShopFloorDtos.ShopFloorResponse;
+import com.velan.production.dashboard.VendorDashboardDtos.VendorDashboardResponse;
+import com.velan.production.dashboard.domain.DashboardSection;
+import com.velan.production.order.api.PieceReadPort;
+import com.velan.production.order.api.PieceSummaryResponse;
+import com.velan.production.shared.persistence.PageQuery;
+import com.velan.production.shared.security.AuthenticatedUser;
+import java.util.Set;
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+
+/**
+ * Service for Phase 39.7 Dashboard Summary, Drill-Down, and Caffeine Caching.
+ */
+@Service
+public class DashboardSummaryService {
+
+    private final DashboardScopeResolver scopeResolver;
+    private final DashboardCacheService cacheService;
+    private final ShopFloorService shopFloorService;
+    private final VendorDashboardService vendorDashboardService;
+    private final QualityDashboardService qualityDashboardService;
+    private final ScProgressDashboardService scProgressDashboardService;
+    private final PieceReadPort pieceReadPort;
+
+    public DashboardSummaryService(
+            DashboardScopeResolver scopeResolver,
+            DashboardCacheService cacheService,
+            ShopFloorService shopFloorService,
+            VendorDashboardService vendorDashboardService,
+            QualityDashboardService qualityDashboardService,
+            ScProgressDashboardService scProgressDashboardService,
+            PieceReadPort pieceReadPort) {
+        this.scopeResolver = scopeResolver;
+        this.cacheService = cacheService;
+        this.shopFloorService = shopFloorService;
+        this.vendorDashboardService = vendorDashboardService;
+        this.qualityDashboardService = qualityDashboardService;
+        this.scProgressDashboardService = scProgressDashboardService;
+        this.pieceReadPort = pieceReadPort;
+    }
+
+    public DashboardSummaryResponse getSummary(
+            AuthenticatedUser user, DashboardFilter filter, int limit, int offset, boolean refresh) {
+        Set<DashboardSection> allowed = scopeResolver.resolveSections(user);
+        String fk = filter + ":" + limit + ":" + offset;
+
+        ShopFloorResponse shopFloor = (allowed.contains(DashboardSection.SHOP_FLOOR) || allowed.contains(DashboardSection.OPERATOR_WORK))
+                ? cacheService.getOrCompute(user, "SHOP_FLOOR", fk, refresh, () -> shopFloorService.getShopFloorStatus(user, filter))
+                : null;
+
+        VendorDashboardResponse vendor = allowed.contains(DashboardSection.VENDOR)
+                ? cacheService.getOrCompute(user, "VENDOR", fk, refresh, () -> vendorDashboardService.getVendorStatus(user, filter, limit, offset))
+                : null;
+
+        QualityDashboardResponse quality = allowed.contains(DashboardSection.QUALITY)
+                ? cacheService.getOrCompute(user, "QUALITY", fk, refresh, () -> qualityDashboardService.getQualityStatus(user, filter, limit, offset))
+                : null;
+
+        ScProgressDashboardResponse scProgress = allowed.contains(DashboardSection.SC_PROGRESS)
+                ? cacheService.getOrCompute(user, "SC_PROGRESS", fk, refresh, () -> scProgressDashboardService.getScProgress(user, filter, limit, offset))
+                : null;
+
+        return new DashboardSummaryResponse(shopFloor, vendor, quality, scProgress);
+    }
+
+    public PageQuery.PageResult<PieceSummaryResponse> drillDownPieces(
+            UUID scId, UUID scProductId, int page, int size) {
+        return pieceReadPort.listProductPieces(scId, scProductId, null, null, PageQuery.of(page, size));
+    }
+}
