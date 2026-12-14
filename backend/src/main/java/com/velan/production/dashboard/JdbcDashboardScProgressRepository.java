@@ -177,7 +177,7 @@ public class JdbcDashboardScProgressRepository implements DashboardScProgressRep
                 JOIN sc_headers sh ON sh.id = sp.sc_id
                 JOIN products pr ON pr.id = sp.product_id
                 WHERE sh.status = 'ACTIVE'
-                  AND """ + missingPredicate + "\n" + """
+                  AND""" + " " + missingPredicate + "\n" + """
                   AND (CAST(:scId AS uuid) IS NULL OR sp.sc_id = :scId)
                   AND (CAST(:productId AS uuid) IS NULL OR sp.product_id = :productId)
                   AND (CAST(:poId AS uuid) IS NULL OR sh.po_id = :poId)

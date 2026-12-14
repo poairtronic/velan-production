@@ -151,14 +151,27 @@ public class JdbcDashboardVendorRepository implements DashboardVendorRepository 
     @Override
     public List<AttentionItem> findOpenAttentionItems(DashboardFilter filter, int limit, int offset) {
         String sql = """
-                SELECT id, sc_id, dc_number, reason_code, status
-                FROM rm_vendor_dc_attention_items
-                WHERE status = 'OPEN'
-                  AND (CAST(:scId AS uuid) IS NULL OR sc_id = :scId)
-                ORDER BY created_at DESC
+                SELECT vdt.id,
+                       vdt.sc_id,
+                       vdt.dc_number,
+                       'CAPACITY_CONFLICT' AS reason_code,
+                       'OPEN' AS status
+                FROM vendor_dc_trackers vdt
+                LEFT JOIN (
+                    SELECT sc_id, COUNT(*) AS cnt
+                    FROM pieces
+                    WHERE status NOT IN ('COMPLETED', 'SCRAPPED', 'REJECTED', 'CANCELLED')
+                    GROUP BY sc_id
+                ) eligible ON eligible.sc_id = vdt.sc_id
+                WHERE vdt.status IN (:openStates)
+                  AND vdt.quantity_sent > COALESCE(eligible.cnt, 0)
+                  AND (CAST(:scId AS uuid) IS NULL OR vdt.sc_id = :scId)
+                ORDER BY vdt.created_at DESC
                 LIMIT :limit OFFSET :offset
                 """;
-        return jdbc().query(sql, commonParams(filter, limit, offset), (rs, rowNum) -> new AttentionItem(
+        MapSqlParameterSource params = commonParams(filter, limit, offset)
+                .addValue("openStates", VendorDcStatus.OPEN_STATES.stream().map(Enum::name).toList());
+        return jdbc().query(sql, params, (rs, rowNum) -> new AttentionItem(
                 rs.getObject("id", UUID.class),
                 rs.getObject("sc_id", UUID.class),
                 rs.getString("dc_number"),
