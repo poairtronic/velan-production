@@ -99,7 +99,7 @@ class Phase34VolumeDbTests {
 
             var readSvc = Phase34DbTestFixtures.vendorDcReadService(countingJdbc);
             sqlCount.set(0);
-            var page = readSvc.listVendorDcs(sc, prod, vendor, null, null, 0, 50);
+            var page = readSvc.listVendorDcs(sc, null, vendor, null, null, 0, 50);
             assertEquals(2, sqlCount.get());
             assertEquals(500L, page.totalElements());
             assertEquals(50, page.items().size());
