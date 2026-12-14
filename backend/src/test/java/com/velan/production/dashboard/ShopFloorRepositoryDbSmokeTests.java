@@ -50,9 +50,9 @@ class ShopFloorRepositoryDbSmokeTests {
             jdbc.update("INSERT INTO sc_product_template_steps (id, sc_id, sc_product_id, step_order, node_type, operation_id) VALUES (?, ?, ?, 2, 'OPERATION', ?)",
                     stepVen, scId, scProdId, opVen);
 
-            jdbc.update("INSERT INTO pieces (id, sc_id, sc_product_id, serial_number, status) VALUES (?, ?, ?, 'SN-1', 'IN_PRODUCTION')",
+            jdbc.update("INSERT INTO pieces (id, sc_id, sc_product_id, serial_number, serial_no, status) VALUES (?, ?, ?, 'SN-1', 1, 'IN_PRODUCTION')",
                     pieceIn, scId, scProdId);
-            jdbc.update("INSERT INTO pieces (id, sc_id, sc_product_id, serial_number, status) VALUES (?, ?, ?, 'SN-2', 'IN_PRODUCTION')",
+            jdbc.update("INSERT INTO pieces (id, sc_id, sc_product_id, serial_number, serial_no, status) VALUES (?, ?, ?, 'SN-2', 2, 'IN_PRODUCTION')",
                     pieceVen, scId, scProdId);
 
             jdbc.update("INSERT INTO vendors (id, code, name) VALUES (?, 'V1', 'Vendor 1')", vendorId);
