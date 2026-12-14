@@ -2,12 +2,14 @@ package com.velan.production.notification.internal.infrastructure;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
+import com.velan.production.notification.api.EmailOutboxEnqueuePort;
 import com.velan.production.notification.api.NotificationPriority;
 import com.velan.production.notification.api.NotificationProducerPort;
 import com.velan.production.notification.api.NotificationProperties;
 import com.velan.production.notification.api.NotificationRecipientResolverPort;
 import com.velan.production.notification.api.NotificationRepositoryPort;
 import com.velan.production.notification.internal.application.NotificationPriorityResolver;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
@@ -27,6 +29,7 @@ public class PersistentNotificationProducerAdapter implements NotificationProduc
     private final NotificationProperties properties;
     private final ObjectMapper objectMapper;
     private final Clock clock;
+    private final EmailOutboxEnqueuePort emailOutboxEnqueuePort;
 
     public PersistentNotificationProducerAdapter(
             NotificationRecipientResolverPort recipientResolver,
@@ -34,11 +37,23 @@ public class PersistentNotificationProducerAdapter implements NotificationProduc
             NotificationProperties properties,
             ObjectMapper objectMapper,
             Clock clock) {
+        this(recipientResolver, repository, properties, objectMapper, clock, null);
+    }
+
+    @Autowired
+    public PersistentNotificationProducerAdapter(
+            NotificationRecipientResolverPort recipientResolver,
+            NotificationRepositoryPort repository,
+            NotificationProperties properties,
+            ObjectMapper objectMapper,
+            Clock clock,
+            EmailOutboxEnqueuePort emailOutboxEnqueuePort) {
         this.recipientResolver = recipientResolver;
         this.repository = repository;
         this.properties = properties != null ? properties : NotificationProperties.defaults();
         this.objectMapper = objectMapper;
         this.clock = clock != null ? clock : Clock.systemUTC();
+        this.emailOutboxEnqueuePort = emailOutboxEnqueuePort;
     }
 
     @Override
@@ -66,7 +81,11 @@ public class PersistentNotificationProducerAdapter implements NotificationProduc
                 now,
                 expiresAt
         );
-        repository.insertNotification(record, new ArrayList<>(recipients));
+        ArrayList<UUID> recipientList = new ArrayList<>(recipients);
+        repository.insertNotification(record, recipientList);
+        if (emailOutboxEnqueuePort != null) {
+            emailOutboxEnqueuePort.enqueueForNotification(record, recipientList);
+        }
     }
 
     private String toJson(Object metadata) {
