@@ -44,8 +44,8 @@ class Phase35MigrationDbTests {
             jdbc.update("""
                     INSERT INTO vendor_dc_trackers (
                         id, sc_id, sc_product_id, vendor_id, dc_number, quantity_sent, quantity_received,
-                        status, source, rm_dc_id, rm_dc_line_key, rm_received_qty, rm_return_status
-                    ) VALUES (?, ?, ?, ?, 'SDC/2026/0201', 4, 0, 'NOT_RECEIVED', 'RM', 'rm-dc-201', 'line-1', 2, 'PARTIAL')
+                        status, source, rm_dc_id, rm_dc_line_key, rm_sc_id, rm_received_qty, rm_return_status
+                    ) VALUES (?, ?, ?, ?, 'SDC/2026/0201', 4, 0, 'NOT_RECEIVED', 'RM', 'rm-dc-201', 'line-1', 'rm-sc-201', 2, 'PARTIAL')
                     """, UUID.randomUUID(), sc, p1, vendor);
             jdbc.update("""
                     INSERT INTO vendor_dc_trackers (

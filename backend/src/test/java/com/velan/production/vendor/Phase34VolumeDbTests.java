@@ -38,28 +38,32 @@ class Phase34VolumeDbTests {
             UUID vOp = Phase34DbTestFixtures.seedOperation(rawJdbc, sec, "VOP", "VENDOR");
             UUID vendor = Phase34DbTestFixtures.seedVendor(rawJdbc, "V1", "Acme", true);
             UUID sc = Phase34DbTestFixtures.seedSc(rawJdbc, pm, "SC-VOL1", "ACTIVE");
-            UUID prod = Phase34DbTestFixtures.seedScProduct(rawJdbc, sc, "Shaft", 151);
-            UUID step = Phase34DbTestFixtures.seedStep(rawJdbc, sc, prod, 1, vOp, null);
+            UUID prod1 = Phase34DbTestFixtures.seedScProduct(rawJdbc, sc, "Shaft-1", 1);
+            UUID step1 = Phase34DbTestFixtures.seedStep(rawJdbc, sc, prod1, 1, vOp, null);
+            UUID pc1 = Phase34DbTestFixtures.seedPiece(rawJdbc, sc, prod1, 1, "IN_PRODUCTION");
+            Phase34DbTestFixtures.seedPieceOp(rawJdbc, sc, pc1, step1, 1, "PENDING");
 
-            List<UUID> pieces = new ArrayList<>(151);
-            for (int i = 1; i <= 151; i++) {
-                UUID pc = Phase34DbTestFixtures.seedPiece(rawJdbc, sc, prod, i, "IN_PRODUCTION");
-                pieces.add(pc);
-                Phase34DbTestFixtures.seedPieceOp(rawJdbc, sc, pc, step, 1, "PENDING");
+            UUID prod2 = Phase34DbTestFixtures.seedScProduct(rawJdbc, sc, "Shaft-2", 150);
+            UUID step2 = Phase34DbTestFixtures.seedStep(rawJdbc, sc, prod2, 1, vOp, null);
+            List<UUID> pieces150 = new ArrayList<>(150);
+            for (int i = 1; i <= 150; i++) {
+                UUID pc = Phase34DbTestFixtures.seedPiece(rawJdbc, sc, prod2, i, "IN_PRODUCTION");
+                pieces150.add(pc);
+                Phase34DbTestFixtures.seedPieceOp(rawJdbc, sc, pc, step2, 1, "PENDING");
             }
 
             var dcSvc = Phase34DbTestFixtures.vendorDcService(rawJdbc, false);
-            var dc1 = dcSvc.create(new CreateDcCommand(sc, prod, step, vendor, "DC-V1", 1), Phase34DbTestFixtures.pmActor(pm));
-            var dc150 = dcSvc.create(new CreateDcCommand(sc, prod, step, vendor, "DC-V150", 150), Phase34DbTestFixtures.pmActor(pm));
+            var dc1 = dcSvc.create(new CreateDcCommand(sc, prod1, step1, vendor, "DC-V1", 1), Phase34DbTestFixtures.pmActor(pm));
+            var dc150 = dcSvc.create(new CreateDcCommand(sc, prod2, step2, vendor, "DC-V150", 150), Phase34DbTestFixtures.pmActor(pm));
 
             var tagSvc = Phase34DbTestFixtures.vendorReturnTagService(countingJdbc);
             long t0 = System.nanoTime();
             sqlCount.set(0);
-            tagSvc.inward(new InwardCommand(dc1.id(), 1, List.of(pieces.get(0))), Phase34DbTestFixtures.qcActor(pm));
+            tagSvc.inward(new InwardCommand(dc1.id(), 1, List.of(pc1)), Phase34DbTestFixtures.qcActor(pm));
             int sql1 = sqlCount.get();
 
             sqlCount.set(0);
-            tagSvc.inward(new InwardCommand(dc150.id(), 150, pieces.subList(1, 151)), Phase34DbTestFixtures.qcActor(pm));
+            tagSvc.inward(new InwardCommand(dc150.id(), 150, pieces150), Phase34DbTestFixtures.qcActor(pm));
             int sql150 = sqlCount.get();
 
             long elapsedMs = (System.nanoTime() - t0) / 1_000_000;
@@ -83,13 +87,14 @@ class Phase34VolumeDbTests {
             UUID vOp = Phase34DbTestFixtures.seedOperation(rawJdbc, sec, "VOP", "VENDOR");
             UUID vendor = Phase34DbTestFixtures.seedVendor(rawJdbc, "V2", "Beta", true);
             UUID sc = Phase34DbTestFixtures.seedSc(rawJdbc, pm, "SC-VOL2", "ACTIVE");
-            UUID prod = Phase34DbTestFixtures.seedScProduct(rawJdbc, sc, "Shaft", 500);
-            UUID step = Phase34DbTestFixtures.seedStep(rawJdbc, sc, prod, 1, vOp, null);
-
-            for (int i = 1; i <= 500; i++) {
-                rawJdbc.update(
-                        "INSERT INTO vendor_dc_trackers (id, sc_id, sc_product_id, snapshot_step_id, vendor_id, dc_number, quantity_sent, quantity_received, status, source) VALUES (?, ?, ?, ?, ?, ?, 1, 0, 'OPEN', 'MANUAL')",
-                        UUID.randomUUID(), sc, prod, step, vendor, "DC-500-" + i);
+            for (int p = 0; p < 4; p++) {
+                UUID prod = Phase34DbTestFixtures.seedScProduct(rawJdbc, sc, "Shaft-" + p, 125);
+                UUID step = Phase34DbTestFixtures.seedStep(rawJdbc, sc, prod, 1, vOp, null);
+                for (int i = 1; i <= 125; i++) {
+                    rawJdbc.update(
+                            "INSERT INTO vendor_dc_trackers (id, sc_id, sc_product_id, snapshot_step_id, vendor_id, dc_number, quantity_sent, quantity_received, status, source) VALUES (?, ?, ?, ?, ?, ?, 1, 0, 'OPEN', 'MANUAL')",
+                            UUID.randomUUID(), sc, prod, step, vendor, "DC-500-" + p + "-" + i);
+                }
             }
 
             var readSvc = Phase34DbTestFixtures.vendorDcReadService(countingJdbc);

@@ -99,11 +99,16 @@ class VendorDcCreateDbTests {
                     ready.countDown();
                     start.await();
                     try {
+                        var auth = new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                                f.actor, null, java.util.List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("VENDOR_DC_MANAGE")));
+                        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(auth);
                         new TransactionTemplate(tx).executeWithoutResult(status ->
                                 svc.create(new CreateDcCommand(f.sc, f.prod, f.step, f.vendor, "DC-C-" + idx, 1), f.actor));
                         successCount.incrementAndGet();
                     } catch (ConflictException ex) {
                         conflictCount.incrementAndGet();
+                    } finally {
+                        org.springframework.security.core.context.SecurityContextHolder.clearContext();
                     }
                     return null;
                 })).toList();

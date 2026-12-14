@@ -130,6 +130,9 @@ class VendorDcGuardsDbTests {
     }
 
     private GuardFixture seedGuardFixture(JdbcTemplate jdbc, int pieces, int dcQty) {
+        var auth = new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                "pm", null, java.util.List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("VENDOR_DC_MANAGE")));
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(auth);
         UUID sec = Phase34DbTestFixtures.seedSection(jdbc, "g");
         UUID pm = Phase34DbTestFixtures.seedUser(jdbc, sec, "g");
         UUID vOp = Phase34DbTestFixtures.seedOperation(jdbc, sec, "VOP", "VENDOR");

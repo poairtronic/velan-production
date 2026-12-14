@@ -115,6 +115,9 @@ class VendorDcReadDbTests {
     }
 
     private ReadFixture seedReadFixture(JdbcTemplate jdbc, int piecesCount) {
+        var auth = new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                "pm", null, java.util.List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("VENDOR_DC_MANAGE")));
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(auth);
         UUID sec = Phase34DbTestFixtures.seedSection(jdbc, "rd");
         UUID pm = Phase34DbTestFixtures.seedUser(jdbc, sec, "rdpm");
         UUID qc = Phase34DbTestFixtures.seedUser(jdbc, sec, "rdqc");
