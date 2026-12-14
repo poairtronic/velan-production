@@ -61,7 +61,7 @@ class ShopFloorRepositoryDbSmokeTests {
 
             jdbc.update("INSERT INTO piece_operations (id, sc_id, piece_id, snapshot_step_id, status, scheduled_operator_id) VALUES (?, ?, ?, ?, 'PENDING', ?)",
                     UUID.randomUUID(), scId, pieceIn, stepIn, userId);
-            jdbc.update("INSERT INTO piece_operations (id, sc_id, piece_id, snapshot_step_id, status, vendor_dc_tracker_id) VALUES (?, ?, ?, ?, 'WAITING', ?)",
+            jdbc.update("INSERT INTO piece_operations (id, sc_id, piece_id, snapshot_step_id, status, vendor_dc_tracker_id) VALUES (?, ?, ?, ?, 'PENDING', ?)",
                     UUID.randomUUID(), scId, pieceVen, stepVen, dcId);
 
             var beanFactory = new org.springframework.beans.factory.support.StaticListableBeanFactory(
