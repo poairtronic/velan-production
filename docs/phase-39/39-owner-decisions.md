@@ -30,3 +30,15 @@
 
 ### `Q39-8` — Operator Dashboard Scope — **DECIDED: Option A**
 - **Decision:** Operators see only scheduled work using statuses that exist for scheduled work after `V054`: `scheduled_operator_id = currentUserId AND status IN ('PENDING', 'OPENED')`, plus their own `daily_priority_entries`.
+
+### `Q39-9` — Vendor Bucket & Shop Floor Statuses — **DECIDED**
+- **Decision:** Vendor work is its own bucket, never counted as in-house `PENDING`. Use the effective route per piece operation. Untagged DC quantity (`quantity_sent` minus tagged, open DCs) is counted by quantity. A vendor step with no DC is `"awaiting DC"`. Shop floor statuses are the real `CHECK` values only (no `IN_PROGRESS`).
+
+### `Q39-10` — Near-Complete SC Preconditions — **DECIDED**
+- **Decision:** A near-complete SC must have pieces generated, not be cancelled, and have at least one unfinished piece.
+
+### `Q39-11` — Designer Readiness Scope — **DECIDED**
+- **Decision:** Designer drawing/tolerance/template readiness is built in `39.6`.
+
+### `Q39-12` — Common Filters — **DECIDED**
+- **Decision:** Common filters include `poId` and `sectionId`. No department filter.

@@ -65,6 +65,7 @@ public final class PermissionCatalog {
             new PermissionDefinition("INTEGRATION_SYNC_MANAGE", AppModule.INTEGRATION, "Trigger manual RM sync and manage integration state"),
 
             new PermissionDefinition("REPORTS_VIEW", AppModule.REPORTS_DASHBOARD, "View dashboards and reports"),
+            new PermissionDefinition("DASHBOARD_VIEW", AppModule.REPORTS_DASHBOARD, "View role-scoped production dashboard"),
 
             new PermissionDefinition("AUDIT_LOGS_VIEW", AppModule.AUDIT, "View security and administrative audit logs"),
 

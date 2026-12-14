@@ -24,7 +24,7 @@ class PermissionCatalogTests {
 
     @Test
     void everyPermissionInCatalogHasUniqueCodeAndModule() {
-        assertEquals(42, PermissionCatalog.ALL.size());
+        assertEquals(43, PermissionCatalog.ALL.size());
         assertEquals(14, AppModule.values().length);
         assertTrue(PermissionCatalog.findPermission("OPERATION_CONTROL").isPresent(),
                 "OPERATION_CONTROL must be registered in PermissionCatalog");
