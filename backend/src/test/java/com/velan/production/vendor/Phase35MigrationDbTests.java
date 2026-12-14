@@ -38,21 +38,24 @@ class Phase35MigrationDbTests {
             UUID sc = Phase34DbTestFixtures.seedSc(jdbc, pm, "SC-P35-M2", "ACTIVE");
             UUID p1 = Phase34DbTestFixtures.seedScProduct(jdbc, sc, "Flange", 4);
             UUID p2 = Phase34DbTestFixtures.seedScProduct(jdbc, sc, "Spindle", 8);
+            UUID vOp = Phase34DbTestFixtures.seedOperation(jdbc, sec, "VOP", "VENDOR");
+            UUID s1 = Phase34DbTestFixtures.seedStep(jdbc, sc, p1, 1, vOp, null);
+            UUID s2 = Phase34DbTestFixtures.seedStep(jdbc, sc, p2, 1, vOp, null);
             UUID vendor = Phase34DbTestFixtures.seedVendor(jdbc, "V-P35-M2", "Vendor P35 M2", true);
 
             // Multi-line RM DC sharing (vendor_id, dc_number) and rm_dc_id
             jdbc.update("""
                     INSERT INTO vendor_dc_trackers (
-                        id, sc_id, sc_product_id, vendor_id, dc_number, quantity_sent, quantity_received,
+                        id, sc_id, sc_product_id, snapshot_step_id, vendor_id, dc_number, quantity_sent, quantity_received,
                         status, source, rm_dc_id, rm_dc_line_key, rm_received_qty, rm_return_status
-                    ) VALUES (?, ?, ?, ?, 'SDC/2026/0201', 4, 0, 'NOT_RECEIVED', 'RM', 'rm-dc-201', 'line-1', 2, 'PARTIAL')
-                    """, UUID.randomUUID(), sc, p1, vendor);
+                    ) VALUES (?, ?, ?, ?, ?, 'SDC/2026/0201', 4, 0, 'NOT_RECEIVED', 'RM', 'rm-dc-201', 'line-1', 2, 'PARTIAL')
+                    """, UUID.randomUUID(), sc, p1, s1, vendor);
             jdbc.update("""
                     INSERT INTO vendor_dc_trackers (
-                        id, sc_id, sc_product_id, vendor_id, dc_number, quantity_sent, quantity_received,
+                        id, sc_id, sc_product_id, snapshot_step_id, vendor_id, dc_number, quantity_sent, quantity_received,
                         status, source, rm_dc_id, rm_dc_line_key, rm_received_qty, rm_return_status
-                    ) VALUES (?, ?, ?, ?, 'SDC/2026/0201', 8, 0, 'NOT_RECEIVED', 'RM', 'rm-dc-201', 'line-2', 0, 'NOT_RECEIVED')
-                    """, UUID.randomUUID(), sc, p2, vendor);
+                    ) VALUES (?, ?, ?, ?, ?, 'SDC/2026/0201', 8, 0, 'NOT_RECEIVED', 'RM', 'rm-dc-201', 'line-2', 0, 'NOT_RECEIVED')
+                    """, UUID.randomUUID(), sc, p2, s2, vendor);
 
             // Split set sharing (rm_dc_id, rm_dc_line_key) across distinct sc_product_id
             jdbc.update("""

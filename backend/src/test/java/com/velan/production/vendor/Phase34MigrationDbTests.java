@@ -57,6 +57,9 @@ class Phase34MigrationDbTests {
             UUID sec = Phase34DbTestFixtures.seedSection(jdbc, "m3");
             UUID pm = Phase34DbTestFixtures.seedUser(jdbc, sec, "m3");
             UUID sc = Phase34DbTestFixtures.seedSc(jdbc, pm, "SC-M3", "ACTIVE");
+            UUID vOp = Phase34DbTestFixtures.seedOperation(jdbc, sec, "VOP", "VENDOR");
+            UUID prod = Phase34DbTestFixtures.seedScProduct(jdbc, sc, "Shaft", 2);
+            UUID step = Phase34DbTestFixtures.seedStep(jdbc, sc, prod, 1, vOp, null);
             UUID vendor = Phase34DbTestFixtures.seedVendor(jdbc, "V-M3", "Vendor M3", true);
 
             assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
@@ -64,11 +67,11 @@ class Phase34MigrationDbTests {
                     UUID.randomUUID(), sc, vendor));
 
             jdbc.update(
-                    "INSERT INTO vendor_dc_trackers (id, sc_id, vendor_id, dc_number, quantity_sent, quantity_received, status, source, rm_dc_id, rm_dc_line_key) VALUES (?, ?, ?, 'DC-RM-1', 2, 0, 'OPEN', 'RM', 'RM-100', 'line-1')",
-                    UUID.randomUUID(), sc, vendor);
+                    "INSERT INTO vendor_dc_trackers (id, sc_id, sc_product_id, snapshot_step_id, vendor_id, dc_number, quantity_sent, quantity_received, status, source, rm_dc_id, rm_dc_line_key) VALUES (?, ?, ?, ?, ?, 'DC-RM-1', 2, 0, 'OPEN', 'RM', 'RM-100', 'line-1')",
+                    UUID.randomUUID(), sc, prod, step, vendor);
             assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
-                    "INSERT INTO vendor_dc_trackers (id, sc_id, vendor_id, dc_number, quantity_sent, quantity_received, status, source, rm_dc_id) VALUES (?, ?, ?, 'DC-RM-2', 2, 0, 'OPEN', 'RM', 'RM-100')",
-                    UUID.randomUUID(), sc, vendor));
+                    "INSERT INTO vendor_dc_trackers (id, sc_id, sc_product_id, snapshot_step_id, vendor_id, dc_number, quantity_sent, quantity_received, status, source, rm_dc_id, rm_dc_line_key) VALUES (?, ?, ?, ?, ?, 'DC-RM-2', 2, 0, 'OPEN', 'RM', 'RM-100', 'line-1')",
+                    UUID.randomUUID(), sc, prod, step, vendor));
         });
     }
 

@@ -97,6 +97,9 @@ BEGIN
     DELETE FROM import_records WHERE sc_id = p_sc_id; GET DIAGNOSTICS v_cnt = ROW_COUNT;
     table_name := 'import_records'; deleted_count := v_cnt; v_counts := v_counts || jsonb_build_object(table_name, v_cnt); RETURN NEXT;
 
+    DELETE FROM sc_delivery_records WHERE sc_id = p_sc_id; GET DIAGNOSTICS v_cnt = ROW_COUNT;
+    table_name := 'sc_delivery_records'; deleted_count := v_cnt; v_counts := v_counts || jsonb_build_object(table_name, v_cnt); RETURN NEXT;
+
     DELETE FROM sc_dispatch_records WHERE sc_id = p_sc_id; GET DIAGNOSTICS v_cnt = ROW_COUNT;
     table_name := 'sc_dispatch_records'; deleted_count := v_cnt; v_counts := v_counts || jsonb_build_object(table_name, v_cnt); RETURN NEXT;
 
