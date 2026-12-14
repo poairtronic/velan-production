@@ -42,3 +42,16 @@
 
 ### `Q39-12` — Common Filters — **DECIDED**
 - **Decision:** Common filters include `poId` and `sectionId`. No department filter.
+
+### `Q39-13` — Active Piece Bucket Precedence — **DECIDED**
+- **Decision:** One bucket per active piece, in this order:
+  - a) piece status `AWAITING_MATERIAL`, `AWAITING_REPLACEMENT_RELEASE`, or `ON_HOLD_QC_FAILED`
+  - b) its operation in `OPENED`, `QC_PENDING`, or `QC_IN_PROGRESS`
+  - c) otherwise its lowest `step_order` unresolved operation
+  - d) no operations yet: `NOT_STARTED`
+
+### `Q39-14` — Vendor-Route Step Split & Conflict Flag — **DECIDED**
+- **Decision:** For a vendor-route step: `AT_VENDOR = min(untagged open-DC quantity, pieces at that sc_product step)`; the remainder is `AWAITING_DC`. Show a capacity conflict flag if DC quantity exceeds eligible pieces.
+
+### `Q39-15` — Machine Load & Turnaround — **DECIDED**
+- **Decision:** Machine load uses `scheduled_machine_id`, else `machine_id`, for `PENDING` and `OPENED`. Turnaround = `scheduled_at` to latest `submitted_at` per piece operation; date filters apply to `submitted_at`.
