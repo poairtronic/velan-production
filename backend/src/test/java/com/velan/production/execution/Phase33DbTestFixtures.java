@@ -93,9 +93,16 @@ final class Phase33DbTestFixtures {
         org.springframework.test.util.ReflectionTestUtils.setField(
                 svc,
                 "completionRecalculationPort",
-                (com.velan.production.execution.api.CompletionRecalculationPort) (pieceIds, actorId) -> {
-                    for (UUID pid : pieceIds) {
-                        jdbc.update("UPDATE pieces SET status = 'COMPLETED' WHERE id = ?", pid);
+                new com.velan.production.execution.api.CompletionRecalculationPort() {
+                    @Override
+                    public void recalculateForPieces(java.util.Collection<UUID> pieceIds, UUID actorId) {
+                        for (UUID pid : pieceIds) {
+                            jdbc.update("UPDATE pieces SET status = 'COMPLETED' WHERE id = ?", pid);
+                        }
+                    }
+
+                    @Override
+                    public void recalculateForSizeCards(java.util.Collection<UUID> scIds, UUID actorId) {
                     }
                 });
         return svc;

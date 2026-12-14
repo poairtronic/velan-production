@@ -55,6 +55,7 @@ class JdbcEmailOutboxEnqueueAdapterTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
     void disabledModeDoesNotQueryOrInsert() {
         adapter(EmailMode.DISABLED).enqueueForNotification(record, List.of(UUID.randomUUID()));
         verify(jdbc, never()).query(anyString(), any(SqlParameterSource.class), any(ResultSetExtractor.class));
