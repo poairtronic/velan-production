@@ -30,7 +30,7 @@ class VendorDashboardRepositoryDbSmokeTests {
             UUID dcId = UUID.randomUUID();
 
             jdbc.update("INSERT INTO departments (id, code, name) VALUES (?, 'D1', 'Dept 1')", deptId);
-            jdbc.update("INSERT INTO users (id, name, login, password_hash, employee_id, department_id) VALUES (?, 'U1', 'u1', 'h', 'E1', ?)",
+            jdbc.update("INSERT INTO users (id, name, login, password_hash, employee_id, department_id) VALUES (?, 'U1', 'user1', 'h', 'E1', ?)",
                     userId, deptId);
             jdbc.update("INSERT INTO vendors (id, code, name) VALUES (?, 'V1', 'Vendor 1')", vendorId);
             jdbc.update("INSERT INTO sc_headers (id, sc_number, source, status, created_by) VALUES (?, 'SC-V1', 'MANUAL', 'ACTIVE', ?)",

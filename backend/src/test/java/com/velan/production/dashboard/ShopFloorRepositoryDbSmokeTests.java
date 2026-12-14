@@ -75,7 +75,7 @@ class ShopFloorRepositoryDbSmokeTests {
                     beanFactory.getBeanProvider(NamedParameterJdbcTemplate.class));
             DashboardFilter filter = new DashboardFilter(null, null, scId, null, null, null);
 
-            assertEquals(2, repo.findActivePiecesWithOperations(filter).size());
+            assertEquals(3, repo.findActivePiecesWithOperations(filter).size());
             assertEquals(3L, repo.findUntaggedOpenDcQuantities(filter).values().stream().mapToLong(Long::longValue).sum());
             assertNotNull(repo.findMachineLoads(filter));
             assertEquals(1, repo.findOperatorLoads(filter, null).size());

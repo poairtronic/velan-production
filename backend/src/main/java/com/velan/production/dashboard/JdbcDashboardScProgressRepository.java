@@ -76,7 +76,7 @@ public class JdbcDashboardScProgressRepository implements DashboardScProgressRep
                     WHERE p.status NOT IN ('SCRAPPED', 'REJECTED', 'CANCELLED')
                     GROUP BY p.sc_id
                 ) piece_stats ON piece_stats.sc_id = sh.id
-                WHERE sh.status IN ('ACTIVE', 'DONE')
+                WHERE sh.status IN ('ACTIVE', 'ARCHIVED')
                   AND (CAST(:scId AS uuid) IS NULL OR sh.id = :scId)
                   AND (CAST(:poId AS uuid) IS NULL OR sh.po_id = :poId)
                 ORDER BY sh.sc_number ASC
@@ -123,7 +123,7 @@ public class JdbcDashboardScProgressRepository implements DashboardScProgressRep
                     WHERE p.status NOT IN ('SCRAPPED', 'REJECTED', 'CANCELLED')
                     GROUP BY p.sc_product_id
                 ) op_stats ON op_stats.sc_product_id = sp.id
-                WHERE sh.status IN ('ACTIVE', 'DONE')
+                WHERE sh.status IN ('ACTIVE', 'ARCHIVED')
                   AND (CAST(:scId AS uuid) IS NULL OR sp.sc_id = :scId)
                   AND (CAST(:productId AS uuid) IS NULL OR sp.product_id = :productId)
                   AND (CAST(:poId AS uuid) IS NULL OR sh.po_id = :poId)
@@ -177,7 +177,7 @@ public class JdbcDashboardScProgressRepository implements DashboardScProgressRep
                 JOIN sc_headers sh ON sh.id = sp.sc_id
                 JOIN products pr ON pr.id = sp.product_id
                 WHERE sh.status = 'ACTIVE'
-                  AND """ + missingPredicate + """
+                  AND """ + missingPredicate + "\n" + """
                   AND (CAST(:scId AS uuid) IS NULL OR sp.sc_id = :scId)
                   AND (CAST(:productId AS uuid) IS NULL OR sp.product_id = :productId)
                   AND (CAST(:poId AS uuid) IS NULL OR sh.po_id = :poId)
