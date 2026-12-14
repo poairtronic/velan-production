@@ -1,6 +1,5 @@
 package com.velan.production.notification.internal.application;
 
-import com.velan.production.notification.api.EmailOutboxStorePort;
 import com.velan.production.notification.api.MailGatewayPort;
 import com.velan.production.notification.api.domain.NotificationEventType;
 import com.velan.production.shared.audit.AuditAction;
