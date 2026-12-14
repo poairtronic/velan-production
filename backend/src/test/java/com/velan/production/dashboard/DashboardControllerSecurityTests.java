@@ -114,6 +114,11 @@ class DashboardControllerSecurityTests {
             return mock(ShopFloorService.class);
         }
 
+        @Bean
+        VendorDashboardService vendorDashboardService() {
+            return mock(VendorDashboardService.class);
+        }
+
         @Bean("permissions")
         PermissionService permissionService(PermissionRepository repo) {
             return new PermissionService(repo);

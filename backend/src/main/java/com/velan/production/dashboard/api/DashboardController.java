@@ -6,6 +6,8 @@ import com.velan.production.dashboard.DashboardScopeResolver;
 import com.velan.production.dashboard.DashboardScopeResponse;
 import com.velan.production.dashboard.ShopFloorDtos.ShopFloorResponse;
 import com.velan.production.dashboard.ShopFloorService;
+import com.velan.production.dashboard.VendorDashboardDtos.VendorDashboardResponse;
+import com.velan.production.dashboard.VendorDashboardService;
 import com.velan.production.dashboard.domain.DashboardSection;
 import com.velan.production.shared.security.AuthenticatedUser;
 import java.time.LocalDate;
@@ -29,10 +31,15 @@ public class DashboardController {
 
     private final DashboardScopeResolver scopeResolver;
     private final ShopFloorService shopFloorService;
+    private final VendorDashboardService vendorDashboardService;
 
-    public DashboardController(DashboardScopeResolver scopeResolver, ShopFloorService shopFloorService) {
+    public DashboardController(
+            DashboardScopeResolver scopeResolver,
+            ShopFloorService shopFloorService,
+            VendorDashboardService vendorDashboardService) {
         this.scopeResolver = scopeResolver;
         this.shopFloorService = shopFloorService;
+        this.vendorDashboardService = vendorDashboardService;
     }
 
     @GetMapping("/scope")
@@ -55,5 +62,23 @@ public class DashboardController {
             @RequestParam(required = false) UUID sectionId) {
         DashboardFilter filter = new DashboardFilter(fromDate, toDate, scId, productId, poId, sectionId);
         return DashboardResponse.live(shopFloorService.getShopFloorStatus(user, filter));
+    }
+
+    @GetMapping("/vendor")
+    @PreAuthorize("@permissions.has('DASHBOARD_VIEW')")
+    public DashboardResponse<VendorDashboardResponse> getVendor(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @RequestParam(required = false) UUID scId,
+            @RequestParam(required = false) UUID productId,
+            @RequestParam(required = false) UUID poId,
+            @RequestParam(required = false) UUID sectionId,
+            @RequestParam(defaultValue = "50") int limit,
+            @RequestParam(defaultValue = "0") int offset) {
+        int clampedLimit = Math.min(Math.max(limit, 1), 200);
+        int clampedOffset = Math.max(offset, 0);
+        DashboardFilter filter = new DashboardFilter(fromDate, toDate, scId, productId, poId, sectionId);
+        return DashboardResponse.live(vendorDashboardService.getVendorStatus(user, filter, clampedLimit, clampedOffset));
     }
 }
