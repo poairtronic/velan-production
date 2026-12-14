@@ -6,6 +6,7 @@ import com.velan.production.dashboard.ShopFloorDtos.MachineLoadRow;
 import com.velan.production.dashboard.ShopFloorDtos.OperatorLoadRow;
 import com.velan.production.dashboard.ShopFloorDtos.TurnaroundSummary;
 import java.sql.Timestamp;
+import java.sql.Types;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -163,7 +164,7 @@ public class JdbcDashboardShopFloorRepository implements DashboardShopFloorRepos
                 GROUP BY u.id, u.name
                 ORDER BY total_load DESC, u.name ASC
                 """;
-        MapSqlParameterSource params = commonParams(filter).addValue("operatorId", operatorOnlyUserId);
+        MapSqlParameterSource params = commonParams(filter).addValue("operatorId", operatorOnlyUserId, Types.UUID);
         return jdbc().query(sql, params, (rs, rowNum) -> new OperatorLoadRow(
                 rs.getObject("operator_id", UUID.class),
                 rs.getString("operator_name"),
@@ -196,9 +197,9 @@ public class JdbcDashboardShopFloorRepository implements DashboardShopFloorRepos
                   AND (:poId IS NULL OR sh.po_id = :poId)
                 """;
         MapSqlParameterSource params = commonParams(filter)
-                .addValue("operatorId", operatorOnlyUserId)
-                .addValue("fromUtc", filter.fromInstantUtc() == null ? null : Timestamp.from(filter.fromInstantUtc()))
-                .addValue("toUtc", filter.toExclusiveInstantUtc() == null ? null : Timestamp.from(filter.toExclusiveInstantUtc()));
+                .addValue("operatorId", operatorOnlyUserId, Types.UUID)
+                .addValue("fromUtc", filter.fromInstantUtc() == null ? null : Timestamp.from(filter.fromInstantUtc()), Types.TIMESTAMP)
+                .addValue("toUtc", filter.toExclusiveInstantUtc() == null ? null : Timestamp.from(filter.toExclusiveInstantUtc()), Types.TIMESTAMP);
         return jdbc().queryForObject(sql, params, (rs, rowNum) -> new TurnaroundSummary(
                 rs.getLong("sample_count"),
                 rs.getObject("avg_minutes") == null ? null : rs.getDouble("avg_minutes")));
@@ -206,9 +207,9 @@ public class JdbcDashboardShopFloorRepository implements DashboardShopFloorRepos
 
     private static MapSqlParameterSource commonParams(DashboardFilter filter) {
         return new MapSqlParameterSource()
-                .addValue("scId", filter.scId())
-                .addValue("productId", filter.productId())
-                .addValue("poId", filter.poId())
-                .addValue("sectionId", filter.sectionId());
+                .addValue("scId", filter.scId(), Types.UUID)
+                .addValue("productId", filter.productId(), Types.UUID)
+                .addValue("poId", filter.poId(), Types.UUID)
+                .addValue("sectionId", filter.sectionId(), Types.UUID);
     }
 }
