@@ -1,0 +1,32 @@
+# Phase 39 — Owner Decisions (`Q39-1` to `Q39-8`)
+
+**Status:** All `DECIDED` by owner (Po) on 2026-12-14. Ready for Phase 39.2.
+
+---
+
+### `Q39-1` — Figures per Role — **DECIDED: Option A**
+- **Decision:** `ADMIN`, `PM`, `MANAGEMENT`: all 4 sections (Shop Floor, Vendor, Quality, SC Progress); `QC`: Quality + Shop Floor (`QC_PENDING`/`QC_IN_PROGRESS`) + Vendor returns awaiting QC; `OPERATOR`: own scheduled work count + own turnaround/load only; `DESIGNER`: SC Progress + Drawing/Tolerance readiness only.
+- **Additional Rule:** Per-user module overrides must also apply.
+
+### `Q39-2` — Exact Definition of "Near-Complete SCs" & "Active Piece" — **DECIDED**
+- **Near-complete SC:** An SC not yet delivered (`sc_completion_summaries.lifecycle_stage <> 'DELIVERED'` / `delivered_at IS NULL`) where every unfinished piece has **2 or fewer unresolved operations** (`piece_operations.status NOT IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'SUPERSEDED', 'RESOLVED_BY_EXTRA', 'CANCELLED')`).
+- **Active piece:** `pieces.status NOT IN ('COMPLETED', 'SCRAPPED', 'REJECTED', 'CANCELLED')` (verified against `V036:8-20`).
+
+### `Q39-3` — Date Filters — **DECIDED: Option A (refined)**
+- **Decision:** Current-status figures have **no date filter**. Date filters (`fromDate`, `toDate`) apply **only to event history**, using **IST (`Asia/Kolkata`) day boundaries** converted to UTC for querying.
+- **RM Vendor DCs:** Use `vendor_dc_trackers.rm_created_at` (`V040:44`), falling back to `vendor_dc_trackers.created_at` (`V010:20`).
+
+### `Q39-4` — Drill-Down Depth — **DECIDED: Option A (refined)**
+- **Decision:** Two-level drill-down (`Summary Card -> Filtered List -> Piece List`, reusing `PieceReadService`), with **`scId` and `productId` filters on both lists**.
+
+### `Q39-5` — Data Freshness & Caching (No Redis) — **DECIDED: Option A (refined)**
+- **Decision:** Short-TTL Caffeine in-memory cache (`30s`–`60s`) with `?refresh=true` bypass for `PM`/`ADMIN`. **No caching for `OPERATOR`**. Any user- or section-scoped result must include `userId` in the cache key.
+
+### `Q39-6` — Permissions — **DECIDED**
+- **Decision:** Add one new permission: `DASHBOARD_VIEW`. Register it in `PermissionCatalog.java` and seed it in the next Flyway migration when `39.2` is built. Data scope is still enforced in the service layer.
+
+### `Q39-7` — Backend Only or Backend + UI — **DECIDED: Option A**
+- **Decision:** **Backend only** in Phase 39 (UI in Phase 43, API wiring in Phase 44).
+
+### `Q39-8` — Operator Dashboard Scope — **DECIDED: Option A**
+- **Decision:** Operators see only scheduled work using statuses that exist for scheduled work after `V054`: `scheduled_operator_id = currentUserId AND status IN ('PENDING', 'OPENED')`, plus their own `daily_priority_entries`.
