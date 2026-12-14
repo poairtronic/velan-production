@@ -19,7 +19,7 @@ class NotificationDomainTests {
 
     @Test
     void eventTypeHasEightV1Values() {
-        assertEquals(8, NotificationEventType.values().length);
+        assertEquals(9, NotificationEventType.values().length);
     }
 
     @Test
