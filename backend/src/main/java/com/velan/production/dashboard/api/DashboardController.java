@@ -157,11 +157,12 @@ public class DashboardController {
     @GetMapping("/drilldown/pieces")
     @PreAuthorize("@permissions.has('DASHBOARD_VIEW')")
     public DashboardResponse<PageQuery.PageResult<PieceSummaryResponse>> drillDownPieces(
+            @AuthenticationPrincipal AuthenticatedUser user,
             @RequestParam UUID scId,
             @RequestParam(required = false) UUID productId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "50") int size) {
         int clampedSize = Math.min(Math.max(size, 1), 200);
-        return DashboardResponse.live(summaryService.drillDownPieces(scId, productId, Math.max(page, 0), clampedSize));
+        return DashboardResponse.live(summaryService.drillDownPieces(user, scId, productId, Math.max(page, 0), clampedSize));
     }
 }

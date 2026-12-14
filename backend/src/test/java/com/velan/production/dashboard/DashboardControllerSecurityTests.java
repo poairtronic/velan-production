@@ -116,6 +116,28 @@ class DashboardControllerSecurityTests {
                 .andExpect(status().isForbidden());
         mockMvc().perform(get("/api/v1/dashboard/sc-progress").sessionAttr("SPRING_SECURITY_CONTEXT", ctx))
                 .andExpect(status().isForbidden());
+        mockMvc().perform(get("/api/v1/dashboard/drilldown/pieces").param("scId", UUID.randomUUID().toString())
+                        .sessionAttr("SPRING_SECURITY_CONTEXT", ctx))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void allSixRolesCanCallDrilldownPiecesWhenPermitted() throws Exception {
+        for (String role : List.of("ADMIN", "PM", "MANAGEMENT", "QC", "OPERATOR", "DESIGNER")) {
+            UUID userId = UUID.randomUUID();
+            when(permissionRepository.findUserOverrides(userId)).thenReturn(Map.of());
+            when(permissionRepository.findRolePermissions(userId)).thenReturn(Set.of("DASHBOARD_VIEW"));
+
+            AuthenticatedUser principal = new AuthenticatedUser(userId, "EMP-" + role, List.of(role), false);
+            var ctx = SecurityContextHolder.createEmptyContext();
+            ctx.setAuthentication(new UsernamePasswordAuthenticationToken(
+                    principal, null, List.of(new SimpleGrantedAuthority("ROLE_" + role))));
+
+            mockMvc().perform(get("/api/v1/dashboard/drilldown/pieces")
+                            .param("scId", UUID.randomUUID().toString())
+                            .sessionAttr("SPRING_SECURITY_CONTEXT", ctx))
+                    .andExpect(status().isOk());
+        }
     }
 
     @SpringBootConfiguration

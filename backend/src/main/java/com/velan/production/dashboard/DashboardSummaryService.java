@@ -9,6 +9,7 @@ import com.velan.production.order.api.PieceReadPort;
 import com.velan.production.order.api.PieceSummaryResponse;
 import com.velan.production.shared.persistence.PageQuery;
 import com.velan.production.shared.security.AuthenticatedUser;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -69,7 +70,18 @@ public class DashboardSummaryService {
     }
 
     public PageQuery.PageResult<PieceSummaryResponse> drillDownPieces(
-            UUID scId, UUID scProductId, int page, int size) {
+            AuthenticatedUser user, UUID scId, UUID scProductId, int page, int size) {
+        Set<DashboardSection> allowed = scopeResolver.resolveSections(user);
+        if (allowed.isEmpty()) {
+            throw new org.springframework.security.access.AccessDeniedException("Caller has no dashboard access");
+        }
+        List<String> roles = user != null && user.roles() != null ? user.roles() : List.of();
+        if (roles.contains("OPERATOR") && !roles.contains("ADMIN") && !roles.contains("PM") && !roles.contains("MANAGEMENT")) {
+            return pieceReadPort.listProductPieces(scId, scProductId, "IN_PRODUCTION", null, page, size);
+        }
+        if (roles.contains("QC") && !roles.contains("ADMIN") && !roles.contains("PM") && !roles.contains("MANAGEMENT")) {
+            return pieceReadPort.listProductPieces(scId, scProductId, "ON_HOLD_QC_FAILED", null, page, size);
+        }
         return pieceReadPort.listProductPieces(scId, scProductId, null, null, page, size);
     }
 }
