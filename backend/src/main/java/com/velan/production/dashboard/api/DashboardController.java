@@ -6,6 +6,8 @@ import com.velan.production.dashboard.DashboardScopeResolver;
 import com.velan.production.dashboard.DashboardScopeResponse;
 import com.velan.production.dashboard.QualityDashboardDtos.QualityDashboardResponse;
 import com.velan.production.dashboard.QualityDashboardService;
+import com.velan.production.dashboard.ScProgressDashboardDtos.ScProgressDashboardResponse;
+import com.velan.production.dashboard.ScProgressDashboardService;
 import com.velan.production.dashboard.ShopFloorDtos.ShopFloorResponse;
 import com.velan.production.dashboard.ShopFloorService;
 import com.velan.production.dashboard.VendorDashboardDtos.VendorDashboardResponse;
@@ -35,16 +37,19 @@ public class DashboardController {
     private final ShopFloorService shopFloorService;
     private final VendorDashboardService vendorDashboardService;
     private final QualityDashboardService qualityDashboardService;
+    private final ScProgressDashboardService scProgressDashboardService;
 
     public DashboardController(
             DashboardScopeResolver scopeResolver,
             ShopFloorService shopFloorService,
             VendorDashboardService vendorDashboardService,
-            QualityDashboardService qualityDashboardService) {
+            QualityDashboardService qualityDashboardService,
+            ScProgressDashboardService scProgressDashboardService) {
         this.scopeResolver = scopeResolver;
         this.shopFloorService = shopFloorService;
         this.vendorDashboardService = vendorDashboardService;
         this.qualityDashboardService = qualityDashboardService;
+        this.scProgressDashboardService = scProgressDashboardService;
     }
 
     @GetMapping("/scope")
@@ -103,5 +108,23 @@ public class DashboardController {
         int clampedOffset = Math.max(offset, 0);
         DashboardFilter filter = new DashboardFilter(fromDate, toDate, scId, productId, poId, sectionId);
         return DashboardResponse.live(qualityDashboardService.getQualityStatus(user, filter, clampedLimit, clampedOffset));
+    }
+
+    @GetMapping("/sc-progress")
+    @PreAuthorize("@permissions.has('DASHBOARD_VIEW')")
+    public DashboardResponse<ScProgressDashboardResponse> getScProgress(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @RequestParam(required = false) UUID scId,
+            @RequestParam(required = false) UUID productId,
+            @RequestParam(required = false) UUID poId,
+            @RequestParam(required = false) UUID sectionId,
+            @RequestParam(defaultValue = "50") int limit,
+            @RequestParam(defaultValue = "0") int offset) {
+        int clampedLimit = Math.min(Math.max(limit, 1), 200);
+        int clampedOffset = Math.max(offset, 0);
+        DashboardFilter filter = new DashboardFilter(fromDate, toDate, scId, productId, poId, sectionId);
+        return DashboardResponse.live(scProgressDashboardService.getScProgress(user, filter, clampedLimit, clampedOffset));
     }
 }
