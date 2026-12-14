@@ -89,7 +89,7 @@ public class DashboardSummaryService {
                     .collect(java.util.stream.Collectors.toSet());
             var all = pieceReadPort.listProductPieces(scId, scProductId, null, null, page, size);
             var filtered = all.items().stream().filter(p -> ownPieceIds.contains(p.pieceId())).toList();
-            return new PageQuery.PageResult<>(filtered, filtered.size(), all.page(), all.size());
+            return new PageQuery.PageResult<>(filtered, filtered.size(), all.page(), all.size(), all.totalPages());
         }
         if (roles.contains("QC") && !roles.contains("ADMIN") && !roles.contains("PM") && !roles.contains("MANAGEMENT")) {
             return pieceReadPort.listProductPieces(scId, scProductId, "ON_HOLD_QC_FAILED", null, page, size);

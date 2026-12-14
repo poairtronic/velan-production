@@ -87,7 +87,7 @@ class DrillDownDataScopeDbTests {
                     new PieceSummaryResponse(pQc, scId, scProdId, "SN-3", 3, "ON_HOLD_QC_FAILED", false, Instant.now(), Instant.now()));
             PieceReadPort pieceReadPort = (s, p, st, sn, pg, sz) -> {
                 var items = st == null ? allPieces : allPieces.stream().filter(x -> st.equals(x.status())).toList();
-                return new PageQuery.PageResult<>(items, items.size(), pg, sz);
+                return new PageQuery.PageResult<>(items, items.size(), pg, sz, 1);
             };
 
             DashboardSummaryService service = new DashboardSummaryService(
