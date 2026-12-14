@@ -95,6 +95,29 @@ class DashboardControllerSecurityTests {
                 .andExpect(jsonPath("$.data.allowedSections[0]").value("OPERATOR_WORK"));
     }
 
+    @Test
+    void sectionEndpointsRequireAuthAndPermission() throws Exception {
+        mockMvc().perform(get("/api/v1/dashboard/vendor")).andExpect(status().isUnauthorized());
+        mockMvc().perform(get("/api/v1/dashboard/quality")).andExpect(status().isUnauthorized());
+        mockMvc().perform(get("/api/v1/dashboard/sc-progress")).andExpect(status().isUnauthorized());
+
+        UUID userId = UUID.randomUUID();
+        when(permissionRepository.findUserOverrides(userId)).thenReturn(Map.of("DASHBOARD_VIEW", "DENY"));
+        when(permissionRepository.findRolePermissions(userId)).thenReturn(Set.of("DASHBOARD_VIEW"));
+
+        AuthenticatedUser principal = new AuthenticatedUser(userId, "EMP-5", List.of("PM"), false);
+        var ctx = SecurityContextHolder.createEmptyContext();
+        ctx.setAuthentication(new UsernamePasswordAuthenticationToken(
+                principal, null, List.of(new SimpleGrantedAuthority("ROLE_PM"))));
+
+        mockMvc().perform(get("/api/v1/dashboard/vendor").sessionAttr("SPRING_SECURITY_CONTEXT", ctx))
+                .andExpect(status().isForbidden());
+        mockMvc().perform(get("/api/v1/dashboard/quality").sessionAttr("SPRING_SECURITY_CONTEXT", ctx))
+                .andExpect(status().isForbidden());
+        mockMvc().perform(get("/api/v1/dashboard/sc-progress").sessionAttr("SPRING_SECURITY_CONTEXT", ctx))
+                .andExpect(status().isForbidden());
+    }
+
     @SpringBootConfiguration
     @EnableAutoConfiguration(excludeName = {
             "org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration",
