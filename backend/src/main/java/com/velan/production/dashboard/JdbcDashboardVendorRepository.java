@@ -82,7 +82,7 @@ public class JdbcDashboardVendorRepository implements DashboardVendorRepository 
                 LIMIT :limit OFFSET :offset
                 """;
         MapSqlParameterSource params = commonParams(filter, limit, offset)
-                .addValue("openStates", VendorDcStatus.OPEN_STATES.stream().map(Enum::name).toList());
+                .addValue("openStates", VendorDcStatus.OPEN_STATES.stream().map(s -> s.name()).toList());
         return jdbc().query(sql, params, (rs, rowNum) -> new VendorDcItem(
                 rs.getObject("dc_id", UUID.class),
                 rs.getString("dc_number"),
@@ -170,7 +170,7 @@ public class JdbcDashboardVendorRepository implements DashboardVendorRepository 
                 LIMIT :limit OFFSET :offset
                 """;
         MapSqlParameterSource params = commonParams(filter, limit, offset)
-                .addValue("openStates", VendorDcStatus.OPEN_STATES.stream().map(Enum::name).toList());
+                .addValue("openStates", VendorDcStatus.OPEN_STATES.stream().map(s -> s.name()).toList());
         return jdbc().query(sql, params, (rs, rowNum) -> new AttentionItem(
                 rs.getObject("id", UUID.class),
                 rs.getObject("sc_id", UUID.class),

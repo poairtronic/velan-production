@@ -102,7 +102,7 @@ public class JdbcDashboardShopFloorRepository implements DashboardShopFloorRepos
                 GROUP BY p.sc_product_id, po.snapshot_step_id
                 """;
         MapSqlParameterSource params = commonParams(filter)
-                .addValue("openStates", VendorDcStatus.OPEN_STATES.stream().map(Enum::name).toList());
+                .addValue("openStates", VendorDcStatus.OPEN_STATES.stream().map(s -> s.name()).toList());
         Map<VendorStepKey, Long> result = new LinkedHashMap<>();
         jdbc().query(sql, params, rs -> {
             VendorStepKey key = new VendorStepKey(

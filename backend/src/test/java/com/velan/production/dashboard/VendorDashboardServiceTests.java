@@ -1,8 +1,6 @@
 package com.velan.production.dashboard;
 
-import com.velan.production.dashboard.VendorDashboardDtos.AttentionItem;
 import com.velan.production.dashboard.VendorDashboardDtos.ReturnAwaitingQcItem;
-import com.velan.production.dashboard.VendorDashboardDtos.VendorDcItem;
 import com.velan.production.shared.security.AuthenticatedUser;
 import com.velan.production.shared.security.PermissionRepository;
 import com.velan.production.shared.security.PermissionService;

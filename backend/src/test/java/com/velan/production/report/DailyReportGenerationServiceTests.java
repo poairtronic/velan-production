@@ -63,7 +63,7 @@ class DailyReportGenerationServiceTests {
         Instant now = Instant.parse("2026-12-14T03:30:00Z");
         DailyReportRun pending = new DailyReportRun(
                 UUID.randomUUID(), reportDate, DailyReportRun.Status.PENDING, 1, null, null, null, null, now, now);
-        when(runRepository.findByReportDate(reportDate)).thenReturn(Optional.empty(), Optional.of(pending));
+        when(runRepository.findByReportDate(reportDate)).thenReturn(Optional.empty()).thenReturn(Optional.of(pending));
         when(runRepository.createOrResetForRetry(reportDate)).thenReturn(pending);
 
         InMemoryFileStorage storage = new InMemoryFileStorage();
@@ -86,7 +86,7 @@ class DailyReportGenerationServiceTests {
         Instant now = Instant.parse("2026-12-14T03:30:00Z");
         DailyReportRun pending = new DailyReportRun(
                 UUID.randomUUID(), reportDate, DailyReportRun.Status.PENDING, 1, null, null, null, null, now, now);
-        when(runRepository.findByReportDate(reportDate)).thenReturn(Optional.empty(), Optional.of(pending));
+        when(runRepository.findByReportDate(reportDate)).thenReturn(Optional.empty()).thenReturn(Optional.of(pending));
         when(runRepository.createOrResetForRetry(reportDate)).thenReturn(pending);
 
         DailyReportGenerationService service = new DailyReportGenerationService(

@@ -1,7 +1,6 @@
 package com.velan.production.dashboard;
 
 import com.velan.production.dashboard.ShopFloorAggregator.ActivePieceOpRow;
-import com.velan.production.dashboard.ShopFloorDtos.MachineLoadRow;
 import com.velan.production.dashboard.ShopFloorDtos.OperatorLoadRow;
 import com.velan.production.dashboard.ShopFloorDtos.TurnaroundSummary;
 import com.velan.production.shared.security.AuthenticatedUser;

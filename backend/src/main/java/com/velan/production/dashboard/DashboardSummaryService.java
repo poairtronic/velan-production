@@ -80,12 +80,13 @@ public class DashboardSummaryService {
         }
         List<String> roles = user != null && user.roles() != null ? user.roles() : List.of();
         if (roles.contains("OPERATOR") && !roles.contains("ADMIN") && !roles.contains("PM") && !roles.contains("MANAGEMENT")) {
+            UUID operatorUserId = user != null ? user.userId() : null;
             Set<UUID> ownPieceIds = shopFloorRepository
                     .findActivePiecesWithOperations(new DashboardFilter(null, null, scId, scProductId, null, null))
                     .stream()
-                    .filter(r -> user.userId().equals(r.scheduledOperatorId())
+                    .filter(r -> operatorUserId != null && operatorUserId.equals(r.scheduledOperatorId())
                             && ("PENDING".equals(r.opStatus()) || "OPENED".equals(r.opStatus())))
-                    .map(ShopFloorAggregator.ActivePieceOpRow::pieceId)
+                    .map(r -> r.pieceId())
                     .collect(java.util.stream.Collectors.toSet());
             var all = pieceReadPort.listProductPieces(scId, scProductId, null, null, page, size);
             var filtered = all.items().stream().filter(p -> ownPieceIds.contains(p.pieceId())).toList();

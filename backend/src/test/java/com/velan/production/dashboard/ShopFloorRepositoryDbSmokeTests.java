@@ -76,7 +76,7 @@ class ShopFloorRepositoryDbSmokeTests {
             DashboardFilter filter = new DashboardFilter(null, null, scId, null, null, null);
 
             assertEquals(3, repo.findActivePiecesWithOperations(filter).size());
-            assertEquals(3L, repo.findUntaggedOpenDcQuantities(filter).values().stream().mapToLong(Long::longValue).sum());
+            assertEquals(3L, repo.findUntaggedOpenDcQuantities(filter).values().stream().mapToLong(v -> v).sum());
             assertNotNull(repo.findMachineLoads(filter));
             assertEquals(1, repo.findOperatorLoads(filter, null).size());
             assertEquals(0L, repo.findTurnaroundSummary(filter, null).sampleCount());

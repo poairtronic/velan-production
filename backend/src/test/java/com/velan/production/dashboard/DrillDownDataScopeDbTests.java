@@ -7,7 +7,6 @@ import com.velan.production.shared.persistence.PageQuery;
 import com.velan.production.shared.security.AuthenticatedUser;
 import com.velan.production.shared.security.PermissionRepository;
 import com.velan.production.shared.security.PermissionService;
-import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;

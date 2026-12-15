@@ -77,7 +77,7 @@ public class ShopFloorAggregator {
             // Q39-13 (a): piece-level hold statuses
             if (HOLD_PIECE_STATUSES.contains(pStatus)) {
                 if (!qcOnly && operatorOnlyUserId == null) {
-                    pieceHoldCounts.merge(pStatus, 1L, Long::sum);
+                    pieceHoldCounts.merge(pStatus, 1L, (a, b) -> a + b);
                     totalActivePieces++;
                 }
                 continue;
@@ -124,10 +124,10 @@ public class ShopFloorAggregator {
 
             if ("VENDOR".equals(chosen.effectiveRoute()) && !qcOnly && operatorOnlyUserId == null) {
                 VendorStepKey key = new VendorStepKey(chosen.scProductId(), chosen.snapshotStepId());
-                vendorPiecesByStep.merge(key, 1L, Long::sum);
+                vendorPiecesByStep.merge(key, 1L, (a, b) -> a + b);
                 vendorStepToOpId.put(key, chosen.operationId());
             } else {
-                acc.statusCounts.merge(chosen.opStatus(), 1L, Long::sum);
+                acc.statusCounts.merge(chosen.opStatus(), 1L, (a, b) -> a + b);
             }
         }
 
