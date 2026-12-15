@@ -15,6 +15,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -31,6 +33,16 @@ public class JdbcVendorDcAndEcrReconciliationQueryPort implements VendorDcAndEcr
     private final NamedParameterJdbcTemplate jdbc;
     private final ObjectMapper objectMapper;
     private final EcrOutboxReconciliationPort ecrOutboxReconciliationPort;
+
+    @Autowired
+    public JdbcVendorDcAndEcrReconciliationQueryPort(
+            ObjectProvider<NamedParameterJdbcTemplate> jdbcProvider,
+            ObjectMapper objectMapper,
+            EcrOutboxReconciliationPort ecrOutboxReconciliationPort) {
+        this.jdbc = jdbcProvider.getIfAvailable();
+        this.objectMapper = objectMapper;
+        this.ecrOutboxReconciliationPort = ecrOutboxReconciliationPort;
+    }
 
     public JdbcVendorDcAndEcrReconciliationQueryPort(
             NamedParameterJdbcTemplate jdbc,

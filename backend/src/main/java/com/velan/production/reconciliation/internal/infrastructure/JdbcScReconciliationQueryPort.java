@@ -16,6 +16,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -29,6 +31,12 @@ public class JdbcScReconciliationQueryPort implements ScReconciliationQueryPort 
 
     private final NamedParameterJdbcTemplate jdbc;
     private final ObjectMapper objectMapper;
+
+    @Autowired
+    public JdbcScReconciliationQueryPort(ObjectProvider<NamedParameterJdbcTemplate> jdbcProvider, ObjectMapper objectMapper) {
+        this.jdbc = jdbcProvider.getIfAvailable();
+        this.objectMapper = objectMapper;
+    }
 
     public JdbcScReconciliationQueryPort(NamedParameterJdbcTemplate jdbc, ObjectMapper objectMapper) {
         this.jdbc = jdbc;
