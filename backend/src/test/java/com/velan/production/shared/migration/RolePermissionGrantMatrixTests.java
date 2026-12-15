@@ -36,11 +36,24 @@ class RolePermissionGrantMatrixTests {
         // V045: PM OPERATION_CONTROL (non-colliding UUID ...000045)
         grants.get("PM").add("OPERATION_CONTROL");
 
+        // V059: ADMIN VENDOR_TRACKING_VIEW (non-colliding UUID ...00005f)
+        grants.get("ADMIN").add("VENDOR_TRACKING_VIEW");
+
         assertTrue(grants.get("PM").contains("OPERATION_CONTROL"));
         assertTrue(grants.get("PM").contains("VENDOR_DC_MANAGE"));
         assertTrue(grants.get("PM").contains("VENDOR_RETURN_TAG"));
         assertTrue(grants.get("QC").contains("VENDOR_RETURN_TAG"));
         assertFalse(grants.get("OPERATOR").contains("VENDOR_RETURN_TAG"));
         assertTrue(grants.get("ADMIN").contains("INTEGRATION_SYNC_MANAGE"));
+        assertTrue(grants.get("ADMIN").contains("VENDOR_TRACKING_VIEW"));
+    }
+
+    @Test
+    void v059GrantsVendorTrackingViewToAdmin() throws Exception {
+        String v059 = java.nio.file.Files.readString(
+                java.nio.file.Path.of("src/main/resources/db/migration/V059__grant_vendor_tracking_view_to_admin.sql"));
+        assertTrue(v059.contains("'ADMIN'"));
+        assertTrue(v059.contains("'VENDOR_TRACKING_VIEW'"));
+        assertTrue(v059.contains("22222222-2222-4222-8222-00000000005f"));
     }
 }
