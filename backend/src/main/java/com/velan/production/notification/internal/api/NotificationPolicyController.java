@@ -21,7 +21,7 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/admin")
-@PreAuthorize("hasAuthority('NOTIFICATION_SETTINGS_MANAGE')")
+@PreAuthorize("@permissions.has('NOTIFICATION_SETTINGS_MANAGE')")
 public class NotificationPolicyController {
 
     private final NotificationPolicyService policyService;

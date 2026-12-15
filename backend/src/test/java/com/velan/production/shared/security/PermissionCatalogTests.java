@@ -65,6 +65,26 @@ class PermissionCatalogTests {
     }
 
     @Test
+    void noControllerUsesHasAuthority() throws IOException {
+        Path root = Path.of("src/main/java/com/velan/production");
+        List<String> violations;
+        try (Stream<Path> walk = Files.walk(root)) {
+            violations = walk.filter(Files::isRegularFile)
+                    .filter(p -> p.getFileName().toString().endsWith("Controller.java"))
+                    .filter(p -> {
+                        try {
+                            return Files.readString(p).contains("hasAuthority(");
+                        } catch (IOException e) {
+                            throw new RuntimeException(e);
+                        }
+                    })
+                    .map(Path::toString)
+                    .toList();
+        }
+        assertTrue(violations.isEmpty(), "Controllers must use @permissions.has(...), not hasAuthority(...): " + violations);
+    }
+
+    @Test
     void v039RevokesVendorReturnTagFromOperatorAndGrantsVendorDcManageToPm() throws IOException {
         String v039 = Files.readString(Path.of("src/main/resources/db/migration/V039__vendor_dc_manual_foundation.sql"));
         assertTrue(v039.contains("DELETE FROM role_permissions"),

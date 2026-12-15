@@ -74,7 +74,7 @@ public class ReportExportController {
     }
 
     @GetMapping("/export")
-    @PreAuthorize("hasAuthority('REPORTS_VIEW')")
+    @PreAuthorize("@permissions.has('REPORTS_VIEW')")
     public ResponseEntity<byte[]> exportOnDemand(
             @AuthenticationPrincipal AuthenticatedUser user,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
@@ -98,7 +98,7 @@ public class ReportExportController {
     }
 
     @GetMapping("/daily")
-    @PreAuthorize("hasAuthority('REPORTS_VIEW')")
+    @PreAuthorize("@permissions.has('REPORTS_VIEW')")
     public List<DailyReportRun> listDailyReports(
             @AuthenticationPrincipal AuthenticatedUser user,
             @RequestParam(defaultValue = "30") int limit,
@@ -108,7 +108,7 @@ public class ReportExportController {
     }
 
     @GetMapping("/daily/{reportDate}/download")
-    @PreAuthorize("hasAuthority('REPORTS_VIEW')")
+    @PreAuthorize("@permissions.has('REPORTS_VIEW')")
     public ResponseEntity<byte[]> downloadDailyReport(
             @AuthenticationPrincipal AuthenticatedUser user,
             @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate reportDate) throws IOException {
