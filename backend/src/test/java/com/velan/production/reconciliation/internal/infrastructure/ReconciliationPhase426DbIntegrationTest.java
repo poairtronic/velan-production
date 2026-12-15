@@ -53,9 +53,9 @@ class ReconciliationPhase426DbIntegrationTest {
 
             // 2. Seed RM registry row missing in Production
             jdbc.update("""
-                    INSERT INTO rm_sc_registry (rm_sc_id, sc_number, po_number, rm_status, is_baseline, imported_sc_id, first_seen_at, last_seen_at)
-                    VALUES ('rm-sc-1', 'SC-426-1', 'PO-426-1', 'STORES_PENDING', FALSE, NULL, NOW(), NOW())
-                    """, new MapSqlParameterSource());
+                    INSERT INTO rm_sc_registry (rm_sc_id, sc_number, po_number, rm_status, is_baseline, imported_sc_id, last_payload_hash, first_seen_at, last_seen_at)
+                    VALUES ('rm-sc-1', 'SC-426-1', 'PO-426-1', 'STORES_PENDING', FALSE, NULL, :hash, NOW(), NOW())
+                    """, new MapSqlParameterSource("hash", "a".repeat(64)));
 
             JdbcReconciliationRepository repo = new JdbcReconciliationRepository(jdbc, objectMapper);
             JdbcScReconciliationQueryPort scPort = new JdbcScReconciliationQueryPort(jdbc, objectMapper);
