@@ -1,6 +1,7 @@
 package com.velan.production.reconciliation.internal.infrastructure;
 
 import com.velan.production.integration.api.EcrOutboxReconciliationPort;
+import com.velan.production.reconciliation.internal.application.VendorDcAndEcrReconciliationQueryPort;
 import com.velan.production.reconciliation.internal.application.VendorDcAndEcrReconciliationData;
 import com.velan.production.reconciliation.internal.application.VendorDcAndEcrReconciliationData.EcrOutboxRow;
 import com.velan.production.reconciliation.internal.application.VendorDcAndEcrReconciliationData.QcExceptionEcrRow;
@@ -25,7 +26,7 @@ import tools.jackson.databind.ObjectMapper;
  * Reads only; writes nothing.
  */
 @Repository
-public class JdbcVendorDcAndEcrReconciliationQueryPort {
+public class JdbcVendorDcAndEcrReconciliationQueryPort implements VendorDcAndEcrReconciliationQueryPort {
 
     private final NamedParameterJdbcTemplate jdbc;
     private final ObjectMapper objectMapper;

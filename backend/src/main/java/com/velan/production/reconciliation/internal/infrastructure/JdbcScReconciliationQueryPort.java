@@ -2,6 +2,7 @@ package com.velan.production.reconciliation.internal.infrastructure;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import com.velan.production.reconciliation.internal.application.ScReconciliationQueryPort;
 import com.velan.production.reconciliation.internal.application.ScReconciliationData;
 import com.velan.production.reconciliation.internal.application.ScReconciliationData.OpenAttentionRow;
 import com.velan.production.reconciliation.internal.application.ScReconciliationData.ProductionScProductRow;
@@ -24,7 +25,7 @@ import org.springframework.stereotype.Repository;
  * Reads only; writes nothing.
  */
 @Repository
-public class JdbcScReconciliationQueryPort {
+public class JdbcScReconciliationQueryPort implements ScReconciliationQueryPort {
 
     private final NamedParameterJdbcTemplate jdbc;
     private final ObjectMapper objectMapper;

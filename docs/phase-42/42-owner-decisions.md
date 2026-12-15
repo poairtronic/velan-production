@@ -82,6 +82,9 @@
   - Lines whose attention item was `DISMISSED` by PM are excluded.
   - Other open attention: report the finding with `attentionId` in `detail`.
 
+### Q42-16: How should the first-ever completed run notify?
+- **Decision:** **B** — After each completed run (scheduled or manual, including the first), send one summary in-app notification to each `ADMIN` and `PM` only if there are new `HIGH` items: `"N new high-severity reconciliation items"`. No per-item notifications, nothing if `N = 0`, nothing for failed runs, and acknowledged items are not counted. "New" means the fingerprint is in no earlier retained completed run.
+
 ---
 
 ## Proposed Split for Phase 42.2 Onwards
