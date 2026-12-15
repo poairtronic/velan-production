@@ -102,7 +102,7 @@ public class DailyReportScheduler {
 
     public DailyReportRun executeAndEnqueue(LocalDate reportDateIst, boolean forceResend, Instant now) {
         DailyReportRun run = generationService.generateForScheduledRun(reportDateIst, now);
-        if (run.status() == DailyReportRun.Status.GENERATED) {
+        if (run != null && run.status() == DailyReportRun.Status.GENERATED) {
             emailService.enqueueDailyReportEmails(run, forceResend, now);
         }
         return run;

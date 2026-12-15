@@ -65,6 +65,9 @@ public class DailyReportGenerationService {
         }
 
         DailyReportRun run = runRepository.createOrResetForRetry(reportDateIst);
+        if (run == null) {
+            return null;
+        }
         LocalDate eventDateIst = reportDateIst.minusDays(1);
         DashboardFilter filter = new DashboardFilter(eventDateIst, eventDateIst, null, null, null, null);
         AuthenticatedUser systemMgmt = new AuthenticatedUser(

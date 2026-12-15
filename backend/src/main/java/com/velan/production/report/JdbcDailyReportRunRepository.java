@@ -60,6 +60,9 @@ public class JdbcDailyReportRunRepository implements DailyReportRunRepository {
 
     @Override
     public DailyReportRun createOrResetForRetry(LocalDate reportDate) {
+        if (jdbc == null) {
+            return null;
+        }
         String sql = """
                 INSERT INTO daily_report_runs (id, report_date, status, attempt_count)
                 VALUES (:id, :reportDate, 'PENDING', 1)
