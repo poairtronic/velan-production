@@ -67,6 +67,21 @@
   - have an open intake attention item, whatever their non-`DRAFT`, non-`REJECTED` RM status.
   Other statuses stay in the "available for import" list and are not mismatches.
 
+### Q42-14: Exact definition of the three Vendor DC mismatch types?
+- **Decision:** **C** —
+  - Match RM lines to trackers only by `(rm_dc_id, rm_dc_line_key)` (no `dc_number` fallback; `source = 'RM'` rows only).
+  - `VENDOR_DC_QTY_MISMATCH`: `SUM(quantity_sent)` across all rows of the line != RM dispatched quantity, or `rm_received_qty` != RM received quantity (`rm_received_qty` compared once per line, never summed).
+  - `VENDOR_DC_STATUS_MISMATCH`: RM return status != tracker `rm_return_status` only (do not compare tracker `status`; skip `SHORT_CLOSED` and `CANCELLED` trackers).
+  - `VENDOR_DC_UNLINKED`: newest RM line with no tracker row.
+
+### Q42-15: How are pre-cutover DCs, manual DCs, and DCs with open attention treated?
+- **Decision:** **C** —
+  - Manual trackers (`source = 'MANUAL'`) are excluded.
+  - Cancelled SCs are excluded.
+  - Pre-cutover lines (`rmCreatedAt`, else `first_seen_at`, before `vendor_dc_cutover_at`) not imported are excluded; if `vendor_dc_cutover_at` is null, skip `VENDOR_DC_UNLINKED`.
+  - Lines whose attention item was `DISMISSED` by PM are excluded.
+  - Other open attention: report the finding with `attentionId` in `detail`.
+
 ---
 
 ## Proposed Split for Phase 42.2 Onwards
