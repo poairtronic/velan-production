@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { apiRequest } from '@/lib/api/client';
+import { apiRequest, unwrapList, type PageResult } from '@/lib/api/client';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -9,9 +9,11 @@ import { ROLE_LABELS, type SystemRole } from './authTypes';
 
 interface UserRow {
   id: string;
-  username: string;
-  fullName: string;
-  email: string;
+  login?: string;
+  username?: string;
+  name?: string;
+  fullName?: string;
+  email?: string;
   role: SystemRole;
   departmentName?: string;
   active: boolean;
@@ -19,17 +21,20 @@ interface UserRow {
 
 export function UsersAdminPage(): React.JSX.Element {
   const [search, setSearch] = useState('');
-  const { data: users = [], isLoading } = useQuery({
+  const { data, isLoading } = useQuery({
     queryKey: ['iam', 'users'],
-    queryFn: () => apiRequest<UserRow[]>('/api/v1/users'),
+    queryFn: () => apiRequest<UserRow[] | PageResult<UserRow>>('/api/v1/users'),
   });
 
-  const filtered = users.filter(
-    (u) =>
-      u.fullName.toLowerCase().includes(search.toLowerCase()) ||
-      u.username.toLowerCase().includes(search.toLowerCase()) ||
-      u.role.toLowerCase().includes(search.toLowerCase())
-  );
+  const users = unwrapList(data);
+
+  const filtered = users.filter((u) => {
+    const displayName = (u.name ?? u.fullName ?? '').toLowerCase();
+    const displayLogin = (u.login ?? u.username ?? '').toLowerCase();
+    const roleText = (u.role ?? '').toLowerCase();
+    const q = search.toLowerCase();
+    return displayName.includes(q) || displayLogin.includes(q) || roleText.includes(q);
+  });
 
   return (
     <div className="space-y-6">
@@ -69,8 +74,8 @@ export function UsersAdminPage(): React.JSX.Element {
               <tbody>
                 {filtered.map((u) => (
                   <tr key={u.id} className="border-b border-border-subtle">
-                    <td className="px-3 py-2.5 font-medium">{u.fullName}</td>
-                    <td className="px-3 py-2.5 text-text-secondary">{u.username}</td>
+                    <td className="px-3 py-2.5 font-medium">{u.name ?? u.fullName ?? '—'}</td>
+                    <td className="px-3 py-2.5 text-text-secondary">{u.login ?? u.username ?? '—'}</td>
                     <td className="px-3 py-2.5">
                       <Badge variant="secondary">{ROLE_LABELS[u.role] ?? u.role}</Badge>
                     </td>

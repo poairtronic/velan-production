@@ -1,22 +1,25 @@
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { apiRequest } from '@/lib/api/client';
+import { apiRequest, unwrapList, type PageResult } from '@/lib/api/client';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 
 interface MachineItem {
+  id?: string;
   code: string;
   name: string;
   sectionName?: string;
-  status: string;
+  active?: boolean;
+  status?: string;
   utilizationPercent?: number;
 }
 
 export function MachinesPage(): React.JSX.Element {
-  const { data: machines = [], isLoading } = useQuery({
+  const { data, isLoading } = useQuery({
     queryKey: ['execution', 'machines'],
-    queryFn: () => apiRequest<MachineItem[]>('/api/v1/machines'),
+    queryFn: () => apiRequest<MachineItem[] | PageResult<MachineItem>>('/api/v1/machines'),
   });
+  const machines = unwrapList(data);
 
   return (
     <div className="space-y-6">
@@ -42,19 +45,24 @@ export function MachinesPage(): React.JSX.Element {
               </tr>
             </thead>
             <tbody>
-              {machines.map((m) => (
-                <tr key={m.code} className="border-b border-border-subtle">
-                  <td className="px-3 py-2 font-mono text-xs">{m.code}</td>
-                  <td className="px-3 py-2 font-medium">{m.name}</td>
-                  <td className="px-3 py-2 text-text-secondary">{m.sectionName ?? '—'}</td>
-                  <td className="px-3 py-2">
-                    <Badge variant={m.status === 'RUNNING' ? 'success' : 'secondary'}>{m.status}</Badge>
-                  </td>
-                  <td className="px-3 py-2 text-right font-medium">
-                    {m.utilizationPercent !== undefined ? `${m.utilizationPercent}%` : '—'}
-                  </td>
-                </tr>
-              ))}
+              {machines.map((m) => {
+                const status = m.status ?? (m.active ? 'ACTIVE' : 'INACTIVE');
+                return (
+                  <tr key={m.id ?? m.code} className="border-b border-border-subtle">
+                    <td className="px-3 py-2 font-mono text-xs">{m.code}</td>
+                    <td className="px-3 py-2 font-medium">{m.name}</td>
+                    <td className="px-3 py-2 text-text-secondary">{m.sectionName ?? '—'}</td>
+                    <td className="px-3 py-2">
+                      <Badge variant={status === 'RUNNING' || status === 'ACTIVE' ? 'success' : 'secondary'}>
+                        {status}
+                      </Badge>
+                    </td>
+                    <td className="px-3 py-2 text-right font-medium">
+                      {m.utilizationPercent !== undefined ? `${m.utilizationPercent}%` : '—'}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </CardContent>

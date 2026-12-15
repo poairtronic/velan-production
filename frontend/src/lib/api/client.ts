@@ -27,6 +27,9 @@ export function getRefreshToken(): string | null {
 }
 
 export function setAuthTokens(tokens: Pick<AuthTokenResponse, 'accessToken' | 'refreshToken'>): void {
+  if (!tokens.accessToken || !tokens.refreshToken) {
+    return;
+  }
   localStorage.setItem(ACCESS_TOKEN_KEY, tokens.accessToken);
   localStorage.setItem(REFRESH_TOKEN_KEY, tokens.refreshToken);
 }
@@ -37,15 +40,31 @@ export function clearAuthTokens(): void {
 }
 
 let refreshPromise: Promise<boolean> | null = null;
+let onAuthFailureHandler: (() => void) | null = null;
 
-async function tryRefreshToken(): Promise<boolean> {
+export function registerAuthFailureHandler(handler: (() => void) | null): void {
+  onAuthFailureHandler = handler;
+}
+
+export function buildApiUrl(path: string): string {
+  const base = env.apiBaseUrl.replace(/\/+$/, '');
+  const normalizedBase =
+    path.startsWith('/api/v1') && base.endsWith('/api/v1')
+      ? base.slice(0, -'/api/v1'.length)
+      : base;
+  return `${normalizedBase}${path}`;
+}
+
+export async function tryRefreshToken(): Promise<boolean> {
   const refreshToken = getRefreshToken();
-  if (!refreshToken) return false;
+  if (!refreshToken) {
+    return false;
+  }
 
   if (!refreshPromise) {
     refreshPromise = (async () => {
       try {
-        const res = await fetch(`${env.apiBaseUrl}/api/v1/auth/refresh`, {
+        const res = await fetch(buildApiUrl('/api/v1/auth/refresh'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ refreshToken }),
@@ -55,6 +74,10 @@ async function tryRefreshToken(): Promise<boolean> {
           return false;
         }
         const data = (await res.json()) as AuthTokenResponse;
+        if (!data.accessToken || !data.refreshToken) {
+          clearAuthTokens();
+          return false;
+        }
         setAuthTokens(data);
         return true;
       } catch {
@@ -87,13 +110,38 @@ async function parseError(res: Response): Promise<ApiError> {
   return new ApiError(res.status, code, message, details);
 }
 
+export interface PageResult<T> {
+  items?: T[];
+  page?: number;
+  size?: number;
+  totalElements?: number;
+  totalPages?: number;
+}
+
+/**
+ * Normalizes endpoints that return either a raw array or a backend PageResult wrapper.
+ */
+export function unwrapList<T>(data: T[] | PageResult<T> | undefined): T[] {
+  if (Array.isArray(data)) {
+    return data;
+  }
+  return Array.isArray(data?.items) ? data.items : [];
+}
+
 export interface RequestOptions extends Omit<RequestInit, 'body'> {
   body?: unknown;
   skipAuth?: boolean;
+  skipAuthRefresh?: boolean;
 }
 
+const AUTH_NO_REFRESH_PATHS = new Set([
+  '/api/v1/auth/login',
+  '/api/v1/auth/refresh',
+  '/api/v1/auth/logout',
+]);
+
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { body, skipAuth = false, headers: customHeaders, ...rest } = options;
+  const { body, skipAuth = false, skipAuthRefresh = false, headers: customHeaders, ...rest } = options;
 
   const buildHeaders = (): HeadersInit => {
     const h: Record<string, string> = {
@@ -102,24 +150,28 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     };
     if (!skipAuth) {
       const token = getAccessToken();
-      if (token) h.Authorization = `Bearer ${token}`;
+      if (token) {
+        h.Authorization = `Bearer ${token}`;
+      }
     }
     return h;
   };
 
-  const base = env.apiBaseUrl.replace(/\/+$/, '');
-  const normalizedBase =
-    path.startsWith('/api/v1') && base.endsWith('/api/v1')
-      ? base.slice(0, -'/api/v1'.length)
-      : base;
-  const url = `${normalizedBase}${path}`;
+  const url = buildApiUrl(path);
   let res = await fetch(url, {
     ...rest,
     headers: buildHeaders(),
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
 
-  if (res.status === 401 && !skipAuth) {
+  const canAttemptRefresh =
+    res.status === 401 &&
+    !skipAuth &&
+    !skipAuthRefresh &&
+    !AUTH_NO_REFRESH_PATHS.has(path) &&
+    Boolean(getRefreshToken());
+
+  if (canAttemptRefresh) {
     const refreshed = await tryRefreshToken();
     if (refreshed) {
       res = await fetch(url, {
@@ -129,11 +181,12 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
       });
     } else {
       clearAuthTokens();
-      if (window.location.pathname !== '/login') {
-        window.location.assign('/login');
-      }
+      onAuthFailureHandler?.();
       throw await parseError(res);
     }
+  } else if (res.status === 401 && !skipAuth) {
+    clearAuthTokens();
+    onAuthFailureHandler?.();
   }
 
   if (!res.ok) {

@@ -34,6 +34,23 @@ class ConfigurationPropertiesTests {
     }
 
     @Test
+    void localDbProfileBindsJwtServiceSecretFromJwtSecretProperty() {
+        String validSecret = Base64.getEncoder().encodeToString("01234567890123456789012345678901".getBytes());
+        try (ConfigurableApplicationContext ctx = new SpringApplicationBuilder(VelanProductionApplication.class)
+                .profiles("local-db")
+                .properties(
+                        "server.port=0",
+                        "JWT_SECRET=" + validSecret,
+                        "spring.flyway.enabled=false",
+                        "spring.autoconfigure.exclude=org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration,org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration,org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration,org.springframework.boot.data.jpa.autoconfigure.DataJpaRepositoriesAutoConfiguration")
+                .run()) {
+            JwtService jwtService = ctx.getBean(JwtService.class);
+            String token = jwtService.issueAccessToken(java.util.UUID.randomUUID(), "EMP-1", java.util.List.of("ADMIN"));
+            assertNotNull(jwtService.validateAccessToken(token));
+        }
+    }
+
+    @Test
     void propertiesValidationRejectsShortJwtSecret() {
         String shortSecret = Base64.getEncoder().encodeToString("too-short".getBytes());
         assertThrows(Exception.class, () -> {

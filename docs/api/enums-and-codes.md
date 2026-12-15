@@ -1,28 +1,28 @@
 # Velan Production — Enums, Statuses, Error Codes & Permission Codes
 
 **Generated:** 2026-12-15  
-**Source of Truth:** Java enums in `backend/src/main/java/com/velan/production/**`, `ErrorCode.java`, `PermissionCatalog.java`, and Flyway `V014`–`V059`.
+**Source of Truth:** Compiled Java types in `backend/src/main/java/com/velan/production/**`, `ErrorCode`, `PermissionCatalog`, and Flyway `V014`–`V059`.
 
 ## 1. Error Codes (`shared.error.ErrorCode`)
 
 Returned inside `ErrorResponse(status, code, message, fieldErrors[], correlationId, timestamp)`:
 
-| Error Code | Typical HTTP Status | Meaning |
+| Error Code | HTTP Status | Meaning |
 |---|---|---|
-| `ERR_VALIDATION` | `400` | Validation failure, missing header/param, malformed input |
-| `ERR_UNAUTHORIZED` | `401` | Missing/expired/invalid JWT or invalid login credentials |
-| `ERR_FORBIDDEN` | `403` | Authenticated user lacks required permission or role |
-| `ERR_NOT_FOUND` | `404` | Target resource or ID does not exist |
-| `ERR_CONFLICT` | `409` | Duplicate code/name, optimistic lock version mismatch, invalid state transition, or idempotency conflict |
-| `ERR_BUSINESS_RULE` | `422` | Domain business rule violation (e.g. cap exceeded, material blocked, invalid sequence) |
-| `ERR_IDEMPOTENCY` | `409 / 400` | Idempotency key violation or in-flight request conflict |
-| `ERR_UNSUPPORTED` | `415 / 422` | Unsupported media type or operation |
-| `ERR_UNAVAILABLE` | `503` | External integration or storage port disabled/unavailable |
-| `ERR_INTERNAL` | `500` | Unexpected internal server error |
-| `ERR_RATE_LIMITED` | `429` | Login rate limit exceeded (see Retry-After header) |
+| `ERR_VALIDATION` | `400 / 413` | Validation failure, missing header/param, malformed JSON, or upload limit exceeded |
+| `ERR_UNAUTHORIZED` | `401` | Missing, expired, or invalid JWT, or invalid login credentials |
+| `ERR_FORBIDDEN` | `403` | Authenticated user lacks required permission/role |
 | `ERR_PASSWORD_CHANGE_REQUIRED` | `403` | PasswordChangeGateFilter blocks endpoints until POST /api/v1/auth/change-password |
+| `ERR_NOT_FOUND` | `404` | Target resource or ID does not exist |
+| `ERR_CONFLICT` | `409` | Duplicate code/name, optimistic lock mismatch, invalid state transition, or idempotency conflict |
+| `ERR_BUSINESS_RULE` | `422` | Domain business rule violation (cap exceeded, material blocked, invalid sequence/reason) |
+| `ERR_IDEMPOTENCY` | `409 / 400` | Idempotency key violation or in-flight request conflict |
+| `ERR_UNSUPPORTED` | `405 / 415` | HTTP method or media type not supported |
+| `ERR_RATE_LIMITED` | `429` | Login rate limit exceeded (see Retry-After header) |
+| `ERR_INTERNAL` | `500` | Unexpected internal server error |
+| `ERR_UNAVAILABLE` | `503` | External integration or storage port disabled/unavailable |
 
-## 2. Permission Codes & Modules (`PermissionCatalog.java` + `V014`–`V059`)
+## 2. Permission Codes & Modules (`PermissionCatalog` — 45 permissions across 14 modules)
 
 | Permission Code | Module | Description |
 |---|---|---|
@@ -72,11 +72,11 @@ Returned inside `ErrorResponse(status, code, message, fieldErrors[], correlation
 | `ROLE_PERMISSION_MANAGE` | `ADMIN_GOVERNANCE` | Manage per-user module and permission overrides |
 | `RECORD_CANCEL_DELETE` | `ADMIN_GOVERNANCE` | Cancel or delete production records |
 
-**Total Permission Codes:** 45 across 14 modules (see [role-matrix-diff.md](../verification/role-matrix-diff.md) for the 6-role default grant matrix).
+See [role-matrix-diff.md](../verification/role-matrix-diff.md) for the exact 6-role default grant matrix (`V014`–`V059`).
 
 ## 3. Domain & API Enums (99 enums)
 
-| Enum Class | Package / File | Values |
+| Enum | File | Values |
 |---|---|---|
 | `DashboardSection` | `backend/src/main/java/com/velan/production/dashboard/domain/DashboardSection.java` | `SHOP_FLOOR`, `VENDOR`, `QUALITY`, `SC_PROGRESS`, `OPERATOR_WORK`, `DESIGNER_READINESS` |
 | `OperationKind` | `backend/src/main/java/com/velan/production/engineering/internal/domain/OperationKind.java` | `IN_HOUSE`, `QC`, `VENDOR` |
@@ -133,8 +133,8 @@ Returned inside `ErrorResponse(status, code, message, fieldErrors[], correlation
 | `MaterialStatus` | `backend/src/main/java/com/velan/production/order/internal/domain/MaterialStatus.java` | `NOT_ISSUED`, `PARTIALLY_ISSUED`, `ISSUED` |
 | `PostBaselineAction` | `backend/src/main/java/com/velan/production/order/internal/domain/PostBaselineAction.java` | `ALREADY_IMPORTED_REGISTRY_ONLY`, `BASELINE_REGISTRY_ONLY`, `AUTO_CREATE`, `REGISTER_AVAILABLE_FOR_IMPORT`, `REGISTER_IGNORED_STATUS` |
 | `PurchaseOrderStatus` | `backend/src/main/java/com/velan/production/order/internal/domain/PurchaseOrderStatus.java` | `ACTIVE`, `CANCELLED` |
-| `ReasonGroup` | `backend/src/main/java/com/velan/production/order/internal/domain/RmAttentionPolicy.java` | `RM_ONLY`, `PRODUCTION_FIXABLE`, `REVISION_18_5`, `VENDOR_DC` |
 | `RevisionOutcome` | `backend/src/main/java/com/velan/production/order/internal/domain/RevisionOutcome.java` | `APPLIED`, `PARTIAL_APPLIED`, `PROPOSED`, `HEADER_ONLY`, `NO_OP` |
+| `RmAttentionPolicy$ReasonGroup` | `backend/src/main/java/com/velan/production/order/internal/domain/RmAttentionPolicy.java` | `RM_ONLY`, `PRODUCTION_FIXABLE`, `REVISION_18_5`, `VENDOR_DC` |
 | `RmAttentionReasonCode` | `backend/src/main/java/com/velan/production/order/internal/domain/RmAttentionReasonCode.java` | `MISSING_RM_SC_ID`, `BLANK_SC_NUMBER`, `BLANK_PO_NUMBER`, `MISSING_RM_ITEM_ID`, `BLANK_PART_NAME`, `FRACTIONAL_QUANTITY`, `NON_POSITIVE_QUANTITY`, `INVALID_QUANTITY_FORMAT`, `QUANTITY_EXCEEDS_MAX`, `SET_QUANTITY_INVALID`, `SET_NAME_ALREADY_SUFFIXED`, `PRODUCT_NAME_TOO_LONG`, `DUPLICATE_PRODUCT_IN_SC`, `PRODUCT_CAP_EXCEEDED`, `SC_NUMBER_CLASH`, `PO_NUMBER_TOO_LONG`, `SC_NUMBER_TOO_LONG`, `EMPTY_ITEMS`, `UNKNOWN_RM_STATUS`, `EXTENSION_MISMATCH`, `EXTENSION_CONFLICT_WITH_DYNAMIC_VALUES`, `INACTIVE_PRODUCT_MATCH`, `TEMPLATE_OR_DYNAMIC_VALUES_WIPE_REQUIRED`, `PRODUCT_SWAP_REQUIRES_CONFIRMATION`, `POST_START_REVISION_PROPOSAL`, `RM_SC_REJECTED`, `RM_SC_DELETED`, `RM_ITEM_DELETED`, `PO_CANCELLED`, `PO_SC_CAP_EXCEEDED`, `PO_RM_REF_MISMATCH`, `INTAKE_FAILED`, `INVALID_CONTRACT_PAYLOAD`, `RM_SC_IDENTITY_CHANGED`, `QC_FAILED_PENDING_DISPOSITION`, `MATERIAL_REDUCED`, `MATERIAL_READY`, `RM_DC_SC_UNKNOWN`, `RM_DC_SC_MATCH_NON_RM`, `RM_DC_SC_CANCELLED`, `RM_DC_PRODUCT_UNMATCHED`, `RM_DC_SET_SPLIT_REQUIRED`, `RM_DC_STEP_AMBIGUOUS`, `RM_DC_DUPLICATES_MANUAL`, `RM_DC_QTY_BELOW_TAGGED`, `RM_DC_RECEIVED_EXCEEDS_SENT`, `RM_DC_STATUS_REGRESSED`, `RM_DC_PRE_CUTOVER`, `RM_DC_DELETED` |
 | `RmAttentionSeverity` | `backend/src/main/java/com/velan/production/order/internal/domain/RmAttentionSeverity.java` | `ERROR`, `WARN` |
 | `RmAttentionStatus` | `backend/src/main/java/com/velan/production/order/internal/domain/RmAttentionStatus.java` | `OPEN`, `RESOLVED`, `DISMISSED` |

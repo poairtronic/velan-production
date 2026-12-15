@@ -1,22 +1,25 @@
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { apiRequest } from '@/lib/api/client';
+import { apiRequest, unwrapList, type PageResult } from '@/lib/api/client';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 
 interface ProcessTemplate {
+  id?: string;
   code: string;
   name: string;
   status: string;
+  stepCount?: number;
   steps?: string[];
 }
 
 export function ProcessTemplatesPage(): React.JSX.Element {
-  const { data: templates = [], isLoading } = useQuery({
+  const { data, isLoading } = useQuery({
     queryKey: ['engineering', 'process-templates'],
-    queryFn: () => apiRequest<ProcessTemplate[]>('/api/v1/process-templates'),
+    queryFn: () => apiRequest<ProcessTemplate[] | PageResult<ProcessTemplate>>('/api/v1/process-templates'),
   });
+  const templates = unwrapList(data);
 
   return (
     <div className="space-y-6">
@@ -34,7 +37,7 @@ export function ProcessTemplatesPage(): React.JSX.Element {
 
       <div className="grid gap-4 md:grid-cols-2">
         {templates.map((t) => (
-          <Card key={t.code}>
+          <Card key={t.id ?? t.code}>
             <CardHeader>
               <div className="flex items-center justify-between">
                 <CardTitle>{t.name}</CardTitle>
@@ -43,16 +46,20 @@ export function ProcessTemplatesPage(): React.JSX.Element {
               <CardDescription className="font-mono text-xs">{t.code}</CardDescription>
             </CardHeader>
             <CardContent>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {(t.steps ?? []).map((step, idx) => (
-                  <React.Fragment key={`${t.code}-${idx}`}>
-                    <Badge variant="outline">{step}</Badge>
-                    {idx < (t.steps?.length ?? 0) - 1 && (
-                      <span className="text-xs text-text-muted">→</span>
-                    )}
-                  </React.Fragment>
-                ))}
-              </div>
+              {t.steps && t.steps.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {t.steps.map((step, idx) => (
+                    <React.Fragment key={`${t.code}-${idx}`}>
+                      <Badge variant="outline">{step}</Badge>
+                      {idx < (t.steps?.length ?? 0) - 1 && (
+                        <span className="text-xs text-text-muted">→</span>
+                      )}
+                    </React.Fragment>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-text-secondary">{t.stepCount ?? 0} operation steps</p>
+              )}
             </CardContent>
           </Card>
         ))}

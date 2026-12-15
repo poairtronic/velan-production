@@ -37,19 +37,65 @@ export interface ChangePasswordRequest {
   newPassword: string;
 }
 
+export interface BackendUserSummary {
+  id: string;
+  employeeCode: string;
+  name: string;
+  roles: string[];
+  mustChangePassword: boolean;
+}
+
+export interface SectionScope {
+  allSections: boolean;
+  sectionIds: string[];
+}
+
 export interface AuthTokenResponse {
   accessToken: string;
   refreshToken: string;
+  tokenType: string;
   expiresInSeconds: number;
+  accessTokenExpiresAt: string;
+  user: BackendUserSummary;
+}
+
+export interface BackendMeResponse {
+  user: BackendUserSummary;
+  permissions: string[];
+  sectionScope: SectionScope;
 }
 
 export interface MeResponse {
   userId: string;
+  employeeCode: string;
   username: string;
   fullName: string;
-  email: string;
+  email?: string;
   role: SystemRole;
+  roles: SystemRole[];
+  permissions: string[];
+  sectionScope?: SectionScope;
   departmentName?: string;
   sectionName?: string;
-  mustChangePassword?: boolean;
+  mustChangePassword: boolean;
+}
+
+function isSystemRole(value: string): value is SystemRole {
+  return (ALL_ROLES as readonly string[]).includes(value);
+}
+
+export function normalizeMeResponse(raw: BackendMeResponse): MeResponse {
+  const validRoles = (raw.user.roles ?? []).filter(isSystemRole);
+  const primaryRole: SystemRole = validRoles[0] ?? 'OPERATOR';
+  return {
+    userId: raw.user.id,
+    employeeCode: raw.user.employeeCode,
+    username: raw.user.employeeCode,
+    fullName: raw.user.name,
+    role: primaryRole,
+    roles: validRoles,
+    permissions: raw.permissions ?? [],
+    sectionScope: raw.sectionScope,
+    mustChangePassword: Boolean(raw.user.mustChangePassword),
+  };
 }

@@ -1,23 +1,26 @@
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { apiRequest } from '@/lib/api/client';
+import { apiRequest, unwrapList, type PageResult } from '@/lib/api/client';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 
 interface PurchaseOrder {
+  id?: string;
   poNumber: string;
   customerName?: string;
+  source?: string;
   sizeCardCount?: number;
   dueDate?: string;
   status: string;
 }
 
 export function PurchaseOrdersPage(): React.JSX.Element {
-  const { data: orders = [], isLoading } = useQuery({
+  const { data, isLoading } = useQuery({
     queryKey: ['orders', 'purchase-orders'],
-    queryFn: () => apiRequest<PurchaseOrder[]>('/api/v1/purchase-orders'),
+    queryFn: () => apiRequest<PurchaseOrder[] | PageResult<PurchaseOrder>>('/api/v1/purchase-orders'),
   });
+  const orders = unwrapList(data);
 
   return (
     <div className="space-y-6">

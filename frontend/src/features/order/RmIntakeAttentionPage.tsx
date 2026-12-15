@@ -1,6 +1,6 @@
 import React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiRequest } from '@/lib/api/client';
+import { apiRequest, unwrapList, type PageResult } from '@/lib/api/client';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -16,10 +16,11 @@ interface AttentionItem {
 export function RmIntakeAttentionPage(): React.JSX.Element {
   const qc = useQueryClient();
 
-  const { data: items = [], isLoading } = useQuery({
+  const { data, isLoading } = useQuery({
     queryKey: ['orders', 'rm-attention'],
-    queryFn: () => apiRequest<AttentionItem[]>('/api/v1/rm-intake/attention'),
+    queryFn: () => apiRequest<AttentionItem[] | PageResult<AttentionItem>>('/api/v1/rm-intake/attention'),
   });
+  const items = unwrapList(data);
 
   const resolveMutation = useMutation({
     mutationFn: (id: string) =>

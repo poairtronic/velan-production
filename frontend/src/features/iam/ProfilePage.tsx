@@ -17,15 +17,15 @@ export function ProfilePage(): React.JSX.Element {
           <div className="flex items-center justify-between">
             <div>
               <CardTitle>{user.fullName}</CardTitle>
-              <CardDescription>{user.email}</CardDescription>
+              <CardDescription>{user.email ?? user.employeeCode}</CardDescription>
             </div>
             <Badge>{ROLE_LABELS[user.role]}</Badge>
           </div>
         </CardHeader>
         <CardContent className="space-y-3 text-sm">
           <div className="flex justify-between border-b border-border-subtle pb-2">
-            <span className="text-text-secondary">Username</span>
-            <span className="font-medium">{user.username}</span>
+            <span className="text-text-secondary">Employee Code</span>
+            <span className="font-medium">{user.employeeCode || user.username}</span>
           </div>
           <div className="flex justify-between border-b border-border-subtle pb-2">
             <span className="text-text-secondary">Department</span>

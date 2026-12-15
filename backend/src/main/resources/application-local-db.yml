@@ -1,27 +1,56 @@
-# Local database verification profile (DataSource + HikariCP enabled; Flyway disabled)
+# Local database verification profile (DataSource + HikariCP + Flyway enabled)
 spring:
   datasource:
     url: ${DATABASE_URL:}
     username: ${DB_USER:}
     password: ${DB_PASSWORD:}
     hikari:
-      maximum-pool-size: 5
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:5}
       minimum-idle: 1
       connection-timeout: 30000
       idle-timeout: 300000
       keepalive-time: 0
+      schema: ${DB_SCHEMA:public}
+      connection-init-sql: SET search_path TO ${DB_SCHEMA:public}
   flyway:
-    enabled: false
+    enabled: ${FLYWAY_ENABLED:true}
+    url: ${DATABASE_DIRECT_URL:${DATABASE_URL:}}
+    user: ${FLYWAY_USER:${DB_USER:}}
+    password: ${FLYWAY_PASSWORD:${DB_PASSWORD:}}
+    schemas:
+      - ${DB_SCHEMA:public}
+    default-schema: ${DB_SCHEMA:public}
 
 app:
+  database:
+    url: ${DATABASE_URL:}
+    direct-url: ${DATABASE_DIRECT_URL:}
+    username: ${DB_USER:}
+    password: ${DB_PASSWORD:}
+    require-database-config: false
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
     require-cors-origins: false
+  storage:
+    type: ${STORAGE_TYPE:local}
+    local:
+      root: ${STORAGE_LOCAL_ROOT:./.data/files}
   security:
     jwt-secret: ${JWT_SECRET:}
     jwt-expiration-minutes: ${JWT_EXPIRATION_MINUTES:60}
     require-jwt-secret: false
+    jwt:
+      secret: ${JWT_SECRET:}
+  bootstrap:
+    admin:
+      must-change-password: ${BOOTSTRAP_ADMIN_MUST_CHANGE_PASSWORD:false}
 
 logging:
   level:
     com.velan.production: ${LOG_LEVEL:DEBUG}
+
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true

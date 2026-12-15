@@ -1,13 +1,17 @@
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { apiRequest } from '@/lib/api/client';
+import { apiRequest, unwrapList, type PageResult } from '@/lib/api/client';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 
 interface SizeCard {
+  id?: string;
   scNumber: string;
+  poNumber?: string;
+  source?: string;
   productName?: string;
+  productCount?: number;
   setCount?: number;
   pieceCount?: number;
   materialIssued?: boolean;
@@ -15,10 +19,11 @@ interface SizeCard {
 }
 
 export function SizeCardsPage(): React.JSX.Element {
-  const { data: sizeCards = [], isLoading } = useQuery({
+  const { data, isLoading } = useQuery({
     queryKey: ['orders', 'size-cards'],
-    queryFn: () => apiRequest<SizeCard[]>('/api/v1/size-cards'),
+    queryFn: () => apiRequest<SizeCard[] | PageResult<SizeCard>>('/api/v1/size-cards'),
   });
+  const sizeCards = unwrapList(data);
 
   return (
     <div className="space-y-6">
@@ -47,8 +52,8 @@ export function SizeCardsPage(): React.JSX.Element {
             <thead>
               <tr className="border-b border-border bg-surface-dim text-left text-xs font-medium text-text-secondary">
                 <th className="px-3 py-2">SC Number</th>
-                <th className="px-3 py-2">Product</th>
-                <th className="px-3 py-2">Sets</th>
+                <th className="px-3 py-2">PO / Product</th>
+                <th className="px-3 py-2">Products / Sets</th>
                 <th className="px-3 py-2">Pieces</th>
                 <th className="px-3 py-2">Material Gate</th>
                 <th className="px-3 py-2">Status</th>
@@ -56,10 +61,10 @@ export function SizeCardsPage(): React.JSX.Element {
             </thead>
             <tbody>
               {sizeCards.map((sc) => (
-                <tr key={sc.scNumber} className="border-b border-border-subtle">
+                <tr key={sc.id ?? sc.scNumber} className="border-b border-border-subtle">
                   <td className="px-3 py-2 font-medium">{sc.scNumber}</td>
-                  <td className="px-3 py-2">{sc.productName ?? '—'}</td>
-                  <td className="px-3 py-2">{sc.setCount ?? 0}</td>
+                  <td className="px-3 py-2">{sc.poNumber ?? sc.productName ?? '—'}</td>
+                  <td className="px-3 py-2">{sc.productCount ?? sc.setCount ?? 0}</td>
                   <td className="px-3 py-2">{sc.pieceCount ?? 0}</td>
                   <td className="px-3 py-2">
                     <Badge variant={sc.materialIssued ? 'success' : 'destructive'}>

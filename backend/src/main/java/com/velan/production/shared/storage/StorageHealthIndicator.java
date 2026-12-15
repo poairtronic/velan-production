@@ -27,8 +27,12 @@ public class StorageHealthIndicator implements HealthIndicator {
     public Health health() {
         String type = properties.type().trim().toLowerCase();
         if ("local".equals(type)) {
-            Path root = Path.of(properties.local().root());
-            boolean writable = Files.isDirectory(root) ? Files.isWritable(root) : Files.isWritable(root.toAbsolutePath().getParent());
+            Path root = Path.of(properties.local().root()).toAbsolutePath().normalize();
+            Path probe = root;
+            while (probe != null && !Files.exists(probe)) {
+                probe = probe.getParent();
+            }
+            boolean writable = probe != null && Files.isDirectory(probe) && Files.isWritable(probe);
             return writable
                     ? Health.up().withDetail("type", type).withDetail("root", root.toString()).build()
                     : Health.down().withDetail("type", type).withDetail("root", root.toString()).build();

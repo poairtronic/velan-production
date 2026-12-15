@@ -12,6 +12,18 @@ interface DashboardSummary {
   inProgressPieces?: number;
   outOfToleranceCount?: number;
   openReconciliationCount?: number;
+  data?: {
+    shopFloor?: {
+      totalActivePieces?: number;
+      notStartedCount?: number;
+    };
+    quality?: {
+      outOfToleranceCount?: number;
+    };
+    scProgress?: {
+      totalActiveScs?: number;
+    };
+  };
 }
 
 export function DashboardPage(): React.JSX.Element {
@@ -20,6 +32,11 @@ export function DashboardPage(): React.JSX.Element {
     queryKey: ['dashboard', 'summary'],
     queryFn: () => apiRequest<DashboardSummary>('/api/v1/dashboard/summary'),
   });
+
+  const activeSizeCards = data?.activeSizeCards ?? data?.data?.scProgress?.totalActiveScs;
+  const waitingQueueCount = data?.waitingQueueCount ?? data?.data?.shopFloor?.notStartedCount;
+  const inProgressPieces = data?.inProgressPieces ?? data?.data?.shopFloor?.totalActivePieces;
+  const outOfToleranceCount = data?.outOfToleranceCount ?? data?.data?.quality?.outOfToleranceCount;
 
   return (
     <div className="space-y-6">
@@ -38,25 +55,25 @@ export function DashboardPage(): React.JSX.Element {
         <Card>
           <CardHeader className="pb-2">
             <CardDescription>Active Size Cards</CardDescription>
-            <CardTitle className="text-2xl">{data?.activeSizeCards ?? '—'}</CardTitle>
+            <CardTitle className="text-2xl">{activeSizeCards ?? '—'}</CardTitle>
           </CardHeader>
         </Card>
         <Card>
           <CardHeader className="pb-2">
             <CardDescription>Waiting Queue</CardDescription>
-            <CardTitle className="text-2xl">{data?.waitingQueueCount ?? '—'}</CardTitle>
+            <CardTitle className="text-2xl">{waitingQueueCount ?? '—'}</CardTitle>
           </CardHeader>
         </Card>
         <Card>
           <CardHeader className="pb-2">
             <CardDescription>In-Progress Pieces</CardDescription>
-            <CardTitle className="text-2xl">{data?.inProgressPieces ?? '—'}</CardTitle>
+            <CardTitle className="text-2xl">{inProgressPieces ?? '—'}</CardTitle>
           </CardHeader>
         </Card>
         <Card>
           <CardHeader className="pb-2">
             <CardDescription>Out-of-Tolerance</CardDescription>
-            <CardTitle className="text-2xl text-error">{data?.outOfToleranceCount ?? '—'}</CardTitle>
+            <CardTitle className="text-2xl text-error">{outOfToleranceCount ?? '—'}</CardTitle>
           </CardHeader>
         </Card>
       </div>
