@@ -51,11 +51,22 @@ class ReconciliationPhase426DbIntegrationTest {
                     """, new MapSqlParameterSource(), String.class);
             assertEquals(List.of("ADMIN", "PM"), manageRoles);
 
-            // 2. Seed RM registry row missing in Production
+            // 2. Seed RM registry row missing in Production + DC attention rows (OPEN, DISMISSED, RESOLVED)
             jdbc.update("""
                     INSERT INTO rm_sc_registry (rm_sc_id, sc_number, po_number, rm_status, is_baseline, imported_sc_id, last_payload_hash, first_seen_at, last_seen_at)
                     VALUES ('rm-sc-1', 'SC-426-1', 'PO-426-1', 'STORES_PENDING', FALSE, NULL, :hash, NOW(), NOW())
                     """, new MapSqlParameterSource("hash", "a".repeat(64)));
+
+            jdbc.update("""
+                    INSERT INTO rm_intake_attention (id, reason_code, severity, status, fingerprint, summary, detail_json)
+                    VALUES
+                        (gen_random_uuid(), 'RM_DC_UNMATCHED', 'MEDIUM', 'OPEN', :fp1, 'Open DC', '{"rmDcId":"dc-1","rmDcLineKey":"l-1"}'::jsonb),
+                        (gen_random_uuid(), 'RM_DC_UNMATCHED', 'MEDIUM', 'DISMISSED', :fp2, 'Dismissed DC', '{"rmDcId":"dc-2","rmDcLineKey":"l-2"}'::jsonb),
+                        (gen_random_uuid(), 'RM_DC_UNMATCHED', 'MEDIUM', 'RESOLVED', :fp3, 'Resolved DC', '{"rmDcId":"dc-3","rmDcLineKey":"l-3"}'::jsonb)
+                    """, new MapSqlParameterSource()
+                    .addValue("fp1", "1".repeat(64))
+                    .addValue("fp2", "2".repeat(64))
+                    .addValue("fp3", "3".repeat(64)));
 
             JdbcReconciliationRepository repo = new JdbcReconciliationRepository(jdbc, objectMapper);
             JdbcScReconciliationQueryPort scPort = new JdbcScReconciliationQueryPort(jdbc, objectMapper);

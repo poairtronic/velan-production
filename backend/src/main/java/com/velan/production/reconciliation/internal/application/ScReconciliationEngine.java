@@ -169,13 +169,13 @@ public class ScReconciliationEngine {
                 Map<String, BigDecimal> rmQtyByItem = new LinkedHashMap<>();
                 for (RmScItemSnapshot item : rmItems) {
                     if (item.rmItemId() != null && !item.rmItemId().isBlank()) {
-                        rmQtyByItem.merge(item.rmItemId().trim(), item.quantity() != null ? item.quantity() : BigDecimal.ZERO, BigDecimal::add);
+                        rmQtyByItem.merge(item.rmItemId().trim(), item.quantity() != null ? item.quantity() : BigDecimal.ZERO, (a, b) -> a.add(b));
                     }
                 }
                 Map<String, BigDecimal> prodQtyByItem = new LinkedHashMap<>();
                 for (ProductionScProductRow p : prodItems) {
                     if (p.rmItemId() != null && !p.rmItemId().isBlank()) {
-                        prodQtyByItem.merge(p.rmItemId().trim(), p.quantity() != null ? p.quantity() : BigDecimal.ZERO, BigDecimal::add);
+                        prodQtyByItem.merge(p.rmItemId().trim(), p.quantity() != null ? p.quantity() : BigDecimal.ZERO, (a, b) -> a.add(b));
                     }
                 }
                 Set<String> allItemIds = new HashSet<>(rmQtyByItem.keySet());

@@ -51,7 +51,7 @@ public class ReconciliationRunService {
             allFindings.addAll(vendorDcAndEcrEngine.evaluate(vendorDcAndEcrQueryPort.loadSnapshot(vendorDcCutoverAt, startedAt)));
 
             Set<String> fingerprints = allFindings.stream()
-                    .map(ReconciliationFinding::fingerprint)
+                    .map(f -> f.fingerprint())
                     .collect(Collectors.toSet());
             Set<String> earlierFingerprints = repository.findFingerprintsInEarlierCompletedRuns(runId);
             Map<String, AckState> acks = repository.findAcknowledgementsByFingerprints(fingerprints);

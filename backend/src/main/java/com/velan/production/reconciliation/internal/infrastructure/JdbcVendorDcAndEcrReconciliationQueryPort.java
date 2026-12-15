@@ -59,7 +59,7 @@ public class JdbcVendorDcAndEcrReconciliationQueryPort implements VendorDcAndEcr
                 SELECT DISTINCT ON (external_id) external_id, normalized_payload, first_seen_at
                 FROM rm_inbox_events
                 WHERE entity_type = 'VENDOR_DC'
-                ORDER BY external_id, last_seen_at DESC, created_at DESC
+                ORDER BY external_id, last_seen_at DESC, first_seen_at DESC
                 """, new MapSqlParameterSource(), rs -> {
             String json = rs.getString("normalized_payload");
             Timestamp firstSeenTs = rs.getTimestamp("first_seen_at");
@@ -88,14 +88,28 @@ public class JdbcVendorDcAndEcrReconciliationQueryPort implements VendorDcAndEcr
                 rs.getString("rm_return_status")));
 
         List<VendorDcAttentionRow> attentions = jdbc.query("""
-                SELECT id, rm_dc_id, rm_dc_line_key, status
-                FROM vendor_dc_attention
-                WHERE status IN ('OPEN', 'DISMISSED')
-                """, new MapSqlParameterSource(), (rs, i) -> new VendorDcAttentionRow(
-                rs.getObject("id", UUID.class),
-                rs.getString("rm_dc_id"),
-                rs.getString("rm_dc_line_key"),
-                rs.getString("status")));
+                SELECT id, detail_json, status
+                FROM rm_intake_attention
+                WHERE reason_code LIKE 'RM_DC_%'
+                  AND status IN ('OPEN', 'DISMISSED')
+                """, new MapSqlParameterSource(), (rs, i) -> {
+            String detailJson = rs.getString("detail_json");
+            String rmDcId = null;
+            String rmDcLineKey = null;
+            if (detailJson != null && !detailJson.isBlank()) {
+                try {
+                    JsonNode d = objectMapper.readTree(detailJson);
+                    rmDcId = d.path("rmDcId").asString(null);
+                    rmDcLineKey = d.path("rmDcLineKey").asString(null);
+                } catch (Exception ignored) {
+                }
+            }
+            return new VendorDcAttentionRow(
+                    rs.getObject("id", UUID.class),
+                    rmDcId,
+                    rmDcLineKey,
+                    rs.getString("status"));
+        });
 
         Set<UUID> cancelledScIds = new HashSet<>(jdbc.queryForList("""
                 SELECT id FROM sc_headers WHERE status = 'CANCELLED'
@@ -133,16 +147,16 @@ public class JdbcVendorDcAndEcrReconciliationQueryPort implements VendorDcAndEcr
         }
         try {
             JsonNode root = objectMapper.readTree(json);
-            String rmDcId = root.path("rmDcId").asText(null);
-            String rmDcLineKey = root.path("rmDcLineKey").asText(null);
+            String rmDcId = root.path("rmDcId").asString(null);
+            String rmDcLineKey = root.path("rmDcLineKey").asString(null);
             if (rmDcId == null || rmDcId.isBlank() || rmDcLineKey == null || rmDcLineKey.isBlank()) {
                 return null;
             }
-            String dcNumber = root.path("dcNumber").asText(null);
+            String dcNumber = root.path("dcNumber").asString(null);
             int dispatched = root.path("dispatchedQty").asInt(0);
             int received = root.path("receivedQty").asInt(0);
-            String returnStatus = root.path("returnStatus").asText(null);
-            String rmCreatedAtStr = root.path("rmCreatedAt").asText(null);
+            String returnStatus = root.path("returnStatus").asString(null);
+            String rmCreatedAtStr = root.path("rmCreatedAt").asString(null);
             Instant rmCreatedAt = rmCreatedAtStr != null && !rmCreatedAtStr.isBlank()
                     ? Instant.parse(rmCreatedAtStr) : null;
             return new RmVendorDcLine(rmDcId.trim(), rmDcLineKey.trim(), dcNumber, dispatched, received, returnStatus, rmCreatedAt, firstSeenAt);

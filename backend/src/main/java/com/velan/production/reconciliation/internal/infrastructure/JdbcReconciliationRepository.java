@@ -1,6 +1,5 @@
 package com.velan.production.reconciliation.internal.infrastructure;
 
-import com.velan.production.reconciliation.internal.application.ReconciliationFinding;
 import com.velan.production.reconciliation.internal.application.ReconciliationRepository;
 import com.velan.production.reconciliation.internal.domain.ReconciliationRunStatus;
 import com.velan.production.reconciliation.internal.domain.ReconciliationTriggerType;

@@ -88,7 +88,7 @@ public class VendorDcAndEcrReconciliationEngine {
                 continue;
             }
 
-            int totalSent = trackers.stream().mapToInt(VendorDcTrackerRow::quantitySent).sum();
+            int totalSent = trackers.stream().mapToInt(t -> t.quantitySent()).sum();
             int prodReceived = trackers.getFirst().rmReceivedQty(); // compared once per line, never summed
             if (totalSent != rmLine.dispatchedQty() || prodReceived != rmLine.receivedQty()) {
                 Map<String, Object> detail = new LinkedHashMap<>();

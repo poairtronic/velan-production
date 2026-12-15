@@ -98,7 +98,7 @@ public class JdbcScReconciliationQueryPort implements ScReconciliationQueryPort 
                 SELECT DISTINCT ON (external_id) external_id, normalized_payload
                 FROM rm_inbox_events
                 WHERE entity_type = 'SC'
-                ORDER BY external_id, last_seen_at DESC, created_at DESC
+                ORDER BY external_id, last_seen_at DESC, first_seen_at DESC
                 """, new MapSqlParameterSource(), rs -> {
             String externalId = rs.getString("external_id");
             String json = rs.getString("normalized_payload");
@@ -117,7 +117,7 @@ public class JdbcScReconciliationQueryPort implements ScReconciliationQueryPort 
                 SELECT DISTINCT ON (external_id) external_id, external_ref, normalized_payload
                 FROM rm_inbox_events
                 WHERE entity_type = 'MATERIAL_ISSUE'
-                ORDER BY external_id, last_seen_at DESC, created_at DESC
+                ORDER BY external_id, last_seen_at DESC, first_seen_at DESC
                 """, new MapSqlParameterSource(), rs -> {
             String externalRef = rs.getString("external_ref");
             String json = rs.getString("normalized_payload");
@@ -147,8 +147,8 @@ public class JdbcScReconciliationQueryPort implements ScReconciliationQueryPort 
             }
             List<RmScItemSnapshot> result = new ArrayList<>();
             for (JsonNode item : items) {
-                String rmItemId = item.path("rmItemId").asText(null);
-                BigDecimal qty = item.hasNonNull("quantity") ? new BigDecimal(item.get("quantity").asText()) : BigDecimal.ZERO;
+                String rmItemId = item.path("rmItemId").asString(null);
+                BigDecimal qty = item.hasNonNull("quantity") ? new BigDecimal(item.get("quantity").asString("0")) : BigDecimal.ZERO;
                 if (rmItemId != null && !rmItemId.isBlank()) {
                     result.add(new RmScItemSnapshot(rmItemId.trim(), qty));
                 }
@@ -165,8 +165,8 @@ public class JdbcScReconciliationQueryPort implements ScReconciliationQueryPort 
         }
         try {
             JsonNode root = objectMapper.readTree(json);
-            String scNumber = root.path("scNumber").asText(externalRef);
-            String rmItemId = root.path("rmItemId").asText(null);
+            String scNumber = root.path("scNumber").asString(externalRef);
+            String rmItemId = root.path("rmItemId").asString(null);
             boolean issued = root.path("issued").asBoolean(false);
             if (scNumber != null && rmItemId != null && !rmItemId.isBlank()) {
                 String key = scNumber.trim().toUpperCase(Locale.ROOT) + "|" + rmItemId.trim();
