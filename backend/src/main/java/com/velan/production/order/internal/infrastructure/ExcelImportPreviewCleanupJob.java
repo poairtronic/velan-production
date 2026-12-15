@@ -44,7 +44,7 @@ public class ExcelImportPreviewCleanupJob {
             zone = "${app.scheduling.zone:Asia/Kolkata}")
     @SchedulerLock(name = "excelImportPreviewCleanup", lockAtMostFor = "PT10M", lockAtLeastFor = "PT0S")
     @Transactional
-    public int cleanExpiredPreviews() {
+    public void cleanExpiredPreviews() {
         Instant now = Instant.now(utcClock);
         int deletedCount = repository.deleteExpiredPreviewBatches(now);
         if (deletedCount > 0) {
@@ -57,7 +57,8 @@ public class ExcelImportPreviewCleanupJob {
                     Map.of("deletedPreviewCount", deletedCount, "cutoff", now.toString()),
                     null));
             log.info("Deleted {} expired PREVIEWED import_batches rows", deletedCount);
+        } else {
+            log.debug("No expired PREVIEWED import_batches rows to delete");
         }
-        return deletedCount;
     }
 }

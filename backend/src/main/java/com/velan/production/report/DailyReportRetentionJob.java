@@ -6,6 +6,8 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -19,6 +21,7 @@ import org.springframework.stereotype.Component;
 @ConditionalOnProperty(prefix = "app.scheduling", name = "enabled", havingValue = "true", matchIfMissing = true)
 public class DailyReportRetentionJob {
 
+    private static final Logger log = LoggerFactory.getLogger(DailyReportRetentionJob.class);
     static final int RETENTION_DAYS = 90;
 
     private final DailyReportRunRepository runRepository;
@@ -47,8 +50,11 @@ public class DailyReportRetentionJob {
 
     @Scheduled(cron = "0 30 3 * * *", zone = "Asia/Kolkata")
     @SchedulerLock(name = "dailyReportRetention", lockAtMostFor = "PT10M", lockAtLeastFor = "PT30S")
-    public int cleanupExpiredReports() {
-        return cleanupExpiredReports(Instant.now(clock));
+    public void cleanupExpiredReports() {
+        int count = cleanupExpiredReports(Instant.now(clock));
+        if (count > 0) {
+            log.info("Enqueued storage cleanup for {} expired daily report(s)", count);
+        }
     }
 
     public int cleanupExpiredReports(Instant now) {

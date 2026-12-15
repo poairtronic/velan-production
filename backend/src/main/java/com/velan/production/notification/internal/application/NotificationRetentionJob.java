@@ -33,12 +33,11 @@ public class NotificationRetentionJob {
 
     @Scheduled(cron = "0 30 2 * * *")
     @SchedulerLock(name = "notificationRetentionCleanup", lockAtMostFor = "PT5M", lockAtLeastFor = "PT30S")
-    public int cleanupExpired() {
+    public void cleanupExpired() {
         Instant now = clock.instant();
         int deleted = repository.deleteExpired(now);
         if (deleted > 0) {
             log.info("Deleted {} expired notification(s) (retentionDays={})", deleted, properties.retentionDays());
         }
-        return deleted;
     }
 }

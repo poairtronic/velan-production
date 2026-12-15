@@ -48,7 +48,7 @@ public class RefreshTokenCleanupJob {
             zone = "${app.scheduling.zone:Asia/Kolkata}")
     @SchedulerLock(name = "refreshTokenCleanup", lockAtMostFor = "PT10M", lockAtLeastFor = "PT0S")
     @Transactional
-    public int cleanExpiredRefreshTokens() {
+    public void cleanExpiredRefreshTokens() {
         Instant cutoff = Instant.now(utcClock).minus(securityProperties.refreshCleanup().retention());
         int deletedCount = authRepository.deleteExpiredRefreshTokens(cutoff);
         if (deletedCount > 0) {
@@ -62,6 +62,5 @@ public class RefreshTokenCleanupJob {
                     "REFRESH_TOKEN_CLEANUP"));
             log.info("Refresh token cleanup deleted {} expired rows", deletedCount);
         }
-        return deletedCount;
     }
 }

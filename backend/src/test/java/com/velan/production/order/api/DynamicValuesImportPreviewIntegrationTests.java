@@ -251,8 +251,9 @@ class DynamicValuesImportPreviewIntegrationTests {
                 // 4. Cleanup job deletes expired PREVIEWED rows only
                 jdbc.update("UPDATE import_batches SET preview_expires_at = NOW() - interval '1 minute' WHERE id = ?",
                         scPreview.importBatchId());
-                int deleted = cleanupJob.cleanExpiredPreviews();
-                assertEquals(1, deleted);
+                cleanupJob.cleanExpiredPreviews();
+                assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM import_batches WHERE id = ?",
+                        Integer.class, scPreview.importBatchId()));
                 assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM import_batches WHERE id = ?",
                         Integer.class, poPreview.importBatchId()));
             } finally {

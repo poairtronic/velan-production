@@ -106,7 +106,7 @@ class NotificationEngine374Tests {
         when(repo.deleteExpired(NOW)).thenReturn(12);
 
         NotificationRetentionJob job = new NotificationRetentionJob(repo, NotificationProperties.defaults(), FIXED_CLOCK);
-        assertEquals(12, job.cleanupExpired());
+        job.cleanupExpired();
         verify(repo).deleteExpired(NOW);
     }
 

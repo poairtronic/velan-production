@@ -41,12 +41,11 @@ public class RmRawPayloadRetentionJob {
             cron = "${app.integration.rm.raw-payload-cleanup-cron:0 15 3 * * *}",
             zone = "${app.scheduling.zone:Asia/Kolkata}")
     @SchedulerLock(name = "rmRawPayloadCleanup", lockAtMostFor = "PT10M", lockAtLeastFor = "PT0S")
-    public int purgeExpiredRawPayloads() {
+    public void purgeExpiredRawPayloads() {
         Instant cutoff = clock.instant().minus(Duration.ofDays(properties.rm().rawPayloadRetentionDays()));
         int updated = inboxService.purgeExpiredRawPayloads(cutoff);
         if (updated > 0) {
             log.info("RM inbox retention nulled raw_payload on {} rows older than {}", updated, cutoff);
         }
-        return updated;
     }
 }

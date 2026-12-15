@@ -78,7 +78,7 @@ class RefreshTokenCleanupJobTests {
                 RefreshTokenCleanupJob job = ctx.getBean(RefreshTokenCleanupJob.class);
 
                 // 0 rows -> 0 deleted, 0 audit rows
-                assertEquals(0, job.cleanExpiredRefreshTokens());
+                job.cleanExpiredRefreshTokens();
                 assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM audit_logs", Integer.class));
 
                 UUID deptId = jdbc.queryForObject("SELECT id FROM departments WHERE code = 'SYSTEM'", UUID.class);
@@ -101,8 +101,7 @@ class RefreshTokenCleanupJobTests {
                 insertToken(jdbc, recentExpiredId, userId, "h3", familyId, now.minus(Duration.ofDays(7)), now.minus(Duration.ofDays(6)), null);
                 insertToken(jdbc, activeId, userId, "h4", familyId, now.minus(Duration.ofHours(1)), now.plus(Duration.ofHours(11)), null);
 
-                int deleted = job.cleanExpiredRefreshTokens();
-                assertEquals(1, deleted);
+                job.cleanExpiredRefreshTokens();
 
                 // oldTargetId deleted; newerPointingToOldId kept with replaced_by cleared to NULL via ON DELETE SET NULL
                 assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM refresh_tokens WHERE id = ?", Integer.class, oldTargetId));

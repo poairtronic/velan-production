@@ -126,7 +126,8 @@ class NotificationEngineMatrix376bTests {
     @Test void retentionSecondRunDeletesNothing() {
         NotificationRepositoryPort repo = mock(NotificationRepositoryPort.class);
         when(repo.deleteExpired(NOW)).thenReturn(0);
-        assertEquals(0, new NotificationRetentionJob(repo, NotificationProperties.defaults(), FIXED_CLOCK).cleanupExpired());
+        new NotificationRetentionJob(repo, NotificationProperties.defaults(), FIXED_CLOCK).cleanupExpired();
+        verify(repo).deleteExpired(NOW);
     }
 
     @Test void priorityMixedResolvesHighest() {

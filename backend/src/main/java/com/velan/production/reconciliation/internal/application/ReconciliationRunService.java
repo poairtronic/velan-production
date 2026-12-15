@@ -10,6 +10,8 @@ import com.velan.production.reconciliation.internal.application.ReconciliationRe
 import com.velan.production.reconciliation.internal.domain.ReconciliationReopenRule;
 import com.velan.production.reconciliation.internal.domain.ReconciliationSeverity;
 import com.velan.production.reconciliation.internal.domain.ReconciliationTriggerType;
+import com.velan.production.shared.error.ConflictException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -17,7 +19,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
-import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
+import net.javacrumbs.shedlock.core.DefaultLockingTaskExecutor;
+import net.javacrumbs.shedlock.core.LockConfiguration;
+import net.javacrumbs.shedlock.core.LockProvider;
+import net.javacrumbs.shedlock.core.LockingTaskExecutor;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -27,6 +34,7 @@ public class ReconciliationRunService {
     private final ScReconciliationQueryPort scQueryPort;
     private final VendorDcAndEcrReconciliationQueryPort vendorDcAndEcrQueryPort;
     private final NotificationProducerPort notificationPort;
+    private final LockProvider lockProvider;
     private final ScReconciliationEngine scEngine = new ScReconciliationEngine();
     private final VendorDcAndEcrReconciliationEngine vendorDcAndEcrEngine = new VendorDcAndEcrReconciliationEngine();
 
@@ -35,14 +43,49 @@ public class ReconciliationRunService {
             ScReconciliationQueryPort scQueryPort,
             VendorDcAndEcrReconciliationQueryPort vendorDcAndEcrQueryPort,
             NotificationProducerPort notificationPort) {
+        this(repository, scQueryPort, vendorDcAndEcrQueryPort, notificationPort, null);
+    }
+
+    @Autowired
+    public ReconciliationRunService(
+            ReconciliationRepository repository,
+            ScReconciliationQueryPort scQueryPort,
+            VendorDcAndEcrReconciliationQueryPort vendorDcAndEcrQueryPort,
+            NotificationProducerPort notificationPort,
+            ObjectProvider<LockProvider> lockProviderProvider) {
         this.repository = repository;
         this.scQueryPort = scQueryPort;
         this.vendorDcAndEcrQueryPort = vendorDcAndEcrQueryPort;
         this.notificationPort = notificationPort;
+        this.lockProvider = lockProviderProvider != null ? lockProviderProvider.getIfAvailable() : null;
     }
 
-    @SchedulerLock(name = "reconciliationRun", lockAtMostFor = "PT10M", lockAtLeastFor = "PT5S")
     public UUID executeRun(ReconciliationTriggerType triggerType, UUID triggeredBy, Instant vendorDcCutoverAt) {
+        if (lockProvider == null) {
+            return doExecuteRun(triggerType, triggeredBy, vendorDcCutoverAt);
+        }
+        DefaultLockingTaskExecutor executor = new DefaultLockingTaskExecutor(lockProvider);
+        LockConfiguration lockConfig = new LockConfiguration(
+                Instant.now(),
+                "reconciliationRun",
+                Duration.ofMinutes(10),
+                Duration.ofSeconds(5));
+        try {
+            LockingTaskExecutor.TaskResult<UUID> result = executor.executeWithLock(
+                    (LockingTaskExecutor.TaskWithResult<UUID>) () -> doExecuteRun(triggerType, triggeredBy, vendorDcCutoverAt),
+                    lockConfig);
+            if (!result.wasExecuted()) {
+                throw new ConflictException("A reconciliation run is already in progress");
+            }
+            return result.getResult();
+        } catch (RuntimeException ex) {
+            throw ex;
+        } catch (Throwable ex) {
+            throw new IllegalStateException("Unexpected error executing reconciliation run", ex);
+        }
+    }
+
+    private UUID doExecuteRun(ReconciliationTriggerType triggerType, UUID triggeredBy, Instant vendorDcCutoverAt) {
         Instant startedAt = Instant.now();
         UUID runId = repository.insertRun(triggerType, startedAt, triggeredBy);
         try {
