@@ -1,5 +1,7 @@
 package com.velan.production.report;
 
+import com.velan.production.report.domain.DailyReportRunStatus;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -39,7 +41,14 @@ class DailyReportPhase403DbIntegrationTest {
 
             LocalDate reportDate = LocalDate.of(2026, 12, 14);
             Instant now = Instant.now();
+            UUID deptId = UUID.randomUUID();
             UUID userId = UUID.randomUUID();
+            jdbc.update("INSERT INTO departments (id, code, name) VALUES (:id, 'RPT', 'Report Dept')",
+                    new MapSqlParameterSource("id", deptId));
+            jdbc.update("""
+                    INSERT INTO users (id, name, login, password_hash, employee_id, department_id)
+                    VALUES (:id, 'Exec User', 'exec_report_test', 'hash', 'EMP-RPT-1', :deptId)
+                    """, new MapSqlParameterSource().addValue("id", userId).addValue("deptId", deptId));
             boolean first = emailOutboxStore.enqueueReportEmail(
                     userId, "exec@velan.test", "Subject", "Body",
                     "reports/daily/2026/12/14/report.xlsx", "velan-daily-report-2026-12-14.xlsx",
@@ -75,7 +84,7 @@ class DailyReportPhase403DbIntegrationTest {
 
             DailyReportRun after = dailyReportRunRepository.findByReportDate(oldDate).orElseThrow();
             assertNotNull(after.fileDeletedAt());
-            assertEquals(DailyReportRun.Status.GENERATED, after.status());
+            assertEquals(DailyReportRunStatus.GENERATED, after.status());
         });
     }
 }

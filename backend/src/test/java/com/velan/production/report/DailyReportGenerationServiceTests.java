@@ -1,5 +1,7 @@
 package com.velan.production.report;
 
+import com.velan.production.report.domain.DailyReportRunStatus;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -62,7 +64,7 @@ class DailyReportGenerationServiceTests {
         LocalDate reportDate = LocalDate.of(2026, 12, 14);
         Instant now = Instant.parse("2026-12-14T03:30:00Z");
         DailyReportRun pending = new DailyReportRun(
-                UUID.randomUUID(), reportDate, DailyReportRun.Status.PENDING, 1, null, null, null, null, now, now);
+                UUID.randomUUID(), reportDate, DailyReportRunStatus.PENDING, 1, null, null, null, null, now, now);
         when(runRepository.findByReportDate(reportDate)).thenReturn(Optional.empty()).thenReturn(Optional.of(pending));
         when(runRepository.createOrResetForRetry(reportDate)).thenReturn(pending);
 
@@ -85,7 +87,7 @@ class DailyReportGenerationServiceTests {
         LocalDate reportDate = LocalDate.of(2026, 12, 14);
         Instant now = Instant.parse("2026-12-14T03:30:00Z");
         DailyReportRun pending = new DailyReportRun(
-                UUID.randomUUID(), reportDate, DailyReportRun.Status.PENDING, 1, null, null, null, null, now, now);
+                UUID.randomUUID(), reportDate, DailyReportRunStatus.PENDING, 1, null, null, null, null, now, now);
         when(runRepository.findByReportDate(reportDate)).thenReturn(Optional.empty()).thenReturn(Optional.of(pending));
         when(runRepository.createOrResetForRetry(reportDate)).thenReturn(pending);
 

@@ -1,5 +1,7 @@
 package com.velan.production.report;
 
+import com.velan.production.report.domain.DailyReportRunStatus;
+
 import com.velan.production.notification.api.EmailOutboxStorePort;
 import java.time.Instant;
 import java.util.List;
@@ -37,7 +39,7 @@ public class DailyReportEmailService {
     }
 
     public int enqueueDailyReportEmails(DailyReportRun run, boolean forceResend, Instant now) {
-        if (run == null || run.status() != DailyReportRun.Status.GENERATED || run.storageKey() == null) {
+        if (run == null || run.status() != DailyReportRunStatus.GENERATED || run.storageKey() == null) {
             return 0;
         }
         List<String> enabledRoles = resolveEnabledRoles();

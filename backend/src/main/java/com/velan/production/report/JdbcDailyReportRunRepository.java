@@ -1,5 +1,7 @@
 package com.velan.production.report;
 
+import com.velan.production.report.domain.DailyReportRunStatus;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -142,7 +144,7 @@ public class JdbcDailyReportRunRepository implements DailyReportRunRepository {
         return new DailyReportRun(
                 rs.getObject("id", UUID.class),
                 rs.getObject("report_date", LocalDate.class),
-                DailyReportRun.Status.valueOf(rs.getString("status")),
+                DailyReportRunStatus.valueOf(rs.getString("status")),
                 rs.getInt("attempt_count"),
                 rs.getString("last_error"),
                 rs.getString("storage_key"),

@@ -1,5 +1,7 @@
 package com.velan.production.report;
 
+import com.velan.production.report.domain.DailyReportRunStatus;
+
 import com.velan.production.dashboard.DashboardFilter;
 import com.velan.production.dashboard.DashboardSummaryResponse;
 import com.velan.production.dashboard.QualityDashboardService;
@@ -60,7 +62,7 @@ public class DailyReportGenerationService {
 
     public DailyReportRun generateForScheduledRun(LocalDate reportDateIst, Instant now) {
         Optional<DailyReportRun> existing = runRepository.findByReportDate(reportDateIst);
-        if (existing.isPresent() && existing.get().status() == DailyReportRun.Status.GENERATED) {
+        if (existing.isPresent() && existing.get().status() == DailyReportRunStatus.GENERATED) {
             return existing.get();
         }
 

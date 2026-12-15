@@ -1,5 +1,7 @@
 package com.velan.production.report;
 
+import com.velan.production.report.domain.DailyReportRunStatus;
+
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -87,10 +89,10 @@ public class DailyReportScheduler {
         Optional<DailyReportRun> existing = runRepository.findByReportDate(todayIst);
         if (existing.isPresent()) {
             DailyReportRun run = existing.get();
-            if (run.status() == DailyReportRun.Status.GENERATED) {
+            if (run.status() == DailyReportRunStatus.GENERATED) {
                 return false;
             }
-            if (run.status() == DailyReportRun.Status.PENDING
+            if (run.status() == DailyReportRunStatus.PENDING
                     && run.updatedAt() != null
                     && !run.updatedAt().isBefore(now.minus(STALE_PENDING_THRESHOLD))) {
                 return false;
@@ -102,7 +104,7 @@ public class DailyReportScheduler {
 
     public DailyReportRun executeAndEnqueue(LocalDate reportDateIst, boolean forceResend, Instant now) {
         DailyReportRun run = generationService.generateForScheduledRun(reportDateIst, now);
-        if (run != null && run.status() == DailyReportRun.Status.GENERATED) {
+        if (run != null && run.status() == DailyReportRunStatus.GENERATED) {
             emailService.enqueueDailyReportEmails(run, forceResend, now);
         }
         return run;

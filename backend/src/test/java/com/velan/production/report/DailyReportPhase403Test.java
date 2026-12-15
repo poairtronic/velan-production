@@ -1,5 +1,8 @@
 package com.velan.production.report;
 
+import com.velan.production.report.api.ReportExportController;
+import com.velan.production.report.domain.DailyReportRunStatus;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -192,17 +195,17 @@ class DailyReportPhase403Test {
 
     private static DailyReportRun generatedRun(LocalDate date) {
         Instant now = Instant.now();
-        return new DailyReportRun(UUID.randomUUID(), date, DailyReportRun.Status.GENERATED, 1, null,
+        return new DailyReportRun(UUID.randomUUID(), date, DailyReportRunStatus.GENERATED, 1, null,
                 "reports/daily/" + date + "/report.xlsx", now, null, now, now);
     }
 
     private static DailyReportRun failedRun(LocalDate date, Instant updatedAt) {
-        return new DailyReportRun(UUID.randomUUID(), date, DailyReportRun.Status.FAILED, 1, "boom",
+        return new DailyReportRun(UUID.randomUUID(), date, DailyReportRunStatus.FAILED, 1, "boom",
                 null, null, null, updatedAt, updatedAt);
     }
 
     private static DailyReportRun pendingRun(LocalDate date, Instant updatedAt) {
-        return new DailyReportRun(UUID.randomUUID(), date, DailyReportRun.Status.PENDING, 1, null,
+        return new DailyReportRun(UUID.randomUUID(), date, DailyReportRunStatus.PENDING, 1, null,
                 null, null, null, updatedAt, updatedAt);
     }
 

@@ -1,4 +1,11 @@
-package com.velan.production.report;
+package com.velan.production.report.api;
+
+import com.velan.production.report.DailyReportEmailService;
+import com.velan.production.report.DailyReportGenerationService;
+import com.velan.production.report.DailyReportRun;
+import com.velan.production.report.DailyReportRunRepository;
+import com.velan.production.report.DailyReportWorkbookBuilder;
+import com.velan.production.report.domain.DailyReportRunStatus;
 
 import com.velan.production.dashboard.DashboardFilter;
 import com.velan.production.dashboard.DashboardSummaryResponse;
@@ -107,7 +114,7 @@ public class ReportExportController {
             @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate reportDate) throws IOException {
         requireAdminOrManagement(user);
         DailyReportRun run = runRepository.findByReportDate(reportDate)
-                .filter(r -> r.status() == DailyReportRun.Status.GENERATED && r.storageKey() != null && r.fileDeletedAt() == null)
+                .filter(r -> r.status() == DailyReportRunStatus.GENERATED && r.storageKey() != null && r.fileDeletedAt() == null)
                 .orElseThrow(() -> new NotFoundException("Daily report not found for " + reportDate));
         try (InputStream in = fileStorage.get(run.storageKey())) {
             byte[] bytes = in.readAllBytes();
@@ -127,7 +134,7 @@ public class ReportExportController {
         requireAdmin(user);
         Instant now = Instant.now();
         DailyReportRun run = generationService.generateForScheduledRun(reportDate, now);
-        if (run.status() == DailyReportRun.Status.GENERATED && emailService != null) {
+        if (run.status() == DailyReportRunStatus.GENERATED && emailService != null) {
             emailService.enqueueDailyReportEmails(run, forceResend, now);
         }
         return run;

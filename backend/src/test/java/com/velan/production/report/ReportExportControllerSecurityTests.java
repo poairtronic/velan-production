@@ -1,5 +1,8 @@
 package com.velan.production.report;
 
+import com.velan.production.report.api.ReportExportController;
+import com.velan.production.report.domain.DailyReportRunStatus;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -50,7 +53,7 @@ class ReportExportControllerSecurityTests {
         String key = "reports/daily/2026-12-14/test.xlsx";
         fileStorage.put(key, new ByteArrayInputStream(new byte[] {1, 2, 3}), 3, "application/octet-stream");
         DailyReportRun run = new DailyReportRun(
-                UUID.randomUUID(), date, DailyReportRun.Status.GENERATED, 1, null, key, Instant.now(), null, Instant.now(), Instant.now());
+                UUID.randomUUID(), date, DailyReportRunStatus.GENERATED, 1, null, key, Instant.now(), null, Instant.now(), Instant.now());
 
         when(runRepository.findRecentGenerated(30, 0)).thenReturn(List.of(run));
         when(runRepository.findByReportDate(date)).thenReturn(Optional.of(run));
