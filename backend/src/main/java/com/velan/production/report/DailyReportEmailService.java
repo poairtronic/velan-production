@@ -99,7 +99,7 @@ public class DailyReportEmailService {
                 FROM users u
                 JOIN user_roles ur ON ur.user_id = u.id
                 JOIN roles r ON r.id = ur.role_id
-                WHERE u.is_active = TRUE
+                WHERE u.status = 'ACTIVE'
                   AND r.code IN (:roles)
                 ORDER BY u.email
                 """, new MapSqlParameterSource("roles", roles),
