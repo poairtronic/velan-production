@@ -8,6 +8,8 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -19,6 +21,11 @@ public class JdbcDailyReportRunRepository implements DailyReportRunRepository {
 
     public JdbcDailyReportRunRepository(NamedParameterJdbcTemplate jdbc) {
         this.jdbc = jdbc;
+    }
+
+    @Autowired
+    public JdbcDailyReportRunRepository(ObjectProvider<NamedParameterJdbcTemplate> jdbcProvider) {
+        this(jdbcProvider != null ? jdbcProvider.getIfAvailable() : null);
     }
 
     @Override
