@@ -30,6 +30,9 @@ public class JdbcDailyReportRunRepository implements DailyReportRunRepository {
 
     @Override
     public Optional<DailyReportRun> findByReportDate(LocalDate reportDate) {
+        if (jdbc == null) {
+            return Optional.empty();
+        }
         String sql = """
                 SELECT id, report_date, status, attempt_count, last_error, storage_key,
                        generated_at, file_deleted_at, created_at, updated_at
