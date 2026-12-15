@@ -58,11 +58,11 @@ class ReconciliationPhase426DbIntegrationTest {
                     """, new MapSqlParameterSource("hash", "a".repeat(64)));
 
             jdbc.update("""
-                    INSERT INTO rm_intake_attention (id, reason_code, severity, status, fingerprint, summary, detail_json)
+                    INSERT INTO rm_intake_attention (id, reason_code, severity, status, fingerprint, detail_json)
                     VALUES
-                        (gen_random_uuid(), 'RM_DC_UNMATCHED', 'MEDIUM', 'OPEN', :fp1, 'Open DC', '{"rmDcId":"dc-1","rmDcLineKey":"l-1"}'::jsonb),
-                        (gen_random_uuid(), 'RM_DC_UNMATCHED', 'MEDIUM', 'DISMISSED', :fp2, 'Dismissed DC', '{"rmDcId":"dc-2","rmDcLineKey":"l-2"}'::jsonb),
-                        (gen_random_uuid(), 'RM_DC_UNMATCHED', 'MEDIUM', 'RESOLVED', :fp3, 'Resolved DC', '{"rmDcId":"dc-3","rmDcLineKey":"l-3"}'::jsonb)
+                        (gen_random_uuid(), 'RM_DC_UNMATCHED', 'WARN', 'OPEN', :fp1, '{"rmDcId":"dc-1","rmDcLineKey":"l-1"}'::jsonb),
+                        (gen_random_uuid(), 'RM_DC_UNMATCHED', 'WARN', 'DISMISSED', :fp2, '{"rmDcId":"dc-2","rmDcLineKey":"l-2"}'::jsonb),
+                        (gen_random_uuid(), 'RM_DC_UNMATCHED', 'WARN', 'RESOLVED', :fp3, '{"rmDcId":"dc-3","rmDcLineKey":"l-3"}'::jsonb)
                     """, new MapSqlParameterSource()
                     .addValue("fp1", "1".repeat(64))
                     .addValue("fp2", "2".repeat(64))
