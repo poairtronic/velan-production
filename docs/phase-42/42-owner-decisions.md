@@ -53,6 +53,20 @@
   - **MEDIUM:** `MATERIAL_ISSUE_MISMATCH`, `ECR_PENDING_STALE` (> 30 min), `ECR_SENT_NO_REPORT`, `VENDOR_DC_UNLINKED`, `VENDOR_DC_STATUS_MISMATCH`
   - **LOW:** `SC_PENDING_REVISION` (already tracked in `sc_revisions`)
 
+### Q42-11: Production shows material issued (`material_issued = true`), but RM has no `MATERIAL_ISSUE` record?
+- **Decision:** **A** (`MATERIAL_ISSUE_MISMATCH`), with two guards:
+  1. Compare only Size Cards linked to RM (`rm_sc_ref` set, or matched to an RM SC by `sc_number`). Purely manual/Excel SCs are never flagged.
+  2. Run the material check only if the `MATERIAL_ISSUE` poll has succeeded at least once (`rm_sync_cursors`).
+
+### Q42-12: Missing SC (`SC_MISSING_IN_PRODUCTION`) that already has an open `rm_intake_attention` item?
+- **Decision:** **A** — Show it as a finding and include the open attention item's ID in the finding detail.
+
+### Q42-13: RM `ScStatus` eligibility for `SC_MISSING_IN_PRODUCTION`?
+- **Decision:** **C** — Applies to non-baseline, not-imported SCs that:
+  - are `SUBMITTED` or `STORES_PENDING` in RM, or
+  - have an open intake attention item, whatever their non-`DRAFT`, non-`REJECTED` RM status.
+  Other statuses stay in the "available for import" list and are not mismatches.
+
 ---
 
 ## Proposed Split for Phase 42.2 Onwards
