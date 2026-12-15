@@ -60,9 +60,9 @@ class ReconciliationPhase426DbIntegrationTest {
             jdbc.update("""
                     INSERT INTO rm_intake_attention (id, reason_code, severity, status, fingerprint, detail_json)
                     VALUES
-                        (gen_random_uuid(), 'RM_DC_UNMATCHED', 'WARN', 'OPEN', :fp1, '{"rmDcId":"dc-1","rmDcLineKey":"l-1"}'::jsonb),
-                        (gen_random_uuid(), 'RM_DC_UNMATCHED', 'WARN', 'DISMISSED', :fp2, '{"rmDcId":"dc-2","rmDcLineKey":"l-2"}'::jsonb),
-                        (gen_random_uuid(), 'RM_DC_UNMATCHED', 'WARN', 'RESOLVED', :fp3, '{"rmDcId":"dc-3","rmDcLineKey":"l-3"}'::jsonb)
+                        (gen_random_uuid(), 'RM_DC_LINE_UNRESOLVED', 'WARN', 'OPEN', :fp1, '{"rmDcId":"dc-1","rmDcLineKey":"l-1"}'::jsonb),
+                        (gen_random_uuid(), 'RM_DC_LINE_UNRESOLVED', 'WARN', 'DISMISSED', :fp2, '{"rmDcId":"dc-2","rmDcLineKey":"l-2"}'::jsonb),
+                        (gen_random_uuid(), 'RM_DC_LINE_UNRESOLVED', 'WARN', 'RESOLVED', :fp3, '{"rmDcId":"dc-3","rmDcLineKey":"l-3"}'::jsonb)
                     """, new MapSqlParameterSource()
                     .addValue("fp1", "1".repeat(64))
                     .addValue("fp2", "2".repeat(64))
