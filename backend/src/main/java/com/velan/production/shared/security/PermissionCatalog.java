@@ -63,6 +63,8 @@ public final class PermissionCatalog {
 
             new PermissionDefinition("INTEGRATION_STATUS_VIEW", AppModule.INTEGRATION, "View RM and ECR integration status"),
             new PermissionDefinition("INTEGRATION_SYNC_MANAGE", AppModule.INTEGRATION, "Trigger manual RM sync and manage integration state"),
+            new PermissionDefinition("RECONCILIATION_VIEW", AppModule.INTEGRATION, "View reconciliation runs and mismatch items"),
+            new PermissionDefinition("RECONCILIATION_MANAGE", AppModule.INTEGRATION, "Trigger reconciliation runs and acknowledge mismatch items"),
 
             new PermissionDefinition("REPORTS_VIEW", AppModule.REPORTS_DASHBOARD, "View dashboards and reports"),
             new PermissionDefinition("DASHBOARD_VIEW", AppModule.REPORTS_DASHBOARD, "View role-scoped production dashboard"),
