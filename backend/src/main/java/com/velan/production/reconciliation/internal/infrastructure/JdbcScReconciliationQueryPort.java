@@ -64,8 +64,10 @@ public class JdbcScReconciliationQueryPort implements ScReconciliationQueryPort 
                 rs.getString("rm_sc_ref")));
 
         List<ProductionScProductRow> productionProducts = jdbc.query("""
-                SELECT id, sc_id, rm_item_id, set_half, quantity, material_issued
-                FROM sc_products
+                SELECT sp.id, sp.sc_id, sp.rm_item_id, sp.set_half, sp.quantity,
+                       COALESCE(mg.status = 'ISSUED', FALSE) AS material_issued
+                FROM sc_products sp
+                LEFT JOIN material_gate mg ON mg.sc_product_id = sp.id
                 """, new MapSqlParameterSource(), (rs, i) -> new ProductionScProductRow(
                 rs.getObject("id", UUID.class),
                 rs.getObject("sc_id", UUID.class),
