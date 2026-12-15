@@ -39,7 +39,7 @@ class DailyReportPhase403DbIntegrationTest {
 
             LocalDate reportDate = LocalDate.of(2026, 12, 14);
             Instant now = Instant.now();
-            UUID userId = UUID.randomUUID();
+            UUID userId = null;
             boolean first = emailOutboxStore.enqueueReportEmail(
                     userId, "exec@velan.test", "Subject", "Body",
                     "reports/daily/2026/12/14/report.xlsx", "velan-daily-report-2026-12-14.xlsx",

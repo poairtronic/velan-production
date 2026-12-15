@@ -95,17 +95,17 @@ public class DailyReportEmailService {
             return List.of();
         }
         return jdbc.query("""
-                SELECT DISTINCT u.id, u.username, u.email
+                SELECT DISTINCT u.id, u.email
                 FROM users u
                 JOIN user_roles ur ON ur.user_id = u.id
                 JOIN roles r ON r.id = ur.role_id
                 WHERE u.is_active = TRUE
                   AND r.code IN (:roles)
-                ORDER BY u.username
+                ORDER BY u.email
                 """, new MapSqlParameterSource("roles", roles),
                 (rs, i) -> new RecipientUser(
                         rs.getObject("id", UUID.class),
-                        rs.getString("username"),
+                        rs.getObject("id", UUID.class).toString(),
                         rs.getString("email")));
     }
 

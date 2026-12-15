@@ -21,6 +21,7 @@ VALUES
 ON CONFLICT (event_type, role_code) DO NOTHING;
 
 ALTER TABLE email_outbox
+    ALTER COLUMN notification_id DROP NOT NULL,
     ADD COLUMN IF NOT EXISTS attachment_storage_key VARCHAR(512),
     ADD COLUMN IF NOT EXISTS attachment_filename VARCHAR(255),
     ADD COLUMN IF NOT EXISTS report_date DATE;
