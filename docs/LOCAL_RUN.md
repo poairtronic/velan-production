@@ -56,7 +56,7 @@ Put these in a gitignored `.env` file in the repository root (or export them in 
 From the repository root, run this single command to load `.env` and start with `local-db`:
 
 ```powershell
-Get-Content .env | ForEach-Object { if ($_ -match '^\s*([A-Za-z0-9_]+)=(.*)$') { [Environment]::SetEnvironmentVariable($matches[1], $matches[2], 'Process') } }; .\mvnw.cmd -B -f backend/pom.xml spring-boot:run "-Dspring-boot.run.profiles=local-db"
+Get-Content .env | ForEach-Object { if ($_ -match '^\s*([A-Za-z0-9_]+)=(.*)$') { [Environment]::SetEnvironmentVariable($matches[1], $matches[2], 'Process') } }; Set-Location backend; .\mvnw.cmd -B spring-boot:run "-Dspring-boot.run.profiles=local-db"
 ```
 
 Verify backend health:
