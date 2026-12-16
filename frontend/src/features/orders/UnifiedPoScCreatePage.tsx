@@ -103,6 +103,7 @@ export function UnifiedPoScCreatePage(): React.JSX.Element {
         await apiRequest(`/api/v1/size-cards/${scId}`, {
           method: 'PUT',
           body: {
+            poId,
             scNumber: scNumber.trim(),
             mainProductName: mainProductName.trim(),
             targetQty,
