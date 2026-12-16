@@ -246,12 +246,11 @@ public class SizeCardService {
 
     @Transactional(readOnly = true)
     public SizeCardDetailResponse updateDraft(UUID scId, CreateSizeCardRequest request) {
-        SizeCardHeader header = repository.findHeaderById(scId)
-                .orElseThrow(() -> new ResourceNotFoundException("Size card not found: " + scId));
-        if (header.status() == null || !"DRAFT_INTAKE".equals(header.status().name())) {
+        SizeCardDetailResponse detail = getDetail(scId);
+        if (detail.status() == null || !"DRAFT_INTAKE".equals(detail.status().name())) {
             throw new ConflictException(ErrorCode.ERR_CONFLICT, "Only DRAFT_INTAKE size cards can be edited");
         }
-        return getDetail(scId);
+        return detail;
     }
 
     public SizeCardDetailResponse getDetail(UUID scId) {
