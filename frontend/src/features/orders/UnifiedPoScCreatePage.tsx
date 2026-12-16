@@ -35,6 +35,32 @@ export function UnifiedPoScCreatePage(): React.JSX.Element {
         if (po.customerName) setCustomerName(po.customerName);
       })
       .catch(() => {});
+
+    apiRequest<{ items?: Array<{ id: string; scNumber?: string; mainProductName?: string; targetQty?: number }> }>(
+      `/api/v1/size-cards?poId=${poId}&size=10`,
+    )
+      .then(async (res) => {
+        const firstSc = res.items?.[0];
+        if (!firstSc) return;
+        if (firstSc.scNumber) setScNumber(firstSc.scNumber);
+        if (firstSc.mainProductName) setMainProductName(firstSc.mainProductName);
+        if (firstSc.targetQty) setTargetQty(firstSc.targetQty);
+        const detail = await apiRequest<{ products?: Array<{ productName: string; quantity: number }> }>(
+          `/api/v1/size-cards/${firstSc.id}`,
+        );
+        const prods = detail.products ?? [];
+        if (prods.length > 0) {
+          setRows(
+            prods.map((p) => ({
+              id: crypto.randomUUID(),
+              partName: p.productName,
+              qtyPerUnit: Math.max(1, Math.round(p.quantity / Math.max(1, firstSc.targetQty ?? 1))),
+              isSet: false,
+            })),
+          );
+        }
+      })
+      .catch(() => {});
   }, [poId]);
 
   const addRow = (): void => {
