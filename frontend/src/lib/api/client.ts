@@ -4,6 +4,13 @@ import type { AuthTokenResponse } from '@/features/iam/authTypes';
 const ACCESS_TOKEN_KEY = 'vp_access_token';
 const REFRESH_TOKEN_KEY = 'vp_refresh_token';
 
+export class NetworkError extends Error {
+  constructor(message = 'Cannot reach the server') {
+    super(message);
+    this.name = 'NetworkError';
+  }
+}
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -158,11 +165,19 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   };
 
   const url = buildApiUrl(path);
-  let res = await fetch(url, {
-    ...rest,
-    headers: buildHeaders(),
-    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-  });
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      ...rest,
+      headers: buildHeaders(),
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw err;
+    }
+    throw new NetworkError('Cannot reach the server');
+  }
 
   const canAttemptRefresh =
     res.status === 401 &&

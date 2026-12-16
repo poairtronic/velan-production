@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { ApiError } from '@/lib/api/client';
+import { ApiError, NetworkError } from '@/lib/api/client';
 import { useAuth } from './AuthContext';
 
 export function LoginPage(): React.JSX.Element {
@@ -30,7 +30,11 @@ export function LoginPage(): React.JSX.Element {
       const signedInUser = await login({ login: loginId.trim(), password });
       navigate(signedInUser.mustChangePassword ? '/change-password' : redirectTarget, { replace: true });
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Unable to sign in. Check your credentials.');
+      if (err instanceof NetworkError) {
+        setError('Cannot reach the server');
+      } else {
+        setError(err instanceof ApiError ? err.message : 'Unable to sign in. Check your credentials.');
+      }
     } finally {
       setSubmitting(false);
     }
