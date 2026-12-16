@@ -3,9 +3,11 @@ package com.velan.production.dashboard;
 import com.velan.production.dashboard.domain.DashboardSection;
 import com.velan.production.shared.security.AuthenticatedUser;
 import com.velan.production.shared.security.PermissionService;
+import java.nio.charset.StandardCharsets;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import org.springframework.stereotype.Component;
 
 /**
@@ -16,6 +18,8 @@ import org.springframework.stereotype.Component;
 public class DashboardScopeResolver {
 
     public static final String DASHBOARD_VIEW = "DASHBOARD_VIEW";
+    private static final UUID SYSTEM_DAILY_REPORT_USER_ID =
+            UUID.nameUUIDFromBytes("system-daily-report".getBytes(StandardCharsets.UTF_8));
 
     private static final Set<DashboardSection> FULL_PLANT_SECTIONS = EnumSet.of(
             DashboardSection.SHOP_FLOOR,
@@ -45,7 +49,9 @@ public class DashboardScopeResolver {
         if (user == null || user.userId() == null) {
             return Set.of();
         }
-        if (!permissionService.hasPermission(user.userId(), DASHBOARD_VIEW)) {
+        boolean isSystemDailyReport = SYSTEM_DAILY_REPORT_USER_ID.equals(user.userId())
+                && "system-daily-report".equals(user.employeeCode());
+        if (!isSystemDailyReport && !permissionService.hasPermission(user.userId(), DASHBOARD_VIEW)) {
             return Set.of();
         }
         List<String> roles = user.roles() == null ? List.of() : user.roles();

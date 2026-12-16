@@ -63,4 +63,19 @@ class DashboardScopeResolverTests {
 
         assertTrue(resolver.resolveSections(user).isEmpty());
     }
+
+    @Test
+    void systemDailyReportPrincipalResolvesFullPlantSectionsWithoutDbUserRow() {
+        UUID systemId = UUID.nameUUIDFromBytes("system-daily-report".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        PermissionRepository repo = mock(PermissionRepository.class);
+        when(repo.findUserOverrides(systemId)).thenReturn(Map.of());
+        when(repo.findRolePermissions(systemId)).thenReturn(Set.of());
+
+        DashboardScopeResolver resolver = new DashboardScopeResolver(new PermissionService(repo));
+        AuthenticatedUser systemMgmt = new AuthenticatedUser(systemId, "system-daily-report", List.of("MANAGEMENT"), false);
+
+        assertEquals(
+                Set.of(DashboardSection.SHOP_FLOOR, DashboardSection.VENDOR, DashboardSection.QUALITY, DashboardSection.SC_PROGRESS),
+                resolver.resolveSections(systemMgmt));
+    }
 }
