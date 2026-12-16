@@ -36,10 +36,10 @@ DELETE FROM piece_replacement_lineage WHERE sc_id IN (SELECT id FROM _e2e_sc_ids
 DELETE FROM piece_events WHERE sc_id IN (SELECT id FROM _e2e_sc_ids);
 DELETE FROM operator_values WHERE sc_id IN (SELECT id FROM _e2e_sc_ids);
 DELETE FROM daily_priority_entries WHERE sc_id IN (SELECT id FROM _e2e_sc_ids);
-DELETE FROM piece_operations WHERE sc_id IN (SELECT id FROM _e2e_sc_ids);
-DELETE FROM vendor_dc_trackers WHERE sc_id IN (SELECT id FROM _e2e_sc_ids);
 UPDATE sc_product_template_steps SET scoped_piece_id = NULL, source_exception_id = NULL WHERE sc_id IN (SELECT id FROM _e2e_sc_ids);
 DELETE FROM qc_exceptions WHERE sc_id IN (SELECT id FROM _e2e_sc_ids);
+DELETE FROM piece_operations WHERE sc_id IN (SELECT id FROM _e2e_sc_ids);
+DELETE FROM vendor_dc_trackers WHERE sc_id IN (SELECT id FROM _e2e_sc_ids);
 DELETE FROM pieces WHERE sc_id IN (SELECT id FROM _e2e_sc_ids);
 DELETE FROM sc_product_dynamic_values WHERE sc_id IN (SELECT id FROM _e2e_sc_ids);
 DELETE FROM sc_product_step_parameters WHERE sc_id IN (SELECT id FROM _e2e_sc_ids);
