@@ -67,6 +67,9 @@ public class SizeCardService {
     private final Clock clock;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate jdbc;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
     private SizeCardDeliveredGuard sizeCardDeliveredGuard;
 
     @Autowired
@@ -250,7 +253,24 @@ public class SizeCardService {
         if (detail.status() == null || !"DRAFT_INTAKE".equals(detail.status().name())) {
             throw new ConflictException(ErrorCode.ERR_CONFLICT, "Only DRAFT_INTAKE size cards can be edited");
         }
-        return detail;
+        if (jdbc != null && request.products() != null) {
+            List<String> keepNames = request.products().stream()
+                    .map(p -> p.productName() != null ? p.productName().trim() : "")
+                    .filter(s -> !s.isEmpty())
+                    .toList();
+            if (!keepNames.isEmpty()) {
+                jdbc.update("""
+                        DELETE FROM sc_products sp
+                        USING products pr
+                        WHERE sp.product_id = pr.id
+                          AND sp.sc_id = :scId
+                          AND pr.name NOT IN (:keepNames)
+                        """, new org.springframework.jdbc.core.namedparam.MapSqlParameterSource()
+                        .addValue("scId", scId)
+                        .addValue("keepNames", keepNames));
+            }
+        }
+        return getDetail(scId);
     }
 
     public SizeCardDetailResponse getDetail(UUID scId) {
