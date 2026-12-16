@@ -1,0 +1,4 @@
+ALTER TABLE sc_headers
+    ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS archived_by UUID,
+    ADD COLUMN IF NOT EXISTS archive_reason TEXT;

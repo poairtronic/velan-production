@@ -29,6 +29,7 @@ import { NotificationPolicyPage } from '@/features/notification/NotificationPoli
 import { IntegrationsAdminPage } from '@/features/integration/IntegrationsAdminPage';
 import { AuditLogsPage } from '@/features/iam/AuditLogsPage';
 import { ScheduleForecastPage } from '@/features/execution/ScheduleForecastPage';
+import { ArchivePurgePage } from '@/features/integration/ArchivePurgePage';
 import { STITCH_SCREENS } from '@/stitch/registry';
 import { StitchScreenHost } from '@/stitch/StitchScreenHost';
 
@@ -122,6 +123,7 @@ export function AppRoutes(): React.JSX.Element {
         <Route path="/admin/integrations" element={<IntegrationsAdminPage />} />
         <Route path="/admin/audit-logs" element={<AuditLogsPage />} />
         <Route path="/planning/schedule" element={<ScheduleForecastPage />} />
+        <Route path="/admin/archive" element={<ArchivePurgePage />} />
         {SHELL_SCREENS.filter(
           (s) =>
             s.route !== '/planning/priorities' &&

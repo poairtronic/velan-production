@@ -203,6 +203,13 @@ export const NAV_ITEMS: readonly NavItem[] = [
 
   // 6. System & Admin
   {
+    label: 'Archive & Purge',
+    path: '/admin/archive',
+    icon: 'archive',
+    group: '6. System & Admin',
+    roles: ['ADMIN'],
+  },
+  {
     label: 'Integrations & Cleanup',
     path: '/admin/integrations',
     icon: 'hub',
