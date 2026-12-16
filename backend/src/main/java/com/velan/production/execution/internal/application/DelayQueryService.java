@@ -84,7 +84,7 @@ public class DelayQueryService {
         List<PieceOpDelayRow> raw = jdbc.query("""
                 SELECT sh.id AS sc_id,
                        sh.sc_number,
-                       COALESCE(po_hdr.customer_name, '') AS customer_name,
+                       COALESCE(po_hdr.po_number, '') AS customer_name,
                        COALESCE(po_hdr.po_number, '') AS po_number,
                        sp.id AS sc_product_id,
                        pr.name AS product_name,

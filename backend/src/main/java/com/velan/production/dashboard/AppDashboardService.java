@@ -66,7 +66,7 @@ public class AppDashboardService {
 
     private AppDashboardResponse computeAppDashboard() {
         int activeScs = queryInt("SELECT COUNT(*) FROM sc_headers WHERE status = 'ACTIVE'");
-        int waitingMaterialPieces = queryInt("SELECT COUNT(*) FROM pieces p JOIN sc_headers sh ON sh.id = p.sc_id WHERE sh.status = 'ACTIVE' AND sh.material_issued = FALSE");
+        int waitingMaterialPieces = queryInt("SELECT COUNT(*) FROM pieces p JOIN sc_headers sh ON sh.id = p.sc_id WHERE sh.status = 'DRAFT_INTAKE'");
         int waitingHallCount = queryInt("SELECT COUNT(*) FROM piece_operations po JOIN sc_product_template_steps s ON s.id = po.snapshot_step_id JOIN operations o ON o.id = s.operation_id WHERE po.status = 'WAITING' AND COALESCE(po.route_type, o.kind) <> 'VENDOR'");
         int openExceptions = queryInt("SELECT COUNT(*) FROM qc_exceptions WHERE status = 'OPEN'");
         int vendorAtVendor = queryInt("SELECT COUNT(*) FROM vendor_dc_trackers WHERE status IN ('NOT_RECEIVED', 'PARTIAL')");
@@ -105,7 +105,7 @@ public class AppDashboardService {
         List<ScProgressRow> rows = jdbc.query("""
                 SELECT sh.id AS sc_id,
                        sh.sc_number,
-                       COALESCE(po_hdr.customer_name, '') AS customer_name,
+                       COALESCE(po_hdr.po_number, '') AS customer_name,
                        COALESCE(po_hdr.po_number, '') AS po_number,
                        COUNT(p.id) AS total_pieces,
                        COUNT(p.id) FILTER (WHERE p.status = 'COMPLETED') AS completed_pieces
@@ -113,7 +113,7 @@ public class AppDashboardService {
                 LEFT JOIN purchase_orders po_hdr ON po_hdr.id = sh.po_id
                 LEFT JOIN pieces p ON p.sc_id = sh.id
                 WHERE sh.status = 'ACTIVE'
-                GROUP BY sh.id, sh.sc_number, po_hdr.customer_name, po_hdr.po_number
+                GROUP BY sh.id, sh.sc_number, po_hdr.po_number
                 ORDER BY sh.sc_number ASC
                 LIMIT :limit OFFSET :offset
                 """, new MapSqlParameterSource().addValue("limit", safeSize).addValue("offset", safePage * safeSize),
