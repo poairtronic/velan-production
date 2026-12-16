@@ -9,6 +9,7 @@ import com.velan.production.execution.internal.application.OperationAddService;
 import com.velan.production.execution.internal.application.OperationBypassService;
 import com.velan.production.execution.internal.application.OperationReopenService;
 import com.velan.production.execution.internal.application.OperationResequenceService;
+import com.velan.production.execution.internal.application.WaitingQueueService;
 import com.velan.production.execution.internal.domain.operationcontrol.AddOperationCommand;
 import com.velan.production.execution.internal.domain.operationcontrol.BypassCommand;
 import com.velan.production.execution.internal.domain.operationcontrol.DynamicParameterLimit;
@@ -41,16 +42,19 @@ public class OperationControlController {
     private final OperationReopenService reopenService;
     private final OperationAddService addService;
     private final OperationResequenceService resequenceService;
+    private final WaitingQueueService waitingQueueService;
 
     public OperationControlController(
             OperationBypassService bypassService,
             OperationReopenService reopenService,
             OperationAddService addService,
-            OperationResequenceService resequenceService) {
+            OperationResequenceService resequenceService,
+            org.springframework.beans.factory.ObjectProvider<WaitingQueueService> waitingQueueServiceProvider) {
         this.bypassService = bypassService;
         this.reopenService = reopenService;
         this.addService = addService;
         this.resequenceService = resequenceService;
+        this.waitingQueueService = waitingQueueServiceProvider != null ? waitingQueueServiceProvider.getIfAvailable() : null;
     }
 
     @PostMapping("/operations/bypass")
@@ -132,6 +136,37 @@ public class OperationControlController {
                 request.reason());
         return executeMappingValidation(() -> resequenceService.execute(command, idempotencyKey, actor));
     }
+
+    @PostMapping("/pm/waiting-queue/unschedule")
+    @PreAuthorize("@permissions.has('PLANNING_MANAGE') or @permissions.has('OPERATION_CONTROL_MANAGE')")
+    @Operation(summary = "Unschedule scheduled piece operations back to the waiting hall")
+    public java.util.Map<String, Object> unschedule(
+            @RequestBody UnscheduleRequest request,
+            @AuthenticationPrincipal AuthenticatedUser actor) {
+        if (waitingQueueService == null) {
+            throw new IllegalStateException("WaitingQueueService is not available");
+        }
+        int count = waitingQueueService.unschedule(request.pieceOperationIds(), request.reason(), actor.userId());
+        return java.util.Map.of("unscheduledCount", count);
+    }
+
+    @PostMapping("/pm/waiting-queue/reassign")
+    @PreAuthorize("@permissions.has('PLANNING_MANAGE') or @permissions.has('OPERATION_CONTROL_MANAGE')")
+    @Operation(summary = "Reassign scheduled piece operations to a new operator/machine")
+    public java.util.Map<String, Object> reassign(
+            @RequestBody ReassignRequest request,
+            @AuthenticationPrincipal AuthenticatedUser actor) {
+        if (waitingQueueService == null) {
+            throw new IllegalStateException("WaitingQueueService is not available");
+        }
+        int count = waitingQueueService.reassign(
+                request.pieceOperationIds(), request.operatorId(), request.machineId(), request.reason(), actor.userId());
+        return java.util.Map.of("reassignedCount", count);
+    }
+
+    public record UnscheduleRequest(List<UUID> pieceOperationIds, String reason) {}
+
+    public record ReassignRequest(List<UUID> pieceOperationIds, UUID operatorId, UUID machineId, String reason) {}
 
     private static OperationControlResponse executeMappingValidation(
             java.util.function.Supplier<OperationControlResult> action) {
