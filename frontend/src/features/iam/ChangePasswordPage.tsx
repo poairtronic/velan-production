@@ -9,6 +9,17 @@ export function ChangePasswordPage(): React.JSX.Element {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showCurrent, setShowCurrent] = useState(false);
+  const [showNew, setShowNew] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
+
+  const hasMinMax = newPassword.length >= 8 && newPassword.length <= 72;
+  const hasUpper = /[A-Z]/.test(newPassword);
+  const hasLower = /[a-z]/.test(newPassword);
+  const hasDigit = /\d/.test(newPassword);
+  const metCount = [hasMinMax, hasUpper, hasLower, hasDigit].filter(Boolean).length;
+  const strengthLabel = metCount <= 2 ? 'Weak' : metCount === 3 ? 'Medium' : 'Strong';
+  const strengthColor = metCount <= 2 ? 'text-error' : metCount === 3 ? 'text-amber-600' : 'text-emerald-600';
   const [status, setStatus] = useState<'idle' | 'saved' | 'error'>('idle');
   const [errorMsg, setErrorMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -63,38 +74,82 @@ export function ChangePasswordPage(): React.JSX.Element {
 
           <div>
             <label className="block font-semibold mb-1">Current Password</label>
-            <input
-              className="w-full h-11 px-3 rounded-lg bg-surface-container-low border border-outline-variant/50"
-              type="password"
-              value={currentPassword}
-              onChange={(e) => setCurrentPassword(e.target.value)}
-              required
-            />
+            <div className="relative">
+              <input
+                className="w-full h-11 px-3 pr-10 rounded-lg bg-surface-container-low border border-outline-variant/50"
+                type={showCurrent ? 'text' : 'password'}
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                required
+              />
+              <button
+                type="button"
+                aria-label="Toggle current password visibility"
+                onClick={() => setShowCurrent((v) => !v)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-on-surface-variant hover:text-on-surface"
+              >
+                <span className="material-symbols-outlined text-[18px]">
+                  {showCurrent ? 'visibility_off' : 'visibility'}
+                </span>
+              </button>
+            </div>
           </div>
           <div>
             <label className="block font-semibold mb-1">New Password</label>
-            <input
-              className="w-full h-11 px-3 rounded-lg bg-surface-container-low border border-outline-variant/50"
-              type="password"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              required
-            />
+            <div className="relative">
+              <input
+                className="w-full h-11 px-3 pr-10 rounded-lg bg-surface-container-low border border-outline-variant/50"
+                type={showNew ? 'text' : 'password'}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                required
+              />
+              <button
+                type="button"
+                aria-label="Toggle new password visibility"
+                onClick={() => setShowNew((v) => !v)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-on-surface-variant hover:text-on-surface"
+              >
+                <span className="material-symbols-outlined text-[18px]">
+                  {showNew ? 'visibility_off' : 'visibility'}
+                </span>
+              </button>
+            </div>
           </div>
           <div>
             <label className="block font-semibold mb-1">Confirm New Password</label>
-            <input
-              className="w-full h-11 px-3 rounded-lg bg-surface-container-low border border-outline-variant/50"
-              type="password"
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              required
-            />
+            <div className="relative">
+              <input
+                className="w-full h-11 px-3 pr-10 rounded-lg bg-surface-container-low border border-outline-variant/50"
+                type={showConfirm ? 'text' : 'password'}
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                required
+              />
+              <button
+                type="button"
+                aria-label="Toggle confirm password visibility"
+                onClick={() => setShowConfirm((v) => !v)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-on-surface-variant hover:text-on-surface"
+              >
+                <span className="material-symbols-outlined text-[18px]">
+                  {showConfirm ? 'visibility_off' : 'visibility'}
+                </span>
+              </button>
+            </div>
           </div>
 
-          <div className="p-3 rounded-lg bg-surface-container-low text-on-surface-variant space-y-1">
-            <div className="font-semibold text-on-surface">Password Policy</div>
-            <div>Minimum 8–72 characters • Letter &amp; numeric digit required • Logged in Audit Trail.</div>
+          <div className="p-3 rounded-lg bg-surface-container-low text-on-surface-variant space-y-1.5 text-xs">
+            <div className="flex items-center justify-between font-semibold text-on-surface">
+              <span>Password Policy</span>
+              {newPassword.length > 0 && <span className={strengthColor}>Strength: {strengthLabel}</span>}
+            </div>
+            <ul className="space-y-1">
+              <li className={hasMinMax ? 'text-emerald-600' : ''}>{hasMinMax ? '✓' : '○'} 8–72 characters</li>
+              <li className={hasUpper ? 'text-emerald-600' : ''}>{hasUpper ? '✓' : '○'} At least one uppercase letter (A–Z)</li>
+              <li className={hasLower ? 'text-emerald-600' : ''}>{hasLower ? '✓' : '○'} At least one lowercase letter (a–z)</li>
+              <li className={hasDigit ? 'text-emerald-600' : ''}>{hasDigit ? '✓' : '○'} At least one number (0–9)</li>
+            </ul>
           </div>
 
           <button
