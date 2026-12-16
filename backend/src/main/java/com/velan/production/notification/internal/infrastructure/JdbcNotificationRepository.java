@@ -10,6 +10,7 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 import java.sql.Timestamp;
+import java.sql.Types;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -92,9 +93,9 @@ public class JdbcNotificationRepository implements NotificationRepositoryPort {
         int safeSize = size <= 0 ? 20 : Math.min(size, 100);
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("userId", userId)
-                .addValue("unreadOnly", unreadOnly)
-                .addValue("priority", priority != null ? priority.name() : null)
-                .addValue("eventType", eventType != null ? eventType.name() : null)
+                .addValue("unreadOnly", unreadOnly, Types.BOOLEAN)
+                .addValue("priority", priority != null ? priority.name() : null, Types.VARCHAR)
+                .addValue("eventType", eventType != null ? eventType.name() : null, Types.VARCHAR)
                 .addValue("limit", safeSize)
                 .addValue("offset", (long) safePage * safeSize);
 
@@ -104,9 +105,11 @@ public class JdbcNotificationRepository implements NotificationRepositoryPort {
                 JOIN notifications n ON n.id = nr.notification_id
                 WHERE nr.user_id = :userId
                   AND nr.is_dismissed = FALSE
-                  AND (:unreadOnly IS NULL OR (:unreadOnly = TRUE AND nr.is_read = FALSE) OR (:unreadOnly = FALSE AND nr.is_read = TRUE))
-                  AND (:priority IS NULL OR n.priority = :priority)
-                  AND (:eventType IS NULL OR n.event_type = :eventType)
+                  AND (CAST(:unreadOnly AS boolean) IS NULL
+                       OR (CAST(:unreadOnly AS boolean) = TRUE AND nr.is_read = FALSE)
+                       OR (CAST(:unreadOnly AS boolean) = FALSE AND nr.is_read = TRUE))
+                  AND (CAST(:priority AS varchar) IS NULL OR n.priority = CAST(:priority AS varchar))
+                  AND (CAST(:eventType AS varchar) IS NULL OR n.event_type = CAST(:eventType AS varchar))
                 """, params, Long.class);
 
         List<InboxItem> items = jdbc.query("""
@@ -116,9 +119,11 @@ public class JdbcNotificationRepository implements NotificationRepositoryPort {
                 JOIN notifications n ON n.id = nr.notification_id
                 WHERE nr.user_id = :userId
                   AND nr.is_dismissed = FALSE
-                  AND (:unreadOnly IS NULL OR (:unreadOnly = TRUE AND nr.is_read = FALSE) OR (:unreadOnly = FALSE AND nr.is_read = TRUE))
-                  AND (:priority IS NULL OR n.priority = :priority)
-                  AND (:eventType IS NULL OR n.event_type = :eventType)
+                  AND (CAST(:unreadOnly AS boolean) IS NULL
+                       OR (CAST(:unreadOnly AS boolean) = TRUE AND nr.is_read = FALSE)
+                       OR (CAST(:unreadOnly AS boolean) = FALSE AND nr.is_read = TRUE))
+                  AND (CAST(:priority AS varchar) IS NULL OR n.priority = CAST(:priority AS varchar))
+                  AND (CAST(:eventType AS varchar) IS NULL OR n.event_type = CAST(:eventType AS varchar))
                 ORDER BY nr.created_at DESC
                 LIMIT :limit OFFSET :offset
                 """, params, (rs, i) -> new InboxItem(
