@@ -57,6 +57,12 @@ public class NotificationSseService {
         emitter.onCompletion(() -> list.remove(emitter));
         emitter.onTimeout(() -> list.remove(emitter));
         emitter.onError(e -> list.remove(emitter));
+        try {
+            emitter.send(SseEmitter.event().name("connected").data("ok"));
+        } catch (IOException ex) {
+            list.remove(emitter);
+            emitter.completeWithError(ex);
+        }
         return emitter;
     }
 

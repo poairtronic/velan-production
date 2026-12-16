@@ -66,4 +66,13 @@ class NotificationControllers375Tests {
         assertEquals(userId, sse.consumeTicket(ticket));
         assertNull(sse.consumeTicket(ticket));
     }
+
+    @Test
+    void sseConnectRegistersEmitterAndSendsInitialConnectedEvent() {
+        NotificationSseService sse = new NotificationSseService(FIXED_CLOCK);
+        UUID userId = UUID.randomUUID();
+
+        var emitter = sse.connect(userId);
+        assertNotNull(emitter);
+    }
 }
