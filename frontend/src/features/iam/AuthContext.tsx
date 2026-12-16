@@ -11,13 +11,11 @@ import {
 import { queryClient } from '@/lib/api/queryClient';
 import {
   normalizeMeResponse,
-  ROLE_LABELS,
   type AuthTokenResponse,
   type BackendMeResponse,
   type ChangePasswordRequest,
   type LoginRequest,
   type MeResponse,
-  type SystemRole,
 } from './authTypes';
 
 interface AuthContextValue {

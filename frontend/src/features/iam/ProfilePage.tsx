@@ -4,7 +4,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useAuth } from './AuthContext';
-import { ROLE_LABELS } from './authTypes';
 
 export function ProfilePage(): React.JSX.Element {
   const { user } = useAuth();

@@ -1,7 +1,6 @@
 import React from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/features/iam/AuthContext';
-import { ALL_ROLES, ROLE_LABELS, type SystemRole } from '@/features/iam/authTypes';
 import { NAV_ITEMS, ROUTE_META } from '@/routes/navigation';
 
 function getInitials(name: string | undefined): string {

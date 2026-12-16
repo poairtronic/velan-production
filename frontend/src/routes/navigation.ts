@@ -12,6 +12,7 @@ export interface NavItem {
     | '5. Quality & Vendor'
     | '6. System & Admin';
   roles: readonly SystemRole[];
+  permission?: string;
 }
 
 export const NAV_ITEMS: readonly NavItem[] = [
