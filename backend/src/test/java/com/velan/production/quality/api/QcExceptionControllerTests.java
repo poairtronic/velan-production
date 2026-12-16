@@ -84,12 +84,12 @@ class QcExceptionControllerTests {
         Method listMethod = QcExceptionController.class.getMethod(
                 "list", UUID.class, UUID.class, UUID.class, QcExceptionStatus.class, int.class, int.class);
         assertEquals(
-                "@permissions.has('QC_DISPOSITION_DECIDE') or @permissions.has('PLANNING_VIEW')",
+                "@permissions.has('QC_DISPOSITION_DECIDE') or @permissions.has('PLANNING_MANAGE')",
                 listMethod.getAnnotation(PreAuthorize.class).value());
 
         Method detailMethod = QcExceptionController.class.getMethod("detail", UUID.class);
         assertEquals(
-                "@permissions.has('QC_DISPOSITION_DECIDE') or @permissions.has('PLANNING_VIEW')",
+                "@permissions.has('QC_DISPOSITION_DECIDE') or @permissions.has('PLANNING_MANAGE')",
                 detailMethod.getAnnotation(PreAuthorize.class).value());
 
         Method decideMethod = QcExceptionController.class.getMethod(

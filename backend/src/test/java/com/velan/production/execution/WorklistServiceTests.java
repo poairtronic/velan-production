@@ -126,13 +126,10 @@ class WorklistServiceTests {
     }
 
     @Test
-    void board_exposes_unassigned_and_assigneeInactive_and_blocks_operator() {
+    void board_exposes_unassigned_and_assigneeInactive_without_service_role_block() {
         WorklistRepository repo = mock(WorklistRepository.class);
         SectionScopeResolver scopeResolver = mock(SectionScopeResolver.class);
         WorklistService service = new WorklistService(repo, scopeResolver);
-
-        assertThrows(AccessDeniedException.class, () -> service.sectionBoard(TODAY, null, OP1_USER, false));
-        assertThrows(AccessDeniedException.class, () -> service.boardPieces(TODAY, null, null, null, null, null, OP1_USER, false));
 
         var stepSummary = new PmSectionBoardResponse.BoardStepSummary(
                 SEC1_ID, "SEC1", "Turning", UUID.randomUUID(), "SC-1", UUID.randomUUID(), "Flange",
