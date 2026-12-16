@@ -89,7 +89,9 @@ public class ReportExportController {
         LocalDate effectiveFrom = fromDate != null ? fromDate : todayIst.minusDays(1);
         LocalDate effectiveTo = toDate != null ? toDate : effectiveFrom;
         DashboardFilter filter = new DashboardFilter(effectiveFrom, effectiveTo, scId, productId, poId, sectionId);
-        DashboardSummaryResponse summary = dashboardSummaryService.getSummary(user, filter, limit, offset, true);
+        boolean canRefresh = user != null && user.roles() != null
+                && (user.roles().contains("PM") || user.roles().contains("ADMIN"));
+        DashboardSummaryResponse summary = dashboardSummaryService.getSummary(user, filter, limit, offset, canRefresh);
         byte[] bytes = workbookBuilder.build(summary, effectiveFrom, effectiveTo, Instant.now());
         return ResponseEntity.ok()
                 .contentType(XLSX_MEDIA_TYPE)

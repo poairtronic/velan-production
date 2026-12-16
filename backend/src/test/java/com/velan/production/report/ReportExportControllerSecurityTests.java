@@ -85,4 +85,16 @@ class ReportExportControllerSecurityTests {
         assertThat(resp.getBody()).isNotEmpty();
         verifyNoInteractions(runRepository);
     }
+
+    @Test
+    void onDemandExportPassesRefreshFalseForNonAdminNonPmRoles() {
+        AuthenticatedUser mgmt = new AuthenticatedUser(UUID.randomUUID(), "mgmt", List.of("MANAGEMENT"), false);
+        when(summaryService.getSummary(any(), any(), anyInt(), anyInt(), org.mockito.ArgumentMatchers.eq(false)))
+                .thenReturn(new DashboardSummaryResponse(null, null, null, null));
+
+        ResponseEntity<byte[]> resp = controller.exportOnDemand(mgmt, null, null, null, null, null, null, 500, 0);
+        assertThat(resp.getBody()).isNotEmpty();
+        org.mockito.Mockito.verify(summaryService).getSummary(
+                org.mockito.ArgumentMatchers.eq(mgmt), any(), anyInt(), anyInt(), org.mockito.ArgumentMatchers.eq(false));
+    }
 }
