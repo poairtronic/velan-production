@@ -28,6 +28,8 @@ import { ReconciliationPage } from '@/features/reconciliation/ReconciliationPage
 import { NotificationPolicyPage } from '@/features/notification/NotificationPolicyPage';
 import { IntegrationsAdminPage } from '@/features/integration/IntegrationsAdminPage';
 import { AuditLogsPage } from '@/features/iam/AuditLogsPage';
+import { RolesMatrixPage } from '@/features/iam/RolesMatrixPage';
+import { UsersAdminPage } from '@/features/iam/UsersAdminPage';
 import { ScheduleForecastPage } from '@/features/execution/ScheduleForecastPage';
 import { ArchivePurgePage } from '@/features/integration/ArchivePurgePage';
 import { STITCH_SCREENS } from '@/stitch/registry';
@@ -122,6 +124,8 @@ export function AppRoutes(): React.JSX.Element {
         <Route path="/admin/notifications" element={<NotificationPolicyPage />} />
         <Route path="/admin/integrations" element={<IntegrationsAdminPage />} />
         <Route path="/admin/audit-logs" element={<AuditLogsPage />} />
+        <Route path="/admin/roles" element={<RolesMatrixPage />} />
+        <Route path="/admin/users" element={<UsersAdminPage />} />
         <Route path="/planning/schedule" element={<ScheduleForecastPage />} />
         <Route path="/admin/archive" element={<ArchivePurgePage />} />
         {SHELL_SCREENS.filter(
@@ -142,6 +146,8 @@ export function AppRoutes(): React.JSX.Element {
             s.route !== '/admin/notifications' &&
             s.route !== '/admin/integrations' &&
             s.route !== '/admin/audit-logs' &&
+            s.route !== '/admin/roles' &&
+            s.route !== '/admin/users' &&
             s.route !== '/planning/schedule' &&
             s.route !== '/admin/archive',
         ).map((screen) => (

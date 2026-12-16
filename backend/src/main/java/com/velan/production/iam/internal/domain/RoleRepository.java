@@ -11,4 +11,8 @@ public interface RoleRepository {
     Optional<RoleRecord> findRoleByName(String name);
 
     List<String> findPermissionsByRoleId(UUID roleId);
+
+    void grantPermission(UUID roleId, String permission);
+
+    void revokePermission(UUID roleId, String permission);
 }

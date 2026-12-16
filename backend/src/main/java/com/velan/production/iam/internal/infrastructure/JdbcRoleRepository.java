@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -68,5 +69,30 @@ public class JdbcRoleRepository implements RoleRepository {
                 "SELECT permission FROM role_permissions WHERE role_id = ? ORDER BY permission ASC",
                 String.class,
                 roleId);
+    }
+
+    @Override
+    @CacheEvict(cacheNames = CacheNames.ROLES, allEntries = true)
+    public void grantPermission(UUID roleId, String permission) {
+        if (jdbcTemplate == null) {
+            return;
+        }
+        jdbcTemplate.update("""
+                INSERT INTO role_permissions (id, role_id, permission)
+                VALUES (gen_random_uuid(), ?, ?)
+                ON CONFLICT (role_id, permission) DO NOTHING
+                """, roleId, permission);
+    }
+
+    @Override
+    @CacheEvict(cacheNames = CacheNames.ROLES, allEntries = true)
+    public void revokePermission(UUID roleId, String permission) {
+        if (jdbcTemplate == null) {
+            return;
+        }
+        jdbcTemplate.update(
+                "DELETE FROM role_permissions WHERE role_id = ? AND permission = ?",
+                roleId,
+                permission);
     }
 }
