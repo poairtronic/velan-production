@@ -23,7 +23,10 @@ class V064OverviewFoundationMigrationTests {
         assertTrue(sql.contains("target_days >= 1 AND target_days <= 365"));
         assertTrue(sql.contains("fn_piece_operations_set_waiting_room_entered_at"));
         assertTrue(sql.contains("trg_piece_operations_waiting_room_entered_at"));
-        assertTrue(sql.contains("OLD.status IS DISTINCT FROM 'WAITING'"));
+        assertTrue(sql.contains("IF TG_OP = 'INSERT' THEN"));
+        assertTrue(sql.contains("IF NEW.status = 'WAITING' AND NEW.waiting_room_entered_at IS NULL THEN"));
+        assertTrue(sql.contains("ELSIF TG_OP = 'UPDATE' THEN"));
+        assertTrue(sql.contains("IF NEW.status = 'WAITING' AND OLD.status IS DISTINCT FROM 'WAITING' THEN"));
         assertTrue(sql.contains("DASHBOARD_APP_VIEW"));
         assertTrue(sql.contains("22222222-2222-4222-8222-000000000064"));
         assertTrue(sql.contains("22222222-2222-4222-8222-000000000065"));

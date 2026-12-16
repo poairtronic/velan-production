@@ -1,6 +1,7 @@
 # Overview S1: Data Foundation — Manual Test Plan
 
 ## 1. Operations Page — Target Days (Admin vs. PM / Designer)
+
 1. Sign in as **ADMIN** and navigate to **Engineering & Design → Operations**.
 2. Verify the **Target days** column is visible on the Operations table.
 3. Click **Edit Target Days** on one operation, enter `5`, and save.
@@ -15,6 +16,7 @@
    - **Expected:** No target-days edit controls are shown; calling `PATCH /api/v1/operations/{id}/target-days` returns `403 Forbidden`.
 
 ## 2. Roles & Access Matrix — `DASHBOARD_APP_VIEW`
+
 1. Sign in as **ADMIN** and navigate to **System & Admin → Roles & Access Matrix**.
 2. Locate `DASHBOARD_APP_VIEW` under Reports & Dashboard.
    - **Expected:** Seeded **ON** for `ADMIN`, `PM`, and `MANAGEMENT`, and **OFF** for `OPERATOR`, `QC`, `DESIGNER`. `ADMIN` is always ON and not editable.
@@ -22,12 +24,14 @@
    - **Expected:** The toggled state persists after refresh.
 
 ## 3. Users — Per-User Permission Overrides
+
 1. Sign in as **ADMIN** and navigate to **System & Admin → Users**.
 2. Select an **OPERATOR** user, add an **ALLOW** override for `DASHBOARD_APP_VIEW`, and save.
 3. Select a **PM** user, add a **DENY** override for `DASHBOARD_APP_VIEW`, and save.
    - **Expected:** Both overrides are visible and persisted; **ADMIN** user overrides are not editable for `DASHBOARD_APP_VIEW`.
 
 ## 4. Waiting-Room & Scheduled Timestamps (Swagger)
+
 1. Start production on a fresh piece and pass its first operation at QC so the next operation enters `WAITING`.
 2. Open Swagger UI and call `GET /api/v1/pm/waiting-queue`.
    - **Expected:** `waitingRoomEnteredAt` is populated for the next operation; `scheduledAt` is `null`. *(Note: pieces already in `WAITING` before `V064` show `waitingRoomEnteredAt: null` by design.)*
