@@ -11,14 +11,19 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.sql.Date;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 @Service
 public class WaitingQueueService {
+
+    private static final ZoneId IST_ZONE = ZoneId.of("Asia/Kolkata");
 
     private final NamedParameterJdbcTemplate jdbc;
     private final AuditService auditService;
@@ -82,9 +87,10 @@ public class WaitingQueueService {
             throw new ValidationException("pieceOperationIds and actorId are required");
         }
         Instant now = Instant.now();
+        LocalDate businessDate = LocalDate.now(IST_ZONE);
         int updated = jdbc.update("""
                 UPDATE piece_operations
-                SET status = 'PENDING',
+                SET status = 'READY',
                     scheduled_at = :now,
                     scheduled_by = :actorId,
                     scheduled_machine_id = :machineId,
@@ -99,6 +105,48 @@ public class WaitingQueueService {
                 .addValue("machineId", machineId)
                 .addValue("operatorId", operatorId));
 
+        if (updated > 0 && operatorId != null) {
+            jdbc.update("""
+                    INSERT INTO daily_priority_entries (
+                        id, priority_date, operator_id, sc_id, sc_product_id, snapshot_step_id, operation_id,
+                        priority_rank, target_quantity, status, created_by, created_at, updated_by, updated_at
+                    )
+                    SELECT DISTINCT
+                           gen_random_uuid(),
+                           :priorityDate,
+                           :operatorId,
+                           po.sc_id,
+                           p.sc_product_id,
+                           po.snapshot_step_id,
+                           s.operation_id,
+                           1,
+                           1,
+                           'ACTIVE',
+                           :actorId,
+                           :now,
+                           :actorId,
+                           :now
+                    FROM piece_operations po
+                    JOIN pieces p ON p.id = po.piece_id
+                    JOIN sc_product_template_steps s ON s.id = po.snapshot_step_id
+                    WHERE po.id = ANY(:ids)
+                      AND po.scheduled_operator_id = :operatorId
+                      AND NOT EXISTS (
+                          SELECT 1
+                          FROM daily_priority_entries d
+                          WHERE d.priority_date = :priorityDate
+                            AND d.operator_id = :operatorId
+                            AND d.snapshot_step_id = po.snapshot_step_id
+                            AND d.status = 'ACTIVE'
+                      )
+                    """, new MapSqlParameterSource()
+                    .addValue("ids", pieceOperationIds.toArray(new UUID[0]))
+                    .addValue("priorityDate", Date.valueOf(businessDate))
+                    .addValue("operatorId", operatorId)
+                    .addValue("actorId", actorId)
+                    .addValue("now", Timestamp.from(now)));
+        }
+
         auditService.record(AuditEvent.of(
                 AuditAction.UPDATE,
                 "piece_operations",
@@ -106,7 +154,144 @@ public class WaitingQueueService {
                 null,
                 null,
                 Map.of("requestedCount", pieceOperationIds.size(), "scheduledCount", updated),
-                "Scheduled waiting piece operations to PENDING"));
+                "Scheduled waiting piece operations to READY"));
+        return updated;
+    }
+
+    @Transactional
+    public int unschedule(List<UUID> pieceOperationIds, String reason, UUID actorId) {
+        if (pieceOperationIds == null || pieceOperationIds.isEmpty() || actorId == null) {
+            throw new ValidationException("pieceOperationIds and actorId are required");
+        }
+        if (reason == null || reason.trim().length() < 10) {
+            throw new ValidationException("reason must be at least 10 characters");
+        }
+        Integer valueCount = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM piece_operation_values
+                WHERE piece_operation_id = ANY(:ids)
+                """, new MapSqlParameterSource("ids", pieceOperationIds.toArray(new UUID[0])), Integer.class);
+        if (valueCount != null && valueCount > 0) {
+            throw new com.velan.production.shared.error.ConflictException(
+                    com.velan.production.shared.error.ErrorCode.ERR_CONFLICT,
+                    "Cannot unschedule: operator values already exist; use Reopen");
+        }
+        int updated = jdbc.update("""
+                UPDATE piece_operations
+                SET scheduled_at = NULL,
+                    scheduled_by = NULL,
+                    scheduled_machine_id = NULL,
+                    scheduled_operator_id = NULL
+                WHERE id = ANY(:ids)
+                  AND scheduled_at IS NOT NULL
+                  AND status IN ('READY', 'PENDING')
+                """, new MapSqlParameterSource("ids", pieceOperationIds.toArray(new UUID[0])));
+
+        if (updated > 0) {
+            jdbc.update("""
+                    DELETE FROM daily_priority_entries d
+                    USING piece_operations po
+                    WHERE po.id = ANY(:ids)
+                      AND d.snapshot_step_id = po.snapshot_step_id
+                      AND d.status = 'ACTIVE'
+                    """, new MapSqlParameterSource("ids", pieceOperationIds.toArray(new UUID[0])));
+        }
+
+        auditService.record(AuditEvent.of(
+                AuditAction.UPDATE,
+                "piece_operations",
+                "waiting_queue_unschedule",
+                null,
+                null,
+                Map.of("requestedCount", pieceOperationIds.size(), "unscheduledCount", updated, "reason", reason.trim()),
+                "Unscheduled piece operations back to waiting hall"));
+        return updated;
+    }
+
+    @Transactional
+    public int reassign(List<UUID> pieceOperationIds, UUID newOperatorId, UUID newMachineId, String reason, UUID actorId) {
+        if (pieceOperationIds == null || pieceOperationIds.isEmpty() || newOperatorId == null || actorId == null) {
+            throw new ValidationException("pieceOperationIds, newOperatorId, and actorId are required");
+        }
+        if (reason == null || reason.trim().length() < 10) {
+            throw new ValidationException("reason must be at least 10 characters");
+        }
+        Integer valueCount = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM piece_operation_values
+                WHERE piece_operation_id = ANY(:ids)
+                """, new MapSqlParameterSource("ids", pieceOperationIds.toArray(new UUID[0])), Integer.class);
+        if (valueCount != null && valueCount > 0) {
+            throw new com.velan.production.shared.error.ConflictException(
+                    com.velan.production.shared.error.ErrorCode.ERR_CONFLICT,
+                    "Cannot reassign: operator values already exist; use Reopen");
+        }
+        Instant now = Instant.now();
+        LocalDate businessDate = LocalDate.now(IST_ZONE);
+        int updated = jdbc.update("""
+                UPDATE piece_operations
+                SET scheduled_operator_id = :operatorId,
+                    scheduled_machine_id = :machineId,
+                    scheduled_at = :now,
+                    scheduled_by = :actorId
+                WHERE id = ANY(:ids)
+                  AND scheduled_at IS NOT NULL
+                  AND status IN ('READY', 'PENDING')
+                """, new MapSqlParameterSource()
+                .addValue("ids", pieceOperationIds.toArray(new UUID[0]))
+                .addValue("operatorId", newOperatorId)
+                .addValue("machineId", newMachineId)
+                .addValue("now", Timestamp.from(now))
+                .addValue("actorId", actorId));
+
+        if (updated > 0) {
+            jdbc.update("""
+                    INSERT INTO daily_priority_entries (
+                        id, priority_date, operator_id, sc_id, sc_product_id, snapshot_step_id, operation_id,
+                        priority_rank, target_quantity, status, created_by, created_at, updated_by, updated_at
+                    )
+                    SELECT DISTINCT
+                           gen_random_uuid(),
+                           :priorityDate,
+                           :operatorId,
+                           po.sc_id,
+                           p.sc_product_id,
+                           po.snapshot_step_id,
+                           s.operation_id,
+                           1,
+                           1,
+                           'ACTIVE',
+                           :actorId,
+                           :now,
+                           :actorId,
+                           :now
+                    FROM piece_operations po
+                    JOIN pieces p ON p.id = po.piece_id
+                    JOIN sc_product_template_steps s ON s.id = po.snapshot_step_id
+                    WHERE po.id = ANY(:ids)
+                      AND po.scheduled_operator_id = :operatorId
+                      AND NOT EXISTS (
+                          SELECT 1
+                          FROM daily_priority_entries d
+                          WHERE d.priority_date = :priorityDate
+                            AND d.operator_id = :operatorId
+                            AND d.snapshot_step_id = po.snapshot_step_id
+                            AND d.status = 'ACTIVE'
+                      )
+                    """, new MapSqlParameterSource()
+                    .addValue("ids", pieceOperationIds.toArray(new UUID[0]))
+                    .addValue("priorityDate", Date.valueOf(businessDate))
+                    .addValue("operatorId", newOperatorId)
+                    .addValue("actorId", actorId)
+                    .addValue("now", Timestamp.from(now)));
+        }
+
+        auditService.record(AuditEvent.of(
+                AuditAction.UPDATE,
+                "piece_operations",
+                "waiting_queue_reassign",
+                null,
+                null,
+                Map.of("requestedCount", pieceOperationIds.size(), "reassignedCount", updated, "newOperatorId", newOperatorId, "reason", reason.trim()),
+                "Reassigned scheduled piece operations"));
         return updated;
     }
 

@@ -107,6 +107,7 @@ public class JdbcWorklistRepository implements WorklistRepository {
                    AND d.status = 'ACTIVE'
                    AND sh.status = 'ACTIVE'
                    AND po.status IN ('READY', 'OPENED')
+                   AND po.scheduled_at IS NOT NULL
                    AND pc.status IN ('IN_PRODUCTION', 'IN_PRODUCTION_REWORK', 'IN_PRODUCTION_EXTRA_PROCESS')
                 """,
                 Long.class,
@@ -151,6 +152,7 @@ public class JdbcWorklistRepository implements WorklistRepository {
                    AND d.status = 'ACTIVE'
                    AND sh.status = 'ACTIVE'
                    AND po.status IN ('READY', 'OPENED')
+                   AND po.scheduled_at IS NOT NULL
                    AND pc.status IN ('IN_PRODUCTION', 'IN_PRODUCTION_REWORK', 'IN_PRODUCTION_EXTRA_PROCESS')
                  ORDER BY d.priority_rank ASC, spts.step_order ASC, pc.serial_no ASC
                  LIMIT ? OFFSET ?

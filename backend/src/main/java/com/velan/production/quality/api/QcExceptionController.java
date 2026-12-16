@@ -58,7 +58,7 @@ public class QcExceptionController {
     }
 
     @GetMapping
-    @PreAuthorize("@permissions.has('QC_DISPOSITION_DECIDE') or @permissions.has('PLANNING_VIEW')")
+    @PreAuthorize("@permissions.has('QC_DISPOSITION_DECIDE') or @permissions.has('PLANNING_MANAGE')")
     @Operation(summary = "List quarantined QC exceptions with filters and paging")
     public List<QcExceptionRepository.QuarantinedPieceItem> list(
             @RequestParam(value = "scId", required = false) UUID scId,
@@ -83,7 +83,7 @@ public class QcExceptionController {
     }
 
     @GetMapping("/{exceptionId}")
-    @PreAuthorize("@permissions.has('QC_DISPOSITION_DECIDE') or @permissions.has('PLANNING_VIEW')")
+    @PreAuthorize("@permissions.has('QC_DISPOSITION_DECIDE') or @permissions.has('PLANNING_MANAGE')")
     @Operation(summary = "Get QC exception detail with current disposition")
     public QcExceptionRecord detail(@PathVariable UUID exceptionId) {
         return service.getDetail(exceptionId);

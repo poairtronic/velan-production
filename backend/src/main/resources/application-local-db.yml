@@ -22,6 +22,8 @@ spring:
     default-schema: ${DB_SCHEMA:public}
 
 app:
+  notifications:
+    sse-enabled: true
   database:
     url: ${DATABASE_URL:}
     direct-url: ${DATABASE_DIRECT_URL:}

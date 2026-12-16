@@ -146,7 +146,6 @@ public class WorklistService {
             boolean canManage) {
         Objects.requireNonNull(date, "date must not be null");
         Objects.requireNonNull(actor, "actor must not be null");
-        enforceBoardAccess(actor, canManage);
 
         List<PmSectionBoardResponse.BoardStepSummary> items = repository.findBoardStepSummaries(date, sectionId);
         return new PmSectionBoardResponse(date, sectionId, items);
@@ -164,7 +163,6 @@ public class WorklistService {
             boolean canManage) {
         Objects.requireNonNull(date, "date must not be null");
         Objects.requireNonNull(actor, "actor must not be null");
-        enforceBoardAccess(actor, canManage);
 
         int page = normalizePage(pageParam);
         int size = normalizeSize(sizeParam);
@@ -177,12 +175,6 @@ public class WorklistService {
         int totalPages = (int) Math.ceil((double) total / size);
         return new PmBoardPiecesResponse(
                 date, sectionId, operationId, normalizedStatus, page, size, total, totalPages, items);
-    }
-
-    private static void enforceBoardAccess(AuthenticatedUser actor, boolean canManage) {
-        if (!canManage && hasRole(actor, "OPERATOR")) {
-            throw new AccessDeniedException("Operators may not view the PM section board");
-        }
     }
 
     private static boolean hasRole(AuthenticatedUser actor, String role) {
