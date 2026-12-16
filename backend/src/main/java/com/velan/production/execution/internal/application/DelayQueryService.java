@@ -133,7 +133,8 @@ public class DelayQueryService {
                     Instant completedAt = toInstant(rs.getTimestamp("completed_at"));
                     Instant resolvedAt = completedLateMode ? qcPassedAt : null;
                     Integer targetDays = (Integer) rs.getObject("target_days");
-                    DelayCalculator.DelayResult calc = DelayCalculator.calculate(enteredAt, resolvedAt, targetDays, Instant.now());
+                    DelayCalculator.DelayResult calc = DelayCalculator.calculate(
+                            enteredAt, resolvedAt, completedLateMode, targetDays, Instant.now());
                     return new PieceOpDelayRow(
                             rs.getObject("sc_id", UUID.class),
                             rs.getString("sc_number"),

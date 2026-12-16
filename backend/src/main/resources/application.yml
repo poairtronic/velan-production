@@ -63,6 +63,8 @@ management:
           include: readinessState,db
 
 app:
+  planning:
+    default-target-days: 1
   timezone: ${TZ:UTC}
   idempotency:
     ttl: ${IDEMPOTENCY_TTL:24h}

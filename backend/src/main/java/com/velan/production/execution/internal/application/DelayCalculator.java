@@ -39,7 +39,19 @@ public final class DelayCalculator {
             Instant resolvedAt,
             Integer targetDays,
             Instant now) {
+        return calculate(waitingRoomEnteredAt, resolvedAt, resolvedAt != null, targetDays, now);
+    }
+
+    public static DelayResult calculate(
+            Instant waitingRoomEnteredAt,
+            Instant resolvedAt,
+            boolean isResolvedStatus,
+            Integer targetDays,
+            Instant now) {
         if (targetDays == null || targetDays <= 0 || waitingRoomEnteredAt == null) {
+            return new DelayResult(DelayState.NOT_APPLICABLE, 0);
+        }
+        if (isResolvedStatus && resolvedAt == null) {
             return new DelayResult(DelayState.NOT_APPLICABLE, 0);
         }
         LocalDate enteredDate = waitingRoomEnteredAt.atZone(IST).toLocalDate();

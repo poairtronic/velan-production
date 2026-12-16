@@ -96,4 +96,12 @@ class DelayCalculatorTests {
         assertEquals(4, agg.maxDaysOver());
         assertEquals(t1, agg.oldestWaitingSince());
     }
+
+    @Test
+    void resolvedWithoutTimestampIsNotApplicable() {
+        Instant entered = Instant.parse("2026-12-10T04:00:00Z");
+        Instant now = Instant.parse("2026-12-16T10:00:00Z");
+        assertEquals(DelayCalculator.DelayState.NOT_APPLICABLE,
+                DelayCalculator.calculate(entered, null, true, 2, now).state());
+    }
 }
