@@ -245,7 +245,6 @@ public class SizeCardService {
     }
 
     @Transactional(readOnly = true)
-    @Transactional
     public SizeCardDetailResponse updateDraft(UUID scId, CreateSizeCardRequest request) {
         SizeCardHeader header = repository.findHeaderById(scId)
                 .orElseThrow(() -> new ResourceNotFoundException("Size card not found: " + scId));
