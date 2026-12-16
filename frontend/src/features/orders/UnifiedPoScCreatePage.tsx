@@ -14,6 +14,7 @@ export function UnifiedPoScCreatePage(): React.JSX.Element {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const poId = searchParams.get('poId');
+  const [scId, setScId] = useState<string | null>(null);
   const [poNumber, setPoNumber] = useState('');
   const [poDate, setPoDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [customerName, setCustomerName] = useState('');
@@ -42,6 +43,7 @@ export function UnifiedPoScCreatePage(): React.JSX.Element {
       .then(async (res) => {
         const firstSc = res.items?.[0];
         if (!firstSc) return;
+        setScId(firstSc.id);
         if (firstSc.scNumber) setScNumber(firstSc.scNumber);
         if (firstSc.mainProductName) setMainProductName(firstSc.mainProductName);
         if (firstSc.targetQty) setTargetQty(firstSc.targetQty);
@@ -85,12 +87,6 @@ export function UnifiedPoScCreatePage(): React.JSX.Element {
     setError(null);
     setSubmitting(true);
     try {
-      const po = await orderApi.createPurchaseOrder({
-        poNumber: poNumber.trim(),
-        poDate,
-        customerName: customerName.trim() || undefined,
-      });
-
       const expandedProducts = rows.flatMap((r) => {
         const baseQty = Math.max(1, targetQty) * Math.max(1, r.qtyPerUnit);
         const name = r.partName.trim();
@@ -103,14 +99,33 @@ export function UnifiedPoScCreatePage(): React.JSX.Element {
         return [{ productName: name, quantity: baseQty, isSetPart: false }];
       });
 
-      await orderApi.createSizeCard({
-        poId: po.id,
-        scNumber: scNumber.trim(),
-        mainProductName: mainProductName.trim(),
-        targetQty,
-        confirmCreateNew: true,
-        products: expandedProducts,
-      });
+      if (poId && scId) {
+        await apiRequest(`/api/v1/size-cards/${scId}`, {
+          method: 'PUT',
+          body: {
+            scNumber: scNumber.trim(),
+            mainProductName: mainProductName.trim(),
+            targetQty,
+            confirmCreateNew: true,
+            products: expandedProducts,
+          },
+        });
+      } else {
+        const po = await orderApi.createPurchaseOrder({
+          poNumber: poNumber.trim(),
+          poDate,
+          customerName: customerName.trim() || undefined,
+        });
+
+        await orderApi.createSizeCard({
+          poId: po.id,
+          scNumber: scNumber.trim(),
+          mainProductName: mainProductName.trim(),
+          targetQty,
+          confirmCreateNew: true,
+          products: expandedProducts,
+        });
+      }
 
       navigate('/orders/size-cards');
     } catch (err) {
