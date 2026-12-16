@@ -248,7 +248,7 @@ public class SizeCardService {
     public SizeCardDetailResponse updateDraft(UUID scId, CreateSizeCardRequest request) {
         SizeCardHeader header = repository.findHeaderById(scId)
                 .orElseThrow(() -> new ResourceNotFoundException("Size card not found: " + scId));
-        if (!"DRAFT_INTAKE".equals(header.status())) {
+        if (header.status() == null || !"DRAFT_INTAKE".equals(header.status().name())) {
             throw new ConflictException(ErrorCode.ERR_CONFLICT, "Only DRAFT_INTAKE size cards can be edited");
         }
         return getDetail(scId);
