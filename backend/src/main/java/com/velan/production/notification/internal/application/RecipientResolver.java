@@ -2,6 +2,8 @@ package com.velan.production.notification.internal.application;
 
 import com.velan.production.notification.api.domain.NotificationEventType;
 import com.velan.production.notification.api.NotificationRecipientResolverPort;
+import com.velan.production.shared.security.PermissionCatalog;
+import com.velan.production.shared.security.domain.AppModule;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -31,7 +33,10 @@ public class RecipientResolver implements NotificationRecipientResolverPort {
 
     @Override
     public Set<UUID> resolveRecipients(NotificationEventType eventType, RecipientScope scope) {
-        String moduleCode = NotificationModuleMap.moduleFor(eventType).name();
+        AppModule module = NotificationModuleMap.moduleFor(eventType);
+        List<String> modulePermissions = PermissionCatalog.permissionsForModule(module).stream()
+                .map(PermissionCatalog.PermissionDefinition::code)
+                .toList();
         if (eventType == NotificationEventType.DAILY_PRIORITY_ASSIGNED) {
             if (scope == null || scope.assignedOperatorId() == null) {
                 return Set.of();
@@ -47,14 +52,14 @@ public class RecipientResolver implements NotificationRecipientResolverPort {
                           WHERE o.user_id = u.id AND o.event_type = :eventType AND o.enabled = FALSE
                       )
                       AND NOT EXISTS (
-                          SELECT 1 FROM user_module_overrides umo
-                          WHERE umo.user_id = u.id AND umo.module_code = :moduleCode AND umo.access_mode = 'DENY'
+                          SELECT 1 FROM user_permission_overrides upo
+                          WHERE upo.user_id = u.id AND upo.permission IN (:modulePermissions) AND upo.effect = 'DENY'
                       )
                     """, new MapSqlParameterSource()
                     .addValue("userId", scope.assignedOperatorId())
                     .addValue("systemId", SYSTEM_USER_ID)
                     .addValue("eventType", eventType.name())
-                    .addValue("moduleCode", moduleCode), UUID.class);
+                    .addValue("modulePermissions", modulePermissions), UUID.class);
             return new LinkedHashSet<>(ids);
         }
 
@@ -81,14 +86,14 @@ public class RecipientResolver implements NotificationRecipientResolverPort {
                       WHERE o.user_id = u.id AND o.event_type = :eventType AND o.enabled = FALSE
                   )
                   AND NOT EXISTS (
-                      SELECT 1 FROM user_module_overrides umo
-                      WHERE umo.user_id = u.id AND umo.module_code = :moduleCode AND umo.access_mode = 'DENY'
+                      SELECT 1 FROM user_permission_overrides upo
+                      WHERE upo.user_id = u.id AND upo.permission IN (:modulePermissions) AND upo.effect = 'DENY'
                   )
                 """, new MapSqlParameterSource()
                 .addValue("eventType", eventType.name())
                 .addValue("systemId", SYSTEM_USER_ID)
                 .addValue("sectionId", sectionId)
-                .addValue("moduleCode", moduleCode), UUID.class);
+                .addValue("modulePermissions", modulePermissions), UUID.class);
         return new LinkedHashSet<>(ids);
     }
 }
