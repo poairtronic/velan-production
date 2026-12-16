@@ -132,25 +132,6 @@ export function LoginPage(): React.JSX.Element {
             after sign-in.
           </div>
         </div>
-
-        <details className="rounded-lg border border-outline-variant/40 bg-surface-container-low p-3 text-xs">
-          <summary className="font-semibold text-on-surface cursor-pointer flex items-center justify-between list-none">
-            <span>Dev Quick-Fill Helpers (DEV PREVIEW ONLY)</span>
-            <span className="material-symbols-outlined text-[16px]">expand_more</span>
-          </summary>
-          <div className="mt-3 grid grid-cols-3 gap-2">
-            {(['Admin', 'PM', 'Designer', 'Operator', 'QC', 'Management'] as const).map((roleLabel) => (
-              <button
-                key={roleLabel}
-                onClick={quickFillAdmin}
-                className="px-2 py-1.5 rounded bg-surface-container-lowest border border-outline-variant/40 font-semibold hover:bg-secondary-container"
-                type="button"
-              >
-                {roleLabel}
-              </button>
-            ))}
-          </div>
-        </details>
       </div>
     </div>
   );
