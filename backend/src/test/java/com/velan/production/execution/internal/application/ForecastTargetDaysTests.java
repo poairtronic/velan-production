@@ -39,6 +39,6 @@ class ForecastTargetDaysTests {
 
     @Test
     void noRemainingOperationsGivesZeroDays() {
-        assertEquals(0, java.util.List.<Integer>of().stream().mapToInt(Integer::intValue).sum());
+        assertEquals(0, java.util.List.<Integer>of().stream().mapToInt(i -> i.intValue()).sum());
     }
 }

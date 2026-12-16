@@ -76,12 +76,12 @@ public final class DelayCalculator {
             return new ScDelayAggregate(null, 0, null);
         }
         OpDelaySample worst = delayedOps.stream()
-                .max(Comparator.comparingInt(OpDelaySample::daysOver))
+                .max(Comparator.comparingInt(s -> s.daysOver()))
                 .orElseThrow();
         Instant oldest = delayedOps.stream()
-                .map(OpDelaySample::waitingRoomEnteredAt)
+                .map(s -> s.waitingRoomEnteredAt())
                 .filter(t -> t != null)
-                .min(Instant::compareTo)
+                .min((a, b) -> a.compareTo(b))
                 .orElse(null);
         return new ScDelayAggregate(worst.operationName(), worst.daysOver(), oldest);
     }

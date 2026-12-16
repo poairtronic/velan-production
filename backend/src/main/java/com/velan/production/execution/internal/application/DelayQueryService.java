@@ -27,7 +27,7 @@ public class DelayQueryService {
     @Transactional(readOnly = true)
     public DelaySummaryResponse getSummary() {
         List<PieceOpDelayRow> open = listPieceOperations(null, null, null, null, "OPEN", null, null, 0, 5000).items();
-        long scCount = open.stream().map(PieceOpDelayRow::scId).distinct().count();
+        long scCount = open.stream().map(r -> r.scId()).distinct().count();
         Integer withoutTarget = jdbc.queryForObject("""
                 SELECT COUNT(DISTINCT o.id)
                 FROM operations o
@@ -95,7 +95,7 @@ public class DelayQueryService {
                        COALESCE(po.route_type, o.kind) AS route_type,
                        po.waiting_room_entered_at,
                        po.scheduled_operator_id,
-                       COALESCE(u.full_name, '') AS operator_name,
+                       COALESCE(u.name, u.username, '') AS operator_name,
                        po.scheduled_at,
                        po.completed_at,
                        (SELECT MAX(qi.created_at) FROM qc_inspections qi WHERE qi.piece_operation_id = po.id) AS qc_passed_at,
