@@ -137,15 +137,15 @@ export function ApplicationDashboardPage(): React.JSX.Element {
             Refresh
           </Button>
           <Link to="/execution/waiting-queue" className="px-3 py-1.5 rounded border bg-white text-xs font-medium">
-            Waiting Queue ({data?.waitingQueueCount ?? 0})
+            Waiting Queue ({data ? data.waitingQueueCount : '-'})
           </Link>
           <Link to="/orders/rm-intake" className="px-3 py-1.5 rounded bg-secondary text-on-secondary text-xs font-medium">
-            RM Intake &amp; Attention ({data?.rmIntakeAttentionCount ?? 0})
+            RM Intake &amp; Attention ({data ? data.rmIntakeAttentionCount : '-'})
           </Link>
         </div>
       </div>
 
-      {refreshError && (
+      {refreshError && data && (
         <div className="rounded border border-error/30 bg-error/10 p-2.5 text-xs text-error">
           {refreshError}
         </div>
@@ -153,6 +153,18 @@ export function ApplicationDashboardPage(): React.JSX.Element {
 
       {loading && !data ? (
         <div className="p-6 text-sm text-text-secondary">Loading dashboard...</div>
+      ) : refreshError && !data ? (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-error">Failed to load dashboard</CardTitle>
+            <CardDescription>{refreshError}</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button size="sm" onClick={() => void loadDashboard(true)}>
+              Retry
+            </Button>
+          </CardContent>
+        </Card>
       ) : data ? (
         <>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
