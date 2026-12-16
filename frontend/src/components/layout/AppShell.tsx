@@ -14,13 +14,13 @@ function getInitials(name: string | undefined): string {
 }
 
 export function AppShell(): React.JSX.Element {
-  const { user, logout, switchDevRole } = useAuth();
+  const { user, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
   if (!user) return <Outlet />;
 
-  const visibleNav = NAV_ITEMS.filter((item) => item.roles.includes(user.role));
+  const visibleNav = NAV_ITEMS.filter((item) => !item.permission || user.permissions.includes(item.permission));
   const groups = Array.from(new Set(visibleNav.map((i) => i.group)));
   const meta = ROUTE_META[location.pathname] ?? {
     section: 'Velan Production',
@@ -108,24 +108,8 @@ export function AppShell(): React.JSX.Element {
             </button>
 
             <span className="px-2 py-0.5 rounded bg-secondary-container text-on-secondary-container text-[10px] font-bold uppercase">
-              DEV PREVIEW ONLY
+              LIVE
             </span>
-
-            <div className="flex items-center gap-1.5 bg-surface-container-low px-2.5 py-1 rounded-lg border border-outline-variant/40 text-xs">
-              <span className="text-on-surface-variant">Role:</span>
-              <select
-                aria-label="View as role"
-                value={user.role}
-                onChange={(e) => switchDevRole(e.target.value as SystemRole)}
-                className="bg-transparent font-semibold text-on-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded cursor-pointer"
-              >
-                {ALL_ROLES.map((r) => (
-                  <option key={r} value={r}>
-                    {ROLE_LABELS[r]}
-                  </option>
-                ))}
-              </select>
-            </div>
 
             <Link
               to="/profile"

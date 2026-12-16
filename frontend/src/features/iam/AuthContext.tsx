@@ -27,7 +27,6 @@ interface AuthContextValue {
   login: (req: LoginRequest) => Promise<MeResponse>;
   logout: () => Promise<void>;
   changePassword: (req: ChangePasswordRequest) => Promise<void>;
-  switchDevRole: (role: SystemRole) => void;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -157,10 +156,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
     setUser(normalizeMeResponse(rawMe));
   };
 
-  const switchDevRole = (role: SystemRole): void => {
-    setUser((prev) => buildStubUser(role, prev?.username ?? role.toLowerCase()));
-  };
-
   return (
     <AuthContext.Provider
       value={{
@@ -170,12 +165,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
         login,
         logout,
         changePassword,
-        switchDevRole,
       }}
     >
       {children}
     </AuthContext.Provider>
   );
+}
+
+export function usePermission(code: string): boolean {
+  const { user } = useAuth();
+  if (!user) return false;
+  return user.permissions.includes(code);
 }
 
 export function useAuth(): AuthContextValue {
