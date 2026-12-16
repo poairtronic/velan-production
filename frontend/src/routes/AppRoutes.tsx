@@ -6,6 +6,8 @@ import { LoginPage } from '@/features/iam/LoginPage';
 import { ChangePasswordPage } from '@/features/iam/ChangePasswordPage';
 import { UnifiedPoScCreatePage } from '@/features/orders/UnifiedPoScCreatePage';
 import { SizeCardsListPage } from '@/features/orders/SizeCardsListPage';
+import { PurchaseOrdersListPage } from '@/features/orders/PurchaseOrdersListPage';
+import { SizeCardDetailPage } from '@/features/orders/SizeCardDetailPage';
 import { STITCH_SCREENS } from '@/stitch/registry';
 import { StitchScreenHost } from '@/stitch/StitchScreenHost';
 
@@ -67,8 +69,10 @@ export function AppRoutes(): React.JSX.Element {
           </ProtectedRoute>
         }
       >
+        <Route path="/orders/purchase-orders" element={<PurchaseOrdersListPage />} />
         <Route path="/orders/purchase-orders/edit" element={<UnifiedPoScCreatePage />} />
         <Route path="/orders/size-cards" element={<SizeCardsListPage />} />
+        <Route path="/orders/size-cards/details" element={<SizeCardDetailPage />} />
         {SHELL_SCREENS.map((screen) => (
           <Route
             key={screen.id}
