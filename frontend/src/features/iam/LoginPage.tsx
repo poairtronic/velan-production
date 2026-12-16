@@ -40,12 +40,6 @@ export function LoginPage(): React.JSX.Element {
     }
   };
 
-  const quickFillAdmin = (): void => {
-    setLoginId('admin');
-    setPassword('VelanAdmin1');
-    setError(null);
-  };
-
   return (
     <div className="bg-surface font-body text-sm text-on-surface min-h-screen flex items-center justify-center p-6">
       <div className="w-full max-w-md bg-surface-container-lowest rounded-2xl border border-outline-variant/40 p-8 space-y-6 shadow-sm">
