@@ -1,0 +1,247 @@
+import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { orderApi } from '@/lib/api/types/order';
+import { ApiError, NetworkError } from '@/lib/api/client';
+
+interface SubProductRow {
+  id: string;
+  partName: string;
+  qtyPerUnit: number;
+  isSet: boolean;
+}
+
+export function UnifiedPoScCreatePage(): React.JSX.Element {
+  const navigate = useNavigate();
+  const [poNumber, setPoNumber] = useState('');
+  const [poDate, setPoDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [customerName, setCustomerName] = useState('');
+  const [scNumber, setScNumber] = useState('');
+  const [mainProductName, setMainProductName] = useState('');
+  const [targetQty, setTargetQty] = useState(1);
+  const [rows, setRows] = useState<SubProductRow[]>([
+    { id: crypto.randomUUID(), partName: '', qtyPerUnit: 1, isSet: false },
+  ]);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const addRow = (): void => {
+    if (rows.length >= 16) return;
+    setRows((prev) => [...prev, { id: crypto.randomUUID(), partName: '', qtyPerUnit: 1, isSet: false }]);
+  };
+
+  const removeRow = (id: string): void => {
+    if (rows.length <= 1) return;
+    setRows((prev) => prev.filter((r) => r.id !== id));
+  };
+
+  const updateRow = (id: string, patch: Partial<SubProductRow>): void => {
+    setRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+  };
+
+  const handleSubmit = async (e: React.FormEvent): Promise<void> => {
+    e.preventDefault();
+    setError(null);
+    setSubmitting(true);
+    try {
+      const po = await orderApi.createPurchaseOrder({
+        poNumber: poNumber.trim(),
+        poDate,
+        customerName: customerName.trim() || undefined,
+      });
+
+      const expandedProducts = rows.flatMap((r) => {
+        const baseQty = Math.max(1, targetQty) * Math.max(1, r.qtyPerUnit);
+        const name = r.partName.trim();
+        if (r.isSet) {
+          return [
+            { productName: `${name} (hm)`, quantity: baseQty, isSetPart: true, setGroup: name, partType: 'hm' },
+            { productName: `${name} (lm)`, quantity: baseQty, isSetPart: true, setGroup: name, partType: 'lm' },
+          ];
+        }
+        return [{ productName: name, quantity: baseQty, isSetPart: false }];
+      });
+
+      await orderApi.createSizeCard({
+        poId: po.id,
+        scNumber: scNumber.trim(),
+        mainProductName: mainProductName.trim(),
+        targetQty,
+        products: expandedProducts,
+      });
+
+      navigate('/orders/size-cards');
+    } catch (err) {
+      if (err instanceof NetworkError) {
+        setError('Cannot reach the server');
+      } else {
+        setError(err instanceof ApiError ? err.message : 'Failed to create PO & Size Card');
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-6 max-w-6xl">
+      <div className="flex items-center justify-between">
+        <div>
+          <p className="text-[11px] font-bold uppercase tracking-wider text-primary">
+            Manual PO &amp; Size Card Intake
+          </p>
+          <h1 className="text-2xl font-bold text-on-surface">Create PO &amp; Size Card</h1>
+        </div>
+        <button
+          type="submit"
+          disabled={submitting}
+          className="px-4 py-2 rounded-lg bg-primary-container text-on-primary font-semibold text-sm disabled:opacity-60"
+        >
+          {submitting ? 'Submitting...' : 'Submit to Design'}
+        </button>
+      </div>
+
+      {error && (
+        <div className="p-3 rounded-lg bg-error-container text-on-error-container text-xs font-medium">{error}</div>
+      )}
+
+      <div className="bg-surface-container-lowest rounded-xl border border-outline-variant/40 p-5 grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div>
+          <label className="block text-xs font-semibold mb-1">PO Number *</label>
+          <input
+            className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-outline-variant/50 text-sm"
+            value={poNumber}
+            onChange={(e) => setPoNumber(e.target.value)}
+            placeholder="e.g. PO-2026-0412"
+            required
+          />
+        </div>
+        <div>
+          <label className="block text-xs font-semibold mb-1">Date *</label>
+          <input
+            type="date"
+            className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-outline-variant/50 text-sm"
+            value={poDate}
+            onChange={(e) => setPoDate(e.target.value)}
+            required
+          />
+        </div>
+        <div>
+          <label className="block text-xs font-semibold mb-1">Customer Name</label>
+          <input
+            className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-outline-variant/50 text-sm"
+            value={customerName}
+            onChange={(e) => setCustomerName(e.target.value)}
+            placeholder="Optional"
+          />
+        </div>
+      </div>
+
+      <div className="bg-surface-container-lowest rounded-xl border border-outline-variant/40 p-5 space-y-4">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div>
+            <label className="block text-xs font-semibold mb-1">SC Number *</label>
+            <input
+              className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-outline-variant/50 text-sm"
+              value={scNumber}
+              onChange={(e) => setScNumber(e.target.value)}
+              placeholder="e.g. SC-234"
+              required
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold mb-1">Main Product Name *</label>
+            <input
+              className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-outline-variant/50 text-sm"
+              value={mainProductName}
+              onChange={(e) => setMainProductName(e.target.value)}
+              placeholder="e.g. apg 14.5 +/- 0.9"
+              required
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold mb-1">Target Qty *</label>
+            <input
+              type="number"
+              min={1}
+              className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-outline-variant/50 text-sm"
+              value={targetQty}
+              onChange={(e) => setTargetQty(Math.max(1, Number(e.target.value) || 1))}
+              required
+            />
+          </div>
+        </div>
+
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-on-surface-variant">
+              Sub-Product Lines ({rows.length} / 16)
+            </h2>
+            <button
+              type="button"
+              onClick={addRow}
+              className="px-3 py-1.5 rounded-lg bg-secondary-container text-on-secondary-container text-xs font-semibold"
+            >
+              + Add Sub-Product
+            </button>
+          </div>
+
+          {rows.map((row) => {
+            const perPart = Math.max(1, targetQty) * Math.max(1, row.qtyPerUnit);
+            const total = row.isSet ? perPart * 2 : perPart;
+            return (
+              <div
+                key={row.id}
+                className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center p-3 rounded-lg bg-surface-container-low border border-outline-variant/30"
+              >
+                <div className="md:col-span-5">
+                  <label className="block text-[11px] font-semibold mb-1">Sub-Product Name *</label>
+                  <input
+                    className="w-full h-9 px-2.5 rounded bg-surface-container-lowest border border-outline-variant/50 text-sm"
+                    value={row.partName}
+                    onChange={(e) => updateRow(row.id, { partName: e.target.value })}
+                    placeholder="e.g. srg 14.5 +/- 0.9"
+                    required
+                  />
+                </div>
+                <div className="md:col-span-2">
+                  <label className="block text-[11px] font-semibold mb-1">Qty / Unit *</label>
+                  <input
+                    type="number"
+                    min={1}
+                    className="w-full h-9 px-2.5 rounded bg-surface-container-lowest border border-outline-variant/50 text-sm"
+                    value={row.qtyPerUnit}
+                    onChange={(e) => updateRow(row.id, { qtyPerUnit: Math.max(1, Number(e.target.value) || 1) })}
+                    required
+                  />
+                </div>
+                <div className="md:col-span-2 flex items-center gap-2 pt-4">
+                  <input
+                    id={`set-${row.id}`}
+                    type="checkbox"
+                    checked={row.isSet}
+                    onChange={(e) => updateRow(row.id, { isSet: e.target.checked })}
+                  />
+                  <label htmlFor={`set-${row.id}`} className="text-xs font-semibold cursor-pointer">
+                    Set (x2 hm/lm)
+                  </label>
+                </div>
+                <div className="md:col-span-2 pt-3 text-xs">
+                  <div className="font-bold text-primary">Total: {total} NOS</div>
+                  {row.isSet && <div className="text-[11px] text-on-surface-variant">{perPart} hm + {perPart} lm</div>}
+                </div>
+                <div className="md:col-span-1 pt-3 text-right">
+                  <button
+                    type="button"
+                    onClick={() => removeRow(row.id)}
+                    className="text-xs text-error font-semibold hover:underline"
+                  >
+                    Remove
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </form>
+  );
+}
