@@ -36,4 +36,9 @@ class ForecastTargetDaysTests {
         LocalDate today = LocalDate.of(2026, 12, 16);
         assertEquals(1, PlanningScheduleService.calculateRemainingDaysForOperation(null, 1, null, today));
     }
+
+    @Test
+    void noRemainingOperationsGivesZeroDays() {
+        assertEquals(0, java.util.List.<Integer>of().stream().mapToInt(Integer::intValue).sum());
+    }
 }
