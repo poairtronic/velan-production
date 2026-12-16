@@ -62,6 +62,7 @@ public class SizeCardController {
 
     @PutMapping("/{scId}")
     @PreAuthorize("@permissions.has('SC_EDIT')")
+    @org.springframework.transaction.annotation.Transactional
     public SizeCardDetailResponse updateDraft(
             @PathVariable UUID scId,
             @Valid @RequestBody CreateSizeCardRequest request) {
