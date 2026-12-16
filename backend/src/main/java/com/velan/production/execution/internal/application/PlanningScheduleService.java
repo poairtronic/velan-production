@@ -55,8 +55,6 @@ public class PlanningScheduleService {
 
     @Transactional(readOnly = true)
     public List<ScForecastItem> getForecast(int defaultMinutesPerOp, int dailyCapacityPieces) {
-        int minsPerOp = Math.max(1, defaultMinutesPerOp);
-        int cap = Math.max(1, dailyCapacityPieces);
         LocalDate today = LocalDate.now(IST_ZONE);
         return jdbc.query("""
                 SELECT sh.id AS sc_id,

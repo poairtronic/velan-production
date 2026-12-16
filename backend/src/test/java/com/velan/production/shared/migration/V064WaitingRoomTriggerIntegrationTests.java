@@ -17,6 +17,7 @@ import org.springframework.test.context.ActiveProfiles;
 class V064WaitingRoomTriggerIntegrationTests {
 
     @Autowired
+    @SuppressWarnings("unused")
     private JdbcTemplate jdbcTemplate;
 
     @Test
