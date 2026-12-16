@@ -28,4 +28,8 @@ public interface OperationRepository {
     OperationRecord update(UUID id, String name, UUID sectionId, OperationKind kind, Instant now);
 
     OperationRecord updateActive(UUID id, boolean active, Instant now);
+
+    OperationRecord updateTargetDays(UUID id, Integer targetDays, Instant now);
+
+    int bulkUpdateTargetDays(List<UUID> ids, Integer targetDays, Instant now);
 }

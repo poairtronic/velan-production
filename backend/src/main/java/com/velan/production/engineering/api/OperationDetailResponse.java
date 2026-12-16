@@ -24,5 +24,30 @@ public record OperationDetailResponse(
         List<OperationMachineResponse> machines,
         List<OperationTemplateUsageResponse> usedByTemplates,
         Instant createdAt,
-        Instant updatedAt) {
+        Instant updatedAt,
+        Integer targetDays) {
+    public OperationDetailResponse(
+            UUID id,
+            String code,
+            String name,
+            UUID sectionId,
+            String sectionName,
+            OperationKind kind,
+            boolean active,
+            long usageCount,
+            long checklistCount,
+            long directParameterCount,
+            long effectiveParameterCount,
+            long machineCount,
+            List<OperationChecklistResponse> checklists,
+            List<OperationParameterResponse> directParameters,
+            List<OperationEffectiveParameterResponse> effectiveParameters,
+            List<OperationMachineResponse> machines,
+            List<OperationTemplateUsageResponse> usedByTemplates,
+            Instant createdAt,
+            Instant updatedAt) {
+        this(id, code, name, sectionId, sectionName, kind, active, usageCount, checklistCount,
+                directParameterCount, effectiveParameterCount, machineCount, checklists, directParameters,
+                effectiveParameters, machines, usedByTemplates, createdAt, updatedAt, null);
+    }
 }

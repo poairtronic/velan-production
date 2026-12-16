@@ -265,6 +265,50 @@ public class OperationService {
                 record.active());
     }
 
+    @Transactional
+    public OperationResponse updateTargetDays(UUID id, Integer targetDays) {
+        validateTargetDays(targetDays);
+        OperationRecord before = repository.findById(id)
+                .orElseThrow(() -> MasterDataErrors.notFound("Operation", id));
+        Instant now = Instant.now(utcClock);
+        OperationRecord after = repository.updateTargetDays(id, targetDays, now);
+        auditService.record(com.velan.production.shared.audit.AuditEvent.of(
+                com.velan.production.shared.audit.AuditAction.UPDATE,
+                ENTITY_TYPE,
+                id.toString(),
+                null,
+                Map.of("targetDays", before.targetDays() == null ? "null" : before.targetDays()),
+                Map.of("targetDays", after.targetDays() == null ? "null" : after.targetDays()),
+                "Operation target_days updated"));
+        return toResponse(after);
+    }
+
+    @Transactional
+    public int bulkUpdateTargetDays(List<UUID> operationIds, Integer targetDays) {
+        if (operationIds == null || operationIds.isEmpty()) {
+            throw new com.velan.production.shared.error.ValidationException("operationIds must not be empty");
+        }
+        validateTargetDays(targetDays);
+        Instant now = Instant.now(utcClock);
+        int updated = repository.bulkUpdateTargetDays(operationIds, targetDays, now);
+        auditService.record(com.velan.production.shared.audit.AuditEvent.of(
+                com.velan.production.shared.audit.AuditAction.UPDATE,
+                ENTITY_TYPE,
+                operationIds.get(0).toString(),
+                null,
+                Map.of("operationCount", operationIds.size()),
+                Map.of("updatedCount", updated, "targetDays", targetDays == null ? "null" : targetDays),
+                "Bulk operation target_days updated"));
+        return updated;
+    }
+
+    static void validateTargetDays(Integer targetDays) {
+        if (targetDays != null && (targetDays < 1 || targetDays > 365)) {
+            throw new com.velan.production.shared.error.ValidationException(
+                    "targetDays must be between 1 and 365, or null to clear");
+        }
+    }
+
     private static Map<String, Object> auditState(OperationRecord record) {
         Map<String, Object> state = new LinkedHashMap<>();
         state.put("code", record.code());
@@ -296,6 +340,7 @@ public class OperationService {
                 record.machineCount(),
                 record.createdAt(),
                 record.updatedAt(),
-                flaggedActiveTemplates);
+                flaggedActiveTemplates,
+                record.targetDays());
     }
 }

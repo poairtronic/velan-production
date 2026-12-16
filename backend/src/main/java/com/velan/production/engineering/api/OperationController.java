@@ -77,4 +77,30 @@ public class OperationController {
             @Valid @RequestBody MasterDataStatusRequest request) {
         return operationService.updateStatus(id, Boolean.TRUE.equals(request.active()), request.reason());
     }
+
+    @Operation(summary = "Set or clear target_days for an operation")
+    @PatchMapping("/{id}/target-days")
+    @PreAuthorize("@permissions.has('MASTER_DATA_MANAGE')")
+    public OperationResponse updateTargetDays(
+            @PathVariable UUID id,
+            @RequestBody TargetDaysRequest request) {
+        return operationService.updateTargetDays(id, request != null ? request.targetDays() : null);
+    }
+
+    @Operation(summary = "Bulk set or clear target_days for multiple operations")
+    @PatchMapping("/target-days/bulk")
+    @PreAuthorize("@permissions.has('MASTER_DATA_MANAGE')")
+    public java.util.Map<String, Integer> bulkUpdateTargetDays(@RequestBody BulkTargetDaysRequest request) {
+        if (request == null) {
+            throw new com.velan.production.shared.error.ValidationException("Request body is required");
+        }
+        int updated = operationService.bulkUpdateTargetDays(request.operationIds(), request.targetDays());
+        return java.util.Map.of("updatedCount", updated);
+    }
+
+    public record TargetDaysRequest(Integer targetDays) {
+    }
+
+    public record BulkTargetDaysRequest(java.util.List<UUID> operationIds, Integer targetDays) {
+    }
 }

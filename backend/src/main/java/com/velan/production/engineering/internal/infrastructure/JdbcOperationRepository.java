@@ -29,7 +29,7 @@ public class JdbcOperationRepository implements OperationRepository {
                     + "COALESCE(op.cnt, 0) AS direct_parameter_count, "
                     + "(COALESCE(ocp.cnt, 0) + COALESCE(op.cnt, 0)) AS effective_parameter_count, "
                     + "COALESCE(om.cnt, 0) AS machine_count, "
-                    + "o.created_at, o.updated_at";
+                    + "o.created_at, o.updated_at, o.target_days";
     private static final String FROM_CLAUSE =
             "operations o "
                     + "LEFT JOIN sections s ON s.id = o.section_id "
@@ -66,7 +66,8 @@ public class JdbcOperationRepository implements OperationRepository {
             rs.getLong("effective_parameter_count"),
             rs.getLong("machine_count"),
             rs.getTimestamp("created_at").toInstant(),
-            rs.getTimestamp("updated_at").toInstant());
+            rs.getTimestamp("updated_at").toInstant(),
+            (Integer) rs.getObject("target_days"));
 
     private final JdbcTemplate jdbcTemplate;
 
@@ -197,6 +198,31 @@ public class JdbcOperationRepository implements OperationRepository {
                 "UPDATE operations SET active = ?, updated_at = ? WHERE id = ?",
                 active, ts, id);
         return findById(id).orElseThrow();
+    }
+
+    @Override
+    public OperationRecord updateTargetDays(UUID id, Integer targetDays, Instant now) {
+        jdbcTemplate.update(
+                "UPDATE operations SET target_days = ?, updated_at = ? WHERE id = ?",
+                targetDays,
+                java.sql.Timestamp.from(now),
+                id);
+        return findById(id).orElseThrow();
+    }
+
+    @Override
+    public int bulkUpdateTargetDays(List<UUID> ids, Integer targetDays, Instant now) {
+        if (ids == null || ids.isEmpty()) {
+            return 0;
+        }
+        String placeholders = String.join(", ", java.util.Collections.nCopies(ids.size(), "?"));
+        List<Object> params = new java.util.ArrayList<>(ids.size() + 2);
+        params.add(targetDays);
+        params.add(java.sql.Timestamp.from(now));
+        params.addAll(ids);
+        return jdbcTemplate.update(
+                "UPDATE operations SET target_days = ?, updated_at = ? WHERE id IN (" + placeholders + ")",
+                params.toArray());
     }
 
     private static String resolveOrderBy(String sort) {

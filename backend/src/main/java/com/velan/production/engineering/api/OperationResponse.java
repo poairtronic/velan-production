@@ -20,7 +20,8 @@ public record OperationResponse(
         long machineCount,
         Instant createdAt,
         Instant updatedAt,
-        List<OperationTemplateUsageResponse> flaggedActiveTemplates) {
+        List<OperationTemplateUsageResponse> flaggedActiveTemplates,
+        Integer targetDays) {
 
     public OperationResponse(
             UUID id,
@@ -40,6 +41,28 @@ public record OperationResponse(
         this(
                 id, code, name, sectionId, sectionName, kind, active,
                 usageCount, checklistCount, directParameterCount, effectiveParameterCount, machineCount,
-                createdAt, updatedAt, List.of());
+                createdAt, updatedAt, List.of(), null);
+    }
+
+    public OperationResponse(
+            UUID id,
+            String code,
+            String name,
+            UUID sectionId,
+            String sectionName,
+            OperationKind kind,
+            boolean active,
+            long usageCount,
+            long checklistCount,
+            long directParameterCount,
+            long effectiveParameterCount,
+            long machineCount,
+            Instant createdAt,
+            Instant updatedAt,
+            List<OperationTemplateUsageResponse> flaggedActiveTemplates) {
+        this(
+                id, code, name, sectionId, sectionName, kind, active,
+                usageCount, checklistCount, directParameterCount, effectiveParameterCount, machineCount,
+                createdAt, updatedAt, flaggedActiveTemplates, null);
     }
 }

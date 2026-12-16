@@ -51,7 +51,11 @@ public class WaitingQueueService {
                        o.id AS operation_id,
                        o.name AS operation_name,
                        po.status,
-                       COALESCE(po.route_type, o.kind) AS effective_route
+                       COALESCE(po.route_type, o.kind) AS effective_route,
+                       po.waiting_room_entered_at,
+                       po.scheduled_at,
+                       po.scheduled_operator_id,
+                       po.scheduled_machine_id
                 FROM piece_operations po
                 JOIN pieces p ON p.id = po.piece_id
                 JOIN sc_products sp ON sp.id = p.sc_product_id
@@ -78,8 +82,16 @@ public class WaitingQueueService {
                         rs.getObject("operation_id", UUID.class),
                         rs.getString("operation_name"),
                         rs.getString("status"),
-                        rs.getString("effective_route")
+                        rs.getString("effective_route"),
+                        toInstant(rs.getTimestamp("waiting_room_entered_at")),
+                        toInstant(rs.getTimestamp("scheduled_at")),
+                        rs.getObject("scheduled_operator_id", UUID.class),
+                        rs.getObject("scheduled_machine_id", UUID.class)
                 ));
+    }
+
+    private static Instant toInstant(Timestamp ts) {
+        return ts != null ? ts.toInstant() : null;
     }
 
     @Transactional
@@ -328,7 +340,11 @@ public class WaitingQueueService {
             UUID operationId,
             String operationName,
             String status,
-            String effectiveRoute
+            String effectiveRoute,
+            Instant waitingRoomEnteredAt,
+            Instant scheduledAt,
+            UUID scheduledOperatorId,
+            UUID scheduledMachineId
     ) {
     }
 }
