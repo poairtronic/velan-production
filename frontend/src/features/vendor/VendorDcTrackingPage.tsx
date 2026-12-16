@@ -1,77 +1,147 @@
-import React from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { apiRequest } from '@/lib/api/client';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import React, { useEffect, useState } from 'react';
+import { vendorApi, VendorAttentionItem, VendorDcSummary } from '@/lib/api/types/vendor';
 
-interface VendorDcItem {
-  dcNumber: string;
-  vendorName?: string;
-  batchNo?: string;
-  rmStatus?: string;
-  rmReceived?: number;
-  awaitingTag?: number;
-}
+export function VendorDcTrackingPage() {
+  const [dcs, setDcs] = useState<VendorDcSummary[]>([]);
+  const [attention, setAttention] = useState<VendorAttentionItem[]>([]);
+  const [scId, setScId] = useState('');
+  const [scProductId, setScProductId] = useState('');
+  const [snapshotStepId, setSnapshotStepId] = useState('');
+  const [vendorId, setVendorId] = useState('');
+  const [dcNumber, setDcNumber] = useState('');
+  const [quantitySent, setQuantitySent] = useState('1');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
 
-export function VendorDcTrackingPage(): React.JSX.Element {
-  const { data: dcs = [], isLoading } = useQuery({
-    queryKey: ['vendor', 'dcs'],
-    queryFn: () => apiRequest<VendorDcItem[]>('/api/v1/vendor-dcs'),
-  });
+  const load = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [dcRes, attRes] = await Promise.all([
+        vendorApi.listDcs({ page: 0, size: 50 }),
+        vendorApi.getAttention(),
+      ]);
+      setDcs(dcRes.content || []);
+      setAttention(attRes || []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load vendor DCs');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void load();
+  }, []);
+
+  const handleCreateDc = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setMessage(null);
+    try {
+      await vendorApi.createDc(
+        {
+          scId: scId.trim(),
+          scProductId: scProductId.trim(),
+          snapshotStepId: snapshotStepId.trim(),
+          vendorId: vendorId.trim(),
+          dcNumber: dcNumber.trim(),
+          quantitySent: Number(quantitySent),
+        },
+        crypto.randomUUID(),
+      );
+      setMessage(`Created Vendor DC ${dcNumber}.`);
+      setDcNumber('');
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create Vendor DC');
+    }
+  };
+
+  const handleDismiss = async (attentionId: string) => {
+    setError(null);
+    setMessage(null);
+    try {
+      await vendorApi.dismissAttention(attentionId, 'Dismissed by PM from DC tracking', crypto.randomUUID());
+      setMessage('Attention item dismissed.');
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to dismiss attention item');
+    }
+  };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+    <div className="p-6 space-y-6">
+      <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-semibold">Vendors &amp; DC Tracking</h1>
-          <p className="text-sm text-text-secondary">
-            Vendor DC tracking (`VendorDcController`), Phase 52.4 DC matching &amp; quantity blocking, and PM/Admin attention actions.
-          </p>
+          <h1 className="text-2xl font-semibold text-slate-900">Vendor DC Tracking</h1>
+          <p className="text-sm text-slate-500">Create manual vendor DCs with quantity blocking and track RM attention items.</p>
         </div>
-        <Button variant="outline">Manual Vendor DC</Button>
+        <button onClick={() => void load()} className="px-4 py-2 rounded bg-slate-800 text-white text-sm">
+          Refresh
+        </button>
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Vendor Delivery Challans</CardTitle>
-          <CardDescription>
-            {isLoading ? 'Loading vendor DCs...' : 'Surfaces rmStatus, rmReceived, awaitingTag, and batchNo from RM & manual DCs.'}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-border bg-surface-dim text-left text-xs font-medium text-text-secondary">
-                <th className="px-3 py-2">DC Number</th>
-                <th className="px-3 py-2">Vendor</th>
-                <th className="px-3 py-2">Batch No</th>
-                <th className="px-3 py-2">RM Status</th>
-                <th className="px-3 py-2">RM Received</th>
-                <th className="px-3 py-2">Awaiting Tag</th>
-                <th className="px-3 py-2 text-right">Actions</th>
+      {error && <div className="p-3 rounded bg-red-50 border border-red-200 text-red-700 text-sm">{error}</div>}
+      {message && <div className="p-3 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm">{message}</div>}
+
+      <form onSubmit={(e) => void handleCreateDc(e)} className="grid grid-cols-1 md:grid-cols-3 gap-3 bg-white p-4 rounded border border-slate-200">
+        <input value={scId} onChange={(e) => setScId(e.target.value)} placeholder="SC UUID" className="border rounded px-3 py-2 text-sm" required />
+        <input value={scProductId} onChange={(e) => setScProductId(e.target.value)} placeholder="SC Product UUID" className="border rounded px-3 py-2 text-sm" required />
+        <input value={snapshotStepId} onChange={(e) => setSnapshotStepId(e.target.value)} placeholder="Snapshot Step UUID" className="border rounded px-3 py-2 text-sm" required />
+        <input value={vendorId} onChange={(e) => setVendorId(e.target.value)} placeholder="Vendor UUID" className="border rounded px-3 py-2 text-sm" required />
+        <input value={dcNumber} onChange={(e) => setDcNumber(e.target.value)} placeholder="DC Number" className="border rounded px-3 py-2 text-sm" required />
+        <div className="flex gap-2">
+          <input type="number" min={1} value={quantitySent} onChange={(e) => setQuantitySent(e.target.value)} placeholder="Qty" className="border rounded px-3 py-2 text-sm w-24" required />
+          <button type="submit" className="px-4 py-2 rounded bg-indigo-600 text-white text-sm flex-1">Create DC</button>
+        </div>
+      </form>
+
+      {attention.length > 0 && (
+        <div className="bg-amber-50 border border-amber-200 rounded p-4 space-y-2">
+          <h2 className="font-semibold text-amber-900 text-sm">Attention Items ({attention.length})</h2>
+          {attention.map((a) => (
+            <div key={a.id} className="flex items-center justify-between text-sm bg-white p-2 rounded border border-amber-100">
+              <span>[{a.attentionType}] {a.dcNumber || a.scCode} - {a.message}</span>
+              <button onClick={() => void handleDismiss(a.id)} className="px-2 py-1 rounded bg-slate-700 text-white text-xs">
+                Dismiss
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="bg-white rounded border border-slate-200 overflow-x-auto">
+        {loading ? (
+          <div className="p-6 text-sm text-slate-500">Loading vendor DCs...</div>
+        ) : dcs.length === 0 ? (
+          <div className="p-6 text-sm text-slate-500">No vendor DCs found.</div>
+        ) : (
+          <table className="min-w-full divide-y divide-slate-200 text-sm">
+            <thead className="bg-slate-50">
+              <tr>
+                <th className="px-4 py-3 text-left">DC Number</th>
+                <th className="px-4 py-3 text-left">Product</th>
+                <th className="px-4 py-3 text-left">Operation</th>
+                <th className="px-4 py-3 text-left">Sent / Received</th>
+                <th className="px-4 py-3 text-left">Status</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="divide-y divide-slate-200">
               {dcs.map((dc) => (
-                <tr key={dc.dcNumber} className="border-b border-border-subtle">
-                  <td className="px-3 py-2 font-medium">{dc.dcNumber}</td>
-                  <td className="px-3 py-2">{dc.vendorName ?? '—'}</td>
-                  <td className="px-3 py-2 font-mono text-xs">{dc.batchNo ?? '—'}</td>
-                  <td className="px-3 py-2">
-                    <Badge variant="secondary">{dc.rmStatus ?? '—'}</Badge>
-                  </td>
-                  <td className="px-3 py-2">{dc.rmReceived ?? 0}</td>
-                  <td className="px-3 py-2">{dc.awaitingTag ?? 0}</td>
-                  <td className="px-3 py-2 text-right">
-                    <Button size="sm" variant="outline">Tag Pieces</Button>
-                  </td>
+                <tr key={dc.id} className="hover:bg-slate-50">
+                  <td className="px-4 py-2 font-mono">{dc.dcNumber}</td>
+                  <td className="px-4 py-2">{dc.productName || dc.scProductId}</td>
+                  <td className="px-4 py-2">{dc.operationName || dc.snapshotStepId}</td>
+                  <td className="px-4 py-2">{dc.quantityReceived} / {dc.quantitySent}</td>
+                  <td className="px-4 py-2">{dc.status}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-        </CardContent>
-      </Card>
+        )}
+      </div>
     </div>
   );
 }

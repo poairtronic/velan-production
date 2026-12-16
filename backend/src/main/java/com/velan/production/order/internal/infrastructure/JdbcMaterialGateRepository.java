@@ -301,7 +301,7 @@ public class JdbcMaterialGateRepository implements MaterialGateRepository {
                         + "  ORDER BY po.piece_id ASC, s.step_order ASC, po.attempt_no DESC "
                         + ") "
                         + "UPDATE piece_operations po "
-                        + "SET status = 'READY', version = version + 1 "
+                        + "SET status = 'WAITING', version = version + 1 "
                         + "FROM first_ops f "
                         + "WHERE po.id = f.id AND f.attempt_no = 1",
                 params.toArray());
@@ -362,7 +362,7 @@ public class JdbcMaterialGateRepository implements MaterialGateRepository {
         jdbcTemplate.update(
                 "UPDATE piece_operations "
                         + "SET status = 'PENDING', version = version + 1 "
-                        + "WHERE sc_id = ? AND piece_id IN (" + placeholders + ") AND status = 'READY'",
+                        + "WHERE sc_id = ? AND piece_id IN (" + placeholders + ") AND status IN ('WAITING', 'READY')",
                 params.toArray());
     }
 

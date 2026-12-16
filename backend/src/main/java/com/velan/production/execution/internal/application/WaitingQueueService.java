@@ -60,6 +60,7 @@ public class WaitingQueueService {
                 JOIN operations o ON o.id = s.operation_id
                 WHERE po.status IN ('WAITING', 'READY')
                   AND po.scheduled_at IS NULL
+                  AND COALESCE(po.route_type, o.kind) <> 'VENDOR'
                   AND (CAST(:sectionId AS uuid) IS NULL OR o.section_id = CAST(:sectionId AS uuid))
                   AND (CAST(:operationId AS uuid) IS NULL OR o.id = CAST(:operationId AS uuid))
                   AND (CAST(:productId AS uuid) IS NULL OR pr.id = CAST(:productId AS uuid))
@@ -85,6 +86,17 @@ public class WaitingQueueService {
     public int scheduleToPending(List<UUID> pieceOperationIds, UUID machineId, UUID operatorId, UUID actorId) {
         if (pieceOperationIds == null || pieceOperationIds.isEmpty() || actorId == null) {
             throw new ValidationException("pieceOperationIds and actorId are required");
+        }
+        Integer vendorCount = jdbc.queryForObject("""
+                SELECT COUNT(*)
+                FROM piece_operations po
+                JOIN sc_product_template_steps s ON s.id = po.snapshot_step_id
+                JOIN operations o ON o.id = s.operation_id
+                WHERE po.id = ANY(:ids)
+                  AND COALESCE(po.route_type, o.kind) = 'VENDOR'
+                """, new MapSqlParameterSource("ids", pieceOperationIds.toArray(new UUID[0])), Integer.class);
+        if (vendorCount != null && vendorCount > 0) {
+            throw new ValidationException("Vendor-routed operations cannot be scheduled to operators");
         }
         Instant now = Instant.now();
         LocalDate businessDate = LocalDate.now(IST_ZONE);
@@ -119,7 +131,13 @@ public class WaitingQueueService {
                            p.sc_product_id,
                            po.snapshot_step_id,
                            s.operation_id,
-                           1,
+                           COALESCE((
+                               SELECT MAX(d2.priority_rank)
+                               FROM daily_priority_entries d2
+                               WHERE d2.priority_date = :priorityDate
+                                 AND d2.operator_id = :operatorId
+                                 AND d2.status = 'ACTIVE'
+                           ), 0) + ROW_NUMBER() OVER (ORDER BY po.snapshot_step_id),
                            1,
                            'ACTIVE',
                            :actorId,
@@ -256,7 +274,13 @@ public class WaitingQueueService {
                            p.sc_product_id,
                            po.snapshot_step_id,
                            s.operation_id,
-                           1,
+                           COALESCE((
+                               SELECT MAX(d2.priority_rank)
+                               FROM daily_priority_entries d2
+                               WHERE d2.priority_date = :priorityDate
+                                 AND d2.operator_id = :operatorId
+                                 AND d2.status = 'ACTIVE'
+                           ), 0) + ROW_NUMBER() OVER (ORDER BY po.snapshot_step_id),
                            1,
                            'ACTIVE',
                            :actorId,

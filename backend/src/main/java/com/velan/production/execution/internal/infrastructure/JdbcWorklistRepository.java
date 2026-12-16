@@ -478,7 +478,7 @@ public class JdbcWorklistRepository implements WorklistRepository {
                  WHERE sh.status = 'ACTIVE'
                    AND spts.node_type = 'OPERATION'
                    AND spts.scoped_piece_id IS NULL
-                   AND op.kind = 'IN_HOUSE'
+                   AND COALESCE(po.route_type, op.kind) = 'IN_HOUSE'
                 """);
         List<Object> params = new ArrayList<>();
         params.add(Date.valueOf(date));
@@ -524,7 +524,7 @@ public class JdbcWorklistRepository implements WorklistRepository {
                   JOIN sc_product_template_steps spts ON spts.id = po.snapshot_step_id AND spts.sc_id = po.sc_id
                   JOIN operations op ON op.id = spts.operation_id
                  WHERE sh.status = 'ACTIVE'
-                   AND op.kind = 'IN_HOUSE'
+                   AND COALESCE(po.route_type, op.kind) = 'IN_HOUSE'
                    AND pc.status NOT IN ('REJECTED', 'CANCELLED', 'AWAITING_REPLACEMENT_RELEASE')
                 """);
         List<Object> params = new ArrayList<>();
@@ -573,7 +573,7 @@ public class JdbcWorklistRepository implements WorklistRepository {
                    AND d.status = 'ACTIVE'
                   LEFT JOIN users u ON u.id = d.operator_id
                  WHERE sh.status = 'ACTIVE'
-                   AND op.kind = 'IN_HOUSE'
+                   AND COALESCE(po.route_type, op.kind) = 'IN_HOUSE'
                    AND pc.status NOT IN ('REJECTED', 'CANCELLED', 'AWAITING_REPLACEMENT_RELEASE')
                 """);
         List<Object> params = new ArrayList<>();

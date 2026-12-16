@@ -45,4 +45,24 @@ export const orderApi = {
   listDrawings: (scId: string) => apiRequest<unknown[]>(`/api/v1/size-cards/${scId}/drawings`),
   readTolerances: (scId: string, scProductId: string) =>
     apiRequest<unknown>(`/api/v1/size-cards/${scId}/products/${scProductId}/tolerances`),
+  getScCompletionOverview: (scId: string) =>
+    apiRequest<{
+      scId: string;
+      scNumber: string;
+      lifecycleStage: string;
+      totalPieces: number;
+      completedPieces: number;
+      packedProducts: number;
+      totalProducts: number;
+    }>(`/api/v1/completion/read/sc/${scId}/overview`),
+
+  getScCompletionPieces: (scId: string) =>
+    apiRequest<Array<{
+      pieceId: string;
+      serialNumber: string;
+      productName: string;
+      status: string;
+      completedOperations: number;
+      totalOperations: number;
+    }>>(`/api/v1/completion/read/sc/${scId}/pieces`),
 };

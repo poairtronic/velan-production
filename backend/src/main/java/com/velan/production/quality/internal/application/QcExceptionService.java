@@ -112,7 +112,7 @@ public class QcExceptionService {
         return repository.findQuarantinedForPm(scId, scProductId, snapshotStepId, status, safePage * safeSize, safeSize);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public QcExceptionRecord getDetail(UUID exceptionId) {
         Objects.requireNonNull(exceptionId, "exceptionId must not be null");
         return repository.lockExceptionForDecision(exceptionId)

@@ -1159,7 +1159,7 @@ public class JdbcQcExecutionRepository implements QcExecutionRepository {
             PreparedStatement ps = con.prepareStatement(
                     """
                     UPDATE piece_operations
-                    SET status = 'READY',
+                    SET status = 'WAITING',
                         version = version + 1
                     WHERE id = ANY(?)
                       AND status = 'PENDING'

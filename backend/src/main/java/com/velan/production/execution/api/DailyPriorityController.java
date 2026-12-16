@@ -1,6 +1,8 @@
 package com.velan.production.execution.api;
 
 import com.velan.production.execution.internal.application.DailyPriorityService;
+import com.velan.production.shared.error.ConflictException;
+import com.velan.production.shared.error.ErrorCode;
 import com.velan.production.shared.security.AuthenticatedUser;
 import com.velan.production.shared.security.PermissionService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -40,11 +42,13 @@ public class DailyPriorityController {
     @PostMapping("/entries")
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("@permissions.has('PLANNING_MANAGE')")
-    @Operation(summary = "Add a product-line operation to an operator's daily priority list")
+    @Operation(summary = "Retired (C3 Option A): use /api/v1/pm/waiting-queue/schedule")
     public DailyPriorityEntryResponse addEntry(
             @Valid @RequestBody AddDailyPriorityRequest request,
             @AuthenticationPrincipal AuthenticatedUser actor) {
-        return service.addEntry(request, actor);
+        throw new ConflictException(
+                ErrorCode.ERR_CONFLICT,
+                "Daily priority add-entry is retired. Schedule work from the Waiting Hall (/execution/waiting-queue).");
     }
 
     @PutMapping("/reorder")
@@ -87,12 +91,14 @@ public class DailyPriorityController {
 
     @PostMapping("/copy")
     @PreAuthorize("@permissions.has('PLANNING_MANAGE')")
-    @Operation(summary = "Copy unfinished ACTIVE daily priority entries from a source date to a target date")
+    @Operation(summary = "Retired (C3 Option A): use /api/v1/pm/waiting-queue/schedule")
     public CopyDailyPriorityResponse copy(
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @Valid @RequestBody CopyDailyPriorityRequest request,
             @AuthenticationPrincipal AuthenticatedUser actor) {
-        return service.copy(request, idempotencyKey, actor);
+        throw new ConflictException(
+                ErrorCode.ERR_CONFLICT,
+                "Daily priority copy is retired. Schedule work from the Waiting Hall (/execution/waiting-queue).");
     }
 
     @GetMapping

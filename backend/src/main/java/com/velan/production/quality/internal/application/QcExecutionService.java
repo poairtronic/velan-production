@@ -533,14 +533,8 @@ public class QcExecutionService {
             openedIds.add(op.id());
         }
 
-        Map<UUID, Map<UUID, QcExecutionRepository.OperatorSubmittedValueRow>> opValuesByOpAndParam = new HashMap<>();
-        if (!openedIds.isEmpty() && "IN_HOUSE".equals(stepCtx.operationKind())) {
-            for (QcExecutionRepository.OperatorSubmittedValueRow ov : repository.findSubmittedOperatorValues(openedIds)) {
-                opValuesByOpAndParam
-                        .computeIfAbsent(ov.pieceOperationId(), k -> new HashMap<>())
-                        .put(ov.stepParameterId(), ov);
-            }
-        }
+        // D8 Blind QC: never expose operator values in QC grid response
+        Map<UUID, Map<UUID, QcExecutionRepository.OperatorSubmittedValueRow>> opValuesByOpAndParam = Map.of();
 
         Map<UUID, Map<UUID, QcExecutionRepository.MeasurementValueRow>> qcValuesByOpAndParam = new HashMap<>();
         if (!openedIds.isEmpty()) {

@@ -36,7 +36,7 @@ public class RecipientResolver implements NotificationRecipientResolverPort {
     public Set<UUID> resolveRecipients(NotificationEventType eventType, RecipientScope scope) {
         AppModule module = NotificationModuleMap.moduleFor(eventType);
         List<String> modulePermissions = PermissionCatalog.permissionsForModule(module).stream()
-                .map(PermissionCatalog.PermissionDefinition::code)
+                .map(p -> p.code())
                 .toList();
         if (eventType == NotificationEventType.DAILY_PRIORITY_ASSIGNED) {
             if (scope == null || scope.assignedOperatorId() == null) {

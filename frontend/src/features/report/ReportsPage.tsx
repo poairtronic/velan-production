@@ -1,79 +1,92 @@
-import React, { useState } from 'react';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { Alert } from '@/components/ui/alert';
-import { env } from '@/lib/env';
-import { getAccessToken } from '@/lib/api/client';
+import { useEffect, useState } from 'react';
+import { apiRequest } from '@/lib/api/client';
 
-export function ReportsPage(): React.JSX.Element {
+interface DailyReportRun {
+  reportDate: string;
+  status: string;
+  generatedAt?: string;
+}
+
+export function ReportsPage() {
+  const [runs, setRuns] = useState<DailyReportRun[]>([]);
+  const [fromDate, setFromDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [toDate, setToDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [downloading, setDownloading] = useState<string | null>(null);
 
-  const downloadReport = async (endpoint: string, filename: string): Promise<void> => {
+  const load = async () => {
+    setLoading(true);
     setError(null);
-    setDownloading(filename);
     try {
-      const token = getAccessToken();
-      const res = await fetch(`${env.apiBaseUrl}${endpoint}`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
-      if (!res.ok) throw new Error(`Export failed (${res.status})`);
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      a.click();
-      URL.revokeObjectURL(url);
+      const res = await apiRequest<DailyReportRun[]>('/api/v1/reports/daily?limit=30');
+      setRuns(res || []);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to download report');
+      setError(err instanceof Error ? err.message : 'Failed to load daily reports');
     } finally {
-      setDownloading(null);
+      setLoading(false);
     }
   };
 
+  useEffect(() => {
+    void load();
+  }, []);
+
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold">Reports &amp; Daily 9 AM Export</h1>
-        <p className="text-sm text-text-secondary">
-          Role-controlled Excel exports (`ReportExportController`).
-        </p>
+    <div className="p-6 space-y-6">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-semibold text-slate-900">Reports</h1>
+          <p className="text-sm text-slate-500">Daily 9 AM IST reports and on-demand Excel exports.</p>
+        </div>
+        <button onClick={() => void load()} className="px-4 py-2 rounded bg-slate-800 text-white text-sm">
+          Refresh
+        </button>
       </div>
 
-      {error && <Alert variant="destructive">{error}</Alert>}
+      {error && <div className="p-3 rounded bg-red-50 border border-red-200 text-red-700 text-sm">{error}</div>}
 
-      <div className="grid gap-4 md:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>Daily 9 AM Production Report</CardTitle>
-            <CardDescription>Full shop-floor progress, waiting queue, and turnaround summary.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Button
-              disabled={downloading !== null}
-              onClick={() => downloadReport('/api/v1/reports/daily-9am/export', 'daily-9am-report.xlsx')}
-            >
-              {downloading === 'daily-9am-report.xlsx' ? 'Downloading...' : 'Download Excel'}
-            </Button>
-          </CardContent>
-        </Card>
+      <div className="flex items-center gap-3 bg-white p-4 rounded border border-slate-200">
+        <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className="border rounded px-3 py-2 text-sm" />
+        <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className="border rounded px-3 py-2 text-sm" />
+        <a
+          href={`/api/v1/reports/export?fromDate=${fromDate}&toDate=${toDate}`}
+          className="px-4 py-2 rounded bg-indigo-600 text-white text-sm"
+        >
+          Export Excel
+        </a>
+      </div>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>QC &amp; Out-of-Tolerance Export</CardTitle>
-            <CardDescription>Inspections, NCR dispositions, and ECR outbox status.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Button
-              variant="outline"
-              disabled={downloading !== null}
-              onClick={() => downloadReport('/api/v1/reports/qc-exceptions/export', 'qc-exceptions.xlsx')}
-            >
-              {downloading === 'qc-exceptions.xlsx' ? 'Downloading...' : 'Download Excel'}
-            </Button>
-          </CardContent>
-        </Card>
+      <div className="bg-white rounded border border-slate-200 overflow-x-auto">
+        {loading ? (
+          <div className="p-6 text-sm text-slate-500">Loading daily reports...</div>
+        ) : runs.length === 0 ? (
+          <div className="p-6 text-sm text-slate-500">No daily 9 AM reports generated yet.</div>
+        ) : (
+          <table className="min-w-full divide-y divide-slate-200 text-sm">
+            <thead className="bg-slate-50">
+              <tr>
+                <th className="px-4 py-3 text-left">Report Date</th>
+                <th className="px-4 py-3 text-left">Status</th>
+                <th className="px-4 py-3 text-left">Generated At</th>
+                <th className="px-4 py-3 text-left">Download</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {runs.map((r) => (
+                <tr key={r.reportDate}>
+                  <td className="px-4 py-2 font-mono">{r.reportDate}</td>
+                  <td className="px-4 py-2">{r.status}</td>
+                  <td className="px-4 py-2">{r.generatedAt || '-'}</td>
+                  <td className="px-4 py-2">
+                    <a href={`/api/v1/reports/daily/${r.reportDate}/download`} className="text-indigo-600 hover:underline">
+                      Download .xlsx
+                    </a>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </div>
     </div>
   );

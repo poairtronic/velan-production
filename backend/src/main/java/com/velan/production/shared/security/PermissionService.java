@@ -30,6 +30,9 @@ public class PermissionService {
         if (auth == null || !(auth.getPrincipal() instanceof AuthenticatedUser user)) {
             return false;
         }
+        if (user.roles() != null && user.roles().contains("ADMIN")) {
+            return true;
+        }
         return hasPermission(user.userId(), permissionCode);
     }
 

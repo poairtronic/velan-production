@@ -8,6 +8,27 @@ import { UnifiedPoScCreatePage } from '@/features/orders/UnifiedPoScCreatePage';
 import { SizeCardsListPage } from '@/features/orders/SizeCardsListPage';
 import { PurchaseOrdersListPage } from '@/features/orders/PurchaseOrdersListPage';
 import { SizeCardDetailPage } from '@/features/orders/SizeCardDetailPage';
+import { WaitingQueuePage } from '@/features/execution/WaitingQueuePage';
+import { RouteDecisionPage } from '@/features/execution/RouteDecisionPage';
+import { DailyPrioritiesPage } from '@/features/execution/DailyPrioritiesPage';
+import { PmSectionBoardPage } from '@/features/execution/PmSectionBoardPage';
+import { PmOpControlsPage } from '@/features/execution/PmOpControlsPage';
+import { VendorDcTrackingPage } from '@/features/vendor/VendorDcTrackingPage';
+import { VendorReturnsPage } from '@/features/vendor/VendorReturnsPage';
+import { MyWorkPage } from '@/features/execution/MyWorkPage';
+import { MyWorkOperationPage } from '@/features/execution/MyWorkOperationPage';
+import { OperatorChecksheetPage } from '@/features/execution/OperatorChecksheetPage';
+import { QcQueuePage } from '@/features/quality/QcQueuePage';
+import { QcOperationPage } from '@/features/quality/QcOperationPage';
+import { ExceptionsNcrPage } from '@/features/qcexception/ExceptionsNcrPage';
+import { SizeCardTimelinePage } from '@/features/completion/SizeCardTimelinePage';
+import { ManagementAnalyticsPage } from '@/features/dashboard/ManagementAnalyticsPage';
+import { ReportsPage } from '@/features/report/ReportsPage';
+import { ReconciliationPage } from '@/features/reconciliation/ReconciliationPage';
+import { NotificationPolicyPage } from '@/features/notification/NotificationPolicyPage';
+import { IntegrationsAdminPage } from '@/features/integration/IntegrationsAdminPage';
+import { AuditLogsPage } from '@/features/iam/AuditLogsPage';
+import { ScheduleForecastPage } from '@/features/execution/ScheduleForecastPage';
 import { STITCH_SCREENS } from '@/stitch/registry';
 import { StitchScreenHost } from '@/stitch/StitchScreenHost';
 
@@ -50,7 +71,14 @@ export function AppRoutes(): React.JSX.Element {
         }
       />
 
-      {STANDALONE_SCREENS.map((screen) => (
+      {STANDALONE_SCREENS.filter(
+        (s) =>
+          s.route !== '/execution/waiting-queue' &&
+          s.route !== '/execution/route-decision' &&
+          s.route !== '/vendor/dc-tracking' &&
+          s.route !== '/execution/operator-checksheet' &&
+          s.route !== '/analytics',
+      ).map((screen) => (
         <Route
           key={screen.id}
           path={screen.route}
@@ -73,7 +101,48 @@ export function AppRoutes(): React.JSX.Element {
         <Route path="/orders/purchase-orders/edit" element={<UnifiedPoScCreatePage />} />
         <Route path="/orders/size-cards" element={<SizeCardsListPage />} />
         <Route path="/orders/size-cards/details" element={<SizeCardDetailPage />} />
-        {SHELL_SCREENS.map((screen) => (
+        <Route path="/execution/waiting-queue" element={<WaitingQueuePage />} />
+        <Route path="/execution/route-decision" element={<RouteDecisionPage />} />
+        <Route path="/planning/priorities" element={<DailyPrioritiesPage />} />
+        <Route path="/execution/pm-board" element={<PmSectionBoardPage />} />
+        <Route path="/execution/pm-board/controls" element={<PmOpControlsPage />} />
+        <Route path="/vendor/dc-tracking" element={<VendorDcTrackingPage />} />
+        <Route path="/vendor/returns" element={<VendorReturnsPage />} />
+        <Route path="/execution/my-work" element={<MyWorkPage />} />
+        <Route path="/execution/my-work/operation" element={<MyWorkOperationPage />} />
+        <Route path="/execution/operator-checksheet" element={<OperatorChecksheetPage />} />
+        <Route path="/quality/qc-queue" element={<QcQueuePage />} />
+        <Route path="/quality/qc-queue/operation" element={<QcOperationPage />} />
+        <Route path="/quality/exceptions" element={<ExceptionsNcrPage />} />
+        <Route path="/orders/size-cards/timeline" element={<SizeCardTimelinePage />} />
+        <Route path="/analytics" element={<ManagementAnalyticsPage />} />
+        <Route path="/reports" element={<ReportsPage />} />
+        <Route path="/reconciliation" element={<ReconciliationPage />} />
+        <Route path="/admin/notifications" element={<NotificationPolicyPage />} />
+        <Route path="/admin/integrations" element={<IntegrationsAdminPage />} />
+        <Route path="/admin/audit-logs" element={<AuditLogsPage />} />
+        <Route path="/planning/schedule" element={<ScheduleForecastPage />} />
+        {SHELL_SCREENS.filter(
+          (s) =>
+            s.route !== '/planning/priorities' &&
+            s.route !== '/execution/pm-board' &&
+            s.route !== '/execution/pm-board/controls' &&
+            s.route !== '/vendor/returns' &&
+            s.route !== '/execution/my-work' &&
+            s.route !== '/execution/my-work/operation' &&
+            s.route !== '/quality/qc-queue' &&
+            s.route !== '/quality/qc-queue/operation' &&
+            s.route !== '/quality/exceptions' &&
+            s.route !== '/orders/size-cards/timeline' &&
+            s.route !== '/analytics' &&
+            s.route !== '/reports' &&
+            s.route !== '/reconciliation' &&
+            s.route !== '/admin/notifications' &&
+            s.route !== '/admin/integrations' &&
+            s.route !== '/admin/audit-logs' &&
+            s.route !== '/planning/schedule' &&
+            s.route !== '/admin/archive',
+        ).map((screen) => (
           <Route
             key={screen.id}
             path={screen.route}

@@ -78,7 +78,7 @@ class PermissionCatalogTests {
                             throw new RuntimeException(e);
                         }
                     })
-                    .map(Path::toString)
+                    .map(p -> p.toString())
                     .toList();
         }
         assertTrue(violations.isEmpty(), "Controllers must use @permissions.has(...), not hasAuthority(...): " + violations);
