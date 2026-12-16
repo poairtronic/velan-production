@@ -248,6 +248,7 @@ public class SizeCardService {
     }
 
     @Transactional(readOnly = true)
+    @org.springframework.transaction.annotation.Transactional
     public SizeCardDetailResponse updateDraft(UUID scId, CreateSizeCardRequest request) {
         SizeCardDetailResponse detail = getDetail(scId);
         if (detail.status() == null || !"DRAFT_INTAKE".equals(detail.status().name())) {
