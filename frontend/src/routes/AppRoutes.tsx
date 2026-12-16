@@ -23,6 +23,7 @@ import { QcOperationPage } from '@/features/quality/QcOperationPage';
 import { ExceptionsNcrPage } from '@/features/qcexception/ExceptionsNcrPage';
 import { SizeCardTimelinePage } from '@/features/completion/SizeCardTimelinePage';
 import { ManagementAnalyticsPage } from '@/features/dashboard/ManagementAnalyticsPage';
+import { ApplicationDashboardPage } from '@/features/dashboard/ApplicationDashboardPage';
 import { ReportsPage } from '@/features/report/ReportsPage';
 import { ReconciliationPage } from '@/features/reconciliation/ReconciliationPage';
 import { NotificationPolicyPage } from '@/features/notification/NotificationPolicyPage';
@@ -118,6 +119,7 @@ export function AppRoutes(): React.JSX.Element {
         <Route path="/quality/qc-queue/operation" element={<QcOperationPage />} />
         <Route path="/quality/exceptions" element={<ExceptionsNcrPage />} />
         <Route path="/orders/size-cards/timeline" element={<SizeCardTimelinePage />} />
+        <Route path="/" element={<ApplicationDashboardPage />} />
         <Route path="/analytics" element={<ManagementAnalyticsPage />} />
         <Route path="/reports" element={<ReportsPage />} />
         <Route path="/reconciliation" element={<ReconciliationPage />} />
@@ -130,6 +132,7 @@ export function AppRoutes(): React.JSX.Element {
         <Route path="/admin/archive" element={<ArchivePurgePage />} />
         {SHELL_SCREENS.filter(
           (s) =>
+            s.route !== '/' &&
             s.route !== '/planning/priorities' &&
             s.route !== '/execution/pm-board' &&
             s.route !== '/execution/pm-board/controls' &&
