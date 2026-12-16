@@ -78,8 +78,8 @@ public class DelayQueryService {
             int size) {
         boolean completedLateMode = "COMPLETED_LATE".equalsIgnoreCase(status);
         String statusFilter = completedLateMode
-                ? "po.status IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED')"
-                : "po.status IN ('WAITING', 'READY', 'OPENED', 'QC_PENDING', 'FAILED')";
+                ? " po.status IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED') "
+                : " po.status IN ('WAITING', 'READY', 'OPENED', 'QC_PENDING', 'FAILED') ";
 
         List<PieceOpDelayRow> raw = jdbc.query("""
                 SELECT sh.id AS sc_id,
