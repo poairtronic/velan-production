@@ -10,6 +10,7 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
 
+import java.sql.Types;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -74,11 +75,11 @@ public class RecipientResolver implements NotificationRecipientResolverPort {
                 WHERE u.active = TRUE
                   AND u.id <> :systemId
                   AND (
-                      :sectionId IS NULL
+                      CAST(:sectionId AS uuid) IS NULL
                       OR r.name <> 'QC'
                       OR EXISTS (
                           SELECT 1 FROM user_sections us
-                          WHERE us.user_id = u.id AND us.section_id = :sectionId
+                          WHERE us.user_id = u.id AND us.section_id = CAST(:sectionId AS uuid)
                       )
                   )
                   AND NOT EXISTS (
@@ -92,7 +93,7 @@ public class RecipientResolver implements NotificationRecipientResolverPort {
                 """, new MapSqlParameterSource()
                 .addValue("eventType", eventType.name())
                 .addValue("systemId", SYSTEM_USER_ID)
-                .addValue("sectionId", sectionId)
+                .addValue("sectionId", sectionId, Types.OTHER)
                 .addValue("modulePermissions", modulePermissions), UUID.class);
         return new LinkedHashSet<>(ids);
     }

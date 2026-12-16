@@ -43,6 +43,8 @@ class RecipientResolverTests {
         String sql = sqlCaptor.getValue();
         assertTrue(sql.contains("user_permission_overrides"));
         assertFalse(sql.contains("user_module_overrides"));
+        assertTrue(sql.contains("CAST(:sectionId AS uuid)"));
+        assertEquals(java.sql.Types.OTHER, paramsCaptor.getValue().getSqlType("sectionId"));
         @SuppressWarnings("unchecked")
         List<String> perms = (List<String>) paramsCaptor.getValue().getValue("modulePermissions");
         assertTrue(perms.contains("REPORTS_VIEW"));
