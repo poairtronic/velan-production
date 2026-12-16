@@ -50,7 +50,7 @@ export function UnifiedPoScCreatePage(): React.JSX.Element {
         );
         const prods = detail.products ?? [];
         if (!firstSc.mainProductName && prods.length > 0) {
-          setMainProductName(prods[0].productName);
+          setMainProductName(prods[0]?.productName ?? '');
         }
         if (prods.length > 0) {
           setRows(
