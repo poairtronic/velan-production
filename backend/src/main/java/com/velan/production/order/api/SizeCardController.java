@@ -11,6 +11,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -57,6 +58,14 @@ public class SizeCardController {
     @PreAuthorize("@permissions.has('SC_STATUS_VIEW')")
     public SizeCardStartReadinessResponse startReadiness(@PathVariable UUID scId) {
         return service.getStartReadiness(scId);
+    }
+
+    @PutMapping("/{scId}")
+    @PreAuthorize("@permissions.has('SC_EDIT')")
+    public SizeCardDetailResponse updateDraft(
+            @PathVariable UUID scId,
+            @Valid @RequestBody CreateSizeCardRequest request) {
+        return service.updateDraft(scId, request);
     }
 
     @PostMapping("/{scId}/start")
