@@ -48,6 +48,15 @@ public class OperationControlController {
             OperationBypassService bypassService,
             OperationReopenService reopenService,
             OperationAddService addService,
+            OperationResequenceService resequenceService) {
+        this(bypassService, reopenService, addService, resequenceService, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public OperationControlController(
+            OperationBypassService bypassService,
+            OperationReopenService reopenService,
+            OperationAddService addService,
             OperationResequenceService resequenceService,
             org.springframework.beans.factory.ObjectProvider<WaitingQueueService> waitingQueueServiceProvider) {
         this.bypassService = bypassService;
