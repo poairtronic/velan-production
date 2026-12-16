@@ -17,6 +17,8 @@ interface ScDetailDto {
   scNumber: string;
   status: string;
   products?: ScProductRow[];
+  scProducts?: ScProductRow[];
+  lines?: ScProductRow[];
 }
 
 export function SizeCardDetailPage(): React.JSX.Element {
@@ -115,14 +117,16 @@ export function SizeCardDetailPage(): React.JSX.Element {
         <div className="p-3 rounded-lg bg-error-container text-on-error-container text-xs font-medium">{error}</div>
       )}
 
-      {sc && (
-        <div className="space-y-3">
-          {(sc.products ?? []).length === 0 ? (
-            <div className="p-6 rounded-xl border border-outline-variant/40 bg-surface-container-lowest text-sm text-on-surface-variant">
-              No products found in this Size Card.
-            </div>
-          ) : (
-            (sc.products ?? []).map((prod) => (
+      {sc && (() => {
+        const productRows = sc.products ?? sc.scProducts ?? sc.lines ?? [];
+        return (
+          <div className="space-y-3">
+            {productRows.length === 0 ? (
+              <div className="p-6 rounded-xl border border-outline-variant/40 bg-surface-container-lowest text-sm text-on-surface-variant">
+                No products found in this Size Card.
+              </div>
+            ) : (
+              productRows.map((prod) => (
               <div
                 key={prod.id}
                 className="p-4 rounded-xl border border-outline-variant/40 bg-surface-container-lowest flex flex-col md:flex-row md:items-center justify-between gap-4"
@@ -160,10 +164,11 @@ export function SizeCardDetailPage(): React.JSX.Element {
                   </button>
                 </div>
               </div>
-            ))
-          )}
-        </div>
-      )}
+              ))
+            )}
+          </div>
+        );
+      })()}
     </div>
   );
 }

@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { apiRequest, ApiError, NetworkError } from '@/lib/api/client';
 import { orderApi } from '@/lib/api/types/order';
-import { ApiError, NetworkError } from '@/lib/api/client';
 
 interface SubProductRow {
   id: string;
@@ -12,6 +12,8 @@ interface SubProductRow {
 
 export function UnifiedPoScCreatePage(): React.JSX.Element {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const poId = searchParams.get('poId');
   const [poNumber, setPoNumber] = useState('');
   const [poDate, setPoDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [customerName, setCustomerName] = useState('');
@@ -23,6 +25,17 @@ export function UnifiedPoScCreatePage(): React.JSX.Element {
   ]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!poId) return;
+    apiRequest<{ poNumber?: string; poDate?: string; customerName?: string }>(`/api/v1/purchase-orders/${poId}`)
+      .then((po) => {
+        if (po.poNumber) setPoNumber(po.poNumber);
+        if (po.poDate) setPoDate(po.poDate.slice(0, 10));
+        if (po.customerName) setCustomerName(po.customerName);
+      })
+      .catch(() => {});
+  }, [poId]);
 
   const addRow = (): void => {
     if (rows.length >= 16) return;
