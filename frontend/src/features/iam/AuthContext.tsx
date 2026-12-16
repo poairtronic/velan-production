@@ -66,22 +66,6 @@ async function restoreSessionOnce(): Promise<MeResponse | null> {
   return initialRestorePromise;
 }
 
-function buildStubUser(role: SystemRole, username = 'demo'): MeResponse {
-  return {
-    userId: `stub-${role.toLowerCase()}-001`,
-    employeeCode: `EMP-${role}`,
-    username,
-    fullName: `${ROLE_LABELS[role]} User`,
-    email: `${role.toLowerCase()}@velan.local`,
-    role,
-    roles: [role],
-    permissions: [],
-    departmentName: 'Valve Manufacturing',
-    ...(role === 'OPERATOR' || role === 'QC' ? { sectionName: 'CNC & Turning' } : {}),
-    mustChangePassword: false,
-  };
-}
-
 export function AuthProvider({ children }: { children: React.ReactNode }): React.JSX.Element {
   const [user, setUser] = useState<MeResponse | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
