@@ -6,6 +6,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.Date;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
@@ -60,10 +61,13 @@ public class PlanningScheduleService {
         return jdbc.query("""
                 SELECT sh.id AS sc_id,
                        sh.sc_number,
-                       COUNT(po.id) AS remaining_ops
+                       COUNT(po.id) AS remaining_ops,
+                       COALESCE(SUM(COALESCE(o.target_days, 1)), 0) AS total_target_days
                 FROM sc_headers sh
                 JOIN pieces p ON p.sc_id = sh.id
                 JOIN piece_operations po ON po.piece_id = p.id
+                JOIN sc_product_template_steps s ON s.id = po.snapshot_step_id
+                JOIN operations o ON o.id = s.operation_id
                 WHERE sh.status = 'ACTIVE'
                   AND po.status IN ('PENDING', 'WAITING', 'READY', 'OPENED')
                 GROUP BY sh.id, sh.sc_number
@@ -71,7 +75,7 @@ public class PlanningScheduleService {
                 """, new MapSqlParameterSource(),
                 (rs, i) -> {
                     int remainingOps = rs.getInt("remaining_ops");
-                    int daysNeeded = calculateDaysNeeded(remainingOps, minsPerOp, cap);
+                    int daysNeeded = Math.max(0, rs.getInt("total_target_days"));
                     return new ScForecastItem(
                             rs.getObject("sc_id", UUID.class),
                             rs.getString("sc_number"),
@@ -80,6 +84,17 @@ public class PlanningScheduleService {
                             today.plusDays(daysNeeded)
                     );
                 });
+    }
+
+    public static int calculateRemainingDaysForOperation(
+            Integer targetDays, int defaultTargetDays, Instant waitingRoomEnteredAt, LocalDate todayIst) {
+        int effectiveTarget = targetDays != null && targetDays > 0 ? targetDays : Math.max(1, defaultTargetDays);
+        if (waitingRoomEnteredAt == null) {
+            return effectiveTarget;
+        }
+        LocalDate enteredDate = waitingRoomEnteredAt.atZone(IST_ZONE).toLocalDate();
+        int elapsed = (int) java.time.temporal.ChronoUnit.DAYS.between(enteredDate, todayIst);
+        return Math.max(0, effectiveTarget - elapsed);
     }
 
     @Transactional(readOnly = true)
