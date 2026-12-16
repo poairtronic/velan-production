@@ -75,6 +75,9 @@ export function UnifiedPoScCreatePage(): React.JSX.Element {
 
   const removeRow = (id: string): void => {
     if (rows.length <= 1) return;
+    if (poId && !window.confirm('The removed product cannot be recovered. Remove this product?')) {
+      return;
+    }
     setRows((prev) => prev.filter((r) => r.id !== id));
   };
 
@@ -111,6 +114,7 @@ export function UnifiedPoScCreatePage(): React.JSX.Element {
             products: expandedProducts,
           },
         });
+        navigate('/orders/purchase-orders');
       } else {
         const po = await orderApi.createPurchaseOrder({
           poNumber: poNumber.trim(),
@@ -126,9 +130,8 @@ export function UnifiedPoScCreatePage(): React.JSX.Element {
           confirmCreateNew: true,
           products: expandedProducts,
         });
+        navigate('/orders/size-cards');
       }
-
-      navigate('/orders/size-cards');
     } catch (err) {
       if (err instanceof NetworkError) {
         setError('Cannot reach the server');
