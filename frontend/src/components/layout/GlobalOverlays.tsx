@@ -12,61 +12,6 @@ interface GlobalNotification {
 }
 
 // Notifications loaded from /api/v1/notifications
-  {
-    id: 1,
-    priority: 'CRITICAL',
-    title: 'QC Failure -> PM Disposition',
-    msg: 'SC 002 • SRG 001 failed Turning inspection (Bore 10.009 mm).',
-    time: '09:18 AM',
-    unread: true,
-    route: '/quality/exceptions',
-  },
-  {
-    id: 2,
-    priority: 'HIGH',
-    title: 'RM Attention: Material Reduced',
-    msg: 'SC 004 • PO 122 bar stock reduced by Stores; review before release.',
-    time: '09:10 AM',
-    unread: true,
-    route: '/orders/rm-intake',
-  },
-  {
-    id: 3,
-    priority: 'CRITICAL',
-    title: 'ECR Outbox Delivery Failed',
-    msg: 'ECR-2026-0194 failed webhook dispatch; manual retry required.',
-    time: '09:07 AM',
-    unread: true,
-    route: '/quality/exceptions',
-  },
-  {
-    id: 4,
-    priority: 'HIGH',
-    title: 'Vendor DC Overdue (DC-2026-088)',
-    msg: 'Precision Heat Treaters DC overdue by 2 days for SC 001.',
-    time: '09:05 AM',
-    unread: true,
-    route: '/vendor/returns',
-  },
-  {
-    id: 5,
-    priority: 'NORMAL',
-    title: 'Daily Priorities Published',
-    msg: '4 operations dispatched to R. Kumar, M. Velu, and S. Karthik.',
-    time: '09:02 AM',
-    unread: true,
-    route: '/planning/priorities',
-  },
-  {
-    id: 6,
-    priority: 'NORMAL',
-    title: '9:00 AM Plant Digest Exported',
-    msg: 'Scheduled plant summary (.xlsx) delivered to Management & PM.',
-    time: '09:00 AM',
-    unread: false,
-    route: '/reports',
-  },
-];
 
 declare global {
   interface Window {
