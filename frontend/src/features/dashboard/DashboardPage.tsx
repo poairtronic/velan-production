@@ -44,7 +44,7 @@ export function DashboardPage(): React.JSX.Element {
         <div>
           <h1 className="text-2xl font-semibold">Dashboard</h1>
           <p className="text-sm text-text-secondary">
-            Live shop-floor metrics for {user ? ROLE_LABELS[user.role] : 'User'} (`DashboardController`).
+            Live shop-floor metrics for {user ? user.fullName : 'User'} (`DashboardController`).
           </p>
         </div>
         {isLoading && <Badge variant="outline">Loading...</Badge>}

@@ -19,7 +19,7 @@ export function ProfilePage(): React.JSX.Element {
               <CardTitle>{user.fullName}</CardTitle>
               <CardDescription>{user.email ?? user.employeeCode}</CardDescription>
             </div>
-            <Badge>{ROLE_LABELS[user.role]}</Badge>
+            <Badge>{user.roles.join(', ')}</Badge>
           </div>
         </CardHeader>
         <CardContent className="space-y-3 text-sm">

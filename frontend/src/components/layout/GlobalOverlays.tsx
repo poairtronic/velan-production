@@ -11,7 +11,7 @@ interface GlobalNotification {
   route: string;
 }
 
-const INITIAL_NOTIFS: GlobalNotification[] = [
+// Notifications loaded from /api/v1/notifications
   {
     id: 1,
     priority: 'CRITICAL',
@@ -86,7 +86,7 @@ export function GlobalOverlays(): React.JSX.Element {
   const toastTimerRef = useRef<number | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [filter, setFilter] = useState<'all' | 'unread' | 'high'>('all');
-  const [notifs, setNotifs] = useState<GlobalNotification[]>(INITIAL_NOTIFS);
+  const [notifs, setNotifs] = useState<GlobalNotification[]>([]);
 
   const unreadCount = notifs.filter((n) => n.unread).length;
 
