@@ -66,6 +66,7 @@ export function UnifiedPoScCreatePage(): React.JSX.Element {
         scNumber: scNumber.trim(),
         mainProductName: mainProductName.trim(),
         targetQty,
+        confirmCreateNew: true,
         products: expandedProducts,
       });
 
