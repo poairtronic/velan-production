@@ -35,6 +35,16 @@ import { RolesMatrixPage } from '@/features/iam/RolesMatrixPage';
 import { UsersAdminPage } from '@/features/iam/UsersAdminPage';
 import { ScheduleForecastPage } from '@/features/execution/ScheduleForecastPage';
 import { ArchivePurgePage } from '@/features/integration/ArchivePurgePage';
+import { UnitsPage } from '@/features/engineering/UnitsPage';
+import { SectionsPage } from '@/features/engineering/SectionsPage';
+import { MachinesPage } from '@/features/engineering/MachinesPage';
+import { VendorsPage } from '@/features/engineering/VendorsPage';
+import { ParametersPage } from '@/features/engineering/ParametersPage';
+import { ChecklistsPage } from '@/features/engineering/ChecklistsPage';
+import { OperationsPage } from '@/features/engineering/OperationsPage';
+import { OperationFamiliesPage } from '@/features/engineering/OperationFamiliesPage';
+import { ProcessTemplatesPage } from '@/features/engineering/ProcessTemplatesPage';
+import { DesignInputsPage } from '@/features/engineering/DesignInputsPage';
 import { STITCH_SCREENS } from '@/stitch/registry';
 import { StitchScreenHost } from '@/stitch/StitchScreenHost';
 
@@ -134,6 +144,16 @@ export function AppRoutes(): React.JSX.Element {
         <Route path="/admin/users" element={<UsersAdminPage />} />
         <Route path="/planning/schedule" element={<ScheduleForecastPage />} />
         <Route path="/admin/archive" element={<ArchivePurgePage />} />
+        <Route path="/engineering/units" element={<UnitsPage />} />
+        <Route path="/engineering/sections" element={<SectionsPage />} />
+        <Route path="/engineering/machines" element={<MachinesPage />} />
+        <Route path="/engineering/vendors" element={<VendorsPage />} />
+        <Route path="/engineering/parameters" element={<ParametersPage />} />
+        <Route path="/engineering/checklists" element={<ChecklistsPage />} />
+        <Route path="/engineering/operations" element={<OperationsPage />} />
+        <Route path="/engineering/operation-families" element={<OperationFamiliesPage />} />
+        <Route path="/engineering/templates" element={<ProcessTemplatesPage />} />
+        <Route path="/engineering/design-inputs" element={<DesignInputsPage />} />
         {SHELL_SCREENS.filter(
           (s) =>
             s.route !== '/' &&
@@ -157,7 +177,16 @@ export function AppRoutes(): React.JSX.Element {
             s.route !== '/admin/roles' &&
             s.route !== '/admin/users' &&
             s.route !== '/planning/schedule' &&
-            s.route !== '/admin/archive',
+            s.route !== '/admin/archive' &&
+            s.route !== '/engineering/units' &&
+            s.route !== '/engineering/sections' &&
+            s.route !== '/engineering/machines' &&
+            s.route !== '/engineering/vendors' &&
+            s.route !== '/engineering/parameters' &&
+            s.route !== '/engineering/checklists' &&
+            s.route !== '/engineering/operations' &&
+            s.route !== '/engineering/templates' &&
+            s.route !== '/engineering/design-inputs',
         ).map((screen) => (
           <Route
             key={screen.id}

@@ -1,0 +1,448 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  engineeringApi,
+  type ChecklistDto,
+  type MachineDto,
+  type OperationChecklistLinkDto,
+  type OperationDto,
+  type OperationMachineLinkDto,
+  type OperationParameterLinkDto,
+  type ParameterDto,
+  type SectionDto,
+} from '@/lib/api/engineering';
+import { ApiError } from '@/lib/api/client';
+import { MasterDataPageShell } from './MasterDataPageShell';
+
+export function OperationsPage(): React.JSX.Element {
+  const [rows, setRows] = useState<OperationDto[]>([]);
+  const [sections, setSections] = useState<SectionDto[]>([]);
+  const [activeChecklists, setActiveChecklists] = useState<ChecklistDto[]>([]);
+  const [activeParameters, setActiveParameters] = useState<ParameterDto[]>([]);
+  const [activeMachines, setActiveMachines] = useState<MachineDto[]>([]);
+
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
+
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [editing, setEditing] = useState<OperationDto | null>(null);
+  const [code, setCode] = useState('');
+  const [name, setName] = useState('');
+  const [sectionId, setSectionId] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+
+  const [linkedChecklists, setLinkedChecklists] = useState<OperationChecklistLinkDto[]>([]);
+  const [linkedParameters, setLinkedParameters] = useState<OperationParameterLinkDto[]>([]);
+  const [linkedMachines, setLinkedMachines] = useState<OperationMachineLinkDto[]>([]);
+  const [selChecklistId, setSelChecklistId] = useState('');
+  const [selParameterId, setSelParameterId] = useState('');
+  const [selMachineId, setSelMachineId] = useState('');
+
+  const loadOperations = useCallback(async () => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      const activeParam = statusFilter === 'all' ? undefined : statusFilter === 'active';
+      const [opData, secData, chkData, prmData, mchData] = await Promise.all([
+        engineeringApi.operations.list({ q: search || undefined, active: activeParam }),
+        engineeringApi.sections.list({ active: true }),
+        engineeringApi.checklists.list({ active: true }),
+        engineeringApi.parameters.list({ active: true }),
+        engineeringApi.machines.list({ active: true }),
+      ]);
+      setRows(opData);
+      setSections(secData);
+      setActiveChecklists(chkData);
+      setActiveParameters(prmData);
+      setActiveMachines(mchData);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to load operations');
+    } finally {
+      setIsLoading(false);
+    }
+  }, [search, statusFilter]);
+
+  useEffect(() => {
+    void loadOperations();
+  }, [loadOperations]);
+
+  const loadLinks = async (opId: string) => {
+    const [chks, prms, mchs] = await Promise.all([
+      engineeringApi.operations.checklists.list(opId),
+      engineeringApi.operations.parameters.list(opId),
+      engineeringApi.operations.machines.list(opId),
+    ]);
+    setLinkedChecklists(chks);
+    setLinkedParameters(prms);
+    setLinkedMachines(mchs);
+  };
+
+  const openCreate = () => {
+    setEditing(null);
+    setCode('');
+    setName('');
+    setSectionId(sections[0]?.id ?? '');
+    setLinkedChecklists([]);
+    setLinkedParameters([]);
+    setLinkedMachines([]);
+    setSubmitError(null);
+    setDrawerOpen(true);
+  };
+
+  const openEdit = (row: OperationDto) => {
+    setEditing(row);
+    setCode(row.code);
+    setName(row.name);
+    setSectionId(row.sectionId);
+    setLinkedChecklists([]);
+    setLinkedParameters([]);
+    setLinkedMachines([]);
+    setSubmitError(null);
+    setDrawerOpen(true);
+    void loadLinks(row.id);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSubmitting(true);
+    setSubmitError(null);
+    try {
+      if (editing) {
+        await engineeringApi.operations.update(editing.id, {
+          name: name.trim(),
+          sectionId,
+          kind: 'IN_HOUSE',
+        });
+        setDrawerOpen(false);
+      } else {
+        const created = await engineeringApi.operations.create({
+          code: code.trim(),
+          name: name.trim(),
+          sectionId,
+          kind: 'IN_HOUSE',
+        });
+        setEditing(created);
+        await loadLinks(created.id);
+      }
+      await loadOperations();
+    } catch (err) {
+      setSubmitError(err instanceof ApiError ? err.message : 'Failed to save operation');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleToggleStatus = async (row: OperationDto) => {
+    try {
+      await engineeringApi.operations.updateStatus(row.id, { active: !row.active });
+      await loadOperations();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to update operation status');
+    }
+  };
+
+  return (
+    <MasterDataPageShell
+      title="Operations"
+      subtitle="Vendor-neutral operations with section, checklists, individual parameters, and machines."
+      newButtonLabel="New Operation"
+      searchPlaceholder="Search by code or name..."
+      rows={rows}
+      isLoading={isLoading}
+      error={error}
+      search={search}
+      onSearchChange={setSearch}
+      statusFilter={statusFilter}
+      onStatusFilterChange={setStatusFilter}
+      onNewClick={openCreate}
+      onEditClick={openEdit}
+      onToggleStatus={handleToggleStatus}
+      emptyMessage="No operations found."
+      columns={[
+        {
+          key: 'code',
+          header: 'Code',
+          render: (r) => <span className="font-mono font-bold text-secondary">{r.code}</span>,
+        },
+        {
+          key: 'name',
+          header: 'Name',
+          render: (r) => <span className="font-semibold">{r.name}</span>,
+        },
+        {
+          key: 'sectionName',
+          header: 'Section',
+          render: (r) => <span>{r.sectionName}</span>,
+        },
+        {
+          key: 'checklistCount',
+          header: 'Checklists',
+          render: (r) => <span className="font-mono">{r.checklistCount}</span>,
+        },
+        {
+          key: 'directParameterCount',
+          header: 'Parameters',
+          render: (r) => <span className="font-mono">{r.directParameterCount}</span>,
+        },
+        {
+          key: 'machineCount',
+          header: 'Machines',
+          render: (r) => <span className="font-mono">{r.machineCount}</span>,
+        },
+        {
+          key: 'usageCount',
+          header: 'Templates',
+          render: (r) => <span className="font-mono">{r.usageCount}</span>,
+        },
+        {
+          key: 'active',
+          header: 'Status',
+          render: (r) => (
+            <span
+              className={`px-2 py-0.5 rounded-full font-semibold ${
+                r.active
+                  ? 'bg-secondary-container text-on-secondary-container'
+                  : 'bg-surface-container text-on-surface-variant'
+              }`}
+            >
+              {r.active ? 'Active' : 'Inactive'}
+            </span>
+          ),
+        },
+      ]}
+      drawerOpen={drawerOpen}
+      drawerTitle={editing ? `Edit Operation (${editing.code})` : 'New Operation'}
+      onDrawerClose={() => setDrawerOpen(false)}
+      onDrawerSubmit={handleSubmit}
+      isSubmitting={isSubmitting}
+      submitError={submitError}
+      drawerContent={
+        <>
+          <div>
+            <label className="block font-semibold mb-1">Code *</label>
+            <input
+              type="text"
+              required
+              disabled={Boolean(editing)}
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              placeholder="e.g. OP-TRN"
+              className="w-full px-3 py-2 rounded-lg bg-surface-container-low border border-outline-variant/50 disabled:opacity-60 font-mono"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">Name *</label>
+            <input
+              type="text"
+              required
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. Turning"
+              className="w-full px-3 py-2 rounded-lg bg-surface-container-low border border-outline-variant/50"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">Section *</label>
+            <select
+              required
+              value={sectionId}
+              onChange={(e) => setSectionId(e.target.value)}
+              className="w-full px-3 py-2 rounded-lg bg-surface-container-low border border-outline-variant/50"
+            >
+              <option value="" disabled>
+                Select active section...
+              </option>
+              {sections.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.code} — {s.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {!editing ? (
+            <p className="pt-3 border-t border-outline-variant/30 text-on-surface-variant">
+              Click <strong>Save</strong> first to create the operation, then attach checklists, parameters, and machines.
+            </p>
+          ) : (
+            <div className="pt-3 border-t border-outline-variant/30 space-y-4">
+              {/* Checklists */}
+              <div className="space-y-1.5">
+                <div className="font-bold">Checklists ({linkedChecklists.length})</div>
+                <div className="flex gap-2">
+                  <select
+                    value={selChecklistId}
+                    onChange={(e) => setSelChecklistId(e.target.value)}
+                    className="flex-1 px-2 py-1.5 rounded bg-surface-container-low border border-outline-variant/50"
+                  >
+                    <option value="">Add active checklist...</option>
+                    {activeChecklists
+                      .filter((c) => !linkedChecklists.some((lc) => lc.checklistId === c.id))
+                      .map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.code} — {c.name}
+                        </option>
+                      ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={!selChecklistId}
+                    onClick={async () => {
+                      if (!selChecklistId) return;
+                      setSubmitError(null);
+                      try {
+                        await engineeringApi.operations.checklists.add(editing.id, selChecklistId);
+                        setSelChecklistId('');
+                        await loadLinks(editing.id);
+                        await loadOperations();
+                      } catch (err) {
+                        setSubmitError(err instanceof ApiError ? err.message : 'Failed to add checklist');
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded bg-secondary text-on-secondary font-bold disabled:opacity-40"
+                  >
+                    Add
+                  </button>
+                </div>
+                {linkedChecklists.map((lc) => (
+                  <div key={lc.checklistId} className="flex items-center justify-between p-2 rounded bg-surface-container-low">
+                    <span>
+                      <strong className="font-mono mr-1.5">{lc.code}</strong>
+                      {lc.name}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await engineeringApi.operations.checklists.remove(editing.id, lc.checklistId);
+                        await loadLinks(editing.id);
+                        await loadOperations();
+                      }}
+                      className="px-2 py-0.5 rounded bg-error/10 text-error font-semibold"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              {/* Direct Parameters */}
+              <div className="space-y-1.5">
+                <div className="font-bold">Direct Parameters ({linkedParameters.length})</div>
+                <div className="flex gap-2">
+                  <select
+                    value={selParameterId}
+                    onChange={(e) => setSelParameterId(e.target.value)}
+                    className="flex-1 px-2 py-1.5 rounded bg-surface-container-low border border-outline-variant/50"
+                  >
+                    <option value="">Add active parameter...</option>
+                    {activeParameters
+                      .filter((p) => !linkedParameters.some((lp) => lp.parameterId === p.id))
+                      .map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.code} — {p.name}
+                        </option>
+                      ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={!selParameterId}
+                    onClick={async () => {
+                      if (!selParameterId) return;
+                      await engineeringApi.operations.parameters.add(editing.id, selParameterId);
+                      setSelParameterId('');
+                      await loadLinks(editing.id);
+                      await loadOperations();
+                    }}
+                    className="px-3 py-1.5 rounded bg-secondary text-on-secondary font-bold disabled:opacity-40"
+                  >
+                    Add
+                  </button>
+                </div>
+                {linkedParameters.map((lp) => (
+                  <div key={lp.parameterId} className="flex items-center justify-between p-2 rounded bg-surface-container-low">
+                    <span>
+                      <strong className="font-mono mr-1.5">{lp.code}</strong>
+                      {lp.name}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await engineeringApi.operations.parameters.remove(editing.id, lp.parameterId);
+                        await loadLinks(editing.id);
+                        await loadOperations();
+                      }}
+                      className="px-2 py-0.5 rounded bg-error/10 text-error font-semibold"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              {/* Machines */}
+              <div className="space-y-1.5">
+                <div className="font-bold">Machines ({linkedMachines.length})</div>
+                <div className="flex gap-2">
+                  <select
+                    value={selMachineId}
+                    onChange={(e) => setSelMachineId(e.target.value)}
+                    className="flex-1 px-2 py-1.5 rounded bg-surface-container-low border border-outline-variant/50"
+                  >
+                    <option value="">Add active machine...</option>
+                    {activeMachines
+                      .filter((m) => !linkedMachines.some((lm) => lm.machineId === m.id))
+                      .map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.code} — {m.name}
+                        </option>
+                      ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={!selMachineId}
+                    onClick={async () => {
+                      if (!selMachineId) return;
+                      setSubmitError(null);
+                      try {
+                        await engineeringApi.operations.machines.add(editing.id, selMachineId);
+                        setSelMachineId('');
+                        await loadLinks(editing.id);
+                        await loadOperations();
+                      } catch (err) {
+                        setSubmitError(err instanceof ApiError ? err.message : 'Failed to add machine');
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded bg-secondary text-on-secondary font-bold disabled:opacity-40"
+                  >
+                    Add
+                  </button>
+                </div>
+                {linkedMachines.map((lm) => (
+                  <div key={lm.machineId} className="flex items-center justify-between p-2 rounded bg-surface-container-low">
+                    <span>
+                      <strong className="font-mono mr-1.5">{lm.code}</strong>
+                      {lm.name}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await engineeringApi.operations.machines.remove(editing.id, lm.machineId);
+                        await loadLinks(editing.id);
+                        await loadOperations();
+                      }}
+                      className="px-2 py-0.5 rounded bg-error/10 text-error font-semibold"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </>
+      }
+    />
+  );
+}

@@ -28,7 +28,7 @@ public class SectionController {
     }
 
     @GetMapping
-    @PreAuthorize("@permissions.has('USER_LIFECYCLE_MANAGE')")
+    @PreAuthorize("@permissions.has('MASTER_DATA_VIEW')")
     public PageQuery.PageResult<SectionResponse> list(
             @RequestParam(required = false) Integer page,
             @RequestParam(required = false) Integer size,
@@ -39,20 +39,20 @@ public class SectionController {
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("@permissions.has('USER_LIFECYCLE_MANAGE')")
+    @PreAuthorize("@permissions.has('MASTER_DATA_VIEW')")
     public SectionResponse getById(@PathVariable UUID id) {
         return sectionService.getById(id);
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("@permissions.has('USER_LIFECYCLE_MANAGE')")
+    @PreAuthorize("@permissions.has('MASTER_DATA_MANAGE')")
     public SectionResponse create(@Valid @RequestBody SectionUpsertRequest request) {
         return sectionService.create(request.code(), request.name());
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("@permissions.has('USER_LIFECYCLE_MANAGE')")
+    @PreAuthorize("@permissions.has('MASTER_DATA_MANAGE')")
     public SectionResponse update(
             @PathVariable UUID id,
             @Valid @RequestBody SectionUpsertRequest request) {
@@ -60,7 +60,7 @@ public class SectionController {
     }
 
     @PatchMapping("/{id}/status")
-    @PreAuthorize("@permissions.has('USER_LIFECYCLE_MANAGE')")
+    @PreAuthorize("@permissions.has('MASTER_DATA_MANAGE')")
     public SectionResponse updateStatus(
             @PathVariable UUID id,
             @Valid @RequestBody StatusUpdateRequest request) {
