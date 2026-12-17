@@ -24,6 +24,7 @@ import { ExceptionsNcrPage } from '@/features/qcexception/ExceptionsNcrPage';
 import { SizeCardTimelinePage } from '@/features/completion/SizeCardTimelinePage';
 import { ManagementAnalyticsPage } from '@/features/dashboard/ManagementAnalyticsPage';
 import { ApplicationDashboardPage } from '@/features/dashboard/ApplicationDashboardPage';
+import { PersonalDashboardPage } from '@/features/dashboard/PersonalDashboardPage';
 import { ReportsPage } from '@/features/report/ReportsPage';
 import { ReconciliationPage } from '@/features/reconciliation/ReconciliationPage';
 import { NotificationPolicyPage } from '@/features/notification/NotificationPolicyPage';
@@ -120,6 +121,7 @@ export function AppRoutes(): React.JSX.Element {
         <Route path="/quality/exceptions" element={<ExceptionsNcrPage />} />
         <Route path="/orders/size-cards/timeline" element={<SizeCardTimelinePage />} />
         <Route path="/" element={<ApplicationDashboardPage />} />
+        <Route path="/personal-dashboard" element={<PersonalDashboardPage />} />
         <Route path="/analytics" element={<ManagementAnalyticsPage />} />
         <Route path="/reports" element={<ReportsPage />} />
         <Route path="/reconciliation" element={<ReconciliationPage />} />

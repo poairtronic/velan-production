@@ -25,6 +25,13 @@ export const NAV_ITEMS: readonly NavItem[] = [
     roles: ['ADMIN', 'PM', 'DESIGNER', 'OPERATOR', 'QC', 'MANAGEMENT'],
   },
   {
+    label: 'Personal Dashboard',
+    path: '/personal-dashboard',
+    icon: 'person',
+    group: '1. Overview',
+    roles: ['ADMIN', 'PM', 'DESIGNER', 'OPERATOR', 'QC', 'MANAGEMENT'],
+  },
+  {
     label: 'Reports & 9AM Export',
     path: '/reports',
     icon: 'summarize',
@@ -268,6 +275,7 @@ export interface RouteMeta {
 
 export const ROUTE_META: Record<string, RouteMeta> = {
   '/': { section: '1. Overview', title: 'Dashboard', navPath: '/' },
+  '/personal-dashboard': { section: '1. Overview', title: 'Personal Dashboard', navPath: '/personal-dashboard' },
   '/reports': { section: '1. Overview', title: 'Reports & 9AM Export', navPath: '/reports' },
   '/analytics': { section: '1. Overview', title: 'Management Analytics', navPath: '/analytics' },
   '/orders/purchase-orders': {

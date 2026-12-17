@@ -1,5 +1,7 @@
 package com.velan.production.execution.internal.application;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -17,9 +19,18 @@ public class PlanningScheduleService {
 
     private static final ZoneId IST_ZONE = ZoneId.of("Asia/Kolkata");
     private final NamedParameterJdbcTemplate jdbc;
+    private final int defaultTargetDays;
 
     public PlanningScheduleService(NamedParameterJdbcTemplate jdbc) {
+        this(jdbc, 1);
+    }
+
+    @Autowired
+    public PlanningScheduleService(
+            NamedParameterJdbcTemplate jdbc,
+            @Value("${app.planning.default-target-days:1}") int defaultTargetDays) {
         this.jdbc = jdbc;
+        this.defaultTargetDays = Math.max(1, defaultTargetDays);
     }
 
     @Transactional(readOnly = true)
@@ -59,27 +70,38 @@ public class PlanningScheduleService {
         return jdbc.query("""
                 SELECT sh.id AS sc_id,
                        sh.sc_number,
+                       COALESCE(sp.product_name, '') AS product_name,
                        COUNT(po.id) AS remaining_ops,
-                       COALESCE(SUM(COALESCE(o.target_days, 1)), 0) AS total_target_days
+                       COALESCE(SUM(COALESCE(o.target_days, :defaultTargetDays)), 0) AS total_target_days,
+                       BOOL_AND(o.target_days IS NOT NULL AND o.target_days > 0) AS all_have_target_days,
+                       BOOL_OR(po.waiting_room_entered_at IS NOT NULL
+                           AND (DATE(po.waiting_room_entered_at AT TIME ZONE 'Asia/Kolkata') + COALESCE(o.target_days, :defaultTargetDays)) < :today) AS is_delayed
                 FROM sc_headers sh
                 JOIN pieces p ON p.sc_id = sh.id
+                LEFT JOIN sc_products sp ON sp.id = p.sc_product_id
                 JOIN piece_operations po ON po.piece_id = p.id
                 JOIN sc_product_template_steps s ON s.id = po.snapshot_step_id
                 JOIN operations o ON o.id = s.operation_id
                 WHERE sh.status = 'ACTIVE'
                   AND po.status IN ('PENDING', 'WAITING', 'READY', 'OPENED')
-                GROUP BY sh.id, sh.sc_number
-                ORDER BY sh.sc_number ASC
-                """, new MapSqlParameterSource(),
+                GROUP BY sh.id, sh.sc_number, sp.product_name
+                ORDER BY sh.sc_number ASC, product_name ASC
+                """, new MapSqlParameterSource()
+                        .addValue("defaultTargetDays", defaultTargetDays)
+                        .addValue("today", Date.valueOf(today)),
                 (rs, i) -> {
                     int remainingOps = rs.getInt("remaining_ops");
                     int daysNeeded = Math.max(0, rs.getInt("total_target_days"));
+                    String basis = rs.getBoolean("all_have_target_days") ? "TARGET_DAYS" : "DEFAULT";
                     return new ScForecastItem(
                             rs.getObject("sc_id", UUID.class),
                             rs.getString("sc_number"),
+                            rs.getString("product_name"),
                             remainingOps,
                             daysNeeded,
-                            today.plusDays(daysNeeded)
+                            today.plusDays(daysNeeded),
+                            basis,
+                            rs.getBoolean("is_delayed")
                     );
                 });
     }
@@ -136,6 +158,14 @@ public class PlanningScheduleService {
     }
 
     public record ScheduleSlotItem(UUID operatorId, String operatorName, UUID machineId, String machineName, String operationName, int pieceCount) {}
-    public record ScForecastItem(UUID scId, String scNumber, int remainingOps, int estimatedDays, LocalDate forecastCompletionDate) {}
+    public record ScForecastItem(
+            UUID scId,
+            String scNumber,
+            String productName,
+            int remainingOps,
+            int estimatedDays,
+            LocalDate forecastCompletionDate,
+            String basis,
+            boolean delayed) {}
     public record CapacityLoadItem(UUID operatorId, String operatorName, int scheduledPieces, int dailyCapacityPieces, boolean overCapacity) {}
 }

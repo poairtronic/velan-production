@@ -95,10 +95,10 @@ public class DelayQueryService {
                        COALESCE(po.route_type, o.kind) AS route_type,
                        po.waiting_room_entered_at,
                        po.scheduled_operator_id,
-                       COALESCE(u.name, u.username, '') AS operator_name,
+                       COALESCE(u.name, u.employee_id, '') AS operator_name,
                        po.scheduled_at,
                        po.completed_at,
-                       (SELECT MAX(qi.created_at) FROM qc_inspections qi WHERE qi.piece_operation_id = po.id) AS qc_passed_at,
+                       (SELECT MAX(qi.inspected_at) FROM qc_inspections qi WHERE qi.piece_operation_id = po.id) AS qc_passed_at,
                        o.target_days,
                        po.status
                 FROM piece_operations po

@@ -38,42 +38,62 @@ export function ApplicationDashboardPage(): React.JSX.Element {
   );
 
   const [data, setData] = useState<AppDashboardResponse | null>(null);
+  const [summaryLoading, setSummaryLoading] = useState(true);
+  const [summaryError, setSummaryError] = useState<string | null>(null);
+
   const [scProgress, setScProgress] = useState<ScProgressRow[]>([]);
   const [scPage, setScPage] = useState(0);
   const [scTotal, setScTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [refreshError, setRefreshError] = useState<string | null>(null);
+  const [scLoading, setScLoading] = useState(true);
+  const [scError, setScError] = useState<string | null>(null);
 
   const [drillKey, setDrillKey] = useState<string | null>(null);
   const [drillRows, setDrillRows] = useState<DrillRow[]>([]);
   const [drillLoading, setDrillLoading] = useState(false);
+  const [drillError, setDrillError] = useState<string | null>(null);
 
   const lastFetchRef = useRef<number>(0);
 
-  const loadDashboard = useCallback(async (refresh = false) => {
+  const loadSummary = useCallback(async (refresh = false) => {
     if (!hasAppView) return;
-    setRefreshError(null);
+    setSummaryError(null);
     try {
-      const [dash, prog] = await Promise.all([
-        getAppDashboard(refresh),
-        getAppScProgress(scPage, 10),
-      ]);
+      const dash = await getAppDashboard(refresh);
       setData(dash);
-      setScProgress(prog.items || []);
-      setScTotal(prog.totalElements || 0);
       lastFetchRef.current = Date.now();
     } catch (err) {
-      setRefreshError(
+      setSummaryError(
         err instanceof Error ? `Could not refresh: ${err.message}` : 'Could not refresh (NetworkError)',
       );
     } finally {
-      setLoading(false);
+      setSummaryLoading(false);
+    }
+  }, [hasAppView]);
+
+  const loadScProgress = useCallback(async () => {
+    if (!hasAppView) return;
+    setScError(null);
+    try {
+      const prog = await getAppScProgress(scPage, 10);
+      setScProgress(prog.items || []);
+      setScTotal(prog.totalElements || 0);
+    } catch (err) {
+      setScError(
+        err instanceof Error ? `Could not load SC progress: ${err.message}` : 'Could not load SC progress',
+      );
+    } finally {
+      setScLoading(false);
     }
   }, [hasAppView, scPage]);
 
+  const loadDashboard = useCallback(async (refresh = false) => {
+    await Promise.all([loadSummary(refresh), loadScProgress()]);
+  }, [loadSummary, loadScProgress]);
+
   useEffect(() => {
     if (!hasAppView) {
-      setLoading(false);
+      setSummaryLoading(false);
+      setScLoading(false);
       return;
     }
     void loadDashboard(false);
@@ -100,11 +120,13 @@ export function ApplicationDashboardPage(): React.JSX.Element {
   const openDrill = async (key: string) => {
     setDrillKey(key);
     setDrillLoading(true);
+    setDrillError(null);
     try {
       const res = await getAppDrill(key, 0, 25);
       setDrillRows(res.items || []);
-    } catch {
+    } catch (err) {
       setDrillRows([]);
+      setDrillError(err instanceof Error ? err.message : 'Failed to load drill-down');
     } finally {
       setDrillLoading(false);
     }
@@ -145,22 +167,22 @@ export function ApplicationDashboardPage(): React.JSX.Element {
         </div>
       </div>
 
-      {refreshError && data && (
+      {summaryError && data && (
         <div className="rounded border border-error/30 bg-error/10 p-2.5 text-xs text-error">
-          {refreshError}
+          {summaryError}
         </div>
       )}
 
-      {loading && !data ? (
+      {summaryLoading && !data ? (
         <div className="p-6 text-sm text-text-secondary">Loading dashboard...</div>
-      ) : refreshError && !data ? (
+      ) : summaryError && !data ? (
         <Card>
           <CardHeader>
             <CardTitle className="text-error">Failed to load dashboard</CardTitle>
-            <CardDescription>{refreshError}</CardDescription>
+            <CardDescription>{summaryError}</CardDescription>
           </CardHeader>
           <CardContent>
-            <Button size="sm" onClick={() => void loadDashboard(true)}>
+            <Button size="sm" onClick={() => void loadSummary(true)}>
               Retry
             </Button>
           </CardContent>
@@ -254,7 +276,16 @@ export function ApplicationDashboardPage(): React.JSX.Element {
               <CardDescription>{scTotal} active SCs</CardDescription>
             </CardHeader>
             <CardContent className="overflow-x-auto">
-              {scProgress.length === 0 ? (
+              {scLoading && scProgress.length === 0 ? (
+                <div className="text-xs text-text-secondary">Loading SC progress...</div>
+              ) : scError && scProgress.length === 0 ? (
+                <div className="space-y-2">
+                  <div className="text-xs text-error">{scError}</div>
+                  <Button size="sm" variant="outline" onClick={() => void loadScProgress()}>
+                    Retry SC Progress
+                  </Button>
+                </div>
+              ) : scProgress.length === 0 ? (
                 <div className="text-xs text-text-secondary">No active SCs.</div>
               ) : (
                 <table className="w-full text-xs">
@@ -324,6 +355,13 @@ export function ApplicationDashboardPage(): React.JSX.Element {
           </div>
           {drillLoading ? (
             <div className="text-xs text-text-secondary">Loading...</div>
+          ) : drillError ? (
+            <div className="space-y-2">
+              <div className="text-xs text-error">{drillError}</div>
+              <Button size="sm" variant="outline" onClick={() => void openDrill(drillKey)}>
+                Retry
+              </Button>
+            </div>
           ) : drillRows.length === 0 ? (
             <div className="text-xs text-text-secondary">No items.</div>
           ) : (

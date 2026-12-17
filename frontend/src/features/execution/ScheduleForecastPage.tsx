@@ -45,12 +45,18 @@ export function ScheduleForecastPage() {
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
 
   const [schedule, setSchedule] = useState<Array<{ operatorName: string; machineName: string; operationName: string; pieceCount: number }>>([]);
-  const [forecast, setForecast] = useState<Array<{ scId: string; scNumber: string; remainingOps: number; estimatedDays: number; forecastCompletionDate: string }>>([]);
+  const [forecast, setForecast] = useState<Array<{ scId: string; scNumber: string; productName?: string; remainingOps: number; estimatedDays: number; forecastCompletionDate: string; basis?: string; delayed?: boolean }>>([]);
+  const [forecastScFilter, setForecastScFilter] = useState('');
+  const [forecastProductFilter, setForecastProductFilter] = useState('');
   const [capacity, setCapacity] = useState<Array<{ operatorName: string; scheduledPieces: number; dailyCapacityPieces: number; overCapacity: boolean }>>([]);
 
   const [delaySummary, setDelaySummary] = useState<DelaySummary | null>(null);
   const [delayedScs, setDelayedScs] = useState<ScDelayRow[]>([]);
   const [delayStatus, setDelayStatus] = useState<'OPEN' | 'COMPLETED_LATE'>('OPEN');
+  const [delayScFilter, setDelayScFilter] = useState('');
+  const [delayProductFilter, setDelayProductFilter] = useState('');
+  const [delayOpFilter, setDelayOpFilter] = useState('');
+  const [delayOperatorFilter, setDelayOperatorFilter] = useState('');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [expandedScId, setExpandedScId] = useState<string | null>(null);
@@ -177,6 +183,30 @@ export function ScheduleForecastPage() {
             </select>
             <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className="border rounded px-2 py-1.5 text-sm" />
             <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className="border rounded px-2 py-1.5 text-sm" />
+            <select value={delayScFilter} onChange={(e) => setDelayScFilter(e.target.value)} className="border rounded px-2 py-1.5 text-sm">
+              <option value="">All SCs</option>
+              {Array.from(new Set(delayedScs.map((s) => s.scNumber))).map((sc) => (
+                <option key={sc} value={sc}>{sc}</option>
+              ))}
+            </select>
+            <select value={delayProductFilter} onChange={(e) => setDelayProductFilter(e.target.value)} className="border rounded px-2 py-1.5 text-sm">
+              <option value="">All Products</option>
+              {Array.from(new Set(expandedOps.map((o) => o.productName).filter(Boolean))).map((p) => (
+                <option key={p} value={p}>{p}</option>
+              ))}
+            </select>
+            <select value={delayOpFilter} onChange={(e) => setDelayOpFilter(e.target.value)} className="border rounded px-2 py-1.5 text-sm">
+              <option value="">All Operations</option>
+              {Array.from(new Set(delayedScs.map((s) => s.worstOperationName).filter(Boolean))).map((op) => (
+                <option key={op} value={op}>{op}</option>
+              ))}
+            </select>
+            <select value={delayOperatorFilter} onChange={(e) => setDelayOperatorFilter(e.target.value)} className="border rounded px-2 py-1.5 text-sm">
+              <option value="">All Operators</option>
+              {Array.from(new Set(expandedOps.map((o) => o.operatorName).filter(Boolean))).map((op) => (
+                <option key={op} value={op}>{op}</option>
+              ))}
+            </select>
           </div>
 
           {delayedScs.length === 0 ? (
@@ -197,7 +227,9 @@ export function ScheduleForecastPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {delayedScs.map((sc) => (
+                  {delayedScs
+                    .filter((sc) => (!delayScFilter || sc.scNumber === delayScFilter) && (!delayOpFilter || sc.worstOperationName === delayOpFilter))
+                    .map((sc) => (
                     <tr
                       key={sc.scId}
                       className="border-b hover:bg-slate-50 cursor-pointer"
@@ -284,7 +316,29 @@ export function ScheduleForecastPage() {
           )}
         </div>
       ) : tab === 'forecast' ? (
-        <div className="bg-white rounded border p-4 space-y-2">
+        <div className="bg-white rounded border p-4 space-y-3">
+          <div className="flex flex-wrap gap-2">
+            <select
+              value={forecastScFilter}
+              onChange={(e) => setForecastScFilter(e.target.value)}
+              className="border rounded px-2 py-1 text-xs"
+            >
+              <option value="">All SCs</option>
+              {Array.from(new Set(forecast.map((f) => f.scNumber))).map((sc) => (
+                <option key={sc} value={sc}>{sc}</option>
+              ))}
+            </select>
+            <select
+              value={forecastProductFilter}
+              onChange={(e) => setForecastProductFilter(e.target.value)}
+              className="border rounded px-2 py-1 text-xs"
+            >
+              <option value="">All Products</option>
+              {Array.from(new Set(forecast.map((f) => f.productName || '-'))).map((prod) => (
+                <option key={prod} value={prod}>{prod}</option>
+              ))}
+            </select>
+          </div>
           {forecast.length === 0 ? (
             <div className="text-sm text-slate-500">No active SCs in forecast.</div>
           ) : (
@@ -292,18 +346,28 @@ export function ScheduleForecastPage() {
               <thead>
                 <tr className="border-b text-left">
                   <th className="px-3 py-2">SC</th>
+                  <th className="px-3 py-2">Product</th>
                   <th className="px-3 py-2">Remaining operations</th>
                   <th className="px-3 py-2">Estimated days</th>
                   <th className="px-3 py-2">Forecast completion date</th>
+                  <th className="px-3 py-2">Basis</th>
+                  <th className="px-3 py-2">Delayed</th>
                 </tr>
               </thead>
               <tbody>
-                {forecast.map((f) => (
-                  <tr key={f.scId} className="border-b">
+                {forecast
+                  .filter((f) => (!forecastScFilter || f.scNumber === forecastScFilter) && (!forecastProductFilter || (f.productName || '-') === forecastProductFilter))
+                  .map((f, idx) => (
+                  <tr key={`${f.scId}-${idx}`} className="border-b">
                     <td className="px-3 py-2 font-mono font-semibold">{f.scNumber}</td>
+                    <td className="px-3 py-2">{f.productName || '-'}</td>
                     <td className="px-3 py-2">{f.remainingOps}</td>
                     <td className="px-3 py-2">{f.estimatedDays}</td>
                     <td className="px-3 py-2">{f.forecastCompletionDate}</td>
+                    <td className="px-3 py-2 font-mono">{f.basis || 'TARGET_DAYS'}</td>
+                    <td className="px-3 py-2">
+                      {f.delayed ? <span className="rounded bg-red-100 px-2 py-0.5 text-red-700 font-medium">Delayed</span> : <span className="text-slate-400">On Track</span>}
+                    </td>
                   </tr>
                 ))}
               </tbody>

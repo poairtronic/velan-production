@@ -87,3 +87,52 @@ export async function getAppScProgress(page = 0, size = 10): Promise<PagedScProg
 export async function getAppDrill(metricKey: string, page = 0, size = 25): Promise<PagedDrillResponse> {
   return apiRequest<PagedDrillResponse>(`/api/v1/dashboard/app/drill/${encodeURIComponent(metricKey)}?page=${page}&size=${size}`);
 }
+
+export interface PersonalDashboardResponse {
+  generatedAt: string;
+  adminOnly: boolean;
+  operator: {
+    opsCompletedToday: number;
+    opsCompletedWeek: number;
+    opsCompletedMonth: number;
+    piecesSubmitted: number;
+    piecesQcFailed: number;
+  } | null;
+  qc: {
+    inspectionsDone: number;
+    passed: number;
+    failed: number;
+    rejectRate: number;
+  } | null;
+  pm: {
+    scsHandled: number;
+    dispositionsDecided: number;
+  } | null;
+  designer: {
+    templatesCreated: number;
+    drawingsUploaded: number;
+  } | null;
+}
+
+export interface QcFailedDrillRow {
+  scId: string;
+  scNumber: string;
+  pieceSerial: string;
+  operationName: string;
+  inspectedAt: string;
+}
+
+export interface PagedQcFailedDrillResponse {
+  items: QcFailedDrillRow[];
+  page: number;
+  size: number;
+  totalElements: number;
+}
+
+export async function getPersonalDashboard(): Promise<PersonalDashboardResponse> {
+  return apiRequest<PersonalDashboardResponse>('/api/v1/dashboard/personal');
+}
+
+export async function getPersonalQcFailedDrill(page = 0, size = 25): Promise<PagedQcFailedDrillResponse> {
+  return apiRequest<PagedQcFailedDrillResponse>(`/api/v1/dashboard/personal/drill/qc-failed?page=${page}&size=${size}`);
+}

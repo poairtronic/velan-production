@@ -1,0 +1,211 @@
+=== users ===
+  id                             uuid                      null=NO  def=null
+  name                           character varying         null=NO  def=null
+  login                          character varying         null=NO  def=null
+  password_hash                  character varying         null=NO  def=null
+  employee_id                    character varying         null=NO  def=null
+  department_id                  uuid                      null=NO  def=null
+  phone                          character varying         null=YES def=null
+  email                          character varying         null=YES def=null
+  active                         boolean                   null=NO  def=true
+  created_at                     timestamp with time zone  null=NO  def=now()
+  updated_at                     timestamp with time zone  null=NO  def=now()
+  failed_login_count             integer                   null=NO  def=0
+  locked_until                   timestamp with time zone  null=YES def=null
+  must_change_password           boolean                   null=NO  def=false
+  password_changed_at            timestamp with time zone  null=YES def=null
+=== user_roles ===
+  id                             uuid                      null=NO  def=null
+  user_id                        uuid                      null=NO  def=null
+  role_id                        uuid                      null=NO  def=null
+  assigned_by                    uuid                      null=YES def=null
+  assigned_at                    timestamp with time zone  null=NO  def=now()
+=== purchase_orders ===
+  id                             uuid                      null=NO  def=null
+  po_number                      character varying         null=NO  def=null
+  source                         character varying         null=NO  def=null
+  rm_po_ref                      character varying         null=YES def=null
+  created_by                     uuid                      null=NO  def=null
+  created_at                     timestamp with time zone  null=NO  def=now()
+  updated_at                     timestamp with time zone  null=NO  def=now()
+  status                         character varying         null=NO  def='ACTIVE'::character varying
+  cancel_reason                  text                      null=YES def=null
+  cancelled_by                   uuid                      null=YES def=null
+  cancelled_at                   timestamp with time zone  null=YES def=null
+  version                        bigint                    null=NO  def=0
+=== sc_headers ===
+  id                             uuid                      null=NO  def=null
+  sc_number                      character varying         null=NO  def=null
+  po_id                          uuid                      null=YES def=null
+  source                         character varying         null=NO  def=null
+  status                         character varying         null=NO  def=null
+  rm_sc_ref                      character varying         null=YES def=null
+  created_by                     uuid                      null=NO  def=null
+  created_at                     timestamp with time zone  null=NO  def=now()
+  updated_at                     timestamp with time zone  null=NO  def=now()
+  cancel_reason                  text                      null=YES def=null
+  cancelled_by                   uuid                      null=YES def=null
+  cancelled_at                   timestamp with time zone  null=YES def=null
+  version                        bigint                    null=NO  def=0
+  rm_content_hash                character                 null=YES def=null
+  rm_revision_no                 integer                   null=YES def=null
+  rm_status                      character varying         null=YES def=null
+  archived_at                    timestamp with time zone  null=YES def=null
+  archived_by                    uuid                      null=YES def=null
+  archive_reason                 text                      null=YES def=null
+=== sc_products ===
+  id                             uuid                      null=NO  def=null
+  sc_id                          uuid                      null=NO  def=null
+  product_id                     uuid                      null=NO  def=null
+  quantity                       integer                   null=NO  def=null
+  created_at                     timestamp with time zone  null=NO  def=now()
+  updated_at                     timestamp with time zone  null=NO  def=now()
+  version                        bigint                    null=NO  def=0
+  rm_item_id                     character varying         null=YES def=null
+  set_half                       character varying         null=YES def=null
+  packed_at                      timestamp with time zone  null=YES def=null
+=== products ===
+  id                             uuid                      null=NO  def=null
+  name                           character varying         null=NO  def=null
+  rm_product_ref                 character varying         null=YES def=null
+  default_process_template_id    uuid                      null=YES def=null
+  active                         boolean                   null=NO  def=true
+  created_at                     timestamp with time zone  null=NO  def=now()
+  updated_at                     timestamp with time zone  null=NO  def=now()
+  is_extension                   boolean                   null=NO  def=false
+=== pieces ===
+  id                             uuid                      null=NO  def=null
+  sc_id                          uuid                      null=NO  def=null
+  sc_product_id                  uuid                      null=NO  def=null
+  serial_number                  character varying         null=NO  def=null
+  status                         character varying         null=NO  def=null
+  is_replacement                 boolean                   null=NO  def=false
+  version                        bigint                    null=NO  def=0
+  created_at                     timestamp with time zone  null=NO  def=now()
+  updated_at                     timestamp with time zone  null=NO  def=now()
+  serial_no                      integer                   null=NO  def=null
+=== piece_operations ===
+  id                             uuid                      null=NO  def=null
+  sc_id                          uuid                      null=NO  def=null
+  piece_id                       uuid                      null=NO  def=null
+  snapshot_step_id               uuid                      null=NO  def=null
+  machine_id                     uuid                      null=YES def=null
+  attempt_no                     integer                   null=NO  def=1
+  status                         character varying         null=NO  def=null
+  started_at                     timestamp with time zone  null=YES def=null
+  completed_at                   timestamp with time zone  null=YES def=null
+  started_by                     uuid                      null=YES def=null
+  completed_by                   uuid                      null=YES def=null
+  version                        bigint                    null=NO  def=0
+  vendor_dc_tracker_id           uuid                      null=YES def=null
+  submitted_at                   timestamp with time zone  null=YES def=null
+  submitted_by                   uuid                      null=YES def=null
+  qc_started_at                  timestamp with time zone  null=YES def=null
+  qc_started_by                  uuid                      null=YES def=null
+  qc_decided_at                  timestamp with time zone  null=YES def=null
+  qc_decided_by                  uuid                      null=YES def=null
+  route_type                     character varying         null=YES def=null
+  routed_by                      uuid                      null=YES def=null
+  routed_at                      timestamp with time zone  null=YES def=null
+  scheduled_at                   timestamp with time zone  null=YES def=null
+  scheduled_by                   uuid                      null=YES def=null
+  scheduled_machine_id           uuid                      null=YES def=null
+  scheduled_operator_id          uuid                      null=YES def=null
+  waiting_room_entered_at        timestamp with time zone  null=YES def=null
+  assigned_at                    timestamp with time zone  null=YES def=null
+=== operations ===
+  id                             uuid                      null=NO  def=null
+  code                           character varying         null=NO  def=null
+  name                           character varying         null=NO  def=null
+  section_id                     uuid                      null=NO  def=null
+  kind                           character varying         null=NO  def=null
+  active                         boolean                   null=NO  def=true
+  created_at                     timestamp with time zone  null=NO  def=now()
+  updated_at                     timestamp with time zone  null=NO  def=now()
+  target_days                    integer                   null=YES def=null
+=== machines ===
+  id                             uuid                      null=NO  def=null
+  code                           character varying         null=NO  def=null
+  name                           character varying         null=NO  def=null
+  section_id                     uuid                      null=YES def=null
+  active                         boolean                   null=NO  def=true
+  created_at                     timestamp with time zone  null=NO  def=now()
+  updated_at                     timestamp with time zone  null=NO  def=now()
+=== qc_inspections ===
+  id                             uuid                      null=NO  def=null
+  sc_id                          uuid                      null=NO  def=null
+  piece_id                       uuid                      null=NO  def=null
+  piece_operation_id             uuid                      null=NO  def=null
+  inspector_id                   uuid                      null=NO  def=null
+  decision                       character varying         null=NO  def=null
+  notes                          text                      null=YES def=null
+  inspected_at                   timestamp with time zone  null=YES def=null
+  started_at                     timestamp with time zone  null=YES def=null
+  version                        bigint                    null=NO  def=0
+=== pm_dispositions ===
+  id                             uuid                      null=NO  def=null
+  sc_id                          uuid                      null=NO  def=null
+  qc_exception_id                uuid                      null=NO  def=null
+  piece_id                       uuid                      null=NO  def=null
+  piece_operation_id             uuid                      null=NO  def=null
+  disposition                    character varying         null=NO  def=null
+  reason                         text                      null=NO  def=null
+  decided_by                     uuid                      null=NO  def=null
+  decided_at                     timestamp with time zone  null=NO  def=now()
+=== process_templates ===
+  id                             uuid                      null=NO  def=null
+  code                           character varying         null=NO  def=null
+  name                           character varying         null=NO  def=null
+  description                    character varying         null=YES def=null
+  active                         boolean                   null=NO  def=true
+  created_at                     timestamp with time zone  null=NO  def=now()
+  updated_at                     timestamp with time zone  null=NO  def=now()
+  status                         character varying         null=NO  def='ACTIVE'::character varying
+  version                        bigint                    null=NO  def=0
+  created_by                     uuid                      null=YES def=null
+=== drawing_documents ===
+  id                             uuid                      null=NO  def=null
+  sc_id                          uuid                      null=YES def=null
+  product_id                     uuid                      null=YES def=null
+  sc_product_id                  uuid                      null=YES def=null
+  kind                           character varying         null=NO  def=null
+  file_id                        uuid                      null=NO  def=null
+  created_by                     uuid                      null=NO  def=null
+  created_at                     timestamp with time zone  null=NO  def=now()
+  is_current                     boolean                   null=NO  def=true
+  version_no                     integer                   null=NO  def=1
+  superseded_at                  timestamp with time zone  null=YES def=null
+  superseded_by                  uuid                      null=YES def=null
+  superseded_by_drawing_id       uuid                      null=YES def=null
+=== vendors ===
+  id                             uuid                      null=NO  def=null
+  code                           character varying         null=NO  def=null
+  name                           character varying         null=NO  def=null
+  active                         boolean                   null=NO  def=true
+  created_at                     timestamp with time zone  null=NO  def=now()
+  updated_at                     timestamp with time zone  null=NO  def=now()
+=== vendor_dc_trackers ===
+  id                             uuid                      null=NO  def=null
+  sc_id                          uuid                      null=NO  def=null
+  vendor_id                      uuid                      null=NO  def=null
+  dc_number                      character varying         null=NO  def=null
+  quantity_sent                  integer                   null=NO  def=null
+  status                         character varying         null=NO  def=null
+  created_at                     timestamp with time zone  null=NO  def=now()
+  updated_at                     timestamp with time zone  null=NO  def=now()
+  sc_product_id                  uuid                      null=YES def=null
+  snapshot_step_id               uuid                      null=YES def=null
+  quantity_received              integer                   null=NO  def=0
+  source                         character varying         null=NO  def='MANUAL'::character varying
+  rm_dc_id                       character varying         null=YES def=null
+  closed_reason                  text                      null=YES def=null
+  closed_by                      uuid                      null=YES def=null
+  closed_at                      timestamp with time zone  null=YES def=null
+  rm_dc_line_key                 character varying         null=YES def=null
+  rm_received_qty                integer                   null=NO  def=0
+  rm_return_status               character varying         null=YES def=null
+  rm_dispatched_qty              integer                   null=YES def=null
+  batch_no                       character varying         null=YES def=null
+  rm_process_name                character varying         null=YES def=null
+  rm_created_at                  timestamp with time zone  null=YES def=null
+  rm_payload_hash                character varying         null=YES def=null
