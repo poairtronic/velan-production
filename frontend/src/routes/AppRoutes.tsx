@@ -8,6 +8,7 @@ import { UnifiedPoScCreatePage } from '@/features/orders/UnifiedPoScCreatePage';
 import { SizeCardsListPage } from '@/features/orders/SizeCardsListPage';
 import { PurchaseOrdersListPage } from '@/features/orders/PurchaseOrdersListPage';
 import { SizeCardDetailPage } from '@/features/orders/SizeCardDetailPage';
+import { RmIntakeAttentionPage } from '@/features/orders/RmIntakeAttentionPage';
 import { WaitingQueuePage } from '@/features/execution/WaitingQueuePage';
 import { RouteDecisionPage } from '@/features/execution/RouteDecisionPage';
 import { DailyPrioritiesPage } from '@/features/execution/DailyPrioritiesPage';
@@ -106,6 +107,7 @@ export function AppRoutes(): React.JSX.Element {
         <Route path="/orders/purchase-orders/edit" element={<UnifiedPoScCreatePage />} />
         <Route path="/orders/size-cards" element={<SizeCardsListPage />} />
         <Route path="/orders/size-cards/details" element={<SizeCardDetailPage />} />
+        <Route path="/orders/rm-intake" element={<RmIntakeAttentionPage />} />
         <Route path="/execution/waiting-queue" element={<WaitingQueuePage />} />
         <Route path="/execution/route-decision" element={<RouteDecisionPage />} />
         <Route path="/planning/priorities" element={<DailyPrioritiesPage />} />
@@ -145,6 +147,7 @@ export function AppRoutes(): React.JSX.Element {
             s.route !== '/quality/qc-queue/operation' &&
             s.route !== '/quality/exceptions' &&
             s.route !== '/orders/size-cards/timeline' &&
+            s.route !== '/orders/rm-intake' &&
             s.route !== '/analytics' &&
             s.route !== '/reports' &&
             s.route !== '/reconciliation' &&

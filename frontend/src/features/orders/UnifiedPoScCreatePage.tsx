@@ -3,6 +3,8 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { apiRequest, ApiError, NetworkError } from '@/lib/api/client';
 import { orderApi } from '@/lib/api/types/order';
 
+import { useAuth } from '@/features/iam/AuthContext';
+
 interface SubProductRow {
   id: string;
   partName: string;
@@ -11,10 +13,17 @@ interface SubProductRow {
 }
 
 export function UnifiedPoScCreatePage(): React.JSX.Element {
+  const { user } = useAuth();
+  const isAdmin = user?.roles?.includes('ADMIN') ?? false;
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const poId = searchParams.get('poId');
-  const [scId, setScId] = useState<string | null>(null);
+  const scIdParam = searchParams.get('scId');
+  const [scId, setScId] = useState<string | null>(scIdParam);
+  const [cancelModalOpen, setCancelModalOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState('');
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState(false);
   const [poNumber, setPoNumber] = useState('');
   const [poDate, setPoDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [customerName, setCustomerName] = useState('');
@@ -37,21 +46,17 @@ export function UnifiedPoScCreatePage(): React.JSX.Element {
       })
       .catch(() => {});
 
-    apiRequest<{ items?: Array<{ id: string; scNumber?: string; mainProductName?: string; targetQty?: number }> }>(
-      `/api/v1/size-cards?poId=${poId}&size=10`,
+    if (!scIdParam) return;
+    apiRequest<{ id: string; scNumber?: string; mainProductName?: string; targetQty?: number; products?: Array<{ productName: string; quantity: number }> }>(
+      `/api/v1/size-cards/${scIdParam}`,
     )
-      .then(async (res) => {
-        const firstSc = res.items?.[0];
-        if (!firstSc) return;
-        setScId(firstSc.id);
-        if (firstSc.scNumber) setScNumber(firstSc.scNumber);
-        if (firstSc.mainProductName) setMainProductName(firstSc.mainProductName);
-        if (firstSc.targetQty) setTargetQty(firstSc.targetQty);
-        const detail = await apiRequest<{ products?: Array<{ productName: string; quantity: number }> }>(
-          `/api/v1/size-cards/${firstSc.id}`,
-        );
+      .then((detail) => {
+        setScId(detail.id);
+        if (detail.scNumber) setScNumber(detail.scNumber);
+        if (detail.mainProductName) setMainProductName(detail.mainProductName);
+        if (detail.targetQty) setTargetQty(detail.targetQty);
         const prods = detail.products ?? [];
-        if (!firstSc.mainProductName && prods.length > 0) {
+        if (!detail.mainProductName && prods.length > 0) {
           setMainProductName(prods[0]?.productName ?? '');
         }
         if (prods.length > 0) {
@@ -59,14 +64,14 @@ export function UnifiedPoScCreatePage(): React.JSX.Element {
             prods.map((p) => ({
               id: crypto.randomUUID(),
               partName: p.productName,
-              qtyPerUnit: Math.max(1, Math.round(p.quantity / Math.max(1, firstSc.targetQty ?? 1))),
+              qtyPerUnit: Math.max(1, Math.round(p.quantity / Math.max(1, detail.targetQty ?? 1))),
               isSet: false,
             })),
           );
         }
       })
       .catch(() => {});
-  }, [poId]);
+  }, [poId, scIdParam]);
 
   const addRow = (): void => {
     if (rows.length >= 16) return;
@@ -95,8 +100,8 @@ export function UnifiedPoScCreatePage(): React.JSX.Element {
         const name = r.partName.trim();
         if (r.isSet) {
           return [
-            { productName: `${name} (hm)`, quantity: baseQty, isSetPart: true, setGroup: name, partType: 'hm' },
-            { productName: `${name} (lm)`, quantity: baseQty, isSetPart: true, setGroup: name, partType: 'lm' },
+            { productName: `${name} hm`, quantity: baseQty, isSetPart: true, setGroup: name, partType: 'hm' },
+            { productName: `${name} lm`, quantity: baseQty, isSetPart: true, setGroup: name, partType: 'lm' },
           ];
         }
         return [{ productName: name, quantity: baseQty, isSetPart: false }];
@@ -144,7 +149,7 @@ export function UnifiedPoScCreatePage(): React.JSX.Element {
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6 max-w-6xl">
+    <form onSubmit={handleSubmit} className="w-full space-y-6">
       <div className="flex items-center justify-between">
         <div>
           <p className="text-[11px] font-bold uppercase tracking-wider text-primary">
@@ -152,13 +157,28 @@ export function UnifiedPoScCreatePage(): React.JSX.Element {
           </p>
           <h1 className="text-2xl font-bold text-on-surface">Create PO &amp; Size Card</h1>
         </div>
-        <button
-          type="submit"
-          disabled={submitting}
-          className="px-4 py-2 rounded-lg bg-primary-container text-on-primary font-semibold text-sm disabled:opacity-60"
-        >
-          {submitting ? 'Submitting...' : 'Submit to Design'}
-        </button>
+        <div className="flex items-center gap-2">
+          {isAdmin && scId && (
+            <button
+              type="button"
+              onClick={() => {
+                setCancelReason('');
+                setCancelError(null);
+                setCancelModalOpen(true);
+              }}
+              className="px-4 py-2 rounded-lg bg-error-container text-on-error-container font-semibold text-sm"
+            >
+              Cancel Size Card
+            </button>
+          )}
+          <button
+            type="submit"
+            disabled={submitting}
+            className="px-4 py-2 rounded-lg bg-primary-container text-on-primary font-semibold text-sm disabled:opacity-60"
+          >
+            {submitting ? 'Saving...' : 'Save Size Card'}
+          </button>
+        </div>
       </div>
 
       {error && (
@@ -304,6 +324,61 @@ export function UnifiedPoScCreatePage(): React.JSX.Element {
           })}
         </div>
       </div>
+
+      {cancelModalOpen && scId && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-[1px] p-4">
+          <div className="w-full max-w-md bg-surface-container-lowest rounded-2xl border border-outline-variant/40 shadow-2xl p-6 space-y-4">
+            <h3 className="text-base font-bold text-on-surface">Cancel Size Card {scNumber}</h3>
+            <p className="text-xs text-on-surface-variant">
+              Please provide a cancellation reason (more than 10 characters).
+            </p>
+            <textarea
+              rows={3}
+              value={cancelReason}
+              onChange={(e) => setCancelReason(e.target.value)}
+              placeholder="Enter reason for cancelling this Size Card..."
+              className="w-full px-3 py-2 rounded-lg bg-surface-container-low border border-outline-variant/50 text-xs"
+            />
+            {cancelError && (
+              <div className="p-2.5 rounded-lg bg-error-container text-on-error-container text-xs">{cancelError}</div>
+            )}
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setCancelModalOpen(false)}
+                className="px-4 py-2 rounded-lg bg-surface-container-high text-xs font-semibold"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                disabled={cancelling}
+                onClick={async () => {
+                  const trimmed = cancelReason.trim();
+                  if (trimmed.length <= 10) {
+                    setCancelError('Cancellation reason must be more than 10 characters.');
+                    return;
+                  }
+                  setCancelling(true);
+                  setCancelError(null);
+                  try {
+                    await orderApi.cancelSizeCard(scId, trimmed);
+                    setCancelModalOpen(false);
+                    navigate('/orders/size-cards');
+                  } catch (err) {
+                    setCancelError(err instanceof ApiError ? err.message : 'Failed to cancel Size Card');
+                  } finally {
+                    setCancelling(false);
+                  }
+                }}
+                className="px-4 py-2 rounded-lg bg-error text-on-error text-xs font-bold disabled:opacity-50"
+              >
+                {cancelling ? 'Cancelling...' : 'Confirm Cancel SC'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </form>
   );
 }

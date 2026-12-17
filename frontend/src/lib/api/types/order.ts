@@ -4,8 +4,21 @@ import type { PageResult } from './common';
 export interface PurchaseOrderDto {
   id: string;
   poNumber: string;
-  customerName: string;
+  customerName?: string;
   status: string;
+  source?: string;
+  sizeCardCount?: number;
+}
+
+export interface PurchaseOrderDetailDto extends PurchaseOrderDto {
+  cancelReason?: string | null;
+  sizeCards: Array<{
+    id: string;
+    scNumber: string;
+    status: string;
+    source?: string;
+    productCount: number;
+  }>;
 }
 
 export interface SizeCardDto {
@@ -16,19 +29,63 @@ export interface SizeCardDto {
 }
 
 export const orderApi = {
-  listPurchaseOrders: (page = 0, size = 50) =>
-    apiRequest<PageResult<PurchaseOrderDto>>(`/api/v1/purchase-orders?page=${page}&size=${size}`),
+  listPurchaseOrders: (
+    pageOrParams: number | { page?: number; size?: number; status?: string; q?: string } = 0,
+    sizeArg = 50,
+  ) => {
+    const params =
+      typeof pageOrParams === 'number'
+        ? { page: pageOrParams, size: sizeArg }
+        : pageOrParams;
+    const qs = new URLSearchParams();
+    qs.set('page', String(params.page ?? 0));
+    qs.set('size', String(params.size ?? 50));
+    if (params.status && params.status !== 'ALL') qs.set('status', params.status);
+    if (params.q && params.q.trim()) qs.set('q', params.q.trim());
+    return apiRequest<PageResult<PurchaseOrderDto>>(`/api/v1/purchase-orders?${qs.toString()}`);
+  },
+  getPurchaseOrderDetail: (id: string) =>
+    apiRequest<PurchaseOrderDetailDto>(`/api/v1/purchase-orders/${id}`),
+  cancelPurchaseOrder: (id: string, reason: string) =>
+    apiRequest<PurchaseOrderDetailDto>(`/api/v1/purchase-orders/${id}/cancel`, {
+      method: 'POST',
+      body: { reason },
+    }),
+  cancelSizeCard: (scId: string, reason: string) =>
+    apiRequest<SizeCardDto>(`/api/v1/size-cards/${scId}/cancel`, {
+      method: 'POST',
+      body: { reason },
+    }),
   createPurchaseOrder: (body: Record<string, unknown>) =>
     apiRequest<PurchaseOrderDto>('/api/v1/purchase-orders', { method: 'POST', body }),
-  listSizeCards: (page = 0, size = 50) =>
-    apiRequest<PageResult<SizeCardDto>>(`/api/v1/size-cards?page=${page}&size=${size}`),
+  listSizeCards: (
+    pageOrParams: number | { page?: number; size?: number; status?: string; source?: string; q?: string } = 0,
+    sizeArg = 50,
+  ) => {
+    const params =
+      typeof pageOrParams === 'number'
+        ? { page: pageOrParams, size: sizeArg }
+        : pageOrParams;
+    const qs = new URLSearchParams();
+    qs.set('page', String(params.page ?? 0));
+    qs.set('size', String(params.size ?? 50));
+    if (params.status && params.status !== 'ALL') qs.set('status', params.status);
+    if (params.source && params.source !== 'ALL') qs.set('source', params.source);
+    if (params.q && params.q.trim()) qs.set('q', params.q.trim());
+    return apiRequest<PageResult<SizeCardDto>>(`/api/v1/size-cards?${qs.toString()}`);
+  },
+  getStartReadiness: (scId: string) =>
+    apiRequest<{ readyToStart?: boolean; allTemplatesAssigned?: boolean; missingTemplates?: string[] }>(
+      `/api/v1/size-cards/${scId}/start-readiness`,
+    ),
   createSizeCard: (body: Record<string, unknown>) =>
     apiRequest<SizeCardDto>('/api/v1/size-cards', { method: 'POST', body }),
   startProduction: (scId: string) =>
     apiRequest<SizeCardDto>(`/api/v1/size-cards/${scId}/start`, { method: 'POST' }),
-  markMaterialIssued: (scId: string, scProductId: string) =>
+  markMaterialIssued: (scId: string, scProductId: string, reason = 'Manual material issue override') =>
     apiRequest<{ unblocked: number }>(`/api/v1/size-cards/${scId}/products/${scProductId}/material-issued`, {
       method: 'POST',
+      body: { reason },
     }),
   selectTemplate: (scId: string, scProductId: string, templateId: string) =>
     apiRequest<void>(`/api/v1/size-cards/${scId}/products/${scProductId}/template`, {
@@ -37,11 +94,34 @@ export const orderApi = {
     }),
   listPieces: (scId: string, scProductId: string) =>
     apiRequest<PageResult<unknown>>(`/api/v1/size-cards/${scId}/products/${scProductId}/pieces`),
-  rmIntakeStatus: () => apiRequest<{ intakeEnabled: boolean }>('/api/v1/rm-intake/status'),
-  rmIntakeAvailable: (page = 0, size = 50) =>
-    apiRequest<PageResult<unknown>>(`/api/v1/rm-intake/available?page=${page}&size=${size}`),
+  rmIntakeStatus: () =>
+    apiRequest<{
+      intakeEnabled: boolean;
+      lastPollSuccessAt?: string | null;
+      availableForImportCount?: number;
+      importedCount?: number;
+      openAttentionCount?: number;
+    }>('/api/v1/rm-intake/status'),
+  triggerRmSync: () => apiRequest<unknown>('/api/v1/rm-intake/sync', { method: 'POST' }),
+  rmIntakeAvailable: (page = 0, size = 50, q = '') => {
+    const qs = new URLSearchParams({ page: String(page), size: String(size) });
+    if (q.trim()) qs.set('q', q.trim());
+    return apiRequest<PageResult<Record<string, unknown>>>(`/api/v1/rm-intake/available?${qs.toString()}`);
+  },
+  importAvailableRmSc: (rmScId: string) =>
+    apiRequest<SizeCardDto>(`/api/v1/rm-intake/available/${rmScId}/import`, { method: 'POST' }),
   rmIntakeAttention: (page = 0, size = 50) =>
-    apiRequest<PageResult<unknown>>(`/api/v1/rm-intake/attention?page=${page}&size=${size}`),
+    apiRequest<PageResult<Record<string, unknown>>>(`/api/v1/rm-intake/attention?page=${page}&size=${size}`),
+  dismissAttention: (id: string) =>
+    apiRequest<void>(`/api/v1/rm-intake/attention/${id}/dismiss`, { method: 'POST' }),
+  reevaluateAttention: (id: string) =>
+    apiRequest<void>(`/api/v1/rm-intake/attention/${id}/re-evaluate`, { method: 'POST' }),
+  rmIntakeRevisions: (page = 0, size = 50) =>
+    apiRequest<PageResult<Record<string, unknown>>>(`/api/v1/rm-intake/revisions?page=${page}&size=${size}`),
+  acknowledgeRevision: (id: string) =>
+    apiRequest<void>(`/api/v1/rm-intake/revisions/${id}/acknowledge`, { method: 'POST' }),
+  dismissRevision: (id: string) =>
+    apiRequest<void>(`/api/v1/rm-intake/revisions/${id}/dismiss`, { method: 'POST' }),
   listDrawings: (scId: string) => apiRequest<unknown[]>(`/api/v1/size-cards/${scId}/drawings`),
   readTolerances: (scId: string, scProductId: string) =>
     apiRequest<unknown>(`/api/v1/size-cards/${scId}/products/${scProductId}/tolerances`),

@@ -1,36 +1,65 @@
-import React, { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { apiRequest, ApiError, NetworkError } from '@/lib/api/client';
 import { orderApi } from '@/lib/api/types/order';
-import { engineeringApi, type ProcessTemplateDto } from '@/lib/api/types/engineering';
+import { useAuth } from '@/features/iam/AuthContext';
+
+interface StageCounts {
+  awaitingMaterial?: number;
+  inProduction?: number;
+  waiting?: number;
+  qc?: number;
+  vendor?: number;
+  completed?: number;
+}
 
 interface ScProductRow {
   id: string;
   productName: string;
   quantity: number;
-  templateId?: string | null;
   materialIssued?: boolean;
+  materialIssuedByRm?: boolean;
+  hasRmRevision?: boolean;
+  stageCounts?: StageCounts;
+  currentOperations?: string[];
 }
 
 interface ScDetailDto {
   id: string;
   scNumber: string;
+  poNumber?: string;
   status: string;
+  source?: string;
+  hasRmRevision?: boolean;
   products?: ScProductRow[];
   scProducts?: ScProductRow[];
   lines?: ScProductRow[];
 }
 
 export function SizeCardDetailPage(): React.JSX.Element {
+  const { user } = useAuth();
+  const isAdmin = user?.roles?.includes('ADMIN') ?? false;
+  const isPm = user?.roles?.includes('PM') ?? false;
+  const canManageProduction = isPm || isAdmin;
+  const navigate = useNavigate();
+
   const [searchParams] = useSearchParams();
   const scId = searchParams.get('scId') ?? '';
+
   const [sc, setSc] = useState<ScDetailDto | null>(null);
-  const [templates, setTemplates] = useState<ProcessTemplateDto[]>([]);
+  const [readyToStart, setReadyToStart] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
 
-  const load = async (): Promise<void> => {
+  // Cancel SC Modal
+  const [cancelModalOpen, setCancelModalOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState('');
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+
+  const load = useCallback(async () => {
     if (!scId) {
       setError('Missing scId query parameter');
       setLoading(false);
@@ -39,38 +68,27 @@ export function SizeCardDetailPage(): React.JSX.Element {
     setLoading(true);
     setError(null);
     try {
-      const [scRes, tplRes] = await Promise.all([
+      const [scRes, readinessRes] = await Promise.all([
         apiRequest<ScDetailDto>(`/api/v1/size-cards/${scId}`),
-        engineeringApi.listTemplates(0, 50),
+        orderApi.getStartReadiness(scId).catch(() => ({ readyToStart: false })),
       ]);
       setSc(scRes);
-      setTemplates(tplRes.items ?? []);
+      setReadyToStart(Boolean(readinessRes?.readyToStart));
     } catch (err) {
       if (err instanceof NetworkError) setError('Cannot reach the server');
       else setError(err instanceof ApiError ? err.message : 'Failed to load Size Card details');
     } finally {
       setLoading(false);
     }
-  };
+  }, [scId]);
 
   useEffect(() => {
     void load();
-  }, [scId]);
-
-  const handleSelectTemplate = async (scProductId: string, templateId: string): Promise<void> => {
-    if (!templateId) return;
-    setNotice(null);
-    try {
-      await orderApi.selectTemplate(scId, scProductId, templateId);
-      setNotice('Template assigned.');
-      await load();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to assign template');
-    }
-  };
+  }, [load]);
 
   const handleMaterialIssued = async (scProductId: string): Promise<void> => {
     setNotice(null);
+    setError(null);
     try {
       await orderApi.markMaterialIssued(scId, scProductId);
       setNotice('Material marked as issued.');
@@ -80,30 +98,149 @@ export function SizeCardDetailPage(): React.JSX.Element {
     }
   };
 
+  const handleStartProduction = async (): Promise<void> => {
+    setNotice(null);
+    setError(null);
+    setStarting(true);
+    try {
+      await orderApi.startProduction(scId);
+      setNotice('Production started. Pieces generated.');
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to start production');
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  const handleCancelSubmit = async (e: React.FormEvent): Promise<void> => {
+    e.preventDefault();
+    const trimmed = cancelReason.trim();
+    if (trimmed.length <= 10) {
+      setCancelError('Cancellation reason must be more than 10 characters.');
+      return;
+    }
+    setCancelling(true);
+    setCancelError(null);
+    try {
+      await orderApi.cancelSizeCard(scId, trimmed);
+      setCancelModalOpen(false);
+      navigate('/orders/size-cards');
+    } catch (err) {
+      setCancelError(err instanceof ApiError ? err.message : 'Failed to cancel Size Card');
+    } finally {
+      setCancelling(false);
+    }
+  };
+
+  const productRows = sc ? (sc.products ?? sc.scProducts ?? sc.lines ?? []) : [];
+  const issuedCount = productRows.filter((p) => p.materialIssued || p.materialIssuedByRm).length;
+  const materialBadge =
+    productRows.length === 0
+      ? null
+      : issuedCount === 0
+        ? 'Pending RM Issued'
+        : issuedCount < productRows.length
+          ? 'Partially Issued'
+          : 'RM Issued';
+
   return (
-    <div className="space-y-5 max-w-6xl">
-      <div className="flex items-center justify-between">
+    <div className="w-full space-y-5">
+      {/* Breadcrumb & Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="text-[11px] font-bold uppercase tracking-wider text-primary">
-            Size Card Details &amp; Design Inputs
-          </p>
-          <h1 className="text-2xl font-bold text-on-surface">
-            {sc ? `${sc.scNumber} (${sc.status})` : 'Size Card Details'}
-          </h1>
+          <div className="text-[11px] font-bold uppercase tracking-wider text-primary flex items-center gap-1.5">
+            <Link to="/orders/size-cards" className="hover:underline">
+              Size Cards
+            </Link>
+            <span>/</span>
+            <span>{sc ? sc.scNumber : '...'}</span>
+          </div>
+          <div className="flex items-center gap-2 mt-1">
+            <h1 className="text-2xl font-bold text-on-surface">
+              {sc ? sc.scNumber : 'Size Card Details'}
+            </h1>
+            {sc && (
+              <>
+                <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-secondary-container text-on-secondary-container">
+                  {sc.status}
+                </span>
+                {sc.source && (
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-surface-container-high text-on-surface">
+                    {sc.source}
+                  </span>
+                )}
+                {sc.status === 'DRAFT_INTAKE' && (
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                      readyToStart
+                        ? 'bg-secondary-container text-on-secondary-container'
+                        : 'bg-surface-container-high text-on-surface-variant'
+                    }`}
+                  >
+                    {readyToStart ? 'Ready to Start' : 'Not Ready to Start'}
+                  </span>
+                )}
+                {materialBadge && (
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                      materialBadge === 'RM Issued'
+                        ? 'bg-secondary-container text-on-secondary-container'
+                        : 'bg-surface-container-high text-on-surface-variant'
+                    }`}
+                  >
+                    {materialBadge}
+                  </span>
+                )}
+                {sc.hasRmRevision && (
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-error-container text-on-error-container">
+                    RM Revision Flagged
+                  </span>
+                )}
+              </>
+            )}
+          </div>
         </div>
+
         <div className="flex items-center gap-2">
           <Link
             to={`/engineering/design-inputs?scId=${scId}`}
             className="px-3 py-2 rounded-lg bg-surface-container-high text-xs font-semibold text-on-surface"
           >
-            Upload Diagram
+            Engineering &amp; Design Inputs
           </Link>
-          <Link
-            to={`/engineering/design-inputs?scId=${scId}`}
-            className="px-3 py-2 rounded-lg bg-primary-container text-on-primary text-xs font-semibold"
-          >
-            Upload Tolerance Sheet
-          </Link>
+          {sc?.status === 'ACTIVE' && (
+            <Link
+              to="/execution/pm-board"
+              className="px-3 py-2 rounded-lg bg-secondary-container text-on-secondary-container text-xs font-semibold"
+            >
+              View on Shop Floor
+            </Link>
+          )}
+          {canManageProduction && sc?.status === 'DRAFT_INTAKE' && (
+            <button
+              type="button"
+              disabled={!readyToStart || starting}
+              onClick={() => void handleStartProduction()}
+              title={readyToStart ? 'Start production and generate pieces' : 'All products must have a startable template'}
+              className="px-4 py-2 rounded-lg bg-primary-container text-on-primary text-xs font-semibold disabled:opacity-40"
+            >
+              {starting ? 'Starting...' : 'Start Production'}
+            </button>
+          )}
+          {isAdmin && sc && sc.status !== 'CANCELLED' && (
+            <button
+              type="button"
+              onClick={() => {
+                setCancelReason('');
+                setCancelError(null);
+                setCancelModalOpen(true);
+              }}
+              className="px-4 py-2 rounded-lg bg-error-container text-on-error-container text-xs font-semibold"
+            >
+              Cancel SC
+            </button>
+          )}
         </div>
       </div>
 
@@ -117,58 +254,133 @@ export function SizeCardDetailPage(): React.JSX.Element {
         <div className="p-3 rounded-lg bg-error-container text-on-error-container text-xs font-medium">{error}</div>
       )}
 
-      {sc && (() => {
-        const productRows = sc.products ?? sc.scProducts ?? sc.lines ?? [];
-        return (
-          <div className="space-y-3">
-            {productRows.length === 0 ? (
-              <div className="p-6 rounded-xl border border-outline-variant/40 bg-surface-container-lowest text-sm text-on-surface-variant">
-                No products found in this Size Card.
-              </div>
-            ) : (
-              productRows.map((prod) => (
-              <div
-                key={prod.id}
-                className="p-4 rounded-xl border border-outline-variant/40 bg-surface-container-lowest flex flex-col md:flex-row md:items-center justify-between gap-4"
-              >
-                <div>
-                  <div className="font-bold text-sm text-on-surface">{prod.productName}</div>
-                  <div className="text-xs text-on-surface-variant">Qty: {prod.quantity} NOS</div>
+      {sc && (
+        <div className="space-y-3">
+          {productRows.length === 0 ? (
+            <div className="p-6 rounded-xl border border-outline-variant/40 bg-surface-container-lowest text-sm text-on-surface-variant">
+              No products found in this Size Card.
+            </div>
+          ) : (
+            productRows.map((prod) => {
+              const scCounts = prod.stageCounts;
+              return (
+                <div
+                  key={prod.id}
+                  className="p-4 rounded-xl border border-outline-variant/40 bg-surface-container-lowest space-y-3"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-sm text-on-surface">{prod.productName}</span>
+                        {prod.hasRmRevision && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-error-container text-on-error-container">
+                            RM Revision
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-on-surface-variant mt-0.5">
+                        Qty: {prod.quantity} NOS • Material:{' '}
+                        <span className="font-semibold">
+                          {prod.materialIssuedByRm
+                            ? 'Issued by RM'
+                            : prod.materialIssued
+                              ? 'Issued (Manual)'
+                              : 'Awaiting Material'}
+                        </span>
+                      </div>
+                    </div>
+
+                    {canManageProduction && !prod.materialIssued && !prod.materialIssuedByRm && (
+                      <button
+                        type="button"
+                        onClick={() => void handleMaterialIssued(prod.id)}
+                        className="px-3 py-1.5 rounded-lg bg-secondary-container text-on-secondary-container text-xs font-semibold"
+                      >
+                        Mark RM Issued
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Stage Breakdown */}
+                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 text-center">
+                    <div className="p-2 rounded-lg bg-surface-container-low">
+                      <div className="text-[10px] text-on-surface-variant">Awaiting Mat.</div>
+                      <div className="text-xs font-bold">{scCounts?.awaitingMaterial ?? 0}</div>
+                    </div>
+                    <div className="p-2 rounded-lg bg-surface-container-low">
+                      <div className="text-[10px] text-on-surface-variant">In Production</div>
+                      <div className="text-xs font-bold">{scCounts?.inProduction ?? 0}</div>
+                    </div>
+                    <div className="p-2 rounded-lg bg-surface-container-low">
+                      <div className="text-[10px] text-on-surface-variant">Waiting</div>
+                      <div className="text-xs font-bold">{scCounts?.waiting ?? 0}</div>
+                    </div>
+                    <div className="p-2 rounded-lg bg-surface-container-low">
+                      <div className="text-[10px] text-on-surface-variant">QC</div>
+                      <div className="text-xs font-bold">{scCounts?.qc ?? 0}</div>
+                    </div>
+                    <div className="p-2 rounded-lg bg-surface-container-low">
+                      <div className="text-[10px] text-on-surface-variant">Vendor</div>
+                      <div className="text-xs font-bold">{scCounts?.vendor ?? 0}</div>
+                    </div>
+                    <div className="p-2 rounded-lg bg-surface-container-low">
+                      <div className="text-[10px] text-on-surface-variant">Completed</div>
+                      <div className="text-xs font-bold">{scCounts?.completed ?? 0}</div>
+                    </div>
+                  </div>
+
+                  {prod.currentOperations && prod.currentOperations.length > 0 && (
+                    <div className="text-xs text-on-surface-variant">
+                      Current Operations: <span className="font-medium text-on-surface">{prod.currentOperations.join(', ')}</span>
+                    </div>
+                  )}
                 </div>
-                <div className="flex flex-wrap items-center gap-3">
-                  <select
-                    aria-label={`Select template for ${prod.productName}`}
-                    className="h-9 px-2.5 rounded-lg bg-surface-container-low border border-outline-variant/50 text-xs"
-                    value={prod.templateId ?? ''}
-                    onChange={(e) => void handleSelectTemplate(prod.id, e.target.value)}
-                  >
-                    <option value="">-- Select Template --</option>
-                    {templates.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name} ({t.status})
-                      </option>
-                    ))}
-                  </select>
-                  <Link
-                    to={`/engineering/design-inputs?scId=${scId}&productId=${prod.id}`}
-                    className="px-3 py-1.5 rounded-lg bg-surface-container-high text-xs font-semibold text-on-surface"
-                  >
-                    Upload Diagram (Optional)
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={() => void handleMaterialIssued(prod.id)}
-                    className="px-3 py-1.5 rounded-lg bg-secondary-container text-on-secondary-container text-xs font-semibold"
-                  >
-                    {prod.materialIssued ? 'RM Issued' : 'Mark RM Issued'}
-                  </button>
-                </div>
-              </div>
-              ))
+              );
+            })
+          )}
+        </div>
+      )}
+
+      {/* Cancel SC Modal */}
+      {cancelModalOpen && sc && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-[1px] p-4">
+          <form
+            onSubmit={handleCancelSubmit}
+            className="w-full max-w-md bg-surface-container-lowest rounded-2xl border border-outline-variant/40 shadow-2xl p-6 space-y-4"
+          >
+            <h3 className="text-base font-bold text-on-surface">Cancel Size Card {sc.scNumber}</h3>
+            <p className="text-xs text-on-surface-variant">
+              Please provide a cancellation reason (more than 10 characters).
+            </p>
+            <textarea
+              rows={3}
+              value={cancelReason}
+              onChange={(e) => setCancelReason(e.target.value)}
+              placeholder="Enter reason for cancelling this Size Card..."
+              className="w-full px-3 py-2 rounded-lg bg-surface-container-low border border-outline-variant/50 text-xs"
+            />
+            {cancelError && (
+              <div className="p-2.5 rounded-lg bg-error-container text-on-error-container text-xs">{cancelError}</div>
             )}
-          </div>
-        );
-      })()}
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setCancelModalOpen(false)}
+                className="px-4 py-2 rounded-lg bg-surface-container-high text-xs font-semibold"
+              >
+                Close
+              </button>
+              <button
+                type="submit"
+                disabled={cancelling}
+                className="px-4 py-2 rounded-lg bg-error text-on-error text-xs font-bold disabled:opacity-50"
+              >
+                {cancelling ? 'Cancelling...' : 'Confirm Cancel SC'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

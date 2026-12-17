@@ -37,6 +37,11 @@ app:
   bootstrap:
     admin:
       must-change-password: ${BOOTSTRAP_ADMIN_MUST_CHANGE_PASSWORD:false}
+  integrations:
+    rm:
+      mode: ${RM_SYNC_MODE:FAKE}
+      intake:
+        enabled: ${RM_INTAKE_ENABLED:true}
 
 logging:
   level:
