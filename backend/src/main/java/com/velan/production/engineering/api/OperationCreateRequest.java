@@ -16,5 +16,10 @@ public record OperationCreateRequest(
         @NotNull(message = "sectionId is required")
         UUID sectionId,
         @NotNull(message = "kind is required")
-        OperationKind kind) {
+        OperationKind kind,
+        UUID operationFamilyId) {
+
+    public OperationCreateRequest(String code, String name, UUID sectionId, OperationKind kind) {
+        this(code, name, sectionId, kind, null);
+    }
 }

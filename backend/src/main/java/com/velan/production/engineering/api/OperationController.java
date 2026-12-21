@@ -41,8 +41,9 @@ public class OperationController {
             @RequestParam(required = false) Boolean active,
             @RequestParam(required = false) UUID sectionId,
             @RequestParam(required = false) OperationKind kind,
+            @RequestParam(required = false) UUID operationFamilyId,
             @RequestParam(required = false) String q) {
-        return operationService.list(page, size, sort, active, sectionId, kind, q);
+        return operationService.list(page, size, sort, active, sectionId, kind, operationFamilyId, q);
     }
 
     @Operation(summary = "Get operation detail with checklists, parameters, effective parameters, machines, and template usage")

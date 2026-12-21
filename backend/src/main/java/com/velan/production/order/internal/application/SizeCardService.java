@@ -454,6 +454,12 @@ public class SizeCardService {
             if (!inactiveOpCodes.isEmpty()) {
                 reasons.add("Frozen steps reference inactive operation(s): " + String.join(", ", inactiveOpCodes));
             }
+            if (!product.designConfirmed()) {
+                reasons.add("Design is not confirmed");
+            }
+            if (!product.materialIssued()) {
+                reasons.add("RM is not issued");
+            }
 
             boolean productReady = reasons.isEmpty();
             if (!productReady) {

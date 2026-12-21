@@ -13,5 +13,10 @@ public record OperationUpdateRequest(
         @NotNull(message = "sectionId is required")
         UUID sectionId,
         @NotNull(message = "kind is required")
-        OperationKind kind) {
+        OperationKind kind,
+        UUID operationFamilyId) {
+
+    public OperationUpdateRequest(String name, UUID sectionId, OperationKind kind) {
+        this(name, sectionId, kind, null);
+    }
 }

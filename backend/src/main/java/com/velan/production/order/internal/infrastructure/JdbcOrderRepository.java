@@ -574,6 +574,10 @@ public class JdbcOrderRepository implements OrderRepository {
     @Override
     public void clearProductTemplateSnapshot(UUID scId, UUID scProductId) {
         deleteProductSnapshotRows(scId, scProductId);
+        jdbcTemplate.update(
+                "UPDATE sc_products SET design_confirmed = FALSE WHERE id = ? AND sc_id = ?",
+                scProductId,
+                scId);
     }
 
     @Override
@@ -777,9 +781,12 @@ public class JdbcOrderRepository implements OrderRepository {
 
     @Override
     public List<ScProductLockItem> findScProductsOrdered(UUID scId, boolean forUpdate) {
-        String sql = "SELECT sp.id AS sc_product_id, sp.product_id, pr.name AS product_name "
+        String sql = "SELECT sp.id AS sc_product_id, sp.product_id, pr.name AS product_name, "
+                + "       sp.design_confirmed, "
+                + "       COALESCE(pm.status = 'ISSUED', FALSE) AS material_issued "
                 + "FROM sc_products sp "
                 + "JOIN products pr ON pr.id = sp.product_id "
+                + "LEFT JOIN sc_product_material pm ON pm.sc_product_id = sp.id "
                 + "WHERE sp.sc_id = ? "
                 + "ORDER BY sp.id ASC"
                 + (forUpdate ? " FOR UPDATE OF sp" : "");
@@ -788,7 +795,9 @@ public class JdbcOrderRepository implements OrderRepository {
                 (rs, rowNum) -> new ScProductLockItem(
                         MasterDataQuerySupport.readUuid(rs, "sc_product_id"),
                         MasterDataQuerySupport.readUuid(rs, "product_id"),
-                        rs.getString("product_name")),
+                        rs.getString("product_name"),
+                        rs.getBoolean("design_confirmed"),
+                        rs.getBoolean("material_issued")),
                 scId);
     }
 
@@ -866,7 +875,7 @@ public class JdbcOrderRepository implements OrderRepository {
 
     private static String productResponseSelect() {
         return "SELECT sp.id, sp.sc_id, sp.product_id, pr.name AS product_name, sp.quantity, sp.version, "
-                + "       sp.created_at, sp.updated_at, "
+                + "       sp.design_confirmed, sp.created_at, sp.updated_at, "
                 + "       tpl.template_id, tpl.template_code, tpl.template_name, COALESCE(tpl.step_count, 0) AS step_count "
                 + "FROM sc_products sp "
                 + "JOIN products pr ON pr.id = sp.product_id "
@@ -899,7 +908,9 @@ public class JdbcOrderRepository implements OrderRepository {
                 rs.getLong("version"),
                 selectedTemplate,
                 rs.getTimestamp("created_at").toInstant(),
-                rs.getTimestamp("updated_at").toInstant());
+                rs.getTimestamp("updated_at").toInstant(),
+                null,
+                rs.getBoolean("design_confirmed"));
     }
 
     private static PurchaseOrder mapPurchaseOrder(ResultSet rs) throws SQLException {
@@ -1960,6 +1971,15 @@ public class JdbcOrderRepository implements OrderRepository {
     public void confirmScProductDesign(UUID scId, UUID scProductId, Instant now) {
         jdbcTemplate.update(
                 "UPDATE sc_products SET design_confirmed = TRUE, updated_at = ? WHERE id = ? AND sc_id = ?",
+                Timestamp.from(now),
+                scProductId,
+                scId);
+    }
+
+    @Override
+    public void clearScProductDesignConfirmed(UUID scId, UUID scProductId, Instant now) {
+        jdbcTemplate.update(
+                "UPDATE sc_products SET design_confirmed = FALSE, updated_at = ? WHERE id = ? AND sc_id = ?",
                 Timestamp.from(now),
                 scProductId,
                 scId);

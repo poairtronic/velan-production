@@ -5,6 +5,7 @@ import {
   type MachineDto,
   type OperationChecklistLinkDto,
   type OperationDto,
+  type OperationFamilyDto,
   type OperationMachineLinkDto,
   type OperationParameterLinkDto,
   type ParameterDto,
@@ -16,6 +17,7 @@ import { MasterDataPageShell } from './MasterDataPageShell';
 export function OperationsPage(): React.JSX.Element {
   const [rows, setRows] = useState<OperationDto[]>([]);
   const [sections, setSections] = useState<SectionDto[]>([]);
+  const [families, setFamilies] = useState<OperationFamilyDto[]>([]);
   const [activeChecklists, setActiveChecklists] = useState<ChecklistDto[]>([]);
   const [activeParameters, setActiveParameters] = useState<ParameterDto[]>([]);
   const [activeMachines, setActiveMachines] = useState<MachineDto[]>([]);
@@ -24,12 +26,14 @@ export function OperationsPage(): React.JSX.Element {
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
+  const [familyFilter, setFamilyFilter] = useState('');
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editing, setEditing] = useState<OperationDto | null>(null);
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [sectionId, setSectionId] = useState('');
+  const [operationFamilyId, setOperationFamilyId] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
@@ -44,18 +48,21 @@ export function OperationsPage(): React.JSX.Element {
     setIsLoading(true);
     setError(null);
     try {
-      const listParams: { q?: string; active?: boolean } = {};
+      const listParams: { q?: string; active?: boolean; operationFamilyId?: string } = {};
       if (search) listParams.q = search;
       if (statusFilter !== 'all') listParams.active = statusFilter === 'active';
-      const [opData, secData, chkData, prmData, mchData] = await Promise.all([
+      if (familyFilter) listParams.operationFamilyId = familyFilter;
+      const [opData, secData, famData, chkData, prmData, mchData] = await Promise.all([
         engineeringApi.operations.list(listParams),
         engineeringApi.sections.list({ active: true }),
+        engineeringApi.operationFamilies.list({ active: true }),
         engineeringApi.checklists.list({ active: true }),
         engineeringApi.parameters.list({ active: true }),
         engineeringApi.machines.list({ active: true }),
       ]);
       setRows(opData);
       setSections(secData);
+      setFamilies(famData);
       setActiveChecklists(chkData);
       setActiveParameters(prmData);
       setActiveMachines(mchData);
@@ -64,7 +71,7 @@ export function OperationsPage(): React.JSX.Element {
     } finally {
       setIsLoading(false);
     }
-  }, [search, statusFilter]);
+  }, [search, statusFilter, familyFilter]);
 
   useEffect(() => {
     void loadOperations();
@@ -86,6 +93,8 @@ export function OperationsPage(): React.JSX.Element {
     setCode('');
     setName('');
     setSectionId(sections[0]?.id ?? '');
+    const generalFamily = families.find((f) => f.code === 'GENERAL');
+    setOperationFamilyId(generalFamily?.id ?? '');
     setLinkedChecklists([]);
     setLinkedParameters([]);
     setLinkedMachines([]);
@@ -98,6 +107,7 @@ export function OperationsPage(): React.JSX.Element {
     setCode(row.code);
     setName(row.name);
     setSectionId(row.sectionId);
+    setOperationFamilyId(row.operationFamilyId ?? '');
     setLinkedChecklists([]);
     setLinkedParameters([]);
     setLinkedMachines([]);
@@ -116,6 +126,7 @@ export function OperationsPage(): React.JSX.Element {
           name: name.trim(),
           sectionId,
           kind: 'IN_HOUSE',
+          operationFamilyId: operationFamilyId || null,
         });
         setDrawerOpen(false);
       } else {
@@ -124,6 +135,7 @@ export function OperationsPage(): React.JSX.Element {
           name: name.trim(),
           sectionId,
           kind: 'IN_HOUSE',
+          operationFamilyId: operationFamilyId || null,
         });
         setEditing(created);
         await loadLinks(created.id);
@@ -146,7 +158,26 @@ export function OperationsPage(): React.JSX.Element {
   };
 
   return (
-    <MasterDataPageShell
+    <div className="space-y-3">
+      <div className="flex items-center gap-2 text-xs px-1">
+        <label htmlFor="op-family-filter" className="font-semibold text-on-surface-variant">
+          Operation Family:
+        </label>
+        <select
+          id="op-family-filter"
+          value={familyFilter}
+          onChange={(e) => setFamilyFilter(e.target.value)}
+          className="px-3 py-1.5 rounded-lg bg-surface-container-lowest border border-outline-variant/50 text-xs"
+        >
+          <option value="">All Families</option>
+          {families.map((f) => (
+            <option key={f.id} value={f.id}>
+              {f.name}
+            </option>
+          ))}
+        </select>
+      </div>
+      <MasterDataPageShell
       title="Operations"
       subtitle="Vendor-neutral operations with section, checklists, individual parameters, and machines."
       newButtonLabel="New Operation"
@@ -177,6 +208,11 @@ export function OperationsPage(): React.JSX.Element {
           key: 'sectionName',
           header: 'Section',
           render: (r) => <span>{r.sectionName}</span>,
+        },
+        {
+          key: 'operationFamilyName',
+          header: 'Operation Family',
+          render: (r) => <span>{r.operationFamilyName ?? 'General'}</span>,
         },
         {
           key: 'checklistCount',
@@ -259,6 +295,27 @@ export function OperationsPage(): React.JSX.Element {
               {sections.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.code} — {s.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">Operation Family</label>
+            <select
+              value={operationFamilyId}
+              onChange={(e) => setOperationFamilyId(e.target.value)}
+              className="w-full px-3 py-2 rounded-lg bg-surface-container-low border border-outline-variant/50"
+            >
+              <option value="">General (default)</option>
+              {editing?.operationFamilyId &&
+                !families.some((f) => f.id === editing.operationFamilyId) && (
+                  <option value={editing.operationFamilyId}>
+                    {editing.operationFamilyName ?? 'Current family'} (inactive)
+                  </option>
+                )}
+              {families.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.code} — {f.name}
                 </option>
               ))}
             </select>
@@ -451,5 +508,6 @@ export function OperationsPage(): React.JSX.Element {
         </>
       }
     />
+    </div>
   );
 }

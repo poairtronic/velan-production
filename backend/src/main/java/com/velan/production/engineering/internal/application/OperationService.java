@@ -42,6 +42,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class OperationService {
 
+    public static final UUID GENERAL_FAMILY_ID = UUID.fromString("44444444-4444-4444-8444-444444444401");
     private static final String ENTITY_TYPE = "OPERATION";
     private static final Set<String> ALLOWED_SORT_FIELDS = Set.of("code", "name", "kind", "createdAt", "updatedAt");
 
@@ -67,8 +68,14 @@ public class OperationService {
     @Transactional(readOnly = true)
     public PageQuery.PageResult<OperationResponse> list(
             Integer page, Integer size, String sort, Boolean active, UUID sectionId, OperationKind kind, String q) {
+        return list(page, size, sort, active, sectionId, kind, null, q);
+    }
+
+    @Transactional(readOnly = true)
+    public PageQuery.PageResult<OperationResponse> list(
+            Integer page, Integer size, String sort, Boolean active, UUID sectionId, OperationKind kind, UUID operationFamilyId, String q) {
         PageQuery pageQuery = MasterDataQuerySupport.buildPageQuery(page, size, sort, ALLOWED_SORT_FIELDS);
-        PageQuery.PageResult<OperationRecord> result = repository.findPage(pageQuery, active, sectionId, kind, q);
+        PageQuery.PageResult<OperationRecord> result = repository.findPage(pageQuery, active, sectionId, kind, operationFamilyId, q);
         return new PageQuery.PageResult<>(
                 result.items().stream().map(OperationService::toResponse).toList(),
                 result.page(),
@@ -139,7 +146,10 @@ public class OperationService {
                 machines.stream().map(OperationService::toMachineResponse).toList(),
                 templates,
                 record.createdAt(),
-                record.updatedAt());
+                record.updatedAt(),
+                record.targetDays(),
+                record.operationFamilyId(),
+                record.operationFamilyName());
     }
 
     @Transactional
@@ -150,11 +160,15 @@ public class OperationService {
             throw MasterDataErrors.duplicateCode("Operation", code);
         }
         requireActiveSection(request.sectionId());
+        UUID familyId = request.operationFamilyId() != null ? request.operationFamilyId() : GENERAL_FAMILY_ID;
+        if (request.operationFamilyId() != null) {
+            requireActiveOperationFamily(request.operationFamilyId());
+        }
         Instant now = Instant.now(utcClock);
         UUID id = UUID.randomUUID();
         OperationRecord created;
         try {
-            created = repository.insert(id, code, name, request.sectionId(), request.kind(), now);
+            created = repository.insert(id, code, name, request.sectionId(), request.kind(), familyId, now);
         } catch (DuplicateKeyException ex) {
             throw MasterDataErrors.duplicateCode("Operation", code);
         }
@@ -189,9 +203,16 @@ public class OperationService {
             requireActiveSection(request.sectionId());
         }
 
+        UUID targetFamilyId = request.operationFamilyId() != null
+                ? request.operationFamilyId()
+                : (existing.operationFamilyId() != null ? existing.operationFamilyId() : GENERAL_FAMILY_ID);
+        if (!Objects.equals(existing.operationFamilyId(), targetFamilyId) && request.operationFamilyId() != null) {
+            requireActiveOperationFamily(targetFamilyId);
+        }
+
         String name = MasterDataQuerySupport.normalize(request.name());
         Instant now = Instant.now(utcClock);
-        OperationRecord updated = repository.update(id, name, request.sectionId(), request.kind(), now);
+        OperationRecord updated = repository.update(id, name, request.sectionId(), request.kind(), targetFamilyId, now);
         MasterDataAuditSupport.recordUpdate(auditService, ENTITY_TYPE, id, auditState(existing), auditState(updated));
         return toResponse(updated);
     }
@@ -230,6 +251,14 @@ public class OperationService {
                 .orElseThrow(() -> MasterDataErrors.businessRule("Section not found: " + sectionId));
         if (!Boolean.TRUE.equals(sectionActive)) {
             throw MasterDataErrors.businessRule("Section is inactive: " + sectionId);
+        }
+    }
+
+    private void requireActiveOperationFamily(UUID operationFamilyId) {
+        Boolean familyActive = repository.findOperationFamilyActive(operationFamilyId)
+                .orElseThrow(() -> MasterDataErrors.businessRule("Operation family not found: " + operationFamilyId));
+        if (!Boolean.TRUE.equals(familyActive)) {
+            throw MasterDataErrors.businessRule("Operation family is inactive: " + operationFamilyId);
         }
     }
 
@@ -315,6 +344,7 @@ public class OperationService {
         state.put("name", record.name());
         state.put("sectionId", record.sectionId().toString());
         state.put("kind", record.kind().name());
+        state.put("operationFamilyId", record.operationFamilyId() == null ? null : record.operationFamilyId().toString());
         state.put("active", record.active());
         return state;
     }
@@ -341,6 +371,8 @@ public class OperationService {
                 record.createdAt(),
                 record.updatedAt(),
                 flaggedActiveTemplates,
-                record.targetDays());
+                record.targetDays(),
+                record.operationFamilyId(),
+                record.operationFamilyName());
     }
 }

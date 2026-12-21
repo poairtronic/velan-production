@@ -75,7 +75,7 @@ class PieceGenerationWiringTests {
                 null, null, null, null, 0L, actorId, NOW, NOW);
         when(repository.lockSizeCardForUpdate(scId)).thenReturn(Optional.of(header));
         when(repository.findScProductsOrdered(eq(scId), eq(false))).thenReturn(List.of(
-                new OrderRepository.ScProductLockItem(scProdId, prodId, "Body")));
+                new OrderRepository.ScProductLockItem(scProdId, prodId, "Body", true, true)));
         when(repository.findFrozenStepsForStartReadiness(scId)).thenReturn(List.of(
                 new OrderRepository.FrozenStepReadinessRow(scProdId, "DESIGN", tplId, null, null, null),
                 new OrderRepository.FrozenStepReadinessRow(scProdId, "RM", tplId, null, null, null),

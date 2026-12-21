@@ -59,7 +59,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     path: '/orders/size-cards',
     icon: 'style',
     group: '2. Intake & Orders',
-    roles: ['ADMIN', 'PM', 'DESIGNER'],
+    roles: ['ADMIN', 'PM', 'DESIGNER', 'QC', 'OPERATOR'],
   },
   {
     label: 'RM Intake & Attention',

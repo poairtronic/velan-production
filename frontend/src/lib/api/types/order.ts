@@ -75,9 +75,29 @@ export const orderApi = {
     return apiRequest<PageResult<SizeCardDto>>(`/api/v1/size-cards?${qs.toString()}`);
   },
   getStartReadiness: (scId: string) =>
-    apiRequest<{ ready?: boolean; readyToStart?: boolean; allTemplatesAssigned?: boolean; missingTemplates?: string[] }>(
-      `/api/v1/size-cards/${scId}/start-readiness`,
-    ),
+    apiRequest<{
+      scId?: string;
+      scNumber?: string;
+      status?: string;
+      ready: boolean;
+      readyToStart?: boolean;
+      headerReasons?: string[];
+      products?: Array<{
+        scProductId: string;
+        productName: string;
+        templateId?: string | null;
+        ready: boolean;
+        reasons: string[];
+      }>;
+    }>(`/api/v1/size-cards/${scId}/start-readiness`),
+  getMaterialStatus: (scId: string) =>
+    apiRequest<{
+      products?: Array<{
+        scProductId: string;
+        status?: string;
+        source?: string;
+      }>;
+    }>(`/api/v1/size-cards/${scId}/material-status`),
   createSizeCard: (body: Record<string, unknown>) =>
     apiRequest<SizeCardDto>('/api/v1/size-cards', { method: 'POST', body }),
   startProduction: (scId: string, version = 0) =>
@@ -88,14 +108,18 @@ export const orderApi = {
       headers: { 'Idempotency-Key': crypto.randomUUID() },
       body: { reason },
     }),
-  selectTemplate: (scId: string, scProductId: string, templateId: string) =>
+  selectTemplate: (scId: string, scProductId: string, templateId: string, version: number) =>
     apiRequest<void>(`/api/v1/size-cards/${scId}/products/${scProductId}/template`, {
       method: 'PUT',
-      body: { templateId },
+      body: { templateId, version },
     }),
   confirmDesign: (scId: string, scProductId: string) =>
     apiRequest<void>(`/api/v1/size-cards/${scId}/products/${scProductId}/confirm`, {
       method: 'POST',
+    }),
+  reopenDesign: (scId: string, scProductId: string) =>
+    apiRequest<void>(`/api/v1/size-cards/${scId}/products/${scProductId}/confirm`, {
+      method: 'DELETE',
     }),
   listPieces: (scId: string, scProductId: string) =>
     apiRequest<PageResult<unknown>>(`/api/v1/size-cards/${scId}/products/${scProductId}/pieces`),

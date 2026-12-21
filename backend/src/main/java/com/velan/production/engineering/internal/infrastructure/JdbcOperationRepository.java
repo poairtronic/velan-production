@@ -29,10 +29,12 @@ public class JdbcOperationRepository implements OperationRepository {
                     + "COALESCE(op.cnt, 0) AS direct_parameter_count, "
                     + "(COALESCE(ocp.cnt, 0) + COALESCE(op.cnt, 0)) AS effective_parameter_count, "
                     + "COALESCE(om.cnt, 0) AS machine_count, "
-                    + "o.created_at, o.updated_at, o.target_days";
+                    + "o.created_at, o.updated_at, o.target_days, "
+                    + "o.operation_family_id, ofam.name AS operation_family_name";
     private static final String FROM_CLAUSE =
             "operations o "
                     + "LEFT JOIN sections s ON s.id = o.section_id "
+                    + "LEFT JOIN operation_families ofam ON ofam.id = o.operation_family_id "
                     + "LEFT JOIN (SELECT operation_id, COUNT(DISTINCT template_id) AS cnt FROM process_template_steps WHERE operation_id IS NOT NULL GROUP BY operation_id) pts "
                     + "ON pts.operation_id = o.id "
                     + "LEFT JOIN (SELECT operation_id, COUNT(*) AS cnt FROM operation_checklists GROUP BY operation_id) oc "
@@ -67,7 +69,9 @@ public class JdbcOperationRepository implements OperationRepository {
             rs.getLong("machine_count"),
             rs.getTimestamp("created_at").toInstant(),
             rs.getTimestamp("updated_at").toInstant(),
-            (Integer) rs.getObject("target_days"));
+            (Integer) rs.getObject("target_days"),
+            MasterDataQuerySupport.readUuid(rs, "operation_family_id"),
+            rs.getString("operation_family_name"));
 
     private final JdbcTemplate jdbcTemplate;
 
@@ -78,6 +82,12 @@ public class JdbcOperationRepository implements OperationRepository {
     @Override
     public PageQuery.PageResult<OperationRecord> findPage(
             PageQuery pageQuery, Boolean active, UUID sectionId, OperationKind kind, String q) {
+        return findPage(pageQuery, active, sectionId, kind, null, q);
+    }
+
+    @Override
+    public PageQuery.PageResult<OperationRecord> findPage(
+            PageQuery pageQuery, Boolean active, UUID sectionId, OperationKind kind, UUID operationFamilyId, String q) {
         if (jdbcTemplate == null) {
             return new PageQuery.PageResult<>(List.of(), pageQuery.page(), pageQuery.size(), 0L, 0);
         }
@@ -95,6 +105,10 @@ public class JdbcOperationRepository implements OperationRepository {
         if (kind != null) {
             where.append(" AND o.kind = ?");
             params.add(kind.name());
+        }
+        if (operationFamilyId != null) {
+            where.append(" AND o.operation_family_id = ?");
+            params.add(operationFamilyId);
         }
         if (q != null && !q.isBlank()) {
             String pattern = "%" + escapeLike(q.trim().toLowerCase()) + "%";
@@ -154,6 +168,18 @@ public class JdbcOperationRepository implements OperationRepository {
     }
 
     @Override
+    public Optional<Boolean> findOperationFamilyActive(UUID operationFamilyId) {
+        if (jdbcTemplate == null || operationFamilyId == null) {
+            return Optional.empty();
+        }
+        List<Boolean> rows = jdbcTemplate.queryForList(
+                "SELECT active FROM operation_families WHERE id = ?",
+                Boolean.class,
+                operationFamilyId);
+        return rows.stream().findFirst();
+    }
+
+    @Override
     public List<OperationTemplateUsageRecord> findUsedByTemplates(UUID operationId) {
         if (jdbcTemplate == null || operationId == null) {
             return List.of();
@@ -174,20 +200,32 @@ public class JdbcOperationRepository implements OperationRepository {
 
     @Override
     public OperationRecord insert(UUID id, String code, String name, UUID sectionId, OperationKind kind, Instant now) {
+        return insert(id, code, name, sectionId, kind, null, now);
+    }
+
+    @Override
+    public OperationRecord insert(
+            UUID id, String code, String name, UUID sectionId, OperationKind kind, UUID operationFamilyId, Instant now) {
         Timestamp ts = Timestamp.from(now);
         jdbcTemplate.update(
-                "INSERT INTO operations (id, code, name, section_id, kind, active, created_at, updated_at) "
-                        + "VALUES (?, ?, ?, ?, ?, TRUE, ?, ?)",
-                id, code, name, sectionId, kind.name(), ts, ts);
+                "INSERT INTO operations (id, code, name, section_id, kind, operation_family_id, active, created_at, updated_at) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, TRUE, ?, ?)",
+                id, code, name, sectionId, kind.name(), operationFamilyId, ts, ts);
         return findById(id).orElseThrow();
     }
 
     @Override
     public OperationRecord update(UUID id, String name, UUID sectionId, OperationKind kind, Instant now) {
+        return update(id, name, sectionId, kind, null, now);
+    }
+
+    @Override
+    public OperationRecord update(
+            UUID id, String name, UUID sectionId, OperationKind kind, UUID operationFamilyId, Instant now) {
         Timestamp ts = Timestamp.from(now);
         jdbcTemplate.update(
-                "UPDATE operations SET name = ?, section_id = ?, kind = ?, updated_at = ? WHERE id = ?",
-                name, sectionId, kind.name(), ts, id);
+                "UPDATE operations SET name = ?, section_id = ?, kind = ?, operation_family_id = ?, updated_at = ? WHERE id = ?",
+                name, sectionId, kind.name(), operationFamilyId, ts, id);
         return findById(id).orElseThrow();
     }
 

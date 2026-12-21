@@ -65,10 +65,19 @@ public class SizeCardProductController {
 
     @PostMapping("/{scProductId}/confirm")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @PreAuthorize("@permissions.has('MASTER_DATA_VIEW')")
+    @PreAuthorize("@permissions.has('FLOW_SELECT')")
     public void confirmDesign(
             @PathVariable UUID scId,
             @PathVariable UUID scProductId) {
         service.confirmDesign(scId, scProductId);
+    }
+
+    @DeleteMapping("/{scProductId}/confirm")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize("@permissions.has('FLOW_SELECT')")
+    public void reopenDesign(
+            @PathVariable UUID scId,
+            @PathVariable UUID scProductId) {
+        service.reopenDesign(scId, scProductId);
     }
 }

@@ -6,6 +6,7 @@ export interface MasterDataListParams {
   sort?: string;
   active?: boolean;
   q?: string;
+  operationFamilyId?: string;
 }
 
 export interface UnitDto {
@@ -196,6 +197,8 @@ export interface OperationDto {
   directParameterCount: number;
   effectiveParameterCount: number;
   machineCount: number;
+  operationFamilyId?: string | null;
+  operationFamilyName?: string | null;
 }
 
 export interface OperationChecklistLinkDto {
@@ -227,6 +230,7 @@ function buildQuery(params?: MasterDataListParams): string {
   if (params.sort) qs.set('sort', params.sort);
   if (params.active !== undefined) qs.set('active', String(params.active));
   if (params.q && params.q.trim()) qs.set('q', params.q.trim());
+  if (params.operationFamilyId) qs.set('operationFamilyId', params.operationFamilyId);
   const str = qs.toString();
   return str ? `?${str}` : '';
 }
@@ -423,12 +427,26 @@ export const engineeringApi = {
       );
       return unwrapList(res);
     },
-    create: (body: { code: string; name: string; sectionId: string; kind: 'IN_HOUSE' }): Promise<OperationDto> =>
+    create: (body: {
+      code: string;
+      name: string;
+      sectionId: string;
+      kind: 'IN_HOUSE';
+      operationFamilyId?: string | null;
+    }): Promise<OperationDto> =>
       apiRequest<OperationDto>('/api/v1/operations', {
         method: 'POST',
         body,
       }),
-    update: (id: string, body: { name: string; sectionId: string; kind: 'IN_HOUSE' }): Promise<OperationDto> =>
+    update: (
+      id: string,
+      body: {
+        name: string;
+        sectionId: string;
+        kind: 'IN_HOUSE';
+        operationFamilyId?: string | null;
+      },
+    ): Promise<OperationDto> =>
       apiRequest<OperationDto>(`/api/v1/operations/${id}`, {
         method: 'PUT',
         body,

@@ -119,6 +119,7 @@ public class ProductTemplateSelectionService {
         Instant now = Instant.now(clock);
         UUID actorId = currentUserId();
         repository.replaceProductTemplateSteps(scId, scProductId, inserts, actorId, now);
+        repository.clearScProductDesignConfirmed(scId, scProductId, now);
 
         int bumped = repository.bumpScProductVersion(scId, scProductId, request.version(), now);
         if (bumped == 0) {

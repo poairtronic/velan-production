@@ -15,7 +15,22 @@ public record SizeCardProductResponse(
         Instant createdAt,
         Instant updatedAt,
         @JsonInclude(JsonInclude.Include.NON_NULL)
-        SizeCardProductResponse pairedProduct) {
+        SizeCardProductResponse pairedProduct,
+        boolean designConfirmed) {
+
+    public SizeCardProductResponse(
+            UUID id,
+            UUID scId,
+            UUID productId,
+            String productName,
+            int quantity,
+            long version,
+            SelectedTemplateSummary selectedTemplate,
+            Instant createdAt,
+            Instant updatedAt,
+            SizeCardProductResponse pairedProduct) {
+        this(id, scId, productId, productName, quantity, version, selectedTemplate, createdAt, updatedAt, pairedProduct, false);
+    }
 
     public SizeCardProductResponse(
             UUID id,
@@ -27,6 +42,6 @@ public record SizeCardProductResponse(
             SelectedTemplateSummary selectedTemplate,
             Instant createdAt,
             Instant updatedAt) {
-        this(id, scId, productId, productName, quantity, version, selectedTemplate, createdAt, updatedAt, null);
+        this(id, scId, productId, productName, quantity, version, selectedTemplate, createdAt, updatedAt, null, false);
     }
 }

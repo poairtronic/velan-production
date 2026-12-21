@@ -15,34 +15,59 @@ interface SizeCardSummary {
 
 interface SizeCardProductItem {
   id: string;
-  productCode: string;
+  productCode?: string;
   productName: string;
   quantity: number;
   version?: number;
+  selectedTemplate?: {
+    id: string;
+    code: string;
+    name: string;
+    stepCount: number;
+  } | null;
   processTemplateId?: string | null;
   processTemplateCode?: string | null;
   isStock?: boolean;
   designConfirmed?: boolean;
 }
 
-interface ImportPreviewRow {
+interface ImportPreviewError {
   rowNumber: number;
   productCode?: string;
-  operationCode?: string;
-  parameterName?: string;
-  minValue?: number | string;
-  maxValue?: number | string;
-  targetValue?: number | string;
-  valid: boolean;
-  errorMessage?: string;
+  column?: string;
+  code?: string;
+  message: string;
+}
+
+interface ImportPreviewProduct {
+  productCode: string;
+  status: string;
+  values: Array<{
+    rowNumber: number;
+    operationCode: string;
+    parameterCode?: string;
+    parameterName?: string;
+    minValue?: number | string;
+    maxValue?: number | string;
+    targetValue?: number | string;
+  }>;
+  errors: ImportPreviewError[];
 }
 
 interface ImportPreviewResponse {
   importBatchId: string;
-  totalRows: number;
-  validRows: number;
-  errorRows: number;
-  rows: ImportPreviewRow[];
+  scopeType: string;
+  scopeId: string;
+  fileName: string;
+  summary: {
+    totalRows: number;
+    totalProducts: number;
+    validProducts: number;
+    failedProducts: number;
+    totalTargetBindings: number;
+  };
+  products: ImportPreviewProduct[];
+  errors: ImportPreviewError[];
 }
 
 interface ImportHistoryItem {
@@ -79,7 +104,11 @@ export function DesignInputsPage(): React.JSX.Element {
   const [searchParams, setSearchParams] = useSearchParams();
   const scIdParam = searchParams.get('scId');
 
-  const canAccess = user?.role === 'ADMIN' || user?.role === 'PM' || user?.role === 'DESIGNER';
+  const canAccess =
+    user?.role === 'ADMIN' ||
+    user?.role === 'PM' ||
+    user?.role === 'DESIGNER' ||
+    Boolean(user?.roles?.some((r) => r === 'ADMIN' || r === 'PM' || r === 'DESIGNER'));
 
   const [scList, setScList] = useState<SizeCardSummary[]>([]);
   const [scSearch, setScSearch] = useState('');
@@ -128,12 +157,22 @@ export function DesignInputsPage(): React.JSX.Element {
       const [detail, tmpls, hist, drws] = await Promise.all([
         apiRequest<SizeCardDetail>(`/api/v1/size-cards/${id}`),
         engineeringApi.processTemplates.list({ active: true }),
-        apiRequest<ImportHistoryItem[] | PageResult<ImportHistoryItem>>('/api/v1/dynamic-values/imports?size=20')
+        apiRequest<ImportHistoryItem[] | PageResult<ImportHistoryItem>>(
+          `/api/v1/dynamic-values/imports?scopeType=SC&scopeId=${id}&size=20`,
+        )
           .then(unwrapList)
           .catch(() => []),
         apiRequest<DrawingItem[]>(`/api/v1/size-cards/${id}/drawings`).catch(() => []),
       ]);
-      setSelectedSc(detail);
+      const normalizedDetail: SizeCardDetail = {
+        ...detail,
+        products: (detail.products ?? []).map((p) => ({
+          ...p,
+          processTemplateId: p.selectedTemplate?.id ?? p.processTemplateId ?? null,
+          processTemplateCode: p.selectedTemplate?.code ?? p.processTemplateCode ?? null,
+        })),
+      };
+      setSelectedSc(normalizedDetail);
       setActiveTemplates(tmpls.filter((t) => t.status === 'ACTIVE'));
       setImportHistory(hist);
       setDrawings(drws);
@@ -158,80 +197,44 @@ export function DesignInputsPage(): React.JSX.Element {
         <div className="p-6 rounded-xl bg-error/10 border border-error/30 text-error font-semibold">
           Access denied. Only Admin, PM, and Designer can access Design Inputs &amp; Tolerance.
         </div>
-        {drawingModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-primary/30 backdrop-blur-[1px] p-4">
-            <div className="w-full max-w-md bg-surface-container-lowest rounded-2xl border border-outline-variant/40 shadow-2xl p-6 space-y-4 text-xs">
-              <div className="flex items-center justify-between">
-                <h3 className="text-base font-bold">
-                  {drawingProductId ? 'Upload Product Drawing' : 'Upload SC Diagram'}
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => setDrawingModalOpen(false)}
-                  className="p-1.5 rounded-lg hover:bg-surface-container-high"
-                >
-                  <span className="material-symbols-outlined text-[18px]">close</span>
-                </button>
-              </div>
-              <p className="text-on-surface-variant">
-                Allowed: .pdf, .xls, .xlsx, .doc, .docx (max 20 MB, up to 20 per product).
-              </p>
-              <input
-                type="file"
-                accept=".pdf,.xls,.xlsx,.doc,.docx"
-                disabled={drawingUploading}
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) void handleDrawingUpload(file);
-                }}
-                className="w-full px-3 py-2 rounded-lg bg-surface-container-low border border-outline-variant/50"
-              />
-              {drawingUploading && <div className="text-on-surface-variant">Uploading...</div>}
-            </div>
-          </div>
-        )}
       </main>
     );
   }
 
+  const handleAuthenticatedDownload = async (path: string, fallbackName: string) => {
+    setActionError(null);
+    try {
+      const token = getAccessToken();
+      const res = await fetch(buildApiUrl(path), {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) {
+        throw new Error(`Download failed (HTTP ${res.status})`);
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fallbackName;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Download failed');
+    }
+  };
+
   const handleAssignTemplate = async (product: SizeCardProductItem, templateId: string) => {
-    if (!selectedSc) return;
+    if (!selectedSc || !templateId) return;
     setBusyProductId(product.id);
     setActionError(null);
     try {
-      await apiRequest(`/api/v1/size-cards/${selectedSc.id}/products/${product.id}`, {
-        method: 'PUT',
-        body: {
-          productName: product.productName,
-          quantity: product.quantity,
-          version: product.version ?? 0,
-        },
-      });
-      setSelectedSc((prev) =>
-        prev
-          ? {
-              ...prev,
-              products: prev.products.map((p) =>
-                p.id === product.id ? { ...p, processTemplateId: templateId || null } : p,
-              ),
-            }
-          : prev,
-      );
+      await orderApi.selectTemplate(selectedSc.id, product.id, templateId, product.version ?? 0);
+      await loadScDetail(selectedSc.id);
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : 'Failed to assign template');
     } finally {
       setBusyProductId(null);
     }
-  };
-
-  const handleToggleStock = (product: SizeCardProductItem) => {
-    if (!selectedSc) return;
-    setSelectedSc({
-      ...selectedSc,
-      products: selectedSc.products.map((p) =>
-        p.id === product.id ? { ...p, isStock: !p.isStock, designConfirmed: false } : p,
-      ),
-    });
   };
 
   const handleConfirm = async (product: SizeCardProductItem) => {
@@ -286,14 +289,18 @@ export function DesignInputsPage(): React.JSX.Element {
     }
   };
 
-  const handleReopen = (product: SizeCardProductItem) => {
+  const handleReopen = async (product: SizeCardProductItem) => {
     if (!selectedSc) return;
-    setSelectedSc({
-      ...selectedSc,
-      products: selectedSc.products.map((p) =>
-        p.id === product.id ? { ...p, designConfirmed: false } : p,
-      ),
-    });
+    setBusyProductId(product.id);
+    setActionError(null);
+    try {
+      await orderApi.reopenDesign(selectedSc.id, product.id);
+      await loadScDetail(selectedSc.id);
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : 'Failed to reopen design');
+    } finally {
+      setBusyProductId(null);
+    }
   };
 
   const handleDownloadTemplate = async () => {
@@ -569,14 +576,15 @@ export function DesignInputsPage(): React.JSX.Element {
                       <td className="py-3 px-4 font-mono">v{d.version}</td>
                       <td className="py-3 px-4 font-mono">{(d.fileSizeBytes / 1024).toFixed(1)} KB</td>
                       <td className="py-3 px-4 text-right space-x-2 whitespace-nowrap">
-                        <a
-                          href={buildApiUrl(`/api/v1/drawings/${d.id}/content`)}
-                          target="_blank"
-                          rel="noreferrer"
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleAuthenticatedDownload(`/api/v1/drawings/${d.id}/content`, d.fileName)
+                          }
                           className="px-2.5 py-1 rounded bg-surface-container-low font-semibold text-secondary hover:underline"
                         >
                           Download
-                        </a>
+                        </button>
                         <label className="px-2.5 py-1 rounded bg-surface-container-high font-semibold cursor-pointer">
                           Replace
                           <input
@@ -633,14 +641,18 @@ export function DesignInputsPage(): React.JSX.Element {
                       <td className="py-3 px-4">{h.status}</td>
                       <td className="py-3 px-4 text-right">
                         {h.errorRows > 0 ? (
-                          <a
-                            href={buildApiUrl(`/api/v1/dynamic-values/imports/${h.id}/errors.csv`)}
-                            target="_blank"
-                            rel="noreferrer"
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleAuthenticatedDownload(
+                                `/api/v1/dynamic-values/imports/${h.id}/errors.csv`,
+                                `import-errors-${h.id}.csv`,
+                              )
+                            }
                             className="text-secondary font-semibold hover:underline"
                           >
                             Export CSV
-                          </a>
+                          </button>
                         ) : (
                           '—'
                         )}
@@ -689,9 +701,9 @@ export function DesignInputsPage(): React.JSX.Element {
                   <td className="py-3 px-4">
                     <button
                       type="button"
-                      disabled={Boolean(p.designConfirmed)}
-                      onClick={() => handleToggleStock(p)}
-                      className={`px-2.5 py-1 rounded-full font-semibold ${
+                      disabled={true}
+                      title="Stock toggle is currently disabled"
+                      className={`px-2.5 py-1 rounded-full font-semibold opacity-50 cursor-not-allowed ${
                         p.isStock
                           ? 'bg-secondary-container text-on-secondary-container'
                           : 'bg-surface-container text-on-surface-variant'
@@ -715,8 +727,9 @@ export function DesignInputsPage(): React.JSX.Element {
                     {p.designConfirmed ? (
                       <button
                         type="button"
-                        onClick={() => handleReopen(p)}
-                        className="px-3 py-1 rounded bg-surface-container-high font-semibold"
+                        disabled={busyProductId === p.id}
+                        onClick={() => void handleReopen(p)}
+                        className="px-3 py-1 rounded bg-surface-container-high font-semibold disabled:opacity-40"
                       >
                         Reopen
                       </button>
@@ -765,17 +778,23 @@ export function DesignInputsPage(): React.JSX.Element {
                 <div className="space-y-3">
                   <div className="flex items-center justify-between font-semibold">
                     <span>
-                      Total: {tolPreview.totalRows} • Valid: {tolPreview.validRows} • Errors: {tolPreview.errorRows}
+                      Total Rows: {tolPreview.summary.totalRows} • Valid Products:{' '}
+                      {tolPreview.summary.validProducts} • Failed Products:{' '}
+                      {tolPreview.summary.failedProducts}
                     </span>
-                    {tolPreview.errorRows > 0 && (
-                      <a
-                        href={buildApiUrl(`/api/v1/dynamic-values/imports/${tolPreview.importBatchId}/errors.csv`)}
-                        target="_blank"
-                        rel="noreferrer"
+                    {tolPreview.errors.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleAuthenticatedDownload(
+                            `/api/v1/dynamic-values/imports/${tolPreview.importBatchId}/errors.csv`,
+                            `import-errors-${tolPreview.importBatchId}.csv`,
+                          )
+                        }
                         className="text-error hover:underline"
                       >
                         Export Errors (CSV)
-                      </a>
+                      </button>
                     )}
                   </div>
                   <div className="max-h-60 overflow-y-auto border border-outline-variant/40 rounded-xl">
@@ -790,23 +809,32 @@ export function DesignInputsPage(): React.JSX.Element {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-outline-variant/20">
-                        {(tolPreview.rows ?? []).map((r) => (
-                          <tr key={r.rowNumber} className={r.valid ? '' : 'bg-error/10'}>
-                            <td className="py-2 px-3 font-mono">{r.rowNumber}</td>
-                            <td className="py-2 px-3 font-mono">{r.productCode}</td>
-                            <td className="py-2 px-3 font-mono">{r.operationCode}</td>
-                            <td className="py-2 px-3 font-mono">
-                              {r.minValue} / {r.maxValue} / {r.targetValue}
-                            </td>
-                            <td className="py-2 px-3">
-                              {r.valid ? (
+                        {tolPreview.products.flatMap((prod) => [
+                          ...prod.values.map((v) => (
+                            <tr key={`v-${prod.productCode}-${v.rowNumber}`}>
+                              <td className="py-2 px-3 font-mono">{v.rowNumber}</td>
+                              <td className="py-2 px-3 font-mono">{prod.productCode}</td>
+                              <td className="py-2 px-3 font-mono">{v.operationCode}</td>
+                              <td className="py-2 px-3 font-mono">
+                                {v.minValue} / {v.maxValue} / {v.targetValue}
+                              </td>
+                              <td className="py-2 px-3">
                                 <span className="text-secondary font-semibold">Valid</span>
-                              ) : (
-                                <span className="text-error font-semibold">{r.errorMessage}</span>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
+                              </td>
+                            </tr>
+                          )),
+                          ...prod.errors.map((e, idx) => (
+                            <tr key={`e-${prod.productCode}-${e.rowNumber}-${idx}`} className="bg-error/10">
+                              <td className="py-2 px-3 font-mono">{e.rowNumber}</td>
+                              <td className="py-2 px-3 font-mono">{e.productCode ?? prod.productCode}</td>
+                              <td className="py-2 px-3 font-mono">{e.column ?? '—'}</td>
+                              <td className="py-2 px-3 font-mono">—</td>
+                              <td className="py-2 px-3">
+                                <span className="text-error font-semibold">{e.message}</span>
+                              </td>
+                            </tr>
+                          )),
+                        ])}
                       </tbody>
                     </table>
                   </div>
@@ -822,7 +850,7 @@ export function DesignInputsPage(): React.JSX.Element {
                 </button>
                 <button
                   type="button"
-                  disabled={!tolPreview || tolPreview.validRows === 0 || tolCommitting}
+                  disabled={!tolPreview || tolPreview.summary.validProducts === 0 || tolCommitting}
                   onClick={() => void handleCommitImport()}
                   className="px-4 py-2 rounded-lg bg-secondary text-on-secondary font-bold disabled:opacity-50"
                 >
@@ -895,10 +923,9 @@ export function DesignInputsPage(): React.JSX.Element {
           className="px-3 py-2 rounded-lg bg-surface-container-low border border-outline-variant/40"
         >
           <option value="ALL">All Statuses</option>
-          <option value="DRAFT">Draft</option>
-          <option value="IN_DESIGN">In Design</option>
-          <option value="READY_TO_START">Ready to Start</option>
-          <option value="IN_PROGRESS">In Progress</option>
+          <option value="DRAFT_INTAKE">Draft Intake</option>
+          <option value="ACTIVE">Active</option>
+          <option value="CANCELLED">Cancelled</option>
         </select>
       </div>
 

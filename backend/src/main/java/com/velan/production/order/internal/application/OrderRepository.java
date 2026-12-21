@@ -62,7 +62,15 @@ public interface OrderRepository {
                         UUID sourceTemplateStepId) {
         }
 
-        record ScProductLockItem(UUID scProductId, UUID productId, String productName) {
+        record ScProductLockItem(
+                        UUID scProductId,
+                        UUID productId,
+                        String productName,
+                        boolean designConfirmed,
+                        boolean materialIssued) {
+                public ScProductLockItem(UUID scProductId, UUID productId, String productName) {
+                        this(scProductId, productId, productName, false, false);
+                }
         }
 
         record FrozenStepReadinessRow(
@@ -453,4 +461,7 @@ public interface OrderRepository {
         List<ToleranceParameterRow> findToleranceParametersForStep(UUID snapshotStepId);
 
         void confirmScProductDesign(UUID scId, UUID scProductId, Instant now);
+
+        default void clearScProductDesignConfirmed(UUID scId, UUID scProductId, Instant now) {
+        }
 }

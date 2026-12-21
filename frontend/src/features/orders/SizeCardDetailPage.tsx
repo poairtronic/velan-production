@@ -53,6 +53,7 @@ export function SizeCardDetailPage(): React.JSX.Element {
 
   const [sc, setSc] = useState<ScDetailDto | null>(null);
   const [readyToStart, setReadyToStart] = useState(false);
+  const [startReasons, setStartReasons] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -73,12 +74,46 @@ export function SizeCardDetailPage(): React.JSX.Element {
     setLoading(true);
     setError(null);
     try {
-      const [scRes, readinessRes] = await Promise.all([
+      const [scRes, readinessRes, materialRes] = await Promise.all([
         apiRequest<ScDetailDto>(`/api/v1/size-cards/${scId}`),
-        orderApi.getStartReadiness(scId).catch(() => ({ readyToStart: false })),
+        orderApi.getStartReadiness(scId).catch(() => ({
+          ready: false,
+          readyToStart: false,
+          headerReasons: ['Could not verify start readiness'],
+          products: [],
+        })),
+        orderApi.getMaterialStatus(scId).catch(() => ({ products: [] })),
       ]);
-      setSc(scRes);
-      setReadyToStart(Boolean(readinessRes?.ready ?? readinessRes?.readyToStart));
+      const matMap = new Map(
+        (materialRes.products ?? []).map((m) => [m.scProductId, m]),
+      );
+      const mergeRows = (rows?: ScProductRow[]): ScProductRow[] | undefined =>
+        rows?.map((r) => {
+          const mat = matMap.get(r.id);
+          const issued = mat?.status === 'ISSUED';
+          return {
+            ...r,
+            materialIssued: Boolean(r.materialIssued) || issued,
+            materialIssuedByRm: Boolean(r.materialIssuedByRm) || (issued && mat?.source === 'RM'),
+          };
+        });
+      const mergedSc: ScDetailDto = { ...scRes };
+      const mergedProducts = mergeRows(scRes.products);
+      const mergedScProducts = mergeRows(scRes.scProducts);
+      const mergedLines = mergeRows(scRes.lines);
+      if (mergedProducts !== undefined) mergedSc.products = mergedProducts;
+      if (mergedScProducts !== undefined) mergedSc.scProducts = mergedScProducts;
+      if (mergedLines !== undefined) mergedSc.lines = mergedLines;
+
+      setSc(mergedSc);
+      setReadyToStart(Boolean(readinessRes.ready ?? readinessRes.readyToStart));
+      const collectedReasons: string[] = [...(readinessRes.headerReasons ?? [])];
+      for (const pr of readinessRes.products ?? []) {
+        if (!pr.ready && pr.reasons.length > 0) {
+          collectedReasons.push(`${pr.productName}: ${pr.reasons.join('; ')}`);
+        }
+      }
+      setStartReasons(collectedReasons);
     } catch (err) {
       if (err instanceof NetworkError) setError('Cannot reach the server');
       else setError(err instanceof ApiError ? err.message : 'Failed to load Size Card details');
@@ -97,17 +132,7 @@ export function SizeCardDetailPage(): React.JSX.Element {
     try {
       await orderApi.markMaterialIssued(scId, scProductId);
       setNotice('Material marked as issued.');
-      setSc((prev) => {
-        if (!prev) return prev;
-        const updateRows = (rows?: ScProductRow[]) =>
-          rows?.map((r) => (r.id === scProductId ? { ...r, materialIssued: true } : r));
-        return {
-          ...prev,
-          products: updateRows(prev.products),
-          scProducts: updateRows(prev.scProducts),
-          lines: updateRows(prev.lines),
-        };
-      });
+      await load();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to mark material issued');
     }
@@ -268,6 +293,16 @@ export function SizeCardDetailPage(): React.JSX.Element {
       {notice && (
         <div className="p-3 rounded-lg bg-secondary-container text-on-secondary-container text-xs font-medium">
           {notice}
+        </div>
+      )}
+      {sc?.status === 'DRAFT_INTAKE' && !readyToStart && startReasons.length > 0 && (
+        <div className="p-3 rounded-lg bg-surface-container-high border border-outline-variant/40 text-on-surface text-xs">
+          <div className="font-semibold mb-1">Cannot start production yet:</div>
+          <ul className="list-disc list-inside space-y-0.5 text-on-surface-variant">
+            {startReasons.map((r, i) => (
+              <li key={i}>{r}</li>
+            ))}
+          </ul>
         </div>
       )}
       {loading && <div className="text-sm text-on-surface-variant">Loading Size Card...</div>}

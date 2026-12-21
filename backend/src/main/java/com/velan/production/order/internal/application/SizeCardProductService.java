@@ -465,7 +465,21 @@ public class SizeCardProductService {
     @Transactional
     public void confirmDesign(UUID scId, UUID scProductId) {
         lockAndRequireEditable(scId);
+        repository.findSizeCardProduct(scId, scProductId)
+                .orElseThrow(() -> MasterDataErrors.notFound("SizeCardProduct", scProductId));
+        if (repository.findSelectedTemplateIdForProduct(scProductId).isEmpty()) {
+            throw MasterDataErrors.businessRule(
+                    "Select an active Process Template before confirming design");
+        }
         repository.confirmScProductDesign(scId, scProductId, Instant.now(clock));
+    }
+
+    @Transactional
+    public void reopenDesign(UUID scId, UUID scProductId) {
+        lockAndRequireEditable(scId);
+        repository.findSizeCardProduct(scId, scProductId)
+                .orElseThrow(() -> MasterDataErrors.notFound("SizeCardProduct", scProductId));
+        repository.clearScProductDesignConfirmed(scId, scProductId, Instant.now(clock));
     }
 
     private SizeCardHeader lockAndRequireEditable(UUID scId) {
