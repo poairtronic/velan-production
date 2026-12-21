@@ -62,4 +62,13 @@ public class SizeCardProductController {
             @Valid @RequestBody ConvertSizeCardProductToSetRequest request) {
         return service.convertToSet(scId, scProductId, request);
     }
+
+    @PostMapping("/{scProductId}/confirm")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize("@permissions.has('MASTER_DATA_VIEW')")
+    public void confirmDesign(
+            @PathVariable UUID scId,
+            @PathVariable UUID scProductId) {
+        service.confirmDesign(scId, scProductId);
+    }
 }

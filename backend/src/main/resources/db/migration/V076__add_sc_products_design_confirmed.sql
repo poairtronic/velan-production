@@ -1,0 +1,2 @@
+ALTER TABLE sc_products
+    ADD COLUMN IF NOT EXISTS design_confirmed BOOLEAN NOT NULL DEFAULT FALSE;

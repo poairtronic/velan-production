@@ -85,6 +85,7 @@ export const orderApi = {
   markMaterialIssued: (scId: string, scProductId: string, reason = 'Manual material issue override') =>
     apiRequest<{ unblocked: number }>(`/api/v1/size-cards/${scId}/products/${scProductId}/material-issued`, {
       method: 'POST',
+      headers: { 'Idempotency-Key': crypto.randomUUID() },
       body: { reason },
     }),
   selectTemplate: (scId: string, scProductId: string, templateId: string) =>

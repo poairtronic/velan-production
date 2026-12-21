@@ -1955,4 +1955,13 @@ public class JdbcOrderRepository implements OrderRepository {
                 MasterDataQuerySupport.readUuid(rs, "dv_id") != null,
                 rs.getBoolean("is_optional"));
     }
+
+    @Override
+    public void confirmScProductDesign(UUID scId, UUID scProductId, Instant now) {
+        jdbcTemplate.update(
+                "UPDATE sc_products SET design_confirmed = TRUE, updated_at = ? WHERE id = ? AND sc_id = ?",
+                Timestamp.from(now),
+                scProductId,
+                scId);
+    }
 }

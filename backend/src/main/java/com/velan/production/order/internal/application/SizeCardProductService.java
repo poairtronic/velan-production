@@ -462,6 +462,12 @@ public class SizeCardProductService {
                 .orElseGet(() -> new ProductResolveResponse(false, null, null, false, norm));
     }
 
+    @Transactional
+    public void confirmDesign(UUID scId, UUID scProductId) {
+        lockAndRequireEditable(scId);
+        repository.confirmScProductDesign(scId, scProductId, Instant.now(clock));
+    }
+
     private SizeCardHeader lockAndRequireEditable(UUID scId) {
         SizeCardHeader sc = repository.lockSizeCardForUpdate(scId)
                 .orElseThrow(() -> MasterDataErrors.notFound("SizeCard", scId));
