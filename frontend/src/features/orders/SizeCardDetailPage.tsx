@@ -41,6 +41,11 @@ export function SizeCardDetailPage(): React.JSX.Element {
   const isAdmin = user?.roles?.includes('ADMIN') ?? false;
   const isPm = user?.roles?.includes('PM') ?? false;
   const canManageProduction = isPm || isAdmin;
+  const canMarkRmIssued =
+    isPm ||
+    isAdmin ||
+    (user?.roles?.includes('QC') ?? false) ||
+    (user?.roles?.includes('OPERATOR') ?? false);
   const navigate = useNavigate();
 
   const [searchParams] = useSearchParams();
@@ -73,7 +78,7 @@ export function SizeCardDetailPage(): React.JSX.Element {
         orderApi.getStartReadiness(scId).catch(() => ({ readyToStart: false })),
       ]);
       setSc(scRes);
-      setReadyToStart(Boolean(readinessRes?.readyToStart));
+      setReadyToStart(Boolean(readinessRes?.ready ?? readinessRes?.readyToStart));
     } catch (err) {
       if (err instanceof NetworkError) setError('Cannot reach the server');
       else setError(err instanceof ApiError ? err.message : 'Failed to load Size Card details');
@@ -92,7 +97,17 @@ export function SizeCardDetailPage(): React.JSX.Element {
     try {
       await orderApi.markMaterialIssued(scId, scProductId);
       setNotice('Material marked as issued.');
-      await load();
+      setSc((prev) => {
+        if (!prev) return prev;
+        const updateRows = (rows?: ScProductRow[]) =>
+          rows?.map((r) => (r.id === scProductId ? { ...r, materialIssued: true } : r));
+        return {
+          ...prev,
+          products: updateRows(prev.products),
+          scProducts: updateRows(prev.scProducts),
+          lines: updateRows(prev.lines),
+        };
+      });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to mark material issued');
     }
@@ -103,7 +118,7 @@ export function SizeCardDetailPage(): React.JSX.Element {
     setError(null);
     setStarting(true);
     try {
-      await orderApi.startProduction(scId);
+      await orderApi.startProduction(scId, (sc as { version?: number } | null)?.version ?? 0);
       setNotice('Production started. Pieces generated.');
       await load();
     } catch (err) {
@@ -220,9 +235,15 @@ export function SizeCardDetailPage(): React.JSX.Element {
           {canManageProduction && sc?.status === 'DRAFT_INTAKE' && (
             <button
               type="button"
-              disabled={!readyToStart || starting}
+              disabled={!readyToStart || issuedCount < productRows.length || starting}
               onClick={() => void handleStartProduction()}
-              title={readyToStart ? 'Start production and generate pieces' : 'All products must have a startable template'}
+              title={
+                !readyToStart
+                  ? 'All products must have a startable template and confirmed design'
+                  : issuedCount < productRows.length
+                    ? 'Mark RM Issued for all products before starting production'
+                    : 'Start production and generate pieces'
+              }
               className="px-4 py-2 rounded-lg bg-primary-container text-on-primary text-xs font-semibold disabled:opacity-40"
             >
               {starting ? 'Starting...' : 'Start Production'}
@@ -290,7 +311,7 @@ export function SizeCardDetailPage(): React.JSX.Element {
                       </div>
                     </div>
 
-                    {canManageProduction && !prod.materialIssued && !prod.materialIssuedByRm && (
+                    {canMarkRmIssued && !prod.materialIssued && !prod.materialIssuedByRm && (
                       <button
                         type="button"
                         onClick={() => void handleMaterialIssued(prod.id)}

@@ -181,7 +181,7 @@ class RmRevisionPlannerTests {
     }
 
     @Test
-    void extensionMismatchAndConflictWithDynamicValuesNeverApply() {
+    void extensionFlagNeverReportsConflict() {
         ProductionScSnapshot snapshot = RmRevisionPlanner.buildSnapshot(
                 UUID.randomUUID(), "rm-sc-1", "SC-100", "PO-100", false,
                 List.of(plainRow("Bracket", 10, "item-1", false, false, true)));
@@ -193,8 +193,7 @@ class RmRevisionPlannerTests {
                 item("item-1", "Bracket", "10", false, true)));
         ApplyPlan conflictPlan = RmRevisionPlanner.plan(snapshot, extTrueIncoming, masterMap, rmScDiff, splitter);
         assertTrue(conflictPlan.appliedChanges().isEmpty());
-        assertEquals(RmAttentionReasonCode.EXTENSION_CONFLICT_WITH_DYNAMIC_VALUES,
-                conflictPlan.flaggedChanges().getFirst().reasonCode());
+        assertTrue(conflictPlan.flaggedChanges().isEmpty());
 
         ProductionScSnapshot extSnapshot = RmRevisionPlanner.buildSnapshot(
                 UUID.randomUUID(), "rm-sc-1", "SC-100", "PO-100", false,
@@ -203,7 +202,7 @@ class RmRevisionPlannerTests {
                 item("item-2", "Spacer", "10", false, false)));
         ApplyPlan mismatchPlan = RmRevisionPlanner.plan(extSnapshot, extFalseIncoming, Map.of(), rmScDiff, splitter);
         assertTrue(mismatchPlan.appliedChanges().isEmpty());
-        assertEquals(RmAttentionReasonCode.EXTENSION_MISMATCH, mismatchPlan.flaggedChanges().getFirst().reasonCode());
+        assertTrue(mismatchPlan.flaggedChanges().isEmpty());
     }
 
     @Test

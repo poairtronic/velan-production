@@ -88,17 +88,15 @@ class RmScDiffTests {
     }
 
     @Test
-    void extensionMismatchAndRejectedStatusAlwaysFlagPm() {
+    void extensionFlagNeverReportsConflictAndRejectedStatusAlwaysFlagsPm() {
         StoredScState stored = new StoredScState("rm-sc-1", "SC-2579", false, List.of(
                 new StoredItem("id-1", "Pup Piece", 20, false, false, true, true)));
         IncomingScState extMismatch = new IncomingScState("rm-sc-1", "SC-2579", RmScStatus.SUBMITTED, List.of(
                 new IncomingItem("id-1", "Pup Piece", 20, false, true, true)));
 
         DiffResult extRes = diffEngine.diff(stored, extMismatch);
-        assertEquals(1, extRes.entries().size());
-        assertEquals(RmDiffChangeType.ITEM_EXTENSION_CHANGED, extRes.entries().getFirst().changeType());
-        assertEquals(RmDiffClassification.NEEDS_PM, extRes.entries().getFirst().classification());
-        assertEquals(RmAttentionReasonCode.EXTENSION_CONFLICT_WITH_DYNAMIC_VALUES, extRes.entries().getFirst().attentionReasonCode());
+        assertFalse(extRes.hasChanges());
+        assertTrue(extRes.entries().isEmpty());
 
         IncomingScState rejected = new IncomingScState("rm-sc-1", "SC-2579", RmScStatus.REJECTED, List.of());
         DiffResult rejRes = diffEngine.diff(stored, rejected);

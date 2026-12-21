@@ -75,13 +75,13 @@ export const orderApi = {
     return apiRequest<PageResult<SizeCardDto>>(`/api/v1/size-cards?${qs.toString()}`);
   },
   getStartReadiness: (scId: string) =>
-    apiRequest<{ readyToStart?: boolean; allTemplatesAssigned?: boolean; missingTemplates?: string[] }>(
+    apiRequest<{ ready?: boolean; readyToStart?: boolean; allTemplatesAssigned?: boolean; missingTemplates?: string[] }>(
       `/api/v1/size-cards/${scId}/start-readiness`,
     ),
   createSizeCard: (body: Record<string, unknown>) =>
     apiRequest<SizeCardDto>('/api/v1/size-cards', { method: 'POST', body }),
-  startProduction: (scId: string) =>
-    apiRequest<SizeCardDto>(`/api/v1/size-cards/${scId}/start`, { method: 'POST' }),
+  startProduction: (scId: string, version = 0) =>
+    apiRequest<SizeCardDto>(`/api/v1/size-cards/${scId}/start`, { method: 'POST', body: { version } }),
   markMaterialIssued: (scId: string, scProductId: string, reason = 'Manual material issue override') =>
     apiRequest<{ unblocked: number }>(`/api/v1/size-cards/${scId}/products/${scProductId}/material-issued`, {
       method: 'POST',
@@ -92,6 +92,10 @@ export const orderApi = {
     apiRequest<void>(`/api/v1/size-cards/${scId}/products/${scProductId}/template`, {
       method: 'PUT',
       body: { templateId },
+    }),
+  confirmDesign: (scId: string, scProductId: string) =>
+    apiRequest<void>(`/api/v1/size-cards/${scId}/products/${scProductId}/confirm`, {
+      method: 'POST',
     }),
   listPieces: (scId: string, scProductId: string) =>
     apiRequest<PageResult<unknown>>(`/api/v1/size-cards/${scId}/products/${scProductId}/pieces`),

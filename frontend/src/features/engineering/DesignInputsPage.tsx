@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { apiRequest, buildApiUrl, getAccessToken, unwrapList, ApiError, type PageResult } from '@/lib/api/client';
 import { engineeringApi, type ProcessTemplateDto } from '@/lib/api/engineering';
+import { orderApi } from '@/lib/api/types/order';
 import { useAuth } from '@/features/iam/AuthContext';
 
 interface SizeCardSummary {
@@ -233,7 +234,7 @@ export function DesignInputsPage(): React.JSX.Element {
     });
   };
 
-  const handleConfirm = (product: SizeCardProductItem) => {
+  const handleConfirm = async (product: SizeCardProductItem) => {
     if (!selectedSc) return;
     if (!product.isStock && !product.processTemplateId) {
       setActionError(
@@ -241,13 +242,48 @@ export function DesignInputsPage(): React.JSX.Element {
       );
       return;
     }
+    setBusyProductId(product.id);
     setActionError(null);
-    setSelectedSc({
-      ...selectedSc,
-      products: selectedSc.products.map((p) =>
-        p.id === product.id ? { ...p, designConfirmed: true } : p,
-      ),
-    });
+    try {
+      await orderApi.confirmDesign(selectedSc.id, product.id);
+      setSelectedSc({
+        ...selectedSc,
+        products: selectedSc.products.map((p) =>
+          p.id === product.id ? { ...p, designConfirmed: true } : p,
+        ),
+      });
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : 'Failed to confirm design');
+    } finally {
+      setBusyProductId(null);
+    }
+  };
+
+  const handleConfirmAll = async () => {
+    if (!selectedSc) return;
+    const missingTemplate = selectedSc.products.find((p) => !p.isStock && !p.processTemplateId);
+    if (missingTemplate) {
+      setActionError(
+        `Select an active Process Template (or mark Stock) for ${missingTemplate.productCode || missingTemplate.productName} before confirming.`,
+      );
+      return;
+    }
+    const toConfirm = selectedSc.products.filter((p) => !p.designConfirmed);
+    if (toConfirm.length === 0) return;
+
+    setBusyProductId('ALL');
+    setActionError(null);
+    try {
+      await Promise.all(toConfirm.map((p) => orderApi.confirmDesign(selectedSc.id, p.id)));
+      setSelectedSc({
+        ...selectedSc,
+        products: selectedSc.products.map((p) => ({ ...p, designConfirmed: true })),
+      });
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : 'Failed to confirm Size Card design');
+    } finally {
+      setBusyProductId(null);
+    }
   };
 
   const handleReopen = (product: SizeCardProductItem) => {
@@ -448,6 +484,18 @@ export function DesignInputsPage(): React.JSX.Element {
               className="px-4 py-2 rounded-lg bg-primary-container text-on-primary font-bold"
             >
               Upload Diagram
+            </button>
+            <button
+              type="button"
+              disabled={busyProductId === 'ALL' || confirmedCount === totalCount}
+              onClick={() => void handleConfirmAll()}
+              className="px-4 py-2 rounded-lg bg-secondary-container text-on-secondary-container font-bold disabled:opacity-40"
+            >
+              {busyProductId === 'ALL'
+                ? 'Submitting...'
+                : confirmedCount === totalCount && totalCount > 0
+                  ? 'Design Confirmed'
+                  : 'Confirm / Submit Design'}
             </button>
           </div>
         </div>
