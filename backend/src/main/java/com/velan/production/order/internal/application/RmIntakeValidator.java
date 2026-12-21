@@ -56,8 +56,7 @@ public class RmIntakeValidator {
             int quantity,
             SetProductOrigin origin,
             SetHalf setHalf,
-            boolean isSetSource,
-            boolean isExtension) {
+            boolean isSetSource) {
     }
 
     public record ValidationResult(
@@ -234,8 +233,28 @@ public class RmIntakeValidator {
                         sp.quantity(),
                         sp.origin(),
                         half,
-                        isSet,
-                        src.isExtension()));
+                        isSet));
+            }
+        }
+
+        String mainName = trimToNull(payload.productName());
+        if (mainName != null) {
+            String mainNorm = ProductNameNormalizer.normalize(mainName);
+            boolean alreadyPresent = expanded.stream()
+                    .anyMatch(l -> ProductNameNormalizer.normalize(l.productName()).equals(mainNorm));
+            if (!alreadyPresent) {
+                int mainQty = (payload.targetQuantity() != null && payload.targetQuantity().intValue() > 0)
+                        ? payload.targetQuantity().intValue()
+                        : 1;
+                expanded.add(0, new ExpandedLine(
+                        null,
+                        null,
+                        mainName,
+                        mainNorm,
+                        mainQty,
+                        SetProductOrigin.PLAIN,
+                        null,
+                        false));
             }
         }
 

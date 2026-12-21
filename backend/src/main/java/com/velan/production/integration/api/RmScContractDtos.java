@@ -68,7 +68,6 @@ public final class RmScContractDtos {
             BigDecimal quantity,
             BigDecimal qtyPerUnit,
             Boolean isSet,
-            boolean isExtension,
             RmScContractMaterialIssued materialIssued) {
     }
 

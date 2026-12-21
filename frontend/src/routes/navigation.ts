@@ -360,6 +360,11 @@ export const ROUTE_META: Record<string, RouteMeta> = {
     title: 'Create / Edit Parameter',
     navPath: '/engineering/parameters',
   },
+  '/engineering/operation-families': {
+    section: '3. Engineering & Design',
+    title: 'Operation Families',
+    navPath: '/engineering/operation-families',
+  },
   '/engineering/units': {
     section: '3. Engineering & Design',
     title: 'Units',

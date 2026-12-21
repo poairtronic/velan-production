@@ -29,7 +29,8 @@ import java.util.UUID;
 
 /**
  * Pure, stateless Phase 18.5 revision planner (zero DB access).
- * Evaluates stored Production SC state against an incoming RM payload using {@link RmScDiff}
+ * Evaluates stored Production SC state against an incoming RM payload using
+ * {@link RmScDiff}
  * and {@link SetProductSplitter}, enforcing Po's Q1–Q6 decisions.
  */
 public final class RmRevisionPlanner {
@@ -157,7 +158,8 @@ public final class RmRevisionPlanner {
     }
 
     /**
-     * Groups raw {@code sc_products} rows into RM item groups (plain 1-row or set 2-row HM/LM pairs)
+     * Groups raw {@code sc_products} rows into RM item groups (plain 1-row or set
+     * 2-row HM/LM pairs)
      * plus manual row normalized names.
      */
     public static ProductionScSnapshot buildSnapshot(
@@ -224,7 +226,8 @@ public final class RmRevisionPlanner {
             return new ApplyPlan(false, false, List.of(), List.of(flag));
         }
 
-        // 2. Q6: Imported SC returning to DRAFT or REJECTED -> flag RM_SC_REJECTED, change nothing
+        // 2. Q6: Imported SC returning to DRAFT or REJECTED -> flag RM_SC_REJECTED,
+        // change nothing
         RmScStatus rmStatus = RmScStatus.parseOrNull(incoming.status());
         if (rmStatus == RmScStatus.DRAFT || rmStatus == RmScStatus.REJECTED) {
             FlaggedChange flag = new FlaggedChange(
@@ -237,7 +240,8 @@ public final class RmRevisionPlanner {
             return new ApplyPlan(false, false, List.of(), List.of(flag));
         }
 
-        // 3. Post-start strict proposal (Q4): never mutate sc_headers/sc_products except rm_status/rm_content_hash
+        // 3. Post-start strict proposal (Q4): never mutate sc_headers/sc_products
+        // except rm_status/rm_content_hash
         if (stored.productionStarted()) {
             return planPostStart(stored, incoming, rmStatus, products, rmScDiff);
         }
@@ -299,7 +303,7 @@ public final class RmRevisionPlanner {
                     item.partName().trim(),
                     exactIntQty,
                     effectiveIsSet,
-                    item.isExtension(),
+                    false,
                     master != null && master.hasDynamicValues()));
         }
 
@@ -314,12 +318,18 @@ public final class RmRevisionPlanner {
         for (DiffEntry entry : diff.entries()) {
             Map<String, Object> meta = new LinkedHashMap<>();
             meta.put("changeType", entry.changeType().name());
-            if (entry.oldProductName() != null) meta.put("oldProductName", entry.oldProductName());
-            if (entry.newProductName() != null) meta.put("newProductName", entry.newProductName());
-            if (entry.oldQuantity() != null) meta.put("oldQuantity", entry.oldQuantity());
-            if (entry.newQuantity() != null) meta.put("newQuantity", entry.newQuantity());
-            if (entry.oldRmItemId() != null) meta.put("oldRmItemId", entry.oldRmItemId());
-            if (entry.newRmItemId() != null) meta.put("newRmItemId", entry.newRmItemId());
+            if (entry.oldProductName() != null)
+                meta.put("oldProductName", entry.oldProductName());
+            if (entry.newProductName() != null)
+                meta.put("newProductName", entry.newProductName());
+            if (entry.oldQuantity() != null)
+                meta.put("oldQuantity", entry.oldQuantity());
+            if (entry.newQuantity() != null)
+                meta.put("newQuantity", entry.newQuantity());
+            if (entry.oldRmItemId() != null)
+                meta.put("oldRmItemId", entry.oldRmItemId());
+            if (entry.newRmItemId() != null)
+                meta.put("newRmItemId", entry.newRmItemId());
 
             String itemRef = entry.newRmItemId() != null ? entry.newRmItemId() : entry.oldRmItemId();
             flags.add(new FlaggedChange(
@@ -364,7 +374,8 @@ public final class RmRevisionPlanner {
             }
         }
 
-        // 2. Q1 line 5: re-link (disappeared rm_item_id + new rm_item_id with same normalized name & set state)
+        // 2. Q1 line 5: re-link (disappeared rm_item_id + new rm_item_id with same
+        // normalized name & set state)
         Map<String, List<StoredProductGroup>> unmatchedStoredByNorm = new LinkedHashMap<>();
         for (StoredProductGroup st : stored.rmGroups()) {
             if (!matchedStoredIds.contains(st.rmItemId())) {
@@ -408,7 +419,8 @@ public final class RmRevisionPlanner {
         List<AppliedChange> applied = new ArrayList<>();
         List<FlaggedChange> flagged = new ArrayList<>();
 
-        // Track active normalized names and product row count for cap + duplicate checks
+        // Track active normalized names and product row count for cap + duplicate
+        // checks
         Set<String> occupiedNormNames = new LinkedHashSet<>(stored.manualProductNormalizedNames());
         for (StoredProductGroup st : stored.rmGroups()) {
             for (StoredScProductRow row : st.rows()) {
@@ -443,22 +455,6 @@ public final class RmRevisionPlanner {
                 applied.add(new ApplyRelink(st, inc.rmItemId()));
             }
 
-            // Extension check (Q1 line 6: never applied)
-            if (st.isExtension() != inc.isExtension()) {
-                ProductMasterInfo master = products.get(ProductNameNormalizer.normalize(st.baseProductName()));
-                boolean hasDyn = st.hasDynamicValues() || (master != null && master.hasDynamicValues());
-                RmAttentionReasonCode extReason = (inc.isExtension() && hasDyn)
-                        ? RmAttentionReasonCode.EXTENSION_CONFLICT_WITH_DYNAMIC_VALUES
-                        : RmAttentionReasonCode.EXTENSION_MISMATCH;
-                flagged.add(new FlaggedChange(
-                        extReason,
-                        inc.rmItemId(),
-                        stored.scNumber(),
-                        RmDiffChangeType.ITEM_EXTENSION_CHANGED.name(),
-                        "Extension flag mismatch for '" + st.baseProductName() + "'",
-                        Map.of("oldIsExtension", st.isExtension(), "newIsExtension", inc.isExtension())));
-            }
-
             // Set flag evaluation (Q1 line 7)
             Boolean rawIsSet = inc.isSet();
             if (rawIsSet != null && rawIsSet && !st.isSet()) {
@@ -474,7 +470,8 @@ public final class RmRevisionPlanner {
                             Map.of("productName", st.baseProductName(), "oldIsSet", false, "newIsSet", true)));
                 } else {
                     projectedRowCount = tryPlanAutoConvertToSet(
-                            stored, st, inc, products, splitter, occupiedNormNames, projectedRowCount, applied, flagged);
+                            stored, st, inc, products, splitter, occupiedNormNames, projectedRowCount, applied,
+                            flagged);
                 }
                 continue;
             }
@@ -493,14 +490,16 @@ public final class RmRevisionPlanner {
                 continue;
             }
 
-            // Same set state (or rawIsSet == null preserving Production's set state): check quantity
+            // Same set state (or rawIsSet == null preserving Production's set state): check
+            // quantity
             Integer validQty = validateItemQty(inc.quantity(), st.isSet(), inc.rmItemId(), stored.scNumber(), flagged);
             if (validQty != null && validQty != st.totalQuantity()) {
                 applied.add(new ApplyQuantityUpdate(st, inc.rmItemId(), st.totalQuantity(), validQty));
             }
         }
 
-        // 4. Q1 line 4: 1 removed + 1 added with different names -> PRODUCT_SWAP (never applied)
+        // 4. Q1 line 4: 1 removed + 1 added with different names -> PRODUCT_SWAP (never
+        // applied)
         if (unmatchedStored.size() == 1 && unmatchedIncoming.size() == 1) {
             StoredProductGroup removed = unmatchedStored.getFirst();
             RmScContractItem added = unmatchedIncoming.getFirst();
@@ -532,7 +531,8 @@ public final class RmRevisionPlanner {
                         Map.of("oldRmItemId", removed.rmItemId(), "productName", removed.baseProductName())));
             }
 
-            // 6. Q1 line 1: New items -> validate, check cap & product master conflicts, apply safe ones
+            // 6. Q1 line 1: New items -> validate, check cap & product master conflicts,
+            // apply safe ones
             for (RmScContractItem added : unmatchedIncoming) {
                 projectedRowCount = tryPlanNewItem(
                         stored, added, products, splitter, occupiedNormNames, projectedRowCount, applied, flagged);
@@ -617,10 +617,10 @@ public final class RmRevisionPlanner {
         List<RmIntakeValidator.ExpandedLine> lines = List.of(
                 new RmIntakeValidator.ExpandedLine(
                         inc.rmItemId(), inc.partNumber(), split.get(0).productName(), hmNorm,
-                        split.get(0).quantity(), SetProductOrigin.SET_HM, SetHalf.HM, true, st.isExtension()),
+                        split.get(0).quantity(), SetProductOrigin.SET_HM, SetHalf.HM, true),
                 new RmIntakeValidator.ExpandedLine(
                         inc.rmItemId(), inc.partNumber(), split.get(1).productName(), lmNorm,
-                        split.get(1).quantity(), SetProductOrigin.SET_LM, SetHalf.LM, true, st.isExtension()));
+                        split.get(1).quantity(), SetProductOrigin.SET_LM, SetHalf.LM, true));
         applied.add(new ApplyAutoConvertToSet(st, inc.rmItemId(), st.totalQuantity(), validQty, lines));
         return projectedRowCount + 1;
     }
@@ -715,27 +715,6 @@ public final class RmRevisionPlanner {
                             Map.of("partName", sp.productName())));
                     return projectedRowCount;
                 }
-                if (master.isExtension() != added.isExtension()) {
-                    flagged.add(new FlaggedChange(
-                            RmAttentionReasonCode.EXTENSION_MISMATCH,
-                            added.rmItemId(),
-                            stored.scNumber(),
-                            RmDiffChangeType.ITEM_ADDED.name(),
-                            "Product '" + master.name() + "' has isExtension=" + master.isExtension()
-                                    + " but RM sent " + added.isExtension(),
-                            Map.of("partName", sp.productName())));
-                    return projectedRowCount;
-                }
-                if (added.isExtension() && master.hasDynamicValues()) {
-                    flagged.add(new FlaggedChange(
-                            RmAttentionReasonCode.EXTENSION_CONFLICT_WITH_DYNAMIC_VALUES,
-                            added.rmItemId(),
-                            stored.scNumber(),
-                            RmDiffChangeType.ITEM_ADDED.name(),
-                            "Product '" + master.name() + "' has dynamic values and cannot accept isExtension=true",
-                            Map.of("partName", sp.productName())));
-                    return projectedRowCount;
-                }
             }
         }
 
@@ -750,9 +729,9 @@ public final class RmRevisionPlanner {
             };
             lines.add(new RmIntakeValidator.ExpandedLine(
                     added.rmItemId(), added.partNumber(), sp.productName(), norm,
-                    sp.quantity(), sp.origin(), half, isSet, added.isExtension()));
+                    sp.quantity(), sp.origin(), half, isSet));
         }
-        applied.add(new ApplyNewItem(added.rmItemId(), partName, isSet, added.isExtension(), lines));
+        applied.add(new ApplyNewItem(added.rmItemId(), partName, isSet, false, lines));
         return projectedRowCount + deltaRows;
     }
 

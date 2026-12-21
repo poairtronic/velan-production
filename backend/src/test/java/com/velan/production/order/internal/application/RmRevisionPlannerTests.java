@@ -322,7 +322,7 @@ class RmRevisionPlannerTests {
     private static RmScContractItem item(String rmItemId, String partName, String qty, Boolean isSet, boolean isExt) {
         return new RmScContractItem(
                 rmItemId, null, partName, null, null, null, null,
-                new BigDecimal(qty), null, isSet, isExt, null);
+                new BigDecimal(qty), null, isSet, null);
     }
 
     private static RmScContractPayload payload(

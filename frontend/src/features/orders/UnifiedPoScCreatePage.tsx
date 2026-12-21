@@ -106,6 +106,15 @@ export function UnifiedPoScCreatePage(): React.JSX.Element {
         }
         return [{ productName: name, quantity: baseQty, isSetPart: false }];
       });
+      const normName = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
+      const mainTrimmed = mainProductName.trim();
+      if (mainTrimmed && !expandedProducts.some((p) => normName(p.productName) === normName(mainTrimmed))) {
+        expandedProducts.unshift({
+          productName: mainTrimmed,
+          quantity: Math.max(1, targetQty),
+          isSetPart: false,
+        });
+      }
 
       if (poId && scId) {
         await apiRequest(`/api/v1/size-cards/${scId}`, {

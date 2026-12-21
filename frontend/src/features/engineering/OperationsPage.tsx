@@ -44,9 +44,11 @@ export function OperationsPage(): React.JSX.Element {
     setIsLoading(true);
     setError(null);
     try {
-      const activeParam = statusFilter === 'all' ? undefined : statusFilter === 'active';
+      const listParams: { q?: string; active?: boolean } = {};
+      if (search) listParams.q = search;
+      if (statusFilter !== 'all') listParams.active = statusFilter === 'active';
       const [opData, secData, chkData, prmData, mchData] = await Promise.all([
-        engineeringApi.operations.list({ q: search || undefined, active: activeParam }),
+        engineeringApi.operations.list(listParams),
         engineeringApi.sections.list({ active: true }),
         engineeringApi.checklists.list({ active: true }),
         engineeringApi.parameters.list({ active: true }),
@@ -350,10 +352,15 @@ export function OperationsPage(): React.JSX.Element {
                     disabled={!selParameterId}
                     onClick={async () => {
                       if (!selParameterId) return;
-                      await engineeringApi.operations.parameters.add(editing.id, selParameterId);
-                      setSelParameterId('');
-                      await loadLinks(editing.id);
-                      await loadOperations();
+                      setSubmitError(null);
+                      try {
+                        await engineeringApi.operations.parameters.add(editing.id, selParameterId);
+                        setSelParameterId('');
+                        await loadLinks(editing.id);
+                        await loadOperations();
+                      } catch (err) {
+                        setSubmitError(err instanceof ApiError ? err.message : 'Failed to attach parameter');
+                      }
                     }}
                     className="px-3 py-1.5 rounded bg-secondary text-on-secondary font-bold disabled:opacity-40"
                   >

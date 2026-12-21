@@ -65,21 +65,11 @@ public class RmProductResolver {
 
         List<ProductExtensionRow> lockedRows = repository.lockProductsByNormalizedNamesForUpdate(normalizedNames);
         Map<String, ProductExtensionRow> existingByNorm = new LinkedHashMap<>(lockedRows.size());
-        Set<UUID> extensionCandidateIds = new LinkedHashSet<>();
         for (ProductExtensionRow row : lockedRows) {
             existingByNorm.put(ProductNameNormalizer.normalize(row.name()), row);
         }
 
-        for (ExpandedLine line : lines) {
-            ProductExtensionRow existing = existingByNorm.get(line.normalizedName());
-            if (existing != null && line.isExtension()) {
-                extensionCandidateIds.add(existing.id());
-            }
-        }
-
-        Set<UUID> productsWithDynamicValues = extensionCandidateIds.isEmpty()
-                ? Set.of()
-                : repository.findProductIdsWithDynamicValues(extensionCandidateIds);
+        Set<UUID> productsWithDynamicValues = Set.of();
 
         List<ValidationFlag> flags = new ArrayList<>();
         for (ExpandedLine line : lines) {
@@ -129,13 +119,12 @@ public class RmProductResolver {
             Instant now) {
         UUID newId = UUID.randomUUID();
         try {
-            repository.insertProductWithExtension(newId, line.productName(), line.isExtension(), now);
+            repository.insertProductWithExtension(newId, line.productName(), false, now);
             AuditDiff.DiffResult diff = AuditDiff.of(
                     null,
                     Map.of(
                             "name", line.productName(),
                             "active", true,
-                            "isExtension", line.isExtension(),
                             "source", "RM"));
             auditService.record(
                     AuditEvent.of(
@@ -152,9 +141,7 @@ public class RmProductResolver {
         } catch (DuplicateKeyException raceEx) {
             ProductExtensionRow raced = repository.findProductWithExtensionByNormalizedName(line.normalizedName())
                     .orElseThrow(() -> raceEx);
-            Set<UUID> dynamicIds = line.isExtension()
-                    ? repository.findProductIdsWithDynamicValues(List.of(raced.id()))
-                    : Set.of();
+            Set<UUID> dynamicIds = Set.of();
             List<ValidationFlag> raceFlags = new ArrayList<>();
             validateMatchedProduct(rmScId, scNumber, line, raced, dynamicIds, raceFlags);
             if (!raceFlags.isEmpty()) {
@@ -178,22 +165,6 @@ public class RmProductResolver {
                     line.rmItemId(),
                     scNumber,
                     "Matched product '" + existing.name() + "' is inactive"));
-        }
-        if (existing.isExtension() != line.isExtension()) {
-            flags.add(new ValidationFlag(
-                    RmAttentionReasonCode.EXTENSION_MISMATCH,
-                    rmScId,
-                    line.rmItemId(),
-                    scNumber,
-                    "Product '" + existing.name() + "' has isExtension=" + existing.isExtension()
-                            + " but RM sent isExtension=" + line.isExtension()));
-        } else if (line.isExtension() && productsWithDynamicValues.contains(existing.id())) {
-            flags.add(new ValidationFlag(
-                    RmAttentionReasonCode.EXTENSION_CONFLICT_WITH_DYNAMIC_VALUES,
-                    rmScId,
-                    line.rmItemId(),
-                    scNumber,
-                    "Product '" + existing.name() + "' has isExtension=true from RM but dynamic values already exist"));
         }
     }
 

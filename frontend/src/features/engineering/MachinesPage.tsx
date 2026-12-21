@@ -23,12 +23,11 @@ export function MachinesPage(): React.JSX.Element {
     setIsLoading(true);
     setError(null);
     try {
-      const activeParam = statusFilter === 'all' ? undefined : statusFilter === 'active';
+      const listParams: { q?: string; active?: boolean } = {};
+      if (search) listParams.q = search;
+      if (statusFilter !== 'all') listParams.active = statusFilter === 'active';
       const [data, secData] = await Promise.all([
-        engineeringApi.machines.list({
-          q: search || undefined,
-          active: activeParam,
-        }),
+        engineeringApi.machines.list(listParams),
         engineeringApi.sections.list({ active: true }),
       ]);
       setRows(data);

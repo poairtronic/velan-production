@@ -122,7 +122,7 @@ class RmIntakeVolumeTests {
                 for (int p = 1; p <= ITEMS_PER_SC; p++) {
                     items.add(new RmScContractItem(
                             "item-" + i + "-" + p, null, "VolPart-" + p, null, null, null, null,
-                            new BigDecimal("10"), null, false, false, null));
+                            new BigDecimal("10"), null, false, null));
                 }
                 RmScContractPayload sub = payload("rm-sub-" + i, "SC-VOL-" + i, "PO-VOL-" + ((i % 5) + 1), "SUBMITTED", 1L, items);
                 initialBatch.add(toPendingEvent(sub, fixedNow.minusSeconds(120 - i % 60)));
@@ -148,7 +148,7 @@ class RmIntakeVolumeTests {
                 for (int p = 1; p <= ITEMS_PER_SC; p++) {
                     items.add(new RmScContractItem(
                             "item-" + i + "-" + p, null, "VolPart-" + p, null, null, null, null,
-                            new BigDecimal(p == 1 ? "25" : "10"), null, false, false, null));
+                            new BigDecimal(p == 1 ? "25" : "10"), null, false, null));
                 }
                 revBatch.add(toPendingEvent(
                         payload("rm-sub-" + i, "SC-VOL-" + i, "PO-VOL-" + ((i % 5) + 1), "SUBMITTED", 2L, items),

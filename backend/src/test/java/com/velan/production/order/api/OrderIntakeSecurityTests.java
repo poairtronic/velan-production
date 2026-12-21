@@ -125,8 +125,6 @@ class OrderIntakeSecurityTests {
         when(sizeCardProductService.updateProduct(any(), any(), any())).thenReturn(prodResp);
         when(sizeCardProductService.resolveProduct(any())).thenReturn(
                 new ProductResolveResponse(false, null, null, false, "apg"));
-        when(sizeCardProductService.updateProductExtension(any(), any())).thenReturn(
-                new ProductExtensionResponse(scProdId, "APG", true, true, now));
 
         // 1. ADMIN & PM: create, view, edit all allowed
         for (String role : List.of("ADMIN", "PM")) {

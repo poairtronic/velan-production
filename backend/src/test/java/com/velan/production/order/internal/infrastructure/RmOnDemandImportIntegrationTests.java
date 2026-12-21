@@ -236,7 +236,7 @@ class RmOnDemandImportIntegrationTests {
 
     private static RmScContractItem item(String id, String name, String qty, Boolean isSet, boolean isExt) {
         return new RmScContractItem(
-                id, null, name, null, null, null, null, new BigDecimal(qty), null, isSet, isExt, null);
+                id, null, name, null, null, null, null, new BigDecimal(qty), null, isSet, null);
     }
 
     private static RmScContractPayload payload(

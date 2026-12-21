@@ -21,11 +21,10 @@ export function UnitsPage(): React.JSX.Element {
     setIsLoading(true);
     setError(null);
     try {
-      const activeParam = statusFilter === 'all' ? undefined : statusFilter === 'active';
-      const data = await engineeringApi.units.list({
-        q: search || undefined,
-        active: activeParam,
-      });
+      const listParams: { q?: string; active?: boolean } = {};
+      if (search) listParams.q = search;
+      if (statusFilter !== 'all') listParams.active = statusFilter === 'active';
+      const data = await engineeringApi.units.list(listParams);
       setRows(data);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to load units');

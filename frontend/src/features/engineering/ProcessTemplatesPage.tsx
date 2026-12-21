@@ -40,12 +40,11 @@ export function ProcessTemplatesPage(): React.JSX.Element {
     setIsLoading(true);
     setError(null);
     try {
-      const activeParam = statusFilter === 'all' ? undefined : statusFilter === 'active';
+      const listParams: { q?: string; active?: boolean } = {};
+      if (search) listParams.q = search;
+      if (statusFilter !== 'all') listParams.active = statusFilter === 'active';
       const [data, opData, famData] = await Promise.all([
-        engineeringApi.processTemplates.list({
-          q: search || undefined,
-          active: activeParam,
-        }),
+        engineeringApi.processTemplates.list(listParams),
         engineeringApi.operations.list({ active: true }),
         engineeringApi.operationFamilies.list({ active: true }),
       ]);
@@ -92,10 +91,14 @@ export function ProcessTemplatesPage(): React.JSX.Element {
 
   const ensureTemplateSaved = async (): Promise<ProcessTemplateDto> => {
     if (editing) {
+      const latest = await engineeringApi.processTemplates.getById(editing.id);
+      if (latest.name === name.trim()) {
+        return latest;
+      }
       return await engineeringApi.processTemplates.update(editing.id, {
         name: name.trim(),
         description: null,
-        version: editing.version ?? 0,
+        version: latest.version ?? editing.version ?? 0,
       });
     }
     const created = await engineeringApi.processTemplates.create({
@@ -116,8 +119,9 @@ export function ProcessTemplatesPage(): React.JSX.Element {
     setSubmitError(null);
     try {
       const saved = await ensureTemplateSaved();
-      if (activateAfter && saved.status === 'DRAFT') {
-        await engineeringApi.processTemplates.activate(saved.id, saved.version ?? 0);
+      const latest = await engineeringApi.processTemplates.getById(saved.id);
+      if (activateAfter && latest.status === 'DRAFT') {
+        await engineeringApi.processTemplates.activate(latest.id, latest.version ?? 0);
       }
       setBuilderOpen(false);
       await loadTemplates();
@@ -162,6 +166,7 @@ export function ProcessTemplatesPage(): React.JSX.Element {
     if (target < 0 || target >= steps.length) return;
     const reordered = [...steps];
     const [item] = reordered.splice(index, 1);
+    if (!item) return;
     reordered.splice(target, 0, item);
     setSteps(reordered);
     try {
@@ -363,6 +368,7 @@ export function ProcessTemplatesPage(): React.JSX.Element {
                       if (dragIdx === null || dragIdx === idx || !editing) return;
                       const reordered = [...steps];
                       const [item] = reordered.splice(dragIdx, 1);
+                      if (!item) return;
                       reordered.splice(idx, 0, item);
                       setDragIdx(null);
                       setSteps(reordered);

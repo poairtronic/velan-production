@@ -335,27 +335,5 @@ public class RmScDiff {
                     inc.isExtension(),
                     postStart ? "Post-start quantity change proposed for PM review" : "Pre-start quantity updated"));
         }
-
-        if (st.isExtension() != inc.isExtension()) {
-            RmDiffClassification cls = postStart ? RmDiffClassification.POST_START_PROPOSAL : RmDiffClassification.NEEDS_PM;
-            RmAttentionReasonCode reason = (inc.isExtension() && (st.hasDynamicValues() || inc.existingProductHasDynamicValues()))
-                    ? RmAttentionReasonCode.EXTENSION_CONFLICT_WITH_DYNAMIC_VALUES
-                    : RmAttentionReasonCode.EXTENSION_MISMATCH;
-            entries.add(new DiffEntry(
-                    RmDiffChangeType.ITEM_EXTENSION_CHANGED,
-                    cls,
-                    reason,
-                    st.rmItemId(),
-                    inc.rmItemId(),
-                    st.baseProductName(),
-                    inc.partName(),
-                    null,
-                    null,
-                    null,
-                    null,
-                    st.isExtension(),
-                    inc.isExtension(),
-                    "isExtension differs from stored product flag; flagged for PM"));
-        }
     }
 }

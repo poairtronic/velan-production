@@ -468,14 +468,6 @@ public class JdbcOrderRepository implements OrderRepository {
         return Boolean.TRUE.equals(exists);
     }
 
-    @Override
-    public void updateProductExtension(UUID productId, boolean isExtension, Instant now) {
-        jdbcTemplate.update(
-                "UPDATE products SET is_extension = ?, updated_at = ? WHERE id = ?",
-                isExtension,
-                Timestamp.from(now),
-                productId);
-    }
 
     @Override
     public List<DeletedDynamicValueAuditRow> findDynamicValuesForProductAudit(UUID scId, UUID scProductId) {
@@ -1143,11 +1135,10 @@ public class JdbcOrderRepository implements OrderRepository {
     public void insertProductWithExtension(UUID id, String name, boolean isExtension, Instant now) {
         Timestamp ts = Timestamp.from(now);
         jdbcTemplate.update(
-                "INSERT INTO products (id, name, active, is_extension, created_at, updated_at) "
-                        + "VALUES (?, ?, TRUE, ?, ?, ?)",
+                "INSERT INTO products (id, name, active, created_at, updated_at) "
+                        + "VALUES (?, ?, TRUE, ?, ?)",
                 id,
                 name,
-                isExtension,
                 ts,
                 ts);
     }

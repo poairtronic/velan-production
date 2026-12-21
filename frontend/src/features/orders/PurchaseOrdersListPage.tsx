@@ -24,7 +24,7 @@ export function PurchaseOrdersListPage(): React.JSX.Element {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [syncMsg, setSyncMsg] = useState<string | null>(null);
-  const [syncing, setSyncing] = useState(false);
+  const [, setSyncing] = useState(false);
   const [rmStatus, setRmStatus] = useState<{
     intakeEnabled: boolean;
     lastPollSuccessAt?: string | null;

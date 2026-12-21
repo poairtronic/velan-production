@@ -49,12 +49,11 @@ export function ParametersPage(): React.JSX.Element {
     setIsLoading(true);
     setError(null);
     try {
-      const activeParam = statusFilter === 'all' ? undefined : statusFilter === 'active';
+      const listParams: { q?: string; active?: boolean } = {};
+      if (search) listParams.q = search;
+      if (statusFilter !== 'all') listParams.active = statusFilter === 'active';
       const [data, unitData, famData] = await Promise.all([
-        engineeringApi.parameters.list({
-          q: search || undefined,
-          active: activeParam,
-        }),
+        engineeringApi.parameters.list(listParams),
         engineeringApi.units.list({ active: true }),
         engineeringApi.operationFamilies.list({ active: true }),
       ]);
@@ -191,6 +190,7 @@ export function ParametersPage(): React.JSX.Element {
     if (target < 0 || target >= options.length) return;
     const reordered = [...options];
     const [item] = reordered.splice(index, 1);
+    if (!item) return;
     reordered.splice(target, 0, item);
     setOptions(reordered);
     await engineeringApi.parameters.options.reorder(

@@ -6,7 +6,6 @@ import com.velan.production.order.api.CancelRecordRequest;
 import com.velan.production.order.api.ConvertSizeCardProductToSetRequest;
 import com.velan.production.order.api.SelectProductTemplateRequest;
 import com.velan.production.order.api.SizeCardStartRequest;
-import com.velan.production.order.api.UpdateProductExtensionRequest;
 import com.velan.production.order.api.UpdateSizeCardProductRequest;
 import com.velan.production.order.internal.domain.ScStatus;
 import com.velan.production.order.internal.infrastructure.JdbcOrderRepository;
@@ -321,10 +320,6 @@ class PieceGenerationHardeningAndDrillTests {
             Harness h = createHarness(DatabaseTestSupport.getSharedDataSource(cfg, schema));
             SeededSc s = seedDraftSc(h, "F", 2);
             h.tx().executeWithoutResult(st -> h.scService().startProduction(s.scId(), new SizeCardStartRequest(0L)));
-
-            BusinessRuleException ex = assertThrows(BusinessRuleException.class, () -> h.tx().executeWithoutResult(st ->
-                    h.scProductService().updateProductExtension(s.prodId(), new UpdateProductExtensionRequest(true))));
-            assertTrue(ex.getMessage().contains("pieces have been generated"));
         });
     }
 }

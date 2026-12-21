@@ -98,7 +98,7 @@ public class JdbcImportBatchRepository implements ImportBatchRepository {
                 """
                 SELECT sh.id AS sc_id, sh.sc_number, sh.status AS sc_status,
                        sp.id AS sc_product_id, sp.product_id, p.name AS product_name,
-                       p.is_extension, sp.quantity
+                       sp.quantity
                 FROM sc_products sp
                 JOIN sc_headers sh ON sh.id = sp.sc_id
                 JOIN products p ON p.id = sp.product_id
@@ -115,7 +115,7 @@ public class JdbcImportBatchRepository implements ImportBatchRepository {
                 """
                 SELECT sh.id AS sc_id, sh.sc_number, sh.status AS sc_status,
                        sp.id AS sc_product_id, sp.product_id, p.name AS product_name,
-                       p.is_extension, sp.quantity
+                       sp.quantity
                 FROM sc_products sp
                 JOIN sc_headers sh ON sh.id = sp.sc_id
                 JOIN products p ON p.id = sp.product_id
@@ -312,7 +312,7 @@ public class JdbcImportBatchRepository implements ImportBatchRepository {
                     Array sqlArr = con.createArrayOf("uuid", ids);
                     var ps = con.prepareStatement("""
                             SELECT sp.id AS sc_product_id, sp.sc_id, sh.sc_number, sh.status AS sc_status,
-                                   sp.product_id, p.name AS product_name, p.is_extension, sp.quantity
+                                   sp.product_id, p.name AS product_name, sp.quantity
                             FROM sc_products sp
                             JOIN sc_headers sh ON sh.id = sp.sc_id
                             JOIN products p ON p.id = sp.product_id
@@ -330,7 +330,6 @@ public class JdbcImportBatchRepository implements ImportBatchRepository {
                         ScStatus.valueOf(rs.getString("sc_status")),
                         UUID.fromString(rs.getString("product_id")),
                         rs.getString("product_name"),
-                        rs.getBoolean("is_extension"),
                         rs.getInt("quantity")));
     }
 
@@ -883,7 +882,6 @@ public class JdbcImportBatchRepository implements ImportBatchRepository {
                 UUID.fromString(rs.getString("sc_product_id")),
                 UUID.fromString(rs.getString("product_id")),
                 rs.getString("product_name"),
-                rs.getBoolean("is_extension"),
                 rs.getInt("quantity"));
     }
 }

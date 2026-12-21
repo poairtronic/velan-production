@@ -36,12 +36,11 @@ export function ChecklistsPage(): React.JSX.Element {
     setIsLoading(true);
     setError(null);
     try {
-      const activeParam = statusFilter === 'all' ? undefined : statusFilter === 'active';
+      const listParams: { q?: string; active?: boolean } = {};
+      if (search) listParams.q = search;
+      if (statusFilter !== 'all') listParams.active = statusFilter === 'active';
       const [data, paramsData, famData] = await Promise.all([
-        engineeringApi.checklists.list({
-          q: search || undefined,
-          active: activeParam,
-        }),
+        engineeringApi.checklists.list(listParams),
         engineeringApi.parameters.list({ active: true }),
         engineeringApi.operationFamilies.list({ active: true }),
       ]);
@@ -162,6 +161,7 @@ export function ChecklistsPage(): React.JSX.Element {
     if (target < 0 || target >= linkedParams.length) return;
     const reordered = [...linkedParams];
     const [item] = reordered.splice(index, 1);
+    if (!item) return;
     reordered.splice(target, 0, item);
     setLinkedParams(reordered);
     await engineeringApi.checklists.parameters.reorder(

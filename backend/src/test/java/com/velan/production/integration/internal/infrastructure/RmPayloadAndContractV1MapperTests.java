@@ -73,7 +73,6 @@ class RmPayloadAndContractV1MapperTests {
         assertEquals("CUST-VEL-01", sc.customer().code());
         assertEquals(new BigDecimal("50.000"), sc.rmItems().getFirst().quantity());
         assertFalse(sc.rmItems().getFirst().isSet());
-        assertFalse(sc.rmItems().getFirst().isExtension());
 
         RmContractParseResult setRes = FakeRmFixtures.parseContractJson(FakeRmFixtures.CONTRACT_V1_SET_SC_JSON);
         assertTrue(setRes.issues().isEmpty());
@@ -82,7 +81,6 @@ class RmPayloadAndContractV1MapperTests {
 
         RmContractParseResult extRes = FakeRmFixtures.parseContractJson(FakeRmFixtures.CONTRACT_V1_EXTENSION_SC_JSON);
         assertTrue(extRes.issues().isEmpty());
-        assertTrue(extRes.envelope().items().getFirst().rmItems().getFirst().isExtension());
 
         RmContractParseResult tombRes = FakeRmFixtures.parseContractJson(FakeRmFixtures.CONTRACT_V1_TOMBSTONES_JSON);
         assertTrue(tombRes.issues().isEmpty());

@@ -53,7 +53,6 @@ class RmLegacyContractMappingTests {
         assertEquals("STORES_PENDING", outcome.payload().status());
         assertEquals(1, outcome.payload().rmItems().size());
         assertTrue(Boolean.TRUE.equals(outcome.payload().rmItems().getFirst().isSet()));
-        assertTrue(outcome.payload().rmItems().getFirst().isExtension());
     }
 
     @Test

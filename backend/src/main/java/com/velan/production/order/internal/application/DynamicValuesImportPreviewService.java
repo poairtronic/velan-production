@@ -208,15 +208,6 @@ public class DynamicValuesImportPreviewService {
 
             List<ImportBatchRepository.ScopedProductRow> eligibleTargets = new ArrayList<>();
             for (ImportBatchRepository.ScopedProductRow sp : matchedTargets) {
-                if (sp.isExtension()) {
-                    prodErrors.add(new DynamicValuesPreviewResponse.RowError(
-                            prodRows.getFirst().rowNumber(),
-                            displayCode,
-                            DynamicValuesExcelTemplate.COL_PRODUCT_CODE,
-                            "DYNAMIC_EXTENSION_PRODUCT_NOT_ALLOWED",
-                            "Extension-type product '" + sp.productName() + "' has no dynamic values"));
-                    continue;
-                }
                 List<ImportBatchRepository.FrozenOperationStepRow> spSteps =
                         stepsByScProduct.getOrDefault(sp.scProductId(), List.of());
                 if (spSteps.isEmpty()) {

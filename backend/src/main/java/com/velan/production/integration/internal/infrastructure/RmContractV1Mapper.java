@@ -240,7 +240,6 @@ final class RmContractV1Mapper {
                         itemRawRef));
             }
             Boolean isSet = itemNode.hasNonNull("isSet") ? itemNode.get("isSet").asBoolean() : null;
-            boolean isExtension = itemNode.path("isExtension").asBoolean(false);
             BigDecimal qtyPerUnit = parseDecimalStrict(itemNode, "qtyPerUnit");
             RmScContractMaterialIssued materialIssued = parseMaterialIssued(itemNode.get("materialIssued"));
 
@@ -255,7 +254,6 @@ final class RmContractV1Mapper {
                     quantity,
                     qtyPerUnit,
                     isSet,
-                    isExtension,
                     materialIssued));
         }
 

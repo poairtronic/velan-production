@@ -212,13 +212,6 @@ public class DynamicValuesImportCommitService {
                             "Size Card " + lp.scNumber() + " is in status " + lp.scStatus()));
                     continue;
                 }
-                if (lp.isExtension()) {
-                    errs.add(new DynamicValuesPreviewResponse.RowError(
-                            item.rowNumber(), productCode, DynamicValuesExcelTemplate.COL_PRODUCT_CODE,
-                            "DYNAMIC_EXTENSION_PRODUCT_NOT_ALLOWED",
-                            "Extension-type product '" + lp.productName() + "' has no dynamic values"));
-                    continue;
-                }
                 if (startedScProductIds.contains(lp.scProductId())) {
                     errs.add(new DynamicValuesPreviewResponse.RowError(
                             item.rowNumber(), productCode, DynamicValuesExcelTemplate.COL_PRODUCT_CODE,

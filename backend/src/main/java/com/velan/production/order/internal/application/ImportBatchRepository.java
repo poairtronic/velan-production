@@ -28,7 +28,6 @@ public interface ImportBatchRepository {
             UUID scProductId,
             UUID productId,
             String productName,
-            boolean isExtension,
             int quantity) {
     }
 
@@ -108,7 +107,6 @@ public interface ImportBatchRepository {
             ScStatus scStatus,
             UUID productId,
             String productName,
-            boolean isExtension,
             int quantity) {
     }
 
