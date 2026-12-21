@@ -21,6 +21,7 @@ export interface MasterDataPageShellProps<T extends { id: string; active: boolea
   onSearchChange: (value: string) => void;
   statusFilter: 'all' | 'active' | 'inactive';
   onStatusFilterChange: (value: 'all' | 'active' | 'inactive') => void;
+  extraFilters?: React.ReactNode;
   onNewClick: () => void;
   onEditClick: (row: T) => void;
   onToggleStatus: (row: T) => void;
@@ -48,6 +49,7 @@ export function MasterDataPageShell<T extends { id: string; active: boolean }>({
   onSearchChange,
   statusFilter,
   onStatusFilterChange,
+  extraFilters,
   onNewClick,
   onEditClick,
   onToggleStatus,
@@ -66,7 +68,7 @@ export function MasterDataPageShell<T extends { id: string; active: boolean }>({
   const [confirmRow, setConfirmRow] = useState<T | null>(null);
 
   return (
-    <main className="flex-1 p-6 space-y-5 max-w-6xl text-xs">
+    <div className="w-full p-6 space-y-5 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <div className="text-[11px] font-semibold uppercase tracking-wider text-secondary">
@@ -95,6 +97,7 @@ export function MasterDataPageShell<T extends { id: string; active: boolean }>({
           placeholder={searchPlaceholder}
           className="flex-1 min-w-[220px] px-3 py-2 rounded-lg bg-surface-container-low border border-outline-variant/40 focus:outline-none focus:border-primary"
         />
+        {extraFilters}
         <div className="flex items-center gap-1 bg-surface-container-low p-1 rounded-lg">
           {(['all', 'active', 'inactive'] as const).map((status) => (
             <button
@@ -274,6 +277,6 @@ export function MasterDataPageShell<T extends { id: string; active: boolean }>({
           </div>
         </div>
       )}
-    </main>
+    </div>
   );
 }

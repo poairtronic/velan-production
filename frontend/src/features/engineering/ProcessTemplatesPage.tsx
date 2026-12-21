@@ -231,7 +231,7 @@ export function ProcessTemplatesPage(): React.JSX.Element {
 
   if (builderOpen) {
     return (
-      <main className="flex-1 p-6 space-y-5 max-w-6xl text-xs">
+      <div className="w-full p-6 space-y-5 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <button
@@ -426,7 +426,7 @@ export function ProcessTemplatesPage(): React.JSX.Element {
             )}
           </section>
         </div>
-      </main>
+      </div>
     );
   }
 

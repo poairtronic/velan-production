@@ -158,16 +158,14 @@ export function OperationsPage(): React.JSX.Element {
   };
 
   return (
-    <div className="space-y-3">
-      <div className="flex items-center gap-2 text-xs px-1">
-        <label htmlFor="op-family-filter" className="font-semibold text-on-surface-variant">
-          Operation Family:
-        </label>
+    <MasterDataPageShell
+      extraFilters={
         <select
           id="op-family-filter"
           value={familyFilter}
           onChange={(e) => setFamilyFilter(e.target.value)}
-          className="px-3 py-1.5 rounded-lg bg-surface-container-lowest border border-outline-variant/50 text-xs"
+          className="px-3 py-2 rounded-lg bg-surface-container-low border border-outline-variant/40 text-xs focus:outline-none focus:border-primary"
+          aria-label="Filter by Operation Family"
         >
           <option value="">All Families</option>
           {families.map((f) => (
@@ -176,8 +174,7 @@ export function OperationsPage(): React.JSX.Element {
             </option>
           ))}
         </select>
-      </div>
-      <MasterDataPageShell
+      }
       title="Operations"
       subtitle="Vendor-neutral operations with section, checklists, individual parameters, and machines."
       newButtonLabel="New Operation"
@@ -508,6 +505,5 @@ export function OperationsPage(): React.JSX.Element {
         </>
       }
     />
-    </div>
   );
 }

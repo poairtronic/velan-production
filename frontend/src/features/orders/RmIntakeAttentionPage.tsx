@@ -108,7 +108,7 @@ export function RmIntakeAttentionPage(): React.JSX.Element {
   };
 
   return (
-    <div className="w-full space-y-5">
+    <div className="w-full p-6 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="text-[11px] font-bold uppercase tracking-wider text-primary">

@@ -158,7 +158,7 @@ export function UnifiedPoScCreatePage(): React.JSX.Element {
   };
 
   return (
-    <form onSubmit={handleSubmit} className="w-full space-y-6">
+    <form onSubmit={handleSubmit} className="w-full p-6 space-y-6">
       <div className="flex items-center justify-between">
         <div>
           <p className="text-[11px] font-bold uppercase tracking-wider text-primary">

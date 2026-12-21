@@ -200,11 +200,11 @@ export function DesignInputsPage(): React.JSX.Element {
 
   if (!canAccess) {
     return (
-      <main className="flex-1 p-6 max-w-4xl text-xs">
+      <div className="w-full p-6 text-xs">
         <div className="p-6 rounded-xl bg-error/10 border border-error/30 text-error font-semibold">
           Access denied. Only Admin, PM, and Designer can access Design Inputs &amp; Tolerance.
         </div>
-      </main>
+      </div>
     );
   }
 
@@ -467,7 +467,7 @@ export function DesignInputsPage(): React.JSX.Element {
     const totalCount = selectedSc.products.length;
 
     return (
-      <main className="flex-1 p-6 space-y-5 max-w-6xl text-xs">
+      <div className="w-full p-6 space-y-5 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <button
@@ -957,13 +957,13 @@ export function DesignInputsPage(): React.JSX.Element {
             </div>
           </div>
         )}
-      </main>
+      </div>
     );
   }
 
   // Level 1: SC List
   return (
-    <main className="flex-1 p-6 space-y-5 max-w-6xl text-xs">
+    <div className="w-full p-6 space-y-5 text-xs">
       <div>
         <div className="text-[11px] font-semibold uppercase tracking-wider text-secondary">
           Engineering &amp; Design
@@ -1048,6 +1048,6 @@ export function DesignInputsPage(): React.JSX.Element {
           </tbody>
         </table>
       </div>
-    </main>
+    </div>
   );
 }

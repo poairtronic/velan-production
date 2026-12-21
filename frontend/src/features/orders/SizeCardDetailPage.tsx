@@ -185,7 +185,7 @@ export function SizeCardDetailPage(): React.JSX.Element {
           : 'RM Issued';
 
   return (
-    <div className="w-full space-y-5">
+    <div className="w-full p-6 space-y-5">
       {/* Breadcrumb & Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
