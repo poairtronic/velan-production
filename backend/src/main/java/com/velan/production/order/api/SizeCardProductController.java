@@ -74,7 +74,7 @@ public class SizeCardProductController {
 
     @DeleteMapping("/{scProductId}/confirm")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @PreAuthorize("@permissions.has('FLOW_SELECT')")
+    @PreAuthorize("@permissions.has('RECORD_CANCEL_DELETE')")
     public void reopenDesign(
             @PathVariable UUID scId,
             @PathVariable UUID scProductId) {

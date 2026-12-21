@@ -50,7 +50,17 @@ public interface OrderRepository {
                         ScStatus scStatus,
                         UUID productId,
                         String productName,
-                        long version) {
+                        long version,
+                        boolean designConfirmed) {
+                public LockedScProduct(
+                                UUID scProductId,
+                                UUID scId,
+                                ScStatus scStatus,
+                                UUID productId,
+                                String productName,
+                                long version) {
+                        this(scProductId, scId, scStatus, productId, productName, version, false);
+                }
         }
 
         record SnapshotStepInsert(

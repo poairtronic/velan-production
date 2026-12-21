@@ -104,11 +104,13 @@ export function DesignInputsPage(): React.JSX.Element {
   const [searchParams, setSearchParams] = useSearchParams();
   const scIdParam = searchParams.get('scId');
 
+  const isAdmin =
+    user?.role === 'ADMIN' || Boolean(user?.roles?.includes('ADMIN'));
   const canAccess =
-    user?.role === 'ADMIN' ||
+    isAdmin ||
     user?.role === 'PM' ||
     user?.role === 'DESIGNER' ||
-    Boolean(user?.roles?.some((r) => r === 'ADMIN' || r === 'PM' || r === 'DESIGNER'));
+    Boolean(user?.roles?.some((r) => r === 'PM' || r === 'DESIGNER'));
 
   const [scList, setScList] = useState<SizeCardSummary[]>([]);
   const [scSearch, setScSearch] = useState('');
@@ -117,8 +119,10 @@ export function DesignInputsPage(): React.JSX.Element {
   const [error, setError] = useState<string | null>(null);
 
   const [selectedSc, setSelectedSc] = useState<SizeCardDetail | null>(null);
+  const [draftTemplates, setDraftTemplates] = useState<Record<string, string>>({});
   const [activeTemplates, setActiveTemplates] = useState<ProcessTemplateDto[]>([]);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [busyProductId, setBusyProductId] = useState<string | null>(null);
 
   // S12 Tolerance Sheet state
@@ -173,6 +177,9 @@ export function DesignInputsPage(): React.JSX.Element {
         })),
       };
       setSelectedSc(normalizedDetail);
+      setDraftTemplates(
+        Object.fromEntries(normalizedDetail.products.map((p) => [p.id, p.processTemplateId ?? ''])),
+      );
       setActiveTemplates(tmpls.filter((t) => t.status === 'ACTIVE'));
       setImportHistory(hist);
       setDrawings(drws);
@@ -223,15 +230,23 @@ export function DesignInputsPage(): React.JSX.Element {
     }
   };
 
-  const handleAssignTemplate = async (product: SizeCardProductItem, templateId: string) => {
-    if (!selectedSc || !templateId) return;
+  const handleSaveDraft = async (product: SizeCardProductItem) => {
+    const templateId = draftTemplates[product.id] ?? '';
+    if (!selectedSc || !templateId) {
+      setActionError(
+        `Select an active Process Template for ${product.productCode || product.productName} before saving draft.`,
+      );
+      return;
+    }
     setBusyProductId(product.id);
     setActionError(null);
+    setActionNotice(null);
     try {
       await orderApi.selectTemplate(selectedSc.id, product.id, templateId, product.version ?? 0);
       await loadScDetail(selectedSc.id);
+      setActionNotice(`Saved ${product.productName} as draft. You can continue editing before final submit.`);
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.message : 'Failed to assign template');
+      setActionError(err instanceof ApiError ? err.message : 'Failed to save draft template');
     } finally {
       setBusyProductId(null);
     }
@@ -239,7 +254,8 @@ export function DesignInputsPage(): React.JSX.Element {
 
   const handleConfirm = async (product: SizeCardProductItem) => {
     if (!selectedSc) return;
-    if (!product.isStock && !product.processTemplateId) {
+    const selectedTpl = draftTemplates[product.id] ?? product.processTemplateId ?? '';
+    if (!product.isStock && !selectedTpl) {
       setActionError(
         `Select an active Process Template for ${product.productCode || product.productName} before confirming.`,
       );
@@ -247,14 +263,14 @@ export function DesignInputsPage(): React.JSX.Element {
     }
     setBusyProductId(product.id);
     setActionError(null);
+    setActionNotice(null);
     try {
+      if (selectedTpl && selectedTpl !== (product.processTemplateId ?? '')) {
+        await orderApi.selectTemplate(selectedSc.id, product.id, selectedTpl, product.version ?? 0);
+      }
       await orderApi.confirmDesign(selectedSc.id, product.id);
-      setSelectedSc({
-        ...selectedSc,
-        products: selectedSc.products.map((p) =>
-          p.id === product.id ? { ...p, designConfirmed: true } : p,
-        ),
-      });
+      await loadScDetail(selectedSc.id);
+      setActionNotice(`${product.productName} marked as Design Completed and locked.`);
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : 'Failed to confirm design');
     } finally {
@@ -264,7 +280,9 @@ export function DesignInputsPage(): React.JSX.Element {
 
   const handleConfirmAll = async () => {
     if (!selectedSc) return;
-    const missingTemplate = selectedSc.products.find((p) => !p.isStock && !p.processTemplateId);
+    const missingTemplate = selectedSc.products.find(
+      (p) => !p.isStock && !(draftTemplates[p.id] ?? p.processTemplateId),
+    );
     if (missingTemplate) {
       setActionError(
         `Select an active Process Template for ${missingTemplate.productCode || missingTemplate.productName} before confirming.`,
@@ -276,12 +294,17 @@ export function DesignInputsPage(): React.JSX.Element {
 
     setBusyProductId('ALL');
     setActionError(null);
+    setActionNotice(null);
     try {
-      await Promise.all(toConfirm.map((p) => orderApi.confirmDesign(selectedSc.id, p.id)));
-      setSelectedSc({
-        ...selectedSc,
-        products: selectedSc.products.map((p) => ({ ...p, designConfirmed: true })),
-      });
+      for (const p of toConfirm) {
+        const selectedTpl = draftTemplates[p.id] ?? p.processTemplateId ?? '';
+        if (selectedTpl && selectedTpl !== (p.processTemplateId ?? '')) {
+          await orderApi.selectTemplate(selectedSc.id, p.id, selectedTpl, p.version ?? 0);
+        }
+        await orderApi.confirmDesign(selectedSc.id, p.id);
+      }
+      await loadScDetail(selectedSc.id);
+      setActionNotice('All products marked as Design Completed and locked.');
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : 'Failed to confirm Size Card design');
     } finally {
@@ -501,8 +524,8 @@ export function DesignInputsPage(): React.JSX.Element {
               {busyProductId === 'ALL'
                 ? 'Submitting...'
                 : confirmedCount === totalCount && totalCount > 0
-                  ? 'Design Confirmed'
-                  : 'Confirm / Submit Design'}
+                  ? 'Design Completed'
+                  : 'Confirm & Submit All'}
             </button>
           </div>
         </div>
@@ -542,6 +565,12 @@ export function DesignInputsPage(): React.JSX.Element {
             Import History ({importHistory.length})
           </button>
         </div>
+
+        {actionNotice && (
+          <div className="p-3 rounded-xl bg-secondary-container text-on-secondary-container font-semibold">
+            {actionNotice}
+          </div>
+        )}
 
         {actionError && (
           <div className="p-3 rounded-xl bg-error/10 border border-error/30 text-error font-semibold">
@@ -696,8 +725,10 @@ export function DesignInputsPage(): React.JSX.Element {
                   <td className="py-3 px-4">
                     <select
                       disabled={Boolean(p.isStock) || Boolean(p.designConfirmed) || busyProductId === p.id}
-                      value={p.processTemplateId ?? ''}
-                      onChange={(e) => void handleAssignTemplate(p, e.target.value)}
+                      value={draftTemplates[p.id] ?? p.processTemplateId ?? ''}
+                      onChange={(e) =>
+                        setDraftTemplates((prev) => ({ ...prev, [p.id]: e.target.value }))
+                      }
                       className="px-2.5 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant/50 disabled:opacity-50"
                     >
                       <option value="">Choose active template...</option>
@@ -727,30 +758,54 @@ export function DesignInputsPage(): React.JSX.Element {
                       className={`px-2 py-0.5 rounded-full font-semibold ${
                         p.designConfirmed || p.isStock
                           ? 'bg-secondary-container text-on-secondary-container'
-                          : 'bg-surface-container text-on-surface-variant'
+                          : p.processTemplateId
+                            ? 'bg-surface-container-high text-on-surface'
+                            : 'bg-surface-container text-on-surface-variant'
                       }`}
                     >
-                      {p.isStock ? 'Stock' : p.designConfirmed ? 'Confirmed' : 'Pending'}
+                      {p.isStock
+                        ? 'Stock'
+                        : p.designConfirmed
+                          ? 'Design Completed'
+                          : p.processTemplateId
+                            ? 'Draft'
+                            : 'Pending'}
                     </span>
                   </td>
-                  <td className="py-3 px-4 text-right">
+                  <td className="py-3 px-4 text-right whitespace-nowrap space-x-2">
                     {p.designConfirmed ? (
-                      <button
-                        type="button"
-                        disabled={busyProductId === p.id}
-                        onClick={() => void handleReopen(p)}
-                        className="px-3 py-1 rounded bg-surface-container-high font-semibold disabled:opacity-40"
-                      >
-                        Reopen
-                      </button>
+                      isAdmin ? (
+                        <button
+                          type="button"
+                          disabled={busyProductId === p.id}
+                          onClick={() => void handleReopen(p)}
+                          title="Admin override: reopen locked design"
+                          className="px-3 py-1 rounded bg-surface-container-high font-semibold disabled:opacity-40"
+                        >
+                          Reopen
+                        </button>
+                      ) : (
+                        <span className="text-on-surface-variant font-semibold">Locked</span>
+                      )
                     ) : (
-                      <button
-                        type="button"
-                        onClick={() => handleConfirm(p)}
-                        className="px-3 py-1 rounded bg-primary-container text-on-primary font-bold"
-                      >
-                        Confirm
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          disabled={busyProductId === p.id || !(draftTemplates[p.id] ?? '')}
+                          onClick={() => void handleSaveDraft(p)}
+                          className="px-3 py-1 rounded bg-surface-container-high font-semibold disabled:opacity-40"
+                        >
+                          Save as Draft
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyProductId === p.id || !(draftTemplates[p.id] ?? p.processTemplateId ?? '')}
+                          onClick={() => void handleConfirm(p)}
+                          className="px-3 py-1 rounded bg-primary-container text-on-primary font-bold disabled:opacity-40"
+                        >
+                          Confirm &amp; Submit
+                        </button>
+                      </>
                     )}
                   </td>
                 </tr>

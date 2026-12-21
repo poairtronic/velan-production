@@ -224,4 +224,26 @@ class DesignConfirmStartGateTests {
         assertFalse(readiness.ready());
         assertTrue(readiness.products().getFirst().reasons().contains("Design is not confirmed"));
     }
+
+    @Test
+    void selectTemplateRejectedWhenDesignAlreadyConfirmed() {
+        OrderRepository repo = mock(OrderRepository.class);
+        TemplateSelectionService selectionService = mock(TemplateSelectionService.class);
+        ProductTemplateSnapshotService snapshotService = mock(ProductTemplateSnapshotService.class);
+        AuditService audit = mock(AuditService.class);
+        ProductTemplateSelectionService service = new ProductTemplateSelectionService(
+                repo, selectionService, snapshotService, audit, fixedClockProvider());
+
+        UUID scId = UUID.randomUUID();
+        UUID scProductId = UUID.randomUUID();
+        UUID productId = UUID.randomUUID();
+        UUID templateId = UUID.randomUUID();
+
+        when(repo.lockScProductForUpdate(scId, scProductId)).thenReturn(Optional.of(
+                new OrderRepository.LockedScProduct(scProductId, scId, ScStatus.DRAFT_INTAKE, productId, "Widget", 0L, true)));
+
+        BusinessRuleException ex = assertThrows(BusinessRuleException.class,
+                () -> service.selectTemplate(scId, scProductId, new SelectProductTemplateRequest(templateId, 0L)));
+        assertTrue(ex.getMessage().contains("locked"));
+    }
 }

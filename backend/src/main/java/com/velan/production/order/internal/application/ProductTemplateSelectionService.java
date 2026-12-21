@@ -69,6 +69,12 @@ public class ProductTemplateSelectionService {
                     "Cannot select template when Size Card status is " + locked.scStatus());
         }
 
+        // 2b. Block template change once design is confirmed/locked (Admin must reopen first)
+        if (locked.designConfirmed()) {
+            throw MasterDataErrors.businessRule(
+                    "Design is already completed and locked. Ask an Admin to reopen before changing the template.");
+        }
+
         // 3. Optimistic lock version check
         if (locked.version() != request.version()) {
             throw MasterDataErrors.staleVersion("SizeCardProduct", scProductId);

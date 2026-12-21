@@ -623,7 +623,7 @@ public class JdbcOrderRepository implements OrderRepository {
     public Optional<LockedScProduct> lockScProductForUpdate(UUID scId, UUID scProductId) {
         List<LockedScProduct> rows = jdbcTemplate.query(
                 "SELECT sp.id AS sc_product_id, sp.sc_id, sh.status AS sc_status, "
-                        + "       sp.product_id, pr.name AS product_name, sp.version "
+                        + "       sp.product_id, pr.name AS product_name, sp.version, sp.design_confirmed "
                         + "FROM sc_products sp "
                         + "JOIN sc_headers sh ON sh.id = sp.sc_id "
                         + "JOIN products pr ON pr.id = sp.product_id "
@@ -635,7 +635,8 @@ public class JdbcOrderRepository implements OrderRepository {
                         ScStatus.valueOf(rs.getString("sc_status")),
                         MasterDataQuerySupport.readUuid(rs, "product_id"),
                         rs.getString("product_name"),
-                        rs.getLong("version")),
+                        rs.getLong("version"),
+                        rs.getBoolean("design_confirmed")),
                 scProductId,
                 scId);
         return rows.stream().findFirst();

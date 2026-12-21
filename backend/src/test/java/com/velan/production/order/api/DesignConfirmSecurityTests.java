@@ -63,24 +63,24 @@ class DesignConfirmSecurityTests {
     }
 
     @Test
-    void confirmAndReopenRequireFlowSelectAndReturn204() throws NoSuchMethodException {
+    void confirmAndReopenRequireFlowSelectAndAdminOverrideRespectively() throws NoSuchMethodException {
         Method confirm = SizeCardProductController.class.getMethod("confirmDesign", UUID.class, UUID.class);
         Method reopen = SizeCardProductController.class.getMethod("reopenDesign", UUID.class, UUID.class);
 
         assertEquals("@permissions.has('FLOW_SELECT')", confirm.getAnnotation(PreAuthorize.class).value());
-        assertEquals("@permissions.has('FLOW_SELECT')", reopen.getAnnotation(PreAuthorize.class).value());
+        assertEquals("@permissions.has('RECORD_CANCEL_DELETE')", reopen.getAnnotation(PreAuthorize.class).value());
         assertEquals(HttpStatus.NO_CONTENT, confirm.getAnnotation(ResponseStatus.class).value());
         assertEquals(HttpStatus.NO_CONTENT, reopen.getAnnotation(ResponseStatus.class).value());
     }
 
     @Test
-    void qcOperatorManagementDeniedAndDesignerPmAllowed() {
+    void confirmAllowedForDesignerPmAndReopenAllowedForAdminOnly() {
         try (var ctx = new AnnotationConfigApplicationContext(TestSecurityConfig.class)) {
             SizeCardProductController controller = ctx.getBean(SizeCardProductController.class);
             UUID scId = UUID.randomUUID();
             UUID scProductId = UUID.randomUUID();
 
-            // QC, OPERATOR, MANAGEMENT lack FLOW_SELECT -> AccessDeniedException (403)
+            // QC, OPERATOR, MANAGEMENT lack both -> 403 on confirm and reopen
             for (String role : List.of("QC", "OPERATOR", "MANAGEMENT")) {
                 setAuth(role, Set.of("MASTER_DATA_VIEW", "SC_STATUS_VIEW"));
                 assertThrows(AccessDeniedException.class, () -> controller.confirmDesign(scId, scProductId),
@@ -89,14 +89,19 @@ class DesignConfirmSecurityTests {
                         role + " must get 403 on reopen");
             }
 
-            // DESIGNER, PM have FLOW_SELECT -> allowed (204)
+            // DESIGNER, PM have FLOW_SELECT only -> allowed on confirm, 403 on reopen
             for (String role : List.of("DESIGNER", "PM")) {
                 setAuth(role, Set.of("FLOW_SELECT"));
                 assertDoesNotThrow(() -> controller.confirmDesign(scId, scProductId),
                         role + " must be allowed on confirm");
-                assertDoesNotThrow(() -> controller.reopenDesign(scId, scProductId),
-                        role + " must be allowed on reopen");
+                assertThrows(AccessDeniedException.class, () -> controller.reopenDesign(scId, scProductId),
+                        role + " must get 403 on reopen");
             }
+
+            // ADMIN has RECORD_CANCEL_DELETE -> allowed on reopen
+            setAuth("ADMIN", Set.of("FLOW_SELECT", "RECORD_CANCEL_DELETE"));
+            assertDoesNotThrow(() -> controller.reopenDesign(scId, scProductId),
+                    "ADMIN must be allowed on reopen");
         }
     }
 
