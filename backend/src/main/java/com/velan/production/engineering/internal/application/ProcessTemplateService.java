@@ -621,10 +621,6 @@ public class ProcessTemplateService implements TemplateSelectionService, Product
             if (!info.active()) {
                 throw MasterDataErrors.businessRule("Operation is inactive and cannot be added: " + info.code());
             }
-            if (info.effectiveParameterCount() <= 0) {
-                throw MasterDataErrors.businessRule(
-                        "Operation has no effective parameters (empty checklist) and cannot be added: " + info.code());
-            }
         }
     }
 

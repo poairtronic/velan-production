@@ -117,7 +117,7 @@ export function ProcessTemplatesPage(): React.JSX.Element {
     try {
       const saved = await ensureTemplateSaved();
       if (activateAfter && saved.status === 'DRAFT') {
-        await engineeringApi.processTemplates.activate(saved.id);
+        await engineeringApi.processTemplates.activate(saved.id, saved.version ?? 0);
       }
       setBuilderOpen(false);
       await loadTemplates();
@@ -144,9 +144,16 @@ export function ProcessTemplatesPage(): React.JSX.Element {
 
   const handleRemoveStep = async (stepId: string) => {
     if (!editing) return;
-    await engineeringApi.processTemplates.steps.remove(editing.id, stepId);
-    setSteps((prev) => prev.filter((s) => s.id !== stepId));
-    await loadTemplates();
+    setSubmitError(null);
+    try {
+      await engineeringApi.processTemplates.steps.remove(editing.id, stepId, editing.version ?? 0);
+      const detail = await engineeringApi.processTemplates.getById(editing.id);
+      setSteps(detail.steps ?? []);
+      setEditing(detail);
+      await loadTemplates();
+    } catch (err) {
+      setSubmitError(err instanceof ApiError ? err.message : 'Failed to remove step');
+    }
   };
 
   const handleMoveStep = async (index: number, dir: -1 | 1) => {
@@ -173,11 +180,11 @@ export function ProcessTemplatesPage(): React.JSX.Element {
   const handleToggleStatus = async (row: ProcessTemplateDto) => {
     try {
       if (row.status === 'DRAFT') {
-        await engineeringApi.processTemplates.activate(row.id);
+        await engineeringApi.processTemplates.activate(row.id, row.version ?? 0);
       } else if (row.active) {
-        await engineeringApi.processTemplates.deactivate(row.id);
+        await engineeringApi.processTemplates.deactivate(row.id, row.version ?? 0);
       } else {
-        await engineeringApi.processTemplates.reactivate(row.id);
+        await engineeringApi.processTemplates.reactivate(row.id, row.version ?? 0);
       }
       await loadTemplates();
     } catch (err) {

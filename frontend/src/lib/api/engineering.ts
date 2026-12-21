@@ -530,12 +530,21 @@ export const engineeringApi = {
         method: 'PUT',
         body,
       }),
-    activate: (id: string): Promise<ProcessTemplateDto> =>
-      apiRequest<ProcessTemplateDto>(`/api/v1/process-templates/${id}/activate`, { method: 'POST' }),
-    deactivate: (id: string): Promise<ProcessTemplateDto> =>
-      apiRequest<ProcessTemplateDto>(`/api/v1/process-templates/${id}/deactivate`, { method: 'POST' }),
-    reactivate: (id: string): Promise<ProcessTemplateDto> =>
-      apiRequest<ProcessTemplateDto>(`/api/v1/process-templates/${id}/reactivate`, { method: 'POST' }),
+    activate: (id: string, version: number): Promise<ProcessTemplateDto> =>
+      apiRequest<ProcessTemplateDto>(`/api/v1/process-templates/${id}/activate`, {
+        method: 'POST',
+        body: { version },
+      }),
+    deactivate: (id: string, version: number): Promise<ProcessTemplateDto> =>
+      apiRequest<ProcessTemplateDto>(`/api/v1/process-templates/${id}/deactivate`, {
+        method: 'POST',
+        body: { version },
+      }),
+    reactivate: (id: string, version: number): Promise<ProcessTemplateDto> =>
+      apiRequest<ProcessTemplateDto>(`/api/v1/process-templates/${id}/reactivate`, {
+        method: 'POST',
+        body: { version },
+      }),
     clone: (id: string, body?: { code?: string; name?: string }): Promise<ProcessTemplateDto> =>
       apiRequest<ProcessTemplateDto>(`/api/v1/process-templates/${id}/clone`, {
         method: 'POST',
@@ -547,8 +556,8 @@ export const engineeringApi = {
           method: 'POST',
           body: { operationId, version },
         }),
-      remove: (templateId: string, stepId: string): Promise<void> =>
-        apiRequest<void>(`/api/v1/process-templates/${templateId}/steps/${stepId}`, {
+      remove: (templateId: string, stepId: string, version: number): Promise<void> =>
+        apiRequest<void>(`/api/v1/process-templates/${templateId}/steps/${stepId}?version=${version}`, {
           method: 'DELETE',
         }),
       reorder: (templateId: string, stepIds: string[]): Promise<ProcessTemplateStepDto[]> =>

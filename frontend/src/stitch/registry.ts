@@ -8,19 +8,6 @@ import { screen as size_cards } from './screens/size_cards';
 import { screen as size_cards_details } from './screens/size_cards_details';
 import { screen as size_cards_timeline } from './screens/size_cards_timeline';
 import { screen as rm_intake } from './screens/rm_intake';
-import { screen as design_inputs } from './screens/design_inputs';
-import { screen as process_templates } from './screens/process_templates';
-import { screen as process_templates_builder } from './screens/process_templates_builder';
-import { screen as operations } from './screens/operations';
-import { screen as operations_edit } from './screens/operations_edit';
-import { screen as checklists } from './screens/checklists';
-import { screen as checklists_edit } from './screens/checklists_edit';
-import { screen as parameters } from './screens/parameters';
-import { screen as parameters_edit } from './screens/parameters_edit';
-import { screen as units } from './screens/units';
-import { screen as machines } from './screens/machines';
-import { screen as vendors } from './screens/vendors';
-import { screen as sections } from './screens/sections';
 import { screen as waiting_queue } from './screens/waiting_queue';
 import { screen as route_decision } from './screens/route_decision';
 import { screen as operator_checksheet } from './screens/operator_checksheet';
@@ -56,19 +43,6 @@ export const STITCH_SCREENS: readonly StitchScreenDef[] = [
   size_cards_details,
   size_cards_timeline,
   rm_intake,
-  design_inputs,
-  process_templates,
-  process_templates_builder,
-  operations,
-  operations_edit,
-  checklists,
-  checklists_edit,
-  parameters,
-  parameters_edit,
-  units,
-  machines,
-  vendors,
-  sections,
   waiting_queue,
   route_decision,
   operator_checksheet,

@@ -53,6 +53,18 @@ interface ImportHistoryItem {
   status: string;
   createdAt: string;
 }
+interface DrawingItem {
+  id: string;
+  scId: string;
+  scProductId?: string | null;
+  fileName: string;
+  contentType: string;
+  fileSizeBytes: number;
+  version: number;
+  isCurrent: boolean;
+  createdAt: string;
+}
+
 interface SizeCardDetail {
   id: string;
   scNumber: string;
@@ -85,7 +97,11 @@ export function DesignInputsPage(): React.JSX.Element {
   const [tolUploading, setTolUploading] = useState(false);
   const [tolCommitting, setTolCommitting] = useState(false);
   const [importHistory, setImportHistory] = useState<ImportHistoryItem[]>([]);
-  const [activeTab, setActiveTab] = useState<'products' | 'history'>('products');
+  const [drawings, setDrawings] = useState<DrawingItem[]>([]);
+  const [drawingModalOpen, setDrawingModalOpen] = useState(false);
+  const [drawingProductId, setDrawingProductId] = useState<string | null>(null);
+  const [drawingUploading, setDrawingUploading] = useState(false);
+  const [activeTab, setActiveTab] = useState<'products' | 'history' | 'drawings'>('products');
 
   const loadScList = useCallback(async () => {
     setIsLoading(true);
@@ -108,16 +124,18 @@ export function DesignInputsPage(): React.JSX.Element {
   const loadScDetail = useCallback(async (id: string) => {
     setActionError(null);
     try {
-      const [detail, tmpls, hist] = await Promise.all([
+      const [detail, tmpls, hist, drws] = await Promise.all([
         apiRequest<SizeCardDetail>(`/api/v1/size-cards/${id}`),
         engineeringApi.processTemplates.list({ active: true }),
         apiRequest<ImportHistoryItem[] | PageResult<ImportHistoryItem>>('/api/v1/dynamic-values/imports?size=20')
           .then(unwrapList)
           .catch(() => []),
+        apiRequest<DrawingItem[]>(`/api/v1/size-cards/${id}/drawings`).catch(() => []),
       ]);
       setSelectedSc(detail);
       setActiveTemplates(tmpls.filter((t) => t.status === 'ACTIVE'));
       setImportHistory(hist);
+      setDrawings(drws);
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : 'Failed to load Size Card details');
     }
@@ -139,6 +157,38 @@ export function DesignInputsPage(): React.JSX.Element {
         <div className="p-6 rounded-xl bg-error/10 border border-error/30 text-error font-semibold">
           Access denied. Only Admin, PM, and Designer can access Design Inputs &amp; Tolerance.
         </div>
+        {drawingModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-primary/30 backdrop-blur-[1px] p-4">
+            <div className="w-full max-w-md bg-surface-container-lowest rounded-2xl border border-outline-variant/40 shadow-2xl p-6 space-y-4 text-xs">
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-bold">
+                  {drawingProductId ? 'Upload Product Drawing' : 'Upload SC Diagram'}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setDrawingModalOpen(false)}
+                  className="p-1.5 rounded-lg hover:bg-surface-container-high"
+                >
+                  <span className="material-symbols-outlined text-[18px]">close</span>
+                </button>
+              </div>
+              <p className="text-on-surface-variant">
+                Allowed: .pdf, .xls, .xlsx, .doc, .docx (max 20 MB, up to 20 per product).
+              </p>
+              <input
+                type="file"
+                accept=".pdf,.xls,.xlsx,.doc,.docx"
+                disabled={drawingUploading}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) void handleDrawingUpload(file);
+                }}
+                className="w-full px-3 py-2 rounded-lg bg-surface-container-low border border-outline-variant/50"
+              />
+              {drawingUploading && <div className="text-on-surface-variant">Uploading...</div>}
+            </div>
+          </div>
+        )}
       </main>
     );
   }
@@ -154,10 +204,18 @@ export function DesignInputsPage(): React.JSX.Element {
           productName: product.productName,
           quantity: product.quantity,
           version: product.version ?? 0,
-          processTemplateId: templateId || null,
         },
       });
-      await loadScDetail(selectedSc.id);
+      setSelectedSc((prev) =>
+        prev
+          ? {
+              ...prev,
+              products: prev.products.map((p) =>
+                p.id === product.id ? { ...p, processTemplateId: templateId || null } : p,
+              ),
+            }
+          : prev,
+      );
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : 'Failed to assign template');
     } finally {
@@ -252,6 +310,7 @@ export function DesignInputsPage(): React.JSX.Element {
     try {
       await apiRequest('/api/v1/dynamic-values/import/commit', {
         method: 'POST',
+        headers: { 'Idempotency-Key': crypto.randomUUID() },
         body: { importBatchId: tolPreview.importBatchId },
       });
       setTolModalOpen(false);
@@ -261,6 +320,78 @@ export function DesignInputsPage(): React.JSX.Element {
       setActionError(err instanceof ApiError ? err.message : 'Commit failed');
     } finally {
       setTolCommitting(false);
+    }
+  };
+
+  const handleDrawingUpload = async (file: File) => {
+    if (!selectedSc) return;
+    const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+    if (!['pdf', 'xls', 'xlsx', 'doc', 'docx'].includes(ext)) {
+      setActionError('Unsupported file type. Allowed: .pdf, .xls, .xlsx, .doc, .docx');
+      return;
+    }
+    if (file.size > 20 * 1024 * 1024) {
+      setActionError('File exceeds 20 MB limit.');
+      return;
+    }
+    setDrawingUploading(true);
+    setActionError(null);
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      const token = getAccessToken();
+      const qs = drawingProductId ? `?scProductId=${drawingProductId}` : '';
+      const res = await fetch(buildApiUrl(`/api/v1/size-cards/${selectedSc.id}/drawings${qs}`), {
+        method: 'POST',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        body: form,
+      });
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => null);
+        throw new Error(errBody?.message || 'Failed to upload drawing');
+      }
+      setDrawingModalOpen(false);
+      await loadScDetail(selectedSc.id);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Upload failed');
+    } finally {
+      setDrawingUploading(false);
+    }
+  };
+
+  const handleReplaceDrawing = async (drawingId: string, file: File) => {
+    if (!selectedSc) return;
+    setActionError(null);
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      const token = getAccessToken();
+      const res = await fetch(buildApiUrl(`/api/v1/drawings/${drawingId}/replace`), {
+        method: 'POST',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        body: form,
+      });
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => null);
+        throw new Error(errBody?.message || 'Failed to replace drawing');
+      }
+      await loadScDetail(selectedSc.id);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Replace failed');
+    }
+  };
+
+  const handleDeleteDrawing = async (drawingId: string) => {
+    if (!selectedSc) return;
+    setActionError(null);
+    try {
+      await apiRequest(`/api/v1/drawings/${drawingId}`, {
+        method: 'DELETE',
+        body: { reason: 'Deleted from Design Inputs' },
+      });
+      await loadScDetail(selectedSc.id);
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : 'Delete failed');
     }
   };
 
@@ -310,7 +441,10 @@ export function DesignInputsPage(): React.JSX.Element {
             </button>
             <button
               type="button"
-              onClick={() => setActionError('Diagram upload will be enabled in S13.')}
+              onClick={() => {
+                setDrawingProductId(null);
+                setDrawingModalOpen(true);
+              }}
               className="px-4 py-2 rounded-lg bg-primary-container text-on-primary font-bold"
             >
               Upload Diagram
@@ -332,6 +466,17 @@ export function DesignInputsPage(): React.JSX.Element {
           </button>
           <button
             type="button"
+            onClick={() => setActiveTab('drawings')}
+            className={`px-4 py-1.5 rounded-lg font-semibold ${
+              activeTab === 'drawings'
+                ? 'bg-primary-container text-on-primary'
+                : 'bg-surface-container-low text-on-surface-variant'
+            }`}
+          >
+            Drawings ({drawings.length})
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveTab('history')}
             className={`px-4 py-1.5 rounded-lg font-semibold ${
               activeTab === 'history'
@@ -349,7 +494,70 @@ export function DesignInputsPage(): React.JSX.Element {
           </div>
         )}
 
-        {activeTab === 'history' ? (
+        {activeTab === 'drawings' ? (
+          <div className="bg-surface-container-lowest rounded-xl border border-outline-variant/40 overflow-hidden">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="bg-surface-container-low text-on-surface-variant border-b border-outline-variant/30">
+                  <th className="py-2.5 px-4">File</th>
+                  <th className="py-2.5 px-4">Scope</th>
+                  <th className="py-2.5 px-4">Version</th>
+                  <th className="py-2.5 px-4">Size</th>
+                  <th className="py-2.5 px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-outline-variant/20">
+                {drawings.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="py-8 text-center text-on-surface-variant">
+                      No drawings uploaded yet.
+                    </td>
+                  </tr>
+                ) : (
+                  drawings.map((d) => (
+                    <tr key={d.id}>
+                      <td className="py-3 px-4 font-mono font-semibold">{d.fileName}</td>
+                      <td className="py-3 px-4">{d.scProductId ? 'Product' : 'Size Card'}</td>
+                      <td className="py-3 px-4 font-mono">v{d.version}</td>
+                      <td className="py-3 px-4 font-mono">{(d.fileSizeBytes / 1024).toFixed(1)} KB</td>
+                      <td className="py-3 px-4 text-right space-x-2 whitespace-nowrap">
+                        <a
+                          href={buildApiUrl(`/api/v1/drawings/${d.id}/content`)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="px-2.5 py-1 rounded bg-surface-container-low font-semibold text-secondary hover:underline"
+                        >
+                          Download
+                        </a>
+                        <label className="px-2.5 py-1 rounded bg-surface-container-high font-semibold cursor-pointer">
+                          Replace
+                          <input
+                            type="file"
+                            accept=".pdf,.xls,.xlsx,.doc,.docx"
+                            className="hidden"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (f) void handleReplaceDrawing(d.id, f);
+                            }}
+                          />
+                        </label>
+                        {user?.role === 'ADMIN' && (
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteDrawing(d.id)}
+                            className="px-2.5 py-1 rounded bg-error/10 text-error font-semibold"
+                          >
+                            Delete
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        ) : activeTab === 'history' ? (
           <div className="bg-surface-container-lowest rounded-xl border border-outline-variant/40 overflow-hidden">
             <table className="w-full text-left border-collapse">
               <thead>
@@ -534,7 +742,7 @@ export function DesignInputsPage(): React.JSX.Element {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-outline-variant/20">
-                        {tolPreview.rows.map((r) => (
+                        {(tolPreview.rows ?? []).map((r) => (
                           <tr key={r.rowNumber} className={r.valid ? '' : 'bg-error/10'}>
                             <td className="py-2 px-3 font-mono">{r.rowNumber}</td>
                             <td className="py-2 px-3 font-mono">{r.productCode}</td>
@@ -573,6 +781,38 @@ export function DesignInputsPage(): React.JSX.Element {
                   {tolCommitting ? 'Committing...' : 'Commit Valid Rows'}
                 </button>
               </div>
+            </div>
+          </div>
+        )}
+        {drawingModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-primary/30 backdrop-blur-[1px] p-4">
+            <div className="w-full max-w-md bg-surface-container-lowest rounded-2xl border border-outline-variant/40 shadow-2xl p-6 space-y-4 text-xs">
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-bold">
+                  {drawingProductId ? 'Upload Product Drawing' : 'Upload SC Diagram'}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setDrawingModalOpen(false)}
+                  className="p-1.5 rounded-lg hover:bg-surface-container-high"
+                >
+                  <span className="material-symbols-outlined text-[18px]">close</span>
+                </button>
+              </div>
+              <p className="text-on-surface-variant">
+                Allowed: .pdf, .xls, .xlsx, .doc, .docx (max 20 MB, up to 20 per product).
+              </p>
+              <input
+                type="file"
+                accept=".pdf,.xls,.xlsx,.doc,.docx"
+                disabled={drawingUploading}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) void handleDrawingUpload(file);
+                }}
+                className="w-full px-3 py-2 rounded-lg bg-surface-container-low border border-outline-variant/50"
+              />
+              {drawingUploading && <div className="text-on-surface-variant">Uploading...</div>}
             </div>
           </div>
         )}
