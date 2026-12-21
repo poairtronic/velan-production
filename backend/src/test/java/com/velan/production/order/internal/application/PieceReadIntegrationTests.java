@@ -85,8 +85,12 @@ class PieceReadIntegrationTests {
                 jdbcTemplate.update("INSERT INTO purchase_orders (id, po_number, source, created_by) VALUES (?, 'PO195', 'MANUAL', ?)", poId, userId);
                 jdbcTemplate.update("INSERT INTO sc_headers (id, sc_number, po_id, source, status, created_by) "
                         + "VALUES (?, 'SC195', ?, 'MANUAL', 'DRAFT_INTAKE', ?)", scId, poId, userId);
-                jdbcTemplate.update("INSERT INTO sc_products (id, sc_id, product_id, quantity) VALUES (?, ?, ?, 3), (?, ?, ?, 2)",
+                jdbcTemplate.update("INSERT INTO sc_products (id, sc_id, product_id, quantity, design_confirmed) VALUES (?, ?, ?, 3, TRUE), (?, ?, ?, 2, TRUE)",
                         scProd1Id, scId, prod1Id, scProd2Id, scId, prod2Id);
+                jdbcTemplate.update("INSERT INTO sc_product_material (id, sc_product_id, sc_id, status, source) "
+                        + "VALUES (?, ?, ?, 'ISSUED', 'MANUAL'), (?, ?, ?, 'ISSUED', 'MANUAL') "
+                        + "ON CONFLICT (sc_product_id) DO UPDATE SET status = 'ISSUED'",
+                        UUID.randomUUID(), scProd1Id, scId, UUID.randomUUID(), scProd2Id, scId);
                 jdbcTemplate.update(
                         "INSERT INTO sc_product_template_steps (id, sc_id, sc_product_id, source_template_id, step_order, node_type, operation_id) "
                                 + "VALUES (?, ?, ?, ?, 1, 'DESIGN', NULL), (?, ?, ?, ?, 2, 'RM', NULL), "

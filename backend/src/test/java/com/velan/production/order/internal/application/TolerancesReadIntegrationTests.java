@@ -267,7 +267,11 @@ class TolerancesReadIntegrationTests {
                 jdbc.update("INSERT INTO products (id, name) VALUES (?, 'ProdA'), (?, 'ProdB')", prodAId, prodBId);
                 jdbc.update("INSERT INTO purchase_orders (id, po_number, source, created_by) VALUES (?, 'PO-21D', 'MANUAL', ?)", poId, userId);
                 jdbc.update("INSERT INTO sc_headers (id, sc_number, po_id, source, status, created_by) VALUES (?, 'SC-21D', ?, 'MANUAL', 'DRAFT_INTAKE', ?)", scId, poId, userId);
-                jdbc.update("INSERT INTO sc_products (id, sc_id, product_id, quantity) VALUES (?, ?, ?, 1), (?, ?, ?, 1)", scProdAId, scId, prodAId, scProdBId, scId, prodBId);
+                jdbc.update("INSERT INTO sc_products (id, sc_id, product_id, quantity, design_confirmed) VALUES (?, ?, ?, 1, TRUE), (?, ?, ?, 1, TRUE)", scProdAId, scId, prodAId, scProdBId, scId, prodBId);
+                jdbc.update("INSERT INTO sc_product_material (id, sc_product_id, sc_id, status, source) "
+                        + "VALUES (?, ?, ?, 'ISSUED', 'MANUAL'), (?, ?, ?, 'ISSUED', 'MANUAL') "
+                        + "ON CONFLICT (sc_product_id) DO UPDATE SET status = 'ISSUED'",
+                        UUID.randomUUID(), scProdAId, scId, UUID.randomUUID(), scProdBId, scId);
                 jdbc.update("INSERT INTO sc_product_template_steps (id, sc_id, sc_product_id, source_template_id, step_order, node_type, operation_id) VALUES "
                                 + "(?, ?, ?, ?, 1, 'DESIGN', NULL), (?, ?, ?, ?, 2, 'RM', NULL), (?, ?, ?, ?, 3, 'OPERATION', ?), "
                                 + "(?, ?, ?, ?, 1, 'DESIGN', NULL), (?, ?, ?, ?, 2, 'RM', NULL), (?, ?, ?, ?, 3, 'OPERATION', ?)",

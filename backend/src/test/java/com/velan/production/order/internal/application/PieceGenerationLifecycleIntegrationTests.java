@@ -106,8 +106,11 @@ class PieceGenerationLifecycleIntegrationTests {
 
                 jdbcTemplate.update("INSERT INTO sc_headers (id, sc_number, po_id, source, status, created_by) "
                         + "VALUES (?, 'SC194A', ?, 'MANUAL', 'DRAFT_INTAKE', ?)", activeScId, poId, userId);
-                jdbcTemplate.update("INSERT INTO sc_products (id, sc_id, product_id, quantity) VALUES (?, ?, ?, 3)",
+                jdbcTemplate.update("INSERT INTO sc_products (id, sc_id, product_id, quantity, design_confirmed) VALUES (?, ?, ?, 3, TRUE)",
                         activeScProdId, activeScId, productId);
+                jdbcTemplate.update("INSERT INTO sc_product_material (id, sc_product_id, sc_id, status, source) "
+                        + "VALUES (?, ?, ?, 'ISSUED', 'MANUAL') ON CONFLICT (sc_product_id) DO UPDATE SET status = 'ISSUED'",
+                        UUID.randomUUID(), activeScProdId, activeScId);
                 jdbcTemplate.update(
                         "INSERT INTO sc_product_template_steps (id, sc_id, sc_product_id, source_template_id, step_order, node_type, operation_id) "
                                 + "VALUES (?, ?, ?, ?, 1, 'DESIGN', NULL), (?, ?, ?, ?, 2, 'RM', NULL), (?, ?, ?, ?, 3, 'OPERATION', ?)",

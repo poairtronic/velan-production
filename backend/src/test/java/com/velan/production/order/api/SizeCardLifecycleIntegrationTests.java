@@ -144,6 +144,11 @@ class SizeCardLifecycleIntegrationTests {
                         sc.id(), prod1.id(), new SelectProductTemplateRequest(tplDeactId, 1L)));
                 h.templateService().deactivate(tplDeactId, new ProcessTemplateVersionRequest(tplToDeactivate.version()));
 
+                jdbc.update("UPDATE sc_products SET design_confirmed = TRUE WHERE sc_id = ?", sc.id());
+                jdbc.update("INSERT INTO sc_product_material (id, sc_product_id, sc_id, status, source) "
+                        + "VALUES (?, ?, ?, 'ISSUED', 'MANUAL') ON CONFLICT (sc_product_id) DO UPDATE SET status = 'ISSUED'",
+                        UUID.randomUUID(), prod1.id(), sc.id());
+
                 // Stale version on start -> 409
                 assertThrows(ConflictException.class, () -> tx.execute(s ->
                         h.scService().startProduction(sc.id(), new SizeCardStartRequest(99L))));
@@ -291,6 +296,10 @@ class SizeCardLifecycleIntegrationTests {
                 UUID tpl2Id = tpl2.id();
                 tx.executeWithoutResult(s -> h.selectionService().selectTemplate(
                         scId, scProdId, new SelectProductTemplateRequest(tpl1Id, 0L)));
+                jdbc.update("UPDATE sc_products SET design_confirmed = TRUE WHERE sc_id = ?", scId);
+                jdbc.update("INSERT INTO sc_product_material (id, sc_product_id, sc_id, status, source) "
+                        + "VALUES (?, ?, ?, 'ISSUED', 'MANUAL') ON CONFLICT (sc_product_id) DO UPDATE SET status = 'ISSUED'",
+                        UUID.randomUUID(), scProdId, scId);
 
                 List<UUID> proposedOps = List.of(op1, op2);
                 TemplateApplyPreviewResponse preview = h.applyService().preview(

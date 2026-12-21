@@ -155,6 +155,11 @@ class OrderVolumeAndLatencyTests {
                     }
                 }
 
+                jdbc.update("UPDATE sc_products SET design_confirmed = TRUE WHERE sc_id = ?", targetScId);
+                jdbc.update("INSERT INTO sc_product_material (id, sc_product_id, sc_id, status, source) "
+                        + "SELECT gen_random_uuid(), id, sc_id, 'ISSUED', 'MANUAL' FROM sc_products WHERE sc_id = ? "
+                        + "ON CONFLICT (sc_product_id) DO UPDATE SET status = 'ISSUED'", targetScId);
+
                 sqlCount.set(0);
                 long tReady0 = System.nanoTime();
                 SizeCardStartReadinessResponse readiness = scService.getStartReadiness(targetScId);

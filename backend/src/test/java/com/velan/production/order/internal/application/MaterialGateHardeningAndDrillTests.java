@@ -95,6 +95,10 @@ class MaterialGateHardeningAndDrillTests {
             JdbcTemplate jdbc = new JdbcTemplate(ds);
             TransactionTemplate tx = new TransactionTemplate(new DataSourceTransactionManager(ds));
             Fixture fx = seedScaleFixture(jdbc, tx, 1, 3, 2, false);
+            jdbc.update("UPDATE sc_products SET design_confirmed = TRUE WHERE sc_id = ?", fx.scId);
+            jdbc.update("INSERT INTO sc_product_material (id, sc_product_id, sc_id, status, source) "
+                    + "SELECT gen_random_uuid(), id, sc_id, 'ISSUED', 'MANUAL' FROM sc_products WHERE sc_id = ? "
+                    + "ON CONFLICT (sc_product_id) DO UPDATE SET status = 'ISSUED'", fx.scId);
 
             JdbcOrderRepository orderRepo = new JdbcOrderRepository(providerOf(jdbc));
             AuditService audit = mock(AuditService.class);

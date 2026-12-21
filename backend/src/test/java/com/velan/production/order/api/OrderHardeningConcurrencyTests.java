@@ -264,7 +264,10 @@ class OrderHardeningConcurrencyTests {
             tx.executeWithoutResult(s -> h.selectionService().selectTemplate(
                     scId, scProdId, new SelectProductTemplateRequest(tpl1Id, 0L)));
             // Reset sc_products.version back to 0 for clean test preconditions
-            jdbc.update("UPDATE sc_products SET version = 0 WHERE id = ?", scProdId);
+            jdbc.update("UPDATE sc_products SET version = 0, design_confirmed = TRUE WHERE id = ?", scProdId);
+            jdbc.update("INSERT INTO sc_product_material (id, sc_product_id, sc_id, status, source) "
+                    + "VALUES (?, ?, ?, 'ISSUED', 'MANUAL') ON CONFLICT (sc_product_id) DO UPDATE SET status = 'ISSUED'",
+                    UUID.randomUUID(), scProdId, scId);
 
             return new Fixture(userId, scId, scProdId, tpl1Id, tpl1.version(), tpl1Name, tpl2.id(), op1, op2);
         } finally {

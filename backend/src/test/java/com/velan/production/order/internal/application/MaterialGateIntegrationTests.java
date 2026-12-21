@@ -95,8 +95,12 @@ class MaterialGateIntegrationTests {
                 jdbc.update("INSERT INTO products (id, name, active) VALUES (?, 'SRG hm', TRUE), (?, 'SRG lm', TRUE)", prodHmId, prodLmId);
                 jdbc.update("INSERT INTO purchase_orders (id, po_number, source, created_by) VALUES (?, 'PO-22', 'MANUAL', ?)", poId, pmId);
                 jdbc.update("INSERT INTO sc_headers (id, sc_number, po_id, source, status, rm_sc_ref, created_by) VALUES (?, 'SC-22', ?, 'RM', 'DRAFT_INTAKE', 'rm-sc-22', ?)", scId, poId, pmId);
-                jdbc.update("INSERT INTO sc_products (id, sc_id, product_id, quantity, rm_item_id, set_half) VALUES (?, ?, ?, 3, 'RM-ITEM-22', 'HM'), (?, ?, ?, 3, 'RM-ITEM-22', 'LM')",
+                jdbc.update("INSERT INTO sc_products (id, sc_id, product_id, quantity, rm_item_id, set_half, design_confirmed) VALUES (?, ?, ?, 3, 'RM-ITEM-22', 'HM', TRUE), (?, ?, ?, 3, 'RM-ITEM-22', 'LM', TRUE)",
                         spHmId, scId, prodHmId, spLmId, scId, prodLmId);
+                jdbc.update("INSERT INTO sc_product_material (id, sc_product_id, sc_id, status, source) "
+                        + "VALUES (?, ?, ?, 'ISSUED', 'MANUAL'), (?, ?, ?, 'ISSUED', 'MANUAL') "
+                        + "ON CONFLICT (sc_product_id) DO UPDATE SET status = 'ISSUED'",
+                        UUID.randomUUID(), spHmId, scId, UUID.randomUUID(), spLmId, scId);
                 jdbc.update("INSERT INTO sc_product_template_steps (id, sc_id, sc_product_id, source_template_id, step_order, node_type, operation_id) VALUES "
                                 + "(?, ?, ?, ?, 1, 'DESIGN', NULL), (?, ?, ?, ?, 2, 'RM', NULL), (?, ?, ?, ?, 3, 'OPERATION', ?), (?, ?, ?, ?, 4, 'OPERATION', ?), "
                                 + "(?, ?, ?, ?, 1, 'DESIGN', NULL), (?, ?, ?, ?, 2, 'RM', NULL), (?, ?, ?, ?, 3, 'OPERATION', ?), (?, ?, ?, ?, 4, 'OPERATION', ?)",
