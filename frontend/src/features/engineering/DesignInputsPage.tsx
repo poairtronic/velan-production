@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { apiRequest, buildApiUrl, getAccessToken, unwrapList, ApiError, type PageResult } from '@/lib/api/client';
 import { engineeringApi, type ProcessTemplateDto } from '@/lib/api/engineering';
 import { orderApi } from '@/lib/api/types/order';
@@ -20,9 +20,9 @@ interface SizeCardProductItem {
   quantity: number;
   version?: number;
   selectedTemplate?: {
-    id: string;
-    code: string;
-    name: string;
+    templateId: string;
+    templateCode: string;
+    templateName: string;
     stepCount: number;
   } | null;
   processTemplateId?: string | null;
@@ -168,8 +168,8 @@ export function DesignInputsPage(): React.JSX.Element {
         ...detail,
         products: (detail.products ?? []).map((p) => ({
           ...p,
-          processTemplateId: p.selectedTemplate?.id ?? p.processTemplateId ?? null,
-          processTemplateCode: p.selectedTemplate?.code ?? p.processTemplateCode ?? null,
+          processTemplateId: p.selectedTemplate?.templateId ?? p.processTemplateId ?? null,
+          processTemplateCode: p.selectedTemplate?.templateCode ?? p.processTemplateCode ?? null,
         })),
       };
       setSelectedSc(normalizedDetail);
@@ -241,7 +241,7 @@ export function DesignInputsPage(): React.JSX.Element {
     if (!selectedSc) return;
     if (!product.isStock && !product.processTemplateId) {
       setActionError(
-        `Select an active Process Template (or mark Stock) for ${product.productCode || product.productName} before confirming.`,
+        `Select an active Process Template for ${product.productCode || product.productName} before confirming.`,
       );
       return;
     }
@@ -267,7 +267,7 @@ export function DesignInputsPage(): React.JSX.Element {
     const missingTemplate = selectedSc.products.find((p) => !p.isStock && !p.processTemplateId);
     if (missingTemplate) {
       setActionError(
-        `Select an active Process Template (or mark Stock) for ${missingTemplate.productCode || missingTemplate.productName} before confirming.`,
+        `Select an active Process Template for ${missingTemplate.productCode || missingTemplate.productName} before confirming.`,
       );
       return;
     }
@@ -546,6 +546,16 @@ export function DesignInputsPage(): React.JSX.Element {
         {actionError && (
           <div className="p-3 rounded-xl bg-error/10 border border-error/30 text-error font-semibold">
             {actionError}
+          </div>
+        )}
+
+        {activeTab === 'products' && activeTemplates.length === 0 && (
+          <div className="p-3 rounded-xl bg-surface-container-high border border-outline-variant/40 text-on-surface font-semibold">
+            No active Process Templates found. Create and activate one in{' '}
+            <Link to="/engineering/templates" className="text-secondary underline">
+              Process Templates
+            </Link>{' '}
+            before confirming designs.
           </div>
         )}
 

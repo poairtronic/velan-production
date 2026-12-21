@@ -92,6 +92,7 @@ public class GlobalExceptionHandler {
                 return build(HttpStatus.CONFLICT, ErrorCode.ERR_CONFLICT, "Data conflict or reference violation", List.of());
             }
             if ("23514".equals(state)) {
+                log.warn("Check constraint violation (SQLState 23514): {}", msg);
                 return build(HttpStatus.BAD_REQUEST, ErrorCode.ERR_VALIDATION, "Constraint validation failed", List.of());
             }
             if (msg.contains("operator_values_immutable_guard")) {
