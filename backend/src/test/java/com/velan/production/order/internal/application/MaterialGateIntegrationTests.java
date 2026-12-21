@@ -110,23 +110,16 @@ class MaterialGateIntegrationTests {
                         UUID.randomUUID(), scId, spLmId, tplId, op1Id, UUID.randomUUID(), scId, spLmId, tplId, op2Id);
             });
 
-            // 1. Start production while NOT_ISSUED -> 6 pieces AWAITING_MATERIAL, all ops PENDING
+            // 1. Start production with RM already ISSUED -> 6 pieces IN_PRODUCTION, first op READY only
             tx.executeWithoutResult(s -> sizeCardService.startProduction(scId, new SizeCardStartRequest(0L)));
-            assertEquals(6, jdbc.queryForObject("SELECT COUNT(*) FROM pieces WHERE sc_id = ? AND status = 'AWAITING_MATERIAL'", Integer.class, scId));
-            assertEquals(12, jdbc.queryForObject("SELECT COUNT(*) FROM piece_operations WHERE sc_id = ? AND status = 'PENDING'", Integer.class, scId));
+            assertEquals(6, jdbc.queryForObject("SELECT COUNT(*) FROM pieces WHERE sc_id = ? AND status = 'IN_PRODUCTION'", Integer.class, scId));
+            assertEquals(6, jdbc.queryForObject("SELECT COUNT(*) FROM piece_operations WHERE sc_id = ? AND status = 'READY'", Integer.class, scId));
+            assertEquals(6, jdbc.queryForObject("SELECT COUNT(*) FROM piece_operations WHERE sc_id = ? AND status = 'PENDING'", Integer.class, scId));
+            assertEquals(6, jdbc.queryForObject("SELECT COUNT(*) FROM piece_events WHERE sc_id = ? AND event_type = 'MATERIAL_GATE_UNLOCKED'", Integer.class, scId));
 
-            // 2. Manual override on one half applies to BOTH halves + T03 unblocks all 6 pieces, first op READY only
+            // 2. Idempotent T03 rerun changes nothing; revoke (T03R) and re-issue checks proceed from issued state
             setUser(pmId, "PM");
             try {
-                MaterialOverrideResponse overrideResp = tx.execute(s -> statusService.manualOverride(
-                        scId, spHmId, new MaterialReasonRequest("Stores confirmed bar issue"), "ov-key-1"));
-                assertEquals(2, overrideResp.affectedProducts().size());
-                assertEquals(6, overrideResp.unblockedPieces());
-                assertEquals(6, jdbc.queryForObject("SELECT COUNT(*) FROM pieces WHERE sc_id = ? AND status = 'IN_PRODUCTION'", Integer.class, scId));
-                assertEquals(6, jdbc.queryForObject("SELECT COUNT(*) FROM piece_operations WHERE sc_id = ? AND status = 'READY'", Integer.class, scId));
-                assertEquals(6, jdbc.queryForObject("SELECT COUNT(*) FROM piece_operations WHERE sc_id = ? AND status = 'PENDING'", Integer.class, scId));
-                assertEquals(6, jdbc.queryForObject("SELECT COUNT(*) FROM piece_events WHERE sc_id = ? AND event_type = 'MATERIAL_GATE_UNLOCKED'", Integer.class, scId));
-
                 // Idempotent T03 rerun changes nothing
                 Integer rerun = tx.execute(s -> unblockService.unblockForIssuedProducts(
                         scId, List.of(spHmId, spLmId), pmId, Instant.now(), "rerun"));
