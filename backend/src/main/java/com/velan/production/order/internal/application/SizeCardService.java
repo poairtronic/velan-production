@@ -12,6 +12,7 @@ import com.velan.production.order.api.SizeCardStarted;
 import com.velan.production.order.api.SizeCardSummaryResponse;
 import com.velan.production.order.internal.domain.IntakeConstraints;
 import com.velan.production.order.internal.domain.IntakeSource;
+import com.velan.production.order.internal.domain.ProductNameNormalizer;
 import com.velan.production.order.internal.domain.PurchaseOrder;
 import com.velan.production.order.internal.domain.PurchaseOrderStatus;
 import com.velan.production.order.internal.domain.ScStatus;
