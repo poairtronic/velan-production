@@ -7,7 +7,14 @@ import com.velan.production.integration.api.IntegrationResult;
 import com.velan.production.integration.api.MaterialIssueNotice;
 import com.velan.production.integration.api.SizeCardIntakeNotice;
 import com.velan.production.integration.api.VendorReturnNotice;
+import com.velan.production.integration.api.RmScContractDtos.RmContractParseResult;
+import com.velan.production.integration.api.RmScContractDtos.RmScContractItem;
+import com.velan.production.integration.api.RmScContractDtos.RmScContractPayload;
+import com.velan.production.integration.api.domain.RmContractVersion;
 import com.velan.production.integration.internal.domain.RmMappedItem;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.ArrayList;
 import com.velan.production.shared.error.CorrelationIdFilter;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -87,6 +94,9 @@ class RmHttpClient {
     }
 
     IntegrationResult<List<RmMappedItem<SizeCardIntakeNotice>>> fetchSizeCards() {
+        if (properties.contract() == RmContractVersion.V1) {
+            return fetchSizeCardsV1();
+        }
         IntegrationResult<JsonNode> raw = getJsonWithRetry("/api/sc");
         if (!raw.isAvailable()) {
             return IntegrationResult.failed(raw.message());
@@ -99,11 +109,115 @@ class RmHttpClient {
     }
 
     IntegrationResult<List<RmMappedItem<MaterialIssueNotice>>> fetchMaterialIssues() {
+        if (properties.contract() == RmContractVersion.V1) {
+            return fetchMaterialIssuesV1();
+        }
         IntegrationResult<JsonNode> raw = getJsonWithRetry("/api/material-issues");
         if (!raw.isAvailable()) {
             return IntegrationResult.failed(raw.message());
         }
         return IntegrationResult.available(RmPayloadMapper.mapMaterialIssues(raw.data()));
+    }
+
+    private IntegrationResult<List<RmMappedItem<SizeCardIntakeNotice>>> fetchSizeCardsV1() {
+        List<RmMappedItem<SizeCardIntakeNotice>> result = new ArrayList<>();
+        String cursor = null;
+        int pageGuard = 0;
+        do {
+            String path = cursor == null ? "/api/integration/sc" : "/api/integration/sc?cursor=" + cursor;
+            IntegrationResult<JsonNode> raw = getJsonWithRetry(path);
+            if (!raw.isAvailable()) {
+                return IntegrationResult.failed(raw.message());
+            }
+            RmContractParseResult parsed = RmContractV1Mapper.parse(raw.data());
+            if (!parsed.issues().isEmpty()) {
+                log.warn("RM GET {} returned {} mapping issue(s)", path, parsed.issues().size());
+            }
+            for (RmScContractPayload sc : parsed.envelope().items()) {
+                List<SizeCardIntakeNotice.SizeCardIntakeItem> items = new ArrayList<>();
+                for (RmScContractItem item : sc.rmItems()) {
+                    if (item.partName() == null || item.partName().isBlank() || item.quantity() == null) {
+                        continue;
+                    }
+                    int qty = item.quantity().setScale(0, RoundingMode.FLOOR).intValue();
+                    if (qty <= 0) {
+                        continue;
+                    }
+                    if (Boolean.TRUE.equals(item.isSet()) && qty >= 2) {
+                        int half = qty / 2;
+                        items.add(new SizeCardIntakeNotice.SizeCardIntakeItem(
+                                item.rmItemId(), item.partNumber(), item.partName() + " hm",
+                                item.partName() + " hm", item.material(), item.grade(), item.size(), half));
+                        items.add(new SizeCardIntakeNotice.SizeCardIntakeItem(
+                                item.rmItemId(), item.partNumber(), item.partName() + " lm",
+                                item.partName() + " lm", item.material(), item.grade(), item.size(), half));
+                    } else {
+                        items.add(new SizeCardIntakeNotice.SizeCardIntakeItem(
+                                item.rmItemId(), item.partNumber(), item.partName(),
+                                item.partName(), item.material(), item.grade(), item.size(), qty));
+                    }
+                }
+                SizeCardIntakeNotice notice = new SizeCardIntakeNotice(
+                        sc.rmScId(),
+                        sc.poNumber(),
+                        sc.scNumber(),
+                        sc.customer() != null ? sc.customer().code() : null,
+                        sc.customer() != null ? sc.customer().name() : null,
+                        sc.drawingNumber(),
+                        sc.revisionNumber(),
+                        sc.submittedAt(),
+                        items);
+                result.add(new RmMappedItem<SizeCardIntakeNotice>(notice, sc.rmScId()));
+            }
+            cursor = parsed.envelope().hasMore() ? parsed.envelope().nextCursor() : null;
+        } while (cursor != null && !cursor.isBlank() && ++pageGuard < 50);
+        return IntegrationResult.available(result);
+    }
+
+    private IntegrationResult<List<RmMappedItem<MaterialIssueNotice>>> fetchMaterialIssuesV1() {
+        List<RmMappedItem<MaterialIssueNotice>> result = new ArrayList<>();
+        String cursor = null;
+        int pageGuard = 0;
+        do {
+            String path = cursor == null ? "/api/integration/sc" : "/api/integration/sc?cursor=" + cursor;
+            IntegrationResult<JsonNode> raw = getJsonWithRetry(path);
+            if (!raw.isAvailable()) {
+                return IntegrationResult.failed(raw.message());
+            }
+            RmContractParseResult parsed = RmContractV1Mapper.parse(raw.data());
+            for (RmScContractPayload sc : parsed.envelope().items()) {
+                for (RmScContractItem item : sc.rmItems()) {
+                    if (item.partName() == null || item.partName().isBlank()
+                            || item.quantity() == null || item.materialIssued() == null) {
+                        continue;
+                    }
+                    BigDecimal reqQty = item.quantity().setScale(0, RoundingMode.FLOOR);
+                    BigDecimal totalIssued = item.materialIssued().totalIssuedQty()
+                            .setScale(0, RoundingMode.FLOOR);
+                    if (Boolean.TRUE.equals(item.isSet()) && reqQty.intValue() >= 2) {
+                        BigDecimal halfReq = BigDecimal.valueOf(reqQty.intValue() / 2);
+                        BigDecimal halfIssued = BigDecimal.valueOf(totalIssued.intValue() / 2);
+                        boolean halfFlag = halfIssued.signum() > 0;
+                        result.add(new RmMappedItem<MaterialIssueNotice>(new MaterialIssueNotice(
+                                sc.rmScId(), sc.scNumber(), item.rmItemId(), item.partName() + " hm",
+                                halfFlag, halfIssued, halfReq, null, item.materialIssued().lastIssuedAt()),
+                                sc.rmScId() + ":" + item.rmItemId() + ":hm"));
+                        result.add(new RmMappedItem<MaterialIssueNotice>(new MaterialIssueNotice(
+                                sc.rmScId(), sc.scNumber(), item.rmItemId(), item.partName() + " lm",
+                                halfFlag, halfIssued, halfReq, null, item.materialIssued().lastIssuedAt()),
+                                sc.rmScId() + ":" + item.rmItemId() + ":lm"));
+                    } else {
+                        boolean issuedFlag = totalIssued.signum() > 0;
+                        result.add(new RmMappedItem<MaterialIssueNotice>(new MaterialIssueNotice(
+                                sc.rmScId(), sc.scNumber(), item.rmItemId(), item.partName(),
+                                issuedFlag, totalIssued, reqQty, null, item.materialIssued().lastIssuedAt()),
+                                sc.rmScId() + ":" + item.rmItemId()));
+                    }
+                }
+            }
+            cursor = parsed.envelope().hasMore() ? parsed.envelope().nextCursor() : null;
+        } while (cursor != null && !cursor.isBlank() && ++pageGuard < 50);
+        return IntegrationResult.available(result);
     }
 
     IntegrationResult<List<RmMappedItem<VendorReturnNotice>>> fetchVendorReturns() {
