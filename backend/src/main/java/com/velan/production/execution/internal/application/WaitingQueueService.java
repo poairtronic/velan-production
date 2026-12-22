@@ -304,7 +304,7 @@ public class WaitingQueueService {
 
         for (List<AllocationItem> lineAllocs : byLine.values()) {
             AllocationItem first = lineAllocs.get(0);
-            int requestedQty = lineAllocs.stream().mapToInt(AllocationItem::quantity).sum();
+            int requestedQty = lineAllocs.stream().mapToInt(a -> a.quantity()).sum();
 
             List<UUID> availablePoIds = jdbc.query("""
                     SELECT po.id
@@ -380,7 +380,7 @@ public class WaitingQueueService {
                             .addValue("markId", markId)
                             .addValue("ids", slice));
 
-                    vendorTotals.merge(alloc.vendorId(), alloc.quantity(), Integer::sum);
+                    vendorTotals.merge(alloc.vendorId(), alloc.quantity(), (a, b) -> a + b);
                     totalScheduled += alloc.quantity();
                 } else {
                     Integer maxRank = jdbc.queryForObject("""
@@ -430,7 +430,7 @@ public class WaitingQueueService {
                             .addValue("entryId", entryId)
                             .addValue("ids", slice));
 
-                    userTotals.merge(alloc.userId(), alloc.quantity(), Integer::sum);
+                    userTotals.merge(alloc.userId(), alloc.quantity(), (a, b) -> a + b);
                     totalScheduled += alloc.quantity();
                 }
             }
@@ -461,10 +461,6 @@ public class WaitingQueueService {
             int size,
             long totalElements,
             int totalPages) {}
-
-    private static Instant toInstant(Timestamp ts) {
-        return ts != null ? ts.toInstant() : null;
-    }
 
     @Transactional
     public int scheduleToPending(List<UUID> pieceOperationIds, UUID machineId, UUID operatorId, UUID actorId) {

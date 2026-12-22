@@ -188,10 +188,6 @@ public class WorklistService {
                 date, sectionId, operationId, normalizedStatus, page, size, total, totalPages, items);
     }
 
-    private static boolean hasRole(AuthenticatedUser actor, String role) {
-        return actor.roles() != null && actor.roles().contains(role);
-    }
-
     private static int normalizePage(Integer pageParam) {
         if (pageParam == null) {
             return 0;
