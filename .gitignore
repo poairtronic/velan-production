@@ -112,3 +112,6 @@ docker-compose.override.yml
 .data/
 
 backend/dev-mail-out/
+
+# Local dev mail outputs
+**/dev-mail-out/
