@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { executionApi } from '@/lib/api/types/execution';
+import { useAuth } from '@/features/iam/AuthContext';
+import { apiRequest } from '@/lib/api/client';
 
 interface WorkEntry {
   entryId: string;
@@ -14,10 +16,24 @@ interface WorkEntry {
   openedCount: number;
 }
 
+interface QcSummaryItem {
+  scId: string;
+  scNumber: string;
+  scProductId: string;
+  productName: string;
+  snapshotStepId: string;
+  operationName: string;
+  pendingCount: number;
+}
+
 export function MyWorkPage() {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const isQc = Boolean(user?.roles?.includes('QC'));
+
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [entries, setEntries] = useState<WorkEntry[]>([]);
+  const [qcItems, setQcItems] = useState<QcSummaryItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -25,10 +41,16 @@ export function MyWorkPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await executionApi.getOperatorWorklist({ date, page: 0, size: 50 });
-      setEntries(res.entries || []);
+      const [opRes, qcRes] = await Promise.all([
+        executionApi.getOperatorWorklist({ date, page: 0, size: 50 }).catch(() => ({ entries: [] })),
+        isQc
+          ? apiRequest<{ items?: QcSummaryItem[] }>('/api/v1/worklists/qc/summary').catch(() => ({ items: [] }))
+          : Promise.resolve({ items: [] }),
+      ]);
+      setEntries(opRes.entries || []);
+      setQcItems(qcRes.items || []);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load operator worklist');
+      setError(err instanceof Error ? err.message : 'Failed to load worklist');
     } finally {
       setLoading(false);
     }
@@ -36,14 +58,18 @@ export function MyWorkPage() {
 
   useEffect(() => {
     void load();
-  }, [date]);
+  }, [date, isQc]);
 
   return (
     <div className="p-6 space-y-6">
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-semibold text-slate-900">My Work</h1>
-          <p className="text-sm text-slate-500">Scheduled jobs assigned to you. No start/stop timers—open a job to enter measurements.</p>
+          <p className="text-sm text-slate-500">
+            {isQc
+              ? 'QC Pending items in your sections and scheduled jobs assigned to you.'
+              : 'Scheduled jobs assigned to you. Open a job to enter measurements.'}
+          </p>
         </div>
         <div className="flex items-center gap-2">
           <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="border rounded px-3 py-2 text-sm" />
@@ -54,6 +80,49 @@ export function MyWorkPage() {
       </div>
 
       {error && <div className="p-3 rounded bg-red-50 border border-red-200 text-red-700 text-sm">{error}</div>}
+
+      {isQc && (
+        <div className="bg-white rounded border border-slate-200 overflow-x-auto">
+          <div className="px-4 py-3 border-b bg-slate-50 font-semibold text-sm text-slate-800">
+            QC Queue (My Sections)
+          </div>
+          {loading ? (
+            <div className="p-6 text-sm text-slate-500">Loading QC queue...</div>
+          ) : qcItems.length === 0 ? (
+            <div className="p-6 text-sm text-slate-500">No QC_PENDING items in your sections.</div>
+          ) : (
+            <table className="min-w-full divide-y divide-slate-200 text-sm">
+              <thead className="bg-slate-50">
+                <tr>
+                  <th className="px-4 py-3 text-left">SC</th>
+                  <th className="px-4 py-3 text-left">Product</th>
+                  <th className="px-4 py-3 text-left">Operation</th>
+                  <th className="px-4 py-3 text-right">Pending Qty</th>
+                  <th className="px-4 py-3 text-left">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {qcItems.map((q) => (
+                  <tr key={`${q.scProductId}-${q.snapshotStepId}`} className="hover:bg-slate-50">
+                    <td className="px-4 py-2 font-mono">{q.scNumber}</td>
+                    <td className="px-4 py-2">{q.productName}</td>
+                    <td className="px-4 py-2">{q.operationName}</td>
+                    <td className="px-4 py-2 text-right font-semibold">{q.pendingCount}</td>
+                    <td className="px-4 py-2">
+                      <button
+                        onClick={() => navigate(`/quality/qc?scProductId=${q.scProductId}&snapshotStepId=${q.snapshotStepId}`)}
+                        className="px-3 py-1 rounded bg-indigo-600 text-white text-xs hover:bg-indigo-500"
+                      >
+                        Inspect
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
 
       <div className="bg-white rounded border border-slate-200 overflow-x-auto">
         {loading ? (
@@ -69,7 +138,6 @@ export function MyWorkPage() {
                 <th className="px-4 py-3 text-left">Product</th>
                 <th className="px-4 py-3 text-left">Operation</th>
                 <th className="px-4 py-3 text-left">Ready / Opened</th>
-                <th className="px-4 py-3 text-left">PM Note</th>
                 <th className="px-4 py-3 text-left">Action</th>
               </tr>
             </thead>
@@ -81,7 +149,6 @@ export function MyWorkPage() {
                   <td className="px-4 py-2">{entry.productName}</td>
                   <td className="px-4 py-2">{entry.operationName}</td>
                   <td className="px-4 py-2">{entry.readyCount} / {entry.openedCount}</td>
-                  <td className="px-4 py-2 text-slate-500">{entry.pmNote || '-'}</td>
                   <td className="px-4 py-2">
                     <button
                       onClick={() => navigate(`/execution/my-work/operation?entryId=${entry.entryId}`)}

@@ -482,6 +482,41 @@ public class SizeCardProductService {
         repository.clearScProductDesignConfirmed(scId, scProductId, Instant.now(clock));
     }
 
+    @Transactional
+    public void confirmAllDesigns(UUID scId) {
+        lockAndRequireEditable(scId);
+        List<SizeCardProduct> products = repository.findScProductsOrdered(scId, true);
+        if (products.isEmpty()) {
+            throw new ValidationException("Size Card has no products to confirm");
+        }
+        List<String> missing = new java.util.ArrayList<>();
+        for (SizeCardProduct sp : products) {
+            if (repository.findSelectedTemplateIdForProduct(sp.id()).isEmpty()) {
+                Optional<OrderRepository.ProductRow> pr = repository.findProductById(sp.productId());
+                missing.add(pr.map(OrderRepository.ProductRow::name).orElse(sp.id().toString()));
+            }
+        }
+        if (!missing.isEmpty()) {
+            throw new ValidationException(
+                    "Select an active Process Template for all products before saving: "
+                            + String.join(", ", missing));
+        }
+        Instant now = Instant.now(clock);
+        for (SizeCardProduct sp : products) {
+            repository.confirmScProductDesign(scId, sp.id(), now);
+        }
+    }
+
+    @Transactional
+    public void saveDesignDraft(UUID scId) {
+        lockAndRequireEditable(scId);
+        List<SizeCardProduct> products = repository.findScProductsOrdered(scId, true);
+        Instant now = Instant.now(clock);
+        for (SizeCardProduct sp : products) {
+            repository.clearScProductDesignConfirmed(scId, sp.id(), now);
+        }
+    }
+
     private SizeCardHeader lockAndRequireEditable(UUID scId) {
         SizeCardHeader sc = repository.lockSizeCardForUpdate(scId)
                 .orElseThrow(() -> MasterDataErrors.notFound("SizeCard", scId));

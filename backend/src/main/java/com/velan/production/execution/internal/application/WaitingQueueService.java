@@ -42,53 +42,425 @@ public class WaitingQueueService {
 
     @Transactional(readOnly = true)
     public List<WaitingQueueItem> listWaitingQueue(UUID sectionId, UUID operationId, UUID productId) {
-        return jdbc.query("""
-                SELECT po.id AS piece_operation_id,
-                       po.piece_id,
-                       p.serial_number,
-                       sp.sc_id,
-                       pr.name AS product_name,
-                       o.id AS operation_id,
-                       o.name AS operation_name,
-                       po.status,
-                       COALESCE(po.route_type, o.kind) AS effective_route,
-                       po.waiting_room_entered_at,
-                       po.scheduled_at,
-                       po.scheduled_operator_id,
-                       po.scheduled_machine_id
-                FROM piece_operations po
-                JOIN pieces p ON p.id = po.piece_id
-                JOIN sc_products sp ON sp.id = p.sc_product_id
-                JOIN products pr ON pr.id = sp.product_id
-                JOIN sc_product_template_steps s ON s.id = po.snapshot_step_id
-                JOIN operations o ON o.id = s.operation_id
+        return List.of();
+    }
+
+    @Transactional(readOnly = true)
+    public WaitingQueuePageResponse listWaitingQueue(
+            UUID operationFamilyId,
+            UUID operationId,
+            UUID productId,
+            String scNumber,
+            String poNumber,
+            int page,
+            int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(Math.max(1, size), 100);
+        int offset = safePage * safeSize;
+        String scFilter = (scNumber != null && !scNumber.isBlank()) ? scNumber.trim() : null;
+        String poFilter = (poNumber != null && !poNumber.isBlank()) ? poNumber.trim() : null;
+
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("operationFamilyId", operationFamilyId)
+                .addValue("operationId", operationId)
+                .addValue("productId", productId)
+                .addValue("scNumber", scFilter)
+                .addValue("poNumber", poFilter)
+                .addValue("limit", safeSize)
+                .addValue("offset", offset);
+
+        String whereClause = """
                 WHERE po.status IN ('WAITING', 'READY')
                   AND po.scheduled_at IS NULL
                   AND COALESCE(po.route_type, o.kind) <> 'VENDOR'
-                  AND (CAST(:sectionId AS uuid) IS NULL OR o.section_id = CAST(:sectionId AS uuid))
+                  AND (CAST(:operationFamilyId AS uuid) IS NULL OR o.operation_family_id = CAST(:operationFamilyId AS uuid))
                   AND (CAST(:operationId AS uuid) IS NULL OR o.id = CAST(:operationId AS uuid))
                   AND (CAST(:productId AS uuid) IS NULL OR pr.id = CAST(:productId AS uuid))
-                ORDER BY po.id ASC
+                  AND (CAST(:scNumber AS text) IS NULL OR LOWER(sh.sc_number) LIKE LOWER(CONCAT('%', CAST(:scNumber AS text), '%')))
+                  AND (CAST(:poNumber AS text) IS NULL OR LOWER(COALESCE(pur.po_number, '')) LIKE LOWER(CONCAT('%', CAST(:poNumber AS text), '%')))
+                """;
+
+        Long totalElementsObj = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM (
+                    SELECT 1
+                    FROM piece_operations po
+                    JOIN pieces p ON p.id = po.piece_id
+                    JOIN sc_products sp ON sp.id = p.sc_product_id
+                    JOIN sc_headers sh ON sh.id = sp.sc_id
+                    LEFT JOIN purchase_orders pur ON pur.id = sh.po_id
+                    JOIN products pr ON pr.id = sp.product_id
+                    JOIN sc_product_template_steps s ON s.id = po.snapshot_step_id
+                    JOIN operations o ON o.id = s.operation_id
+                    """ + whereClause + """
+                    GROUP BY sh.id, sp.id, s.id
+                ) grouped
+                """, params, Long.class);
+        long totalElements = totalElementsObj != null ? totalElementsObj : 0L;
+        int totalPages = totalElements == 0 ? 0 : (int) Math.ceil((double) totalElements / safeSize);
+
+        List<WaitingQueueGroupItem> items = jdbc.query("""
+                WITH grouped AS (
+                    SELECT sh.id AS sc_id,
+                           sh.sc_number,
+                           COALESCE(pur.po_number, '') AS po_number,
+                           sp.id AS sc_product_id,
+                           pr.id AS product_id,
+                           pr.name AS product_name,
+                           ofam.id AS operation_family_id,
+                           COALESCE(ofam.name, '') AS operation_family_name,
+                           s.id AS snapshot_step_id,
+                           o.id AS operation_id,
+                           o.name AS operation_name,
+                           o.section_id,
+                           o.kind AS operation_kind,
+                           COUNT(po.id) AS quantity,
+                           ARRAY_AGG(po.id::text || '|' || p.id::text || '|' || p.serial_number || '|' || po.status ORDER BY p.serial_no ASC) AS piece_refs
+                    FROM piece_operations po
+                    JOIN pieces p ON p.id = po.piece_id
+                    JOIN sc_products sp ON sp.id = p.sc_product_id
+                    JOIN sc_headers sh ON sh.id = sp.sc_id
+                    LEFT JOIN purchase_orders pur ON pur.id = sh.po_id
+                    JOIN products pr ON pr.id = sp.product_id
+                    JOIN sc_product_template_steps s ON s.id = po.snapshot_step_id
+                    JOIN operations o ON o.id = s.operation_id
+                    LEFT JOIN operation_families ofam ON ofam.id = o.operation_family_id
+                    """ + whereClause + """
+                    GROUP BY sh.id, sh.sc_number, pur.po_number, sp.id, pr.id, pr.name, ofam.id, ofam.name, s.id, o.id, o.name, o.section_id, o.kind
+                    ORDER BY sh.sc_number ASC, pr.name ASC, o.name ASC
+                    LIMIT :limit OFFSET :offset
+                )
+                SELECT g.*,
+                       COALESCE((
+                           SELECT COUNT(*)
+                           FROM sc_product_template_steps s_all
+                           WHERE s_all.sc_product_id = g.sc_product_id
+                             AND s_all.node_type = 'OPERATION'
+                             AND s_all.scoped_piece_id IS NULL
+                       ), 0) AS steps_total,
+                       COALESCE((
+                           SELECT COUNT(DISTINCT s_done.id)
+                           FROM piece_operations po_done
+                           JOIN sc_product_template_steps s_done ON s_done.id = po_done.snapshot_step_id
+                           WHERE s_done.sc_product_id = g.sc_product_id
+                             AND po_done.status = 'COMPLETED'
+                       ), 0) AS steps_completed,
+                       (
+                           SELECT o_last.name
+                           FROM piece_operations po_last
+                           JOIN sc_product_template_steps s_last ON s_last.id = po_last.snapshot_step_id
+                           JOIN operations o_last ON o_last.id = s_last.operation_id
+                           WHERE s_last.sc_product_id = g.sc_product_id
+                             AND po_last.status = 'COMPLETED'
+                           ORDER BY s_last.step_order DESC
+                           LIMIT 1
+                       ) AS last_completed_operation
+                FROM grouped g
+                """, params, (rs, i) -> {
+            java.sql.Array arr = rs.getArray("piece_refs");
+            List<PieceRef> pieces = new java.util.ArrayList<>();
+            if (arr != null) {
+                String[] raw = (String[]) arr.getArray();
+                for (String entry : raw) {
+                    String[] parts = entry.split("\\|", 4);
+                    if (parts.length == 4) {
+                        pieces.add(new PieceRef(
+                                UUID.fromString(parts[0]),
+                                UUID.fromString(parts[1]),
+                                parts[2],
+                                parts[3]));
+                    }
+                }
+            }
+            UUID scId = rs.getObject("sc_id", UUID.class);
+            UUID scProductId = rs.getObject("sc_product_id", UUID.class);
+            UUID snapshotStepId = rs.getObject("snapshot_step_id", UUID.class);
+            UUID opId = rs.getObject("operation_id", UUID.class);
+            return new WaitingQueueGroupItem(
+                    scId + "::" + scProductId + "::" + snapshotStepId,
+                    scId,
+                    rs.getString("sc_number"),
+                    rs.getString("po_number"),
+                    scProductId,
+                    rs.getObject("product_id", UUID.class),
+                    rs.getString("product_name"),
+                    rs.getObject("operation_family_id", UUID.class),
+                    rs.getString("operation_family_name"),
+                    snapshotStepId,
+                    opId,
+                    rs.getString("operation_name"),
+                    rs.getObject("section_id", UUID.class),
+                    rs.getString("operation_kind"),
+                    rs.getInt("steps_completed"),
+                    rs.getInt("steps_total"),
+                    rs.getString("last_completed_operation"),
+                    rs.getInt("quantity"),
+                    pieces);
+        });
+
+        return new WaitingQueuePageResponse(items, safePage, safeSize, totalElements, totalPages);
+    }
+
+    public record PieceRef(UUID pieceOperationId, UUID pieceId, String serialNumber, String status) {}
+
+    public record WaitingQueueGroupItem(
+            String groupKey,
+            UUID scId,
+            String scNumber,
+            String poNumber,
+            UUID scProductId,
+            UUID productId,
+            String productName,
+            UUID operationFamilyId,
+            String operationFamilyName,
+            UUID snapshotStepId,
+            UUID operationId,
+            String operationName,
+            UUID sectionId,
+            String operationKind,
+            int stepsCompleted,
+            int stepsTotal,
+            String lastCompletedOperation,
+            int quantity,
+            List<PieceRef> pieces) {}
+
+    public record EligibleUserItem(UUID id, String name) {}
+
+    public record AllocationItem(
+            UUID scId,
+            UUID scProductId,
+            UUID snapshotStepId,
+            UUID operationId,
+            String type,
+            int quantity,
+            UUID userId,
+            LocalDate date,
+            UUID vendorId) {}
+
+    public record UserAllocationSummary(UUID userId, String userName, int scheduledCount) {}
+
+    public record VendorAllocationSummary(UUID vendorId, String vendorName, int markedCount) {}
+
+    public record ScheduleAllocationsResponse(
+            int totalScheduled,
+            List<UserAllocationSummary> byUser,
+            List<VendorAllocationSummary> byVendor) {}
+
+    @Transactional(readOnly = true)
+    public List<EligibleUserItem> listProducts() {
+        return jdbc.query(
+                "SELECT id, name FROM products WHERE active = TRUE ORDER BY name ASC",
+                (rs, i) -> new EligibleUserItem(rs.getObject("id", UUID.class), rs.getString("name")));
+    }
+
+    @Transactional(readOnly = true)
+    public List<EligibleUserItem> listEligibleUsers(UUID sectionId, String operationKind) {
+        String roleName = "QC".equalsIgnoreCase(operationKind) ? "QC" : "OPERATOR";
+        return jdbc.query("""
+                SELECT DISTINCT u.id, u.name
+                FROM users u
+                JOIN user_sections us ON us.user_id = u.id
+                JOIN user_roles ur ON ur.user_id = u.id
+                JOIN roles r ON r.id = ur.role_id
+                WHERE u.active = TRUE
+                  AND us.section_id = :sectionId
+                  AND r.name = :roleName
+                ORDER BY u.name ASC
                 """, new MapSqlParameterSource()
                 .addValue("sectionId", sectionId)
-                .addValue("operationId", operationId)
-                .addValue("productId", productId),
-                (rs, i) -> new WaitingQueueItem(
-                        rs.getObject("piece_operation_id", UUID.class),
-                        rs.getObject("piece_id", UUID.class),
-                        rs.getString("serial_number"),
-                        rs.getObject("sc_id", UUID.class),
-                        rs.getString("product_name"),
-                        rs.getObject("operation_id", UUID.class),
-                        rs.getString("operation_name"),
-                        rs.getString("status"),
-                        rs.getString("effective_route"),
-                        toInstant(rs.getTimestamp("waiting_room_entered_at")),
-                        toInstant(rs.getTimestamp("scheduled_at")),
-                        rs.getObject("scheduled_operator_id", UUID.class),
-                        rs.getObject("scheduled_machine_id", UUID.class)
-                ));
+                .addValue("roleName", roleName),
+                (rs, i) -> new EligibleUserItem(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("name")));
     }
+
+    @Transactional
+    public ScheduleAllocationsResponse scheduleAllocations(List<AllocationItem> allocations, UUID actorId) {
+        if (actorId == null) {
+            throw new ValidationException("actorId is required");
+        }
+        Map<String, List<AllocationItem>> byLine = new java.util.LinkedHashMap<>();
+        for (AllocationItem a : allocations) {
+            if (a.quantity() < 1) {
+                throw new ValidationException("Allocation quantity must be >= 1");
+            }
+            if ("IN_HOUSE".equalsIgnoreCase(a.type())) {
+                if (a.userId() == null || a.date() == null) {
+                    throw new ValidationException("userId and date are required for IN_HOUSE allocation");
+                }
+            } else if ("VENDOR".equalsIgnoreCase(a.type())) {
+                if (a.vendorId() == null) {
+                    throw new ValidationException("vendorId is required for VENDOR allocation");
+                }
+            } else {
+                throw new ValidationException("Allocation type must be IN_HOUSE or VENDOR");
+            }
+            String key = a.scId() + "::" + a.scProductId() + "::" + a.snapshotStepId();
+            byLine.computeIfAbsent(key, k -> new java.util.ArrayList<>()).add(a);
+        }
+
+        Map<UUID, Integer> userTotals = new java.util.LinkedHashMap<>();
+        Map<UUID, Integer> vendorTotals = new java.util.LinkedHashMap<>();
+        int totalScheduled = 0;
+
+        for (List<AllocationItem> lineAllocs : byLine.values()) {
+            AllocationItem first = lineAllocs.get(0);
+            int requestedQty = lineAllocs.stream().mapToInt(AllocationItem::quantity).sum();
+
+            List<UUID> availablePoIds = jdbc.query("""
+                    SELECT po.id
+                    FROM piece_operations po
+                    JOIN pieces p ON p.id = po.piece_id
+                    JOIN sc_product_template_steps s ON s.id = po.snapshot_step_id
+                    JOIN operations o ON o.id = s.operation_id
+                    WHERE po.sc_id = :scId
+                      AND p.sc_product_id = :scProductId
+                      AND po.snapshot_step_id = :snapshotStepId
+                      AND po.status IN ('WAITING', 'READY')
+                      AND po.scheduled_at IS NULL
+                      AND COALESCE(po.route_type, o.kind) <> 'VENDOR'
+                    ORDER BY p.serial_no ASC
+                    FOR UPDATE OF po
+                    """, new MapSqlParameterSource()
+                    .addValue("scId", first.scId())
+                    .addValue("scProductId", first.scProductId())
+                    .addValue("snapshotStepId", first.snapshotStepId()),
+                    (rs, i) -> rs.getObject("id", UUID.class));
+
+            if (requestedQty > availablePoIds.size()) {
+                String lineLabel = jdbc.queryForObject("""
+                        SELECT sh.sc_number || ' / ' || pr.name || ' / ' || o.name
+                        FROM sc_headers sh
+                        JOIN sc_products sp ON sp.sc_id = sh.id AND sp.id = :scProductId
+                        JOIN products pr ON pr.id = sp.product_id
+                        JOIN sc_product_template_steps s ON s.id = :snapshotStepId
+                        JOIN operations o ON o.id = s.operation_id
+                        WHERE sh.id = :scId
+                        """, new MapSqlParameterSource()
+                        .addValue("scId", first.scId())
+                        .addValue("scProductId", first.scProductId())
+                        .addValue("snapshotStepId", first.snapshotStepId()), String.class);
+                throw new ValidationException("Over-allocated line (" + lineLabel + "): requested " + requestedQty + ", available " + availablePoIds.size());
+            }
+
+            int cursor = 0;
+            for (AllocationItem alloc : lineAllocs) {
+                List<UUID> slice = availablePoIds.subList(cursor, cursor + alloc.quantity());
+                cursor += alloc.quantity();
+
+                if ("VENDOR".equalsIgnoreCase(alloc.type())) {
+                    UUID markId = UUID.randomUUID();
+                    jdbc.update("""
+                            INSERT INTO vendor_marks (
+                                id, sc_id, sc_product_id, snapshot_step_id, operation_id,
+                                vendor_id, quantity, status, created_by
+                            ) VALUES (
+                                :id, :scId, :scProductId, :snapshotStepId, :operationId,
+                                :vendorId, :quantity, 'WAITING_FOR_DC', :createdBy
+                            )
+                            """, new MapSqlParameterSource()
+                            .addValue("id", markId)
+                            .addValue("scId", alloc.scId())
+                            .addValue("scProductId", alloc.scProductId())
+                            .addValue("snapshotStepId", alloc.snapshotStepId())
+                            .addValue("operationId", alloc.operationId())
+                            .addValue("vendorId", alloc.vendorId())
+                            .addValue("quantity", alloc.quantity())
+                            .addValue("createdBy", actorId));
+
+                    jdbc.update("""
+                            UPDATE piece_operations
+                            SET route_type = 'VENDOR',
+                                routed_by = :routedBy,
+                                routed_at = NOW(),
+                                vendor_mark_id = :markId,
+                                version = version + 1
+                            WHERE id IN (:ids)
+                            """, new MapSqlParameterSource()
+                            .addValue("routedBy", actorId)
+                            .addValue("markId", markId)
+                            .addValue("ids", slice));
+
+                    vendorTotals.merge(alloc.vendorId(), alloc.quantity(), Integer::sum);
+                    totalScheduled += alloc.quantity();
+                } else {
+                    Integer maxRank = jdbc.queryForObject("""
+                            SELECT COALESCE(MAX(priority_rank), 0)
+                            FROM daily_priority_entries
+                            WHERE priority_date = :priorityDate
+                              AND operator_id = :operatorId
+                              AND status = 'ACTIVE'
+                            """, new MapSqlParameterSource()
+                            .addValue("priorityDate", Date.valueOf(alloc.date()))
+                            .addValue("operatorId", alloc.userId()), Integer.class);
+                    int nextRank = (maxRank != null ? maxRank : 0) + 1;
+
+                    UUID entryId = UUID.randomUUID();
+                    jdbc.update("""
+                            INSERT INTO daily_priority_entries (
+                                id, sc_id, sc_product_id, snapshot_step_id, operation_id,
+                                operator_id, priority_date, priority_rank, target_quantity,
+                                status, created_by
+                            ) VALUES (
+                                :id, :scId, :scProductId, :snapshotStepId, :operationId,
+                                :operatorId, :priorityDate, :priorityRank, :targetQuantity,
+                                'ACTIVE', :createdBy
+                            )
+                            """, new MapSqlParameterSource()
+                            .addValue("id", entryId)
+                            .addValue("scId", alloc.scId())
+                            .addValue("scProductId", alloc.scProductId())
+                            .addValue("snapshotStepId", alloc.snapshotStepId())
+                            .addValue("operationId", alloc.operationId())
+                            .addValue("operatorId", alloc.userId())
+                            .addValue("priorityDate", Date.valueOf(alloc.date()))
+                            .addValue("priorityRank", nextRank)
+                            .addValue("targetQuantity", alloc.quantity())
+                            .addValue("createdBy", actorId));
+
+                    jdbc.update("""
+                            UPDATE piece_operations
+                            SET status = 'READY',
+                                scheduled_at = NOW(),
+                                scheduled_operator_id = :operatorId,
+                                daily_priority_entry_id = :entryId,
+                                version = version + 1
+                            WHERE id IN (:ids)
+                            """, new MapSqlParameterSource()
+                            .addValue("operatorId", alloc.userId())
+                            .addValue("entryId", entryId)
+                            .addValue("ids", slice));
+
+                    userTotals.merge(alloc.userId(), alloc.quantity(), Integer::sum);
+                    totalScheduled += alloc.quantity();
+                }
+            }
+        }
+
+        List<UserAllocationSummary> byUser = new java.util.ArrayList<>();
+        for (Map.Entry<UUID, Integer> e : userTotals.entrySet()) {
+            String name = jdbc.queryForObject(
+                    "SELECT name FROM users WHERE id = :id",
+                    new MapSqlParameterSource("id", e.getKey()),
+                    String.class);
+            byUser.add(new UserAllocationSummary(e.getKey(), name != null ? name : e.getKey().toString(), e.getValue()));
+        }
+        List<VendorAllocationSummary> byVendor = new java.util.ArrayList<>();
+        for (Map.Entry<UUID, Integer> e : vendorTotals.entrySet()) {
+            String name = jdbc.queryForObject(
+                    "SELECT name FROM vendors WHERE id = :id",
+                    new MapSqlParameterSource("id", e.getKey()),
+                    String.class);
+            byVendor.add(new VendorAllocationSummary(e.getKey(), name != null ? name : e.getKey().toString(), e.getValue()));
+        }
+        return new ScheduleAllocationsResponse(totalScheduled, byUser, byVendor);
+    }
+
+    public record WaitingQueuePageResponse(
+            List<WaitingQueueGroupItem> items,
+            int page,
+            int size,
+            long totalElements,
+            int totalPages) {}
 
     private static Instant toInstant(Timestamp ts) {
         return ts != null ? ts.toInstant() : null;

@@ -47,6 +47,9 @@ public class VendorDcService {
     @Autowired(required = false)
     private SizeCardDeliveredGuard sizeCardDeliveredGuard;
 
+    @Autowired(required = false)
+    private VendorMarkDcLinkService vendorMarkDcLinkService;
+
     @Autowired
     public VendorDcService(
             VendorDcRepository repository,
@@ -153,6 +156,10 @@ public class VendorDcService {
                 actor.userId(),
                 primaryRole(actor));
 
+        if (vendorMarkDcLinkService != null) {
+            vendorMarkDcLinkService.linkDcToMarks(
+                    created.id(), created.scProductId(), created.snapshotStepId(), created.vendorId(), created.quantitySent());
+        }
         return created;
     }
 
@@ -185,6 +192,9 @@ public class VendorDcService {
         Instant now = Instant.now(clock);
         VendorDcTracker closed = repository.close(
                 command.dcId(), VendorDcStatus.SHORT_CLOSED, trimmedReason, actor.userId(), now);
+        if (vendorMarkDcLinkService != null) {
+            vendorMarkDcLinkService.shortCloseDcLinks(closed.id());
+        }
 
         auditService.record(
                 new AuditEvent(

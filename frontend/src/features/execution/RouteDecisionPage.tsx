@@ -1,8 +1,16 @@
 import { useEffect, useState } from 'react';
-import { executionApi, WaitingQueueItem } from '@/lib/api/types/execution';
+import { executionApi } from '@/lib/api/types/execution';
+
+interface FlatRouteItem {
+  pieceOperationId: string;
+  serialNumber: string;
+  productName: string;
+  operationName: string;
+  effectiveRoute: string;
+}
 
 export function RouteDecisionPage() {
-  const [items, setItems] = useState<WaitingQueueItem[]>([]);
+  const [items, setItems] = useState<FlatRouteItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -12,7 +20,17 @@ export function RouteDecisionPage() {
     setError(null);
     try {
       const data = await executionApi.listWaitingQueue();
-      setItems(data);
+      setItems(
+        (data.items || []).flatMap((g) =>
+          g.pieces.map((p) => ({
+            pieceOperationId: p.pieceOperationId,
+            serialNumber: p.serialNumber,
+            productName: g.productName,
+            operationName: g.operationName,
+            effectiveRoute: 'IN_HOUSE',
+          })),
+        ),
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load waiting operations');
     } finally {

@@ -98,6 +98,9 @@ public class VendorReturnTagService {
                 () -> inward(command, actor));
     }
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private VendorMarkDcLinkService vendorMarkDcLinkService;
+
     @Transactional
     public VendorDcTracker inward(InwardCommand command, AuthenticatedUser actor) {
         Objects.requireNonNull(actor, "actor must not be null");
@@ -109,6 +112,9 @@ public class VendorReturnTagService {
         Instant now = Instant.now(clock);
         VendorDcRepository.TagResult tagged = repository.tagReturningOps(
                 command.dcId(), command.pieceIds(), actor.userId(), now);
+        if (vendorMarkDcLinkService != null) {
+            vendorMarkDcLinkService.recordInward(command.dcId(), tagged.taggedPieceOperationIds().size());
+        }
 
         vendorReturnQcPort.markReturned(
                 tagged.taggedPieceOperationIds(),

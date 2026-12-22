@@ -413,6 +413,107 @@ public class JdbcWorklistRepository implements WorklistRepository {
     }
 
     @Override
+    public java.util.Map<String, Object> findBoardSummaryS8(
+            LocalDate fromDate,
+            LocalDate toDate,
+            UUID sectionId,
+            UUID userId,
+            UUID vendorId,
+            String scNumber,
+            String poNumber,
+            UUID productId,
+            UUID operationId) {
+        org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate namedJdbc =
+                new org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate(requireJdbc());
+        org.springframework.jdbc.core.namedparam.MapSqlParameterSource params =
+                new org.springframework.jdbc.core.namedparam.MapSqlParameterSource()
+                        .addValue("fromDate", Date.valueOf(fromDate))
+                        .addValue("toDate", Date.valueOf(toDate))
+                        .addValue("sectionId", sectionId)
+                        .addValue("userId", userId)
+                        .addValue("vendorId", vendorId)
+                        .addValue("scNumber", (scNumber != null && !scNumber.isBlank()) ? scNumber.trim() : null)
+                        .addValue("poNumber", (poNumber != null && !poNumber.isBlank()) ? poNumber.trim() : null)
+                        .addValue("productId", productId)
+                        .addValue("operationId", operationId);
+
+        String inHouseWhere = """
+                WHERE d.priority_date BETWEEN :fromDate AND :toDate
+                  AND d.status IN ('ACTIVE', 'DONE')
+                  AND COALESCE(po.route_type, op.kind) = 'IN_HOUSE'
+                  AND po.status NOT IN ('SUPERSEDED', 'CANCELLED')
+                  AND (CAST(:sectionId AS uuid) IS NULL OR op.section_id = CAST(:sectionId AS uuid))
+                  AND (CAST(:userId AS uuid) IS NULL OR d.operator_id = CAST(:userId AS uuid))
+                  AND (CAST(:productId AS uuid) IS NULL OR sp.product_id = CAST(:productId AS uuid))
+                  AND (CAST(:operationId AS uuid) IS NULL OR op.id = CAST(:operationId AS uuid))
+                  AND (CAST(:scNumber AS text) IS NULL OR LOWER(sh.sc_number) LIKE LOWER(CONCAT('%', CAST(:scNumber AS text), '%')))
+                  AND (CAST(:poNumber AS text) IS NULL OR LOWER(COALESCE(pur.po_number, '')) LIKE LOWER(CONCAT('%', CAST(:poNumber AS text), '%')))
+                """;
+
+        java.util.List<java.util.Map<String, Object>> byUser = namedJdbc.queryForList("""
+                SELECT u.id AS user_id,
+                       u.name AS user_name,
+                       COUNT(DISTINCT po.id) AS assigned,
+                       COUNT(DISTINCT CASE WHEN po.status IN ('PENDING','WAITING','READY','OPENED') THEN po.id END) AS pending,
+                       COUNT(DISTINCT CASE WHEN po.status IN ('QC_PENDING','QC_IN_PROGRESS') THEN po.id END) AS at_qc,
+                       COUNT(DISTINCT CASE WHEN po.status IN ('PASSED','CONCESSION_ACCEPTED','BYPASSED','RESOLVED_BY_EXTRA') THEN po.id END) AS completed,
+                       COUNT(DISTINCT CASE WHEN po.status = 'FAILED' THEN po.id END) AS failed
+                FROM piece_operations po
+                JOIN daily_priority_entries d ON d.id = po.daily_priority_entry_id
+                JOIN users u ON u.id = d.operator_id
+                JOIN sc_headers sh ON sh.id = po.sc_id
+                LEFT JOIN purchase_orders pur ON pur.id = sh.po_id
+                JOIN pieces pc ON pc.id = po.piece_id
+                JOIN sc_products sp ON sp.id = pc.sc_product_id
+                JOIN sc_product_template_steps spts ON spts.id = po.snapshot_step_id
+                JOIN operations op ON op.id = spts.operation_id
+                """ + inHouseWhere + """
+                GROUP BY u.id, u.name
+                ORDER BY u.name ASC
+                """, params);
+
+        Long withVendor = namedJdbc.queryForObject("""
+                SELECT COUNT(DISTINCT po.id)
+                FROM piece_operations po
+                JOIN vendor_marks vm ON vm.id = po.vendor_mark_id
+                JOIN sc_headers sh ON sh.id = po.sc_id
+                LEFT JOIN purchase_orders pur ON pur.id = sh.po_id
+                JOIN pieces pc ON pc.id = po.piece_id
+                JOIN sc_products sp ON sp.id = pc.sc_product_id
+                JOIN sc_product_template_steps spts ON spts.id = po.snapshot_step_id
+                JOIN operations op ON op.id = spts.operation_id
+                WHERE DATE(vm.created_at AT TIME ZONE 'Asia/Kolkata') BETWEEN :fromDate AND :toDate
+                  AND po.status IN ('PENDING','WAITING','READY','OPENED')
+                  AND (CAST(:vendorId AS uuid) IS NULL OR vm.vendor_id = CAST(:vendorId AS uuid))
+                  AND (CAST(:sectionId AS uuid) IS NULL OR op.section_id = CAST(:sectionId AS uuid))
+                  AND (CAST(:productId AS uuid) IS NULL OR sp.product_id = CAST(:productId AS uuid))
+                  AND (CAST(:operationId AS uuid) IS NULL OR op.id = CAST(:operationId AS uuid))
+                  AND (CAST(:scNumber AS text) IS NULL OR LOWER(sh.sc_number) LIKE LOWER(CONCAT('%', CAST(:scNumber AS text), '%')))
+                  AND (CAST(:poNumber AS text) IS NULL OR LOWER(COALESCE(pur.po_number, '')) LIKE LOWER(CONCAT('%', CAST(:poNumber AS text), '%')))
+                """, params, Long.class);
+
+        long totAssigned = 0, totPending = 0, totAtQc = 0, totCompleted = 0, totFailed = 0;
+        for (java.util.Map<String, Object> r : byUser) {
+            totAssigned += ((Number) r.get("assigned")).longValue();
+            totPending += ((Number) r.get("pending")).longValue();
+            totAtQc += ((Number) r.get("at_qc")).longValue();
+            totCompleted += ((Number) r.get("completed")).longValue();
+            totFailed += ((Number) r.get("failed")).longValue();
+        }
+        java.util.Map<String, Object> totals = new java.util.LinkedHashMap<>();
+        totals.put("assigned", totAssigned);
+        totals.put("pending", totPending);
+        totals.put("atQc", totAtQc);
+        totals.put("completed", totCompleted);
+        totals.put("failed", totFailed);
+        totals.put("withVendor", withVendor != null ? withVendor : 0L);
+
+        java.util.Map<String, Object> res = new java.util.LinkedHashMap<>();
+        res.put("totals", totals);
+        res.put("byUser", byUser);
+        return res;
+    }
+
     public List<PmSectionBoardResponse.BoardStepSummary> findBoardStepSummaries(LocalDate date, UUID sectionIdFilter) {
         Objects.requireNonNull(date, "date must not be null");
         StringBuilder sql = new StringBuilder("""
@@ -478,7 +579,7 @@ public class JdbcWorklistRepository implements WorklistRepository {
                  WHERE sh.status = 'ACTIVE'
                    AND spts.node_type = 'OPERATION'
                    AND spts.scoped_piece_id IS NULL
-                   AND COALESCE(po.route_type, op.kind) = 'IN_HOUSE'
+                   AND op.kind = 'IN_HOUSE'
                 """);
         List<Object> params = new ArrayList<>();
         params.add(Date.valueOf(date));

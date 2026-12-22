@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -29,14 +30,19 @@ public class WaitingQueueController {
         this.waitingQueueService = waitingQueueService;
     }
 
-    @Operation(summary = "List calculated waiting queue items")
+    @Operation(summary = "List grouped, paged waiting queue items")
     @GetMapping
     @PreAuthorize("@permissions.has('OPERATION_CONTROL_MANAGE')")
-    public List<WaitingQueueService.WaitingQueueItem> listWaitingQueue(
-            @RequestParam(required = false) UUID sectionId,
+    public WaitingQueueService.WaitingQueuePageResponse listWaitingQueue(
+            @RequestParam(required = false) UUID operationFamilyId,
             @RequestParam(required = false) UUID operationId,
-            @RequestParam(required = false) UUID productId) {
-        return waitingQueueService.listWaitingQueue(sectionId, operationId, productId);
+            @RequestParam(required = false) UUID productId,
+            @RequestParam(required = false) String scNumber,
+            @RequestParam(required = false) String poNumber,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "50") int size) {
+        return waitingQueueService.listWaitingQueue(
+                operationFamilyId, operationId, productId, scNumber, poNumber, page, size);
     }
 
     @Operation(summary = "Schedule selected waiting piece operations to PENDING")
@@ -56,6 +62,39 @@ public class WaitingQueueController {
         return Map.of("scheduledCount", scheduled);
     }
 
+    @Operation(summary = "List active products for waiting queue filter")
+    @GetMapping("/products")
+    @PreAuthorize("@permissions.has('OPERATION_CONTROL_MANAGE')")
+    public List<WaitingQueueService.EligibleUserItem> listProducts() {
+        return waitingQueueService.listProducts();
+    }
+
+    @Operation(summary = "List eligible active users for a section and operation kind")
+    @GetMapping("/eligible-users")
+    @PreAuthorize("@permissions.has('OPERATION_CONTROL_MANAGE')")
+    public List<WaitingQueueService.EligibleUserItem> listEligibleUsers(
+            @RequestParam UUID sectionId,
+            @RequestParam(required = false) String operationKind) {
+        return waitingQueueService.listEligibleUsers(sectionId, operationKind);
+    }
+
+    @Operation(summary = "Schedule split-quantity allocations to daily priorities")
+    @PostMapping("/schedule-allocations")
+    @PreAuthorize("@permissions.has('OPERATION_CONTROL_MANAGE')")
+    public WaitingQueueService.ScheduleAllocationsResponse scheduleAllocations(
+            @RequestBody ScheduleAllocationsRequest request,
+            @AuthenticationPrincipal AuthenticatedUser actor) {
+        if (request == null || request.allocations() == null || request.allocations().isEmpty()) {
+            throw new ValidationException("allocations are required");
+        }
+        return waitingQueueService.scheduleAllocations(
+                request.allocations(),
+                actor != null ? actor.userId() : null);
+    }
+
     public record ScheduleRequest(List<UUID> pieceOperationIds, UUID machineId, UUID operatorId) {
+    }
+
+    public record ScheduleAllocationsRequest(List<WaitingQueueService.AllocationItem> allocations) {
     }
 }

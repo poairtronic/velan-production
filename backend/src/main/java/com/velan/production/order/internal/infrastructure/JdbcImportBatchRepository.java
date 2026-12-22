@@ -170,9 +170,10 @@ public class JdbcImportBatchRepository implements ImportBatchRepository {
                     var ps = con.prepareStatement("""
                             SELECT id, code, name, active
                             FROM operations
-                            WHERE LOWER(code) = ANY(?)
+                            WHERE LOWER(code) = ANY(?) OR LOWER(TRIM(name)) = ANY(?)
                             """);
                     ps.setArray(1, sqlArr);
+                    ps.setArray(2, sqlArr);
                     return ps;
                 },
                 (rs, rowNum) -> new MasterOperationRow(

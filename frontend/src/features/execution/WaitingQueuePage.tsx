@@ -1,29 +1,72 @@
-import { useEffect, useState } from 'react';
-import { executionApi, WaitingQueueItem } from '@/lib/api/types/execution';
+import { Fragment, useEffect, useMemo, useState } from 'react';
+import { executionApi, WaitingQueueGroupItem } from '@/lib/api/types/execution';
+import { engineeringApi } from '@/lib/api/types/engineering';
+import { apiRequest } from '@/lib/api/client';
+import { PageResult } from '@/lib/api/types/common';
+import { SearchableSelect, SelectOption } from '@/components/ui/SearchableSelect';
+
+interface SplitRow {
+  id: string;
+  type: 'IN_HOUSE' | 'VENDOR';
+  quantity: number;
+  userId: string;
+  date: string;
+  vendorId: string;
+}
+
+function getTomorrowIso(): string {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
 
 export function WaitingQueuePage() {
-  const [items, setItems] = useState<WaitingQueueItem[]>([]);
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [sectionId, setSectionId] = useState('');
+  const [items, setItems] = useState<WaitingQueueGroupItem[]>([]);
+  const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
+  const [expandedKeys, setExpandedKeys] = useState<string[]>([]);
+  const [operationFamilyId, setOperationFamilyId] = useState('');
   const [operationId, setOperationId] = useState('');
   const [productId, setProductId] = useState('');
-  const [operatorId, setOperatorId] = useState('');
-  const [machineId, setMachineId] = useState('');
-  const [reason, setReason] = useState('');
+  const [scNumber, setScNumber] = useState('');
+  const [poNumber, setPoNumber] = useState('');
+  const [page, setPage] = useState(0);
+  const [totalPages, setTotalPages] = useState(0);
+  const [totalElements, setTotalElements] = useState(0);
+
+  const [familyOptions, setFamilyOptions] = useState<SelectOption[]>([]);
+  const [operationOptions, setOperationOptions] = useState<SelectOption[]>([]);
+  const [productOptions, setProductOptions] = useState<SelectOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
-  const loadQueue = async () => {
+  // Split-quantity scheduling popup state
+  const [modalOpen, setModalOpen] = useState(false);
+  const [allocationsByLine, setAllocationsByLine] = useState<Record<string, SplitRow[]>>({});
+  const [eligibleBySectionKey, setEligibleBySectionKey] = useState<Record<string, SelectOption[]>>({});
+  const [vendorOptions, setVendorOptions] = useState<SelectOption[]>([]);
+  const [applyAllUserId, setApplyAllUserId] = useState('');
+  const [applyAllDate, setApplyAllDate] = useState(getTomorrowIso);
+  const [submitting, setSubmitting] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
+
+  const loadQueue = async (targetPage = page) => {
     setLoading(true);
     setError(null);
     try {
       const data = await executionApi.listWaitingQueue({
-        sectionId: sectionId || undefined,
+        operationFamilyId: operationFamilyId || undefined,
         operationId: operationId || undefined,
         productId: productId || undefined,
+        scNumber: scNumber.trim() || undefined,
+        poNumber: poNumber.trim() || undefined,
+        page: targetPage,
+        size: 50,
       });
-      setItems(data);
+      setItems(data.items || []);
+      setPage(data.page);
+      setTotalPages(data.totalPages);
+      setTotalElements(data.totalElements);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load waiting queue');
     } finally {
@@ -32,74 +75,206 @@ export function WaitingQueuePage() {
   };
 
   useEffect(() => {
-    void loadQueue();
+    void loadQueue(0);
+    void Promise.all([
+      apiRequest<PageResult<{ id: string; name: string }>>('/api/v1/operation-families?page=0&size=100')
+        .then((res) => setFamilyOptions((res.items || []).map((f) => ({ value: f.id, label: f.name }))))
+        .catch(() => {}),
+      engineeringApi.listOperations(0, 100)
+        .then((res) => setOperationOptions((res.items || []).map((o) => ({ value: o.id, label: o.name }))))
+        .catch(() => {}),
+      apiRequest<Array<{ id: string; name: string }>>('/api/v1/pm/waiting-queue/products')
+        .then((res) => setProductOptions((res || []).map((p) => ({ value: p.id, label: p.name }))))
+        .catch(() => {}),
+    ]);
   }, []);
 
-  const toggleSelect = (id: string) => {
-    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  const toggleSelect = (groupKey: string) => {
+    setSelectedKeys((prev) =>
+      prev.includes(groupKey) ? prev.filter((x) => x !== groupKey) : [...prev, groupKey],
+    );
   };
 
-  const handleSchedule = async () => {
-    if (selectedIds.length === 0 || !operatorId.trim()) {
-      setError('Select at least one item and enter an Operator ID.');
+  const toggleExpand = (groupKey: string) => {
+    setExpandedKeys((prev) =>
+      prev.includes(groupKey) ? prev.filter((x) => x !== groupKey) : [...prev, groupKey],
+    );
+  };
+
+  const selectedItems = useMemo(
+    () => items.filter((item) => selectedKeys.includes(item.groupKey)),
+    [items, selectedKeys],
+  );
+
+  const selectedTotalQty = useMemo(
+    () => selectedItems.reduce((sum, item) => sum + item.quantity, 0),
+    [selectedItems],
+  );
+
+  const handleClearFilters = () => {
+    setOperationFamilyId('');
+    setOperationId('');
+    setProductId('');
+    setScNumber('');
+    setPoNumber('');
+    setSelectedKeys([]);
+    void loadQueue(0);
+  };
+
+  const openScheduleModal = async () => {
+    if (selectedItems.length === 0) return;
+    setModalError(null);
+    const tomorrow = getTomorrowIso();
+    const initial: Record<string, SplitRow[]> = {};
+    selectedItems.forEach((item) => {
+      initial[item.groupKey] = [
+        { id: crypto.randomUUID(), type: 'IN_HOUSE', quantity: item.quantity, userId: '', date: tomorrow, vendorId: '' },
+      ];
+    });
+    setAllocationsByLine(initial);
+    setApplyAllUserId('');
+    setApplyAllDate(tomorrow);
+    setModalOpen(true);
+
+    const uniquePairs = Array.from(
+      new Map(
+        selectedItems.map((i) => [`${i.sectionId}::${i.operationKind}`, { sectionId: i.sectionId, operationKind: i.operationKind }]),
+      ).entries(),
+    );
+    const loaded: Record<string, SelectOption[]> = {};
+    await Promise.all([
+      ...uniquePairs.map(async ([key, pair]) => {
+        try {
+          const users = await executionApi.listEligibleUsers(pair.sectionId, pair.operationKind);
+          loaded[key] = users.map((u) => ({ value: u.id, label: u.name }));
+        } catch {
+          loaded[key] = [];
+        }
+      }),
+      apiRequest<{ items?: Array<{ id: string; name: string }>; content?: Array<{ id: string; name: string }> }>('/api/v1/vendors?page=0&size=100')
+        .then((res) => {
+          const list = Array.isArray(res) ? res : (res.items || res.content || []);
+          setVendorOptions(list.map((v) => ({ value: v.id, label: v.name })));
+        })
+        .catch(() => {}),
+    ]);
+    setEligibleBySectionKey((prev) => ({ ...prev, ...loaded }));
+  };
+
+  const addSplitRow = (groupKey: string) => {
+    const tomorrow = getTomorrowIso();
+    setAllocationsByLine((prev) => ({
+      ...prev,
+      [groupKey]: [
+        ...(prev[groupKey] || []),
+        { id: crypto.randomUUID(), type: 'IN_HOUSE', quantity: 1, userId: '', date: tomorrow, vendorId: '' },
+      ],
+    }));
+  };
+
+  const updateSplitRow = (groupKey: string, rowId: string, patch: Partial<SplitRow>) => {
+    setAllocationsByLine((prev) => ({
+      ...prev,
+      [groupKey]: (prev[groupKey] || []).map((r) => (r.id === rowId ? { ...r, ...patch } : r)),
+    }));
+  };
+
+  const removeSplitRow = (groupKey: string, rowId: string) => {
+    setAllocationsByLine((prev) => ({
+      ...prev,
+      [groupKey]: (prev[groupKey] || []).filter((r) => r.id !== rowId),
+    }));
+  };
+
+  const handleApplyToAll = () => {
+    setAllocationsByLine((prev) => {
+      const next: Record<string, SplitRow[]> = {};
+      for (const [key, rows] of Object.entries(prev)) {
+        next[key] = rows.map((r) => ({
+          ...r,
+          ...(applyAllUserId ? { userId: applyAllUserId } : {}),
+          ...(applyAllDate ? { date: applyAllDate } : {}),
+        }));
+      }
+      return next;
+    });
+  };
+
+  const validationError = useMemo(() => {
+    if (!modalOpen) return null;
+    let totalRows = 0;
+    for (const item of selectedItems) {
+      const rows = allocationsByLine[item.groupKey] || [];
+      if (rows.length === 0) return `Add at least one allocation for ${item.scNumber} / ${item.operationName}.`;
+      let sum = 0;
+      for (const r of rows) {
+        totalRows++;
+        if (!Number.isFinite(r.quantity) || r.quantity < 1) {
+          return `Quantity must be >= 1 for ${item.scNumber} / ${item.operationName}.`;
+        }
+        if (r.type === 'IN_HOUSE') {
+          if (!r.userId) {
+            return `Select an eligible user for every In-House row in ${item.scNumber} / ${item.operationName}.`;
+          }
+          if (!r.date) {
+            return `Select a date for every In-House row in ${item.scNumber} / ${item.operationName}.`;
+          }
+        } else if (!r.vendorId) {
+          return `Select a vendor for every Vendor row in ${item.scNumber} / ${item.operationName}.`;
+        }
+        sum += r.quantity;
+      }
+      if (sum > item.quantity) {
+        return `Over-allocated ${item.scNumber} / ${item.operationName}: ${sum} > ${item.quantity}.`;
+      }
+    }
+    if (totalRows === 0) return 'No allocations to schedule.';
+    return null;
+  }, [modalOpen, selectedItems, allocationsByLine]);
+
+  const handleConfirmSchedule = async () => {
+    if (validationError) {
+      setModalError(validationError);
       return;
     }
-    setError(null);
-    setMessage(null);
+    setSubmitting(true);
+    setModalError(null);
     try {
-      const res = await executionApi.scheduleToPending(
-        selectedIds,
-        machineId.trim() || null,
-        operatorId.trim(),
+      const payload = selectedItems.flatMap((item) =>
+        (allocationsByLine[item.groupKey] || []).map((r) => ({
+          scId: item.scId,
+          scProductId: item.scProductId,
+          snapshotStepId: item.snapshotStepId,
+          operationId: item.operationId,
+          type: r.type,
+          quantity: r.quantity,
+          userId: r.type === 'IN_HOUSE' ? r.userId : null,
+          date: r.type === 'IN_HOUSE' ? r.date : null,
+          vendorId: r.type === 'VENDOR' ? r.vendorId : null,
+        })),
       );
-      setMessage(`Scheduled ${res.scheduledCount} operation(s) to READY.`);
-      setSelectedIds([]);
-      await loadQueue();
+      const res = await executionApi.scheduleAllocations(payload);
+      const parts = [
+        ...res.byUser.map((u) => `${u.userName}: ${u.scheduledCount}`),
+        ...res.byVendor.map((v) => `${v.vendorName} (Vendor): ${v.markedCount}`),
+      ];
+      const remaining = selectedTotalQty - res.totalScheduled;
+      setMessage(`Allocated ${res.totalScheduled} piece(s) (${parts.join(', ')}). Remaining in selected lines: ${remaining}.`);
+      setModalOpen(false);
+      setSelectedKeys([]);
+      await loadQueue(page);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Schedule failed');
+      setModalError(err instanceof Error ? err.message : 'Failed to schedule allocations');
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  const handleUnschedule = async () => {
-    if (selectedIds.length === 0 || reason.trim().length < 10) {
-      setError('Select items and enter a reason (>= 10 characters).');
-      return;
-    }
-    setError(null);
-    setMessage(null);
-    try {
-      const res = await executionApi.unschedule(selectedIds, reason.trim());
-      setMessage(`Unscheduled ${res.unscheduledCount} operation(s).`);
-      setSelectedIds([]);
-      setReason('');
-      await loadQueue();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unschedule failed');
-    }
-  };
-
-  const handleReassign = async () => {
-    if (selectedIds.length === 0 || !operatorId.trim() || reason.trim().length < 10) {
-      setError('Select items, enter Operator ID, and provide reason (>= 10 characters).');
-      return;
-    }
-    setError(null);
-    setMessage(null);
-    try {
-      const res = await executionApi.reassign(
-        selectedIds,
-        operatorId.trim(),
-        machineId.trim() || null,
-        reason.trim(),
-      );
-      setMessage(`Reassigned ${res.reassignedCount} operation(s).`);
-      setSelectedIds([]);
-      setReason('');
-      await loadQueue();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Reassign failed');
-    }
-  };
+  const allApplyUsers = useMemo(() => {
+    const map = new Map<string, SelectOption>();
+    Object.values(eligibleBySectionKey).flat().forEach((opt) => map.set(opt.value, opt));
+    return Array.from(map.values());
+  }, [eligibleBySectionKey]);
 
   return (
     <div className="p-6 space-y-6">
@@ -107,84 +282,80 @@ export function WaitingQueuePage() {
         <div>
           <h1 className="text-2xl font-semibold text-slate-900">Waiting Hall</h1>
           <p className="text-sm text-slate-500">
-            Calculated waiting piece operations ready for PM routing and operator scheduling.
+            Grouped waiting piece operations (SC + Product + Operation Step).
           </p>
         </div>
-        <button
-          onClick={() => void loadQueue()}
-          className="px-4 py-2 rounded bg-slate-800 text-white text-sm hover:bg-slate-700"
-        >
-          Refresh
-        </button>
+        <div className="flex items-center gap-3">
+          {selectedItems.length > 0 && (
+            <span className="text-sm text-slate-600">
+              Selected: <strong>{selectedItems.length}</strong> line(s), <strong>{selectedTotalQty}</strong> piece(s)
+            </span>
+          )}
+          <button
+            disabled={selectedItems.length === 0}
+            onClick={() => void openScheduleModal()}
+            className="px-4 py-2 rounded bg-emerald-600 text-white text-sm hover:bg-emerald-500 disabled:opacity-50"
+          >
+            Schedule ({selectedTotalQty})
+          </button>
+          <button
+            onClick={() => void loadQueue(page)}
+            className="px-4 py-2 rounded bg-slate-800 text-white text-sm hover:bg-slate-700"
+          >
+            Refresh
+          </button>
+        </div>
       </div>
 
       {error && <div className="p-3 rounded bg-red-50 border border-red-200 text-red-700 text-sm">{error}</div>}
       {message && <div className="p-3 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm">{message}</div>}
 
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-3 bg-white p-4 rounded border border-slate-200">
-        <input
-          value={sectionId}
-          onChange={(e) => setSectionId(e.target.value)}
-          placeholder="Filter Section UUID"
-          className="border rounded px-3 py-2 text-sm"
+      <div className="grid grid-cols-1 md:grid-cols-6 gap-3 bg-white p-4 rounded border border-slate-200">
+        <SearchableSelect
+          value={operationFamilyId}
+          onChange={setOperationFamilyId}
+          options={familyOptions}
+          placeholder="Operation Family"
         />
-        <input
+        <SearchableSelect
           value={operationId}
-          onChange={(e) => setOperationId(e.target.value)}
-          placeholder="Filter Operation UUID"
-          className="border rounded px-3 py-2 text-sm"
+          onChange={setOperationId}
+          options={operationOptions}
+          placeholder="Operation"
         />
-        <input
+        <SearchableSelect
           value={productId}
-          onChange={(e) => setProductId(e.target.value)}
-          placeholder="Filter Product UUID"
-          className="border rounded px-3 py-2 text-sm"
+          onChange={setProductId}
+          options={productOptions}
+          placeholder="Product"
         />
-        <button
-          onClick={() => void loadQueue()}
-          className="px-4 py-2 rounded bg-indigo-600 text-white text-sm hover:bg-indigo-500"
-        >
-          Apply Filters
-        </button>
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-3 bg-white p-4 rounded border border-slate-200">
         <input
-          value={operatorId}
-          onChange={(e) => setOperatorId(e.target.value)}
-          placeholder="Operator UUID"
+          value={scNumber}
+          onChange={(e) => setScNumber(e.target.value)}
+          placeholder="SC Number"
           className="border rounded px-3 py-2 text-sm"
         />
         <input
-          value={machineId}
-          onChange={(e) => setMachineId(e.target.value)}
-          placeholder="Machine UUID (optional)"
-          className="border rounded px-3 py-2 text-sm"
-        />
-        <input
-          value={reason}
-          onChange={(e) => setReason(e.target.value)}
-          placeholder="Reason (>= 10 chars for unschedule/reassign)"
+          value={poNumber}
+          onChange={(e) => setPoNumber(e.target.value)}
+          placeholder="PO Number"
           className="border rounded px-3 py-2 text-sm"
         />
         <div className="flex gap-2">
           <button
-            onClick={() => void handleSchedule()}
-            className="px-3 py-2 rounded bg-emerald-600 text-white text-sm hover:bg-emerald-500"
+            onClick={() => {
+              setSelectedKeys([]);
+              void loadQueue(0);
+            }}
+            className="px-4 py-2 rounded bg-indigo-600 text-white text-sm hover:bg-indigo-500"
           >
-            Schedule ({selectedIds.length})
+            Apply
           </button>
           <button
-            onClick={() => void handleReassign()}
-            className="px-3 py-2 rounded bg-amber-600 text-white text-sm hover:bg-amber-500"
+            onClick={handleClearFilters}
+            className="px-4 py-2 rounded border border-slate-300 text-slate-700 text-sm hover:bg-slate-50"
           >
-            Reassign
-          </button>
-          <button
-            onClick={() => void handleUnschedule()}
-            className="px-3 py-2 rounded bg-rose-600 text-white text-sm hover:bg-rose-500"
-          >
-            Unschedule
+            Clear
           </button>
         </div>
       </div>
@@ -198,35 +369,259 @@ export function WaitingQueuePage() {
           <table className="min-w-full divide-y divide-slate-200 text-sm">
             <thead className="bg-slate-50">
               <tr>
-                <th className="px-4 py-3 text-left">Select</th>
-                <th className="px-4 py-3 text-left">Serial</th>
-                <th className="px-4 py-3 text-left">Product</th>
-                <th className="px-4 py-3 text-left">Operation</th>
-                <th className="px-4 py-3 text-left">Status</th>
-                <th className="px-4 py-3 text-left">Route</th>
+                <th className="px-3 py-3 text-left">Select</th>
+                <th className="px-3 py-3 text-left"></th>
+                <th className="px-3 py-3 text-left">SC Number</th>
+                <th className="px-3 py-3 text-left">PO Number</th>
+                <th className="px-3 py-3 text-left">Product</th>
+                <th className="px-3 py-3 text-left">Op Family</th>
+                <th className="px-3 py-3 text-left">Steps</th>
+                <th className="px-3 py-3 text-left">Last Completed</th>
+                <th className="px-3 py-3 text-left">Next Operation</th>
+                <th className="px-3 py-3 text-right">Qty</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
-              {items.map((item) => (
-                <tr key={item.pieceOperationId} className="hover:bg-slate-50">
-                  <td className="px-4 py-2">
-                    <input
-                      type="checkbox"
-                      checked={selectedIds.includes(item.pieceOperationId)}
-                      onChange={() => toggleSelect(item.pieceOperationId)}
-                    />
-                  </td>
-                  <td className="px-4 py-2 font-mono">{item.serialNumber}</td>
-                  <td className="px-4 py-2">{item.productName}</td>
-                  <td className="px-4 py-2">{item.operationName}</td>
-                  <td className="px-4 py-2">{item.status}</td>
-                  <td className="px-4 py-2">{item.effectiveRoute}</td>
-                </tr>
-              ))}
+              {items.map((item) => {
+                const isExpanded = expandedKeys.includes(item.groupKey);
+                return (
+                  <Fragment key={item.groupKey}>
+                    <tr className="hover:bg-slate-50">
+                      <td className="px-3 py-2">
+                        <input
+                          type="checkbox"
+                          checked={selectedKeys.includes(item.groupKey)}
+                          onChange={() => toggleSelect(item.groupKey)}
+                        />
+                      </td>
+                      <td className="px-3 py-2">
+                        <button
+                          type="button"
+                          onClick={() => toggleExpand(item.groupKey)}
+                          className="text-slate-500 hover:text-slate-900 font-mono"
+                        >
+                          {isExpanded ? '▾' : '▸'}
+                        </button>
+                      </td>
+                      <td className="px-3 py-2 font-mono">{item.scNumber}</td>
+                      <td className="px-3 py-2 font-mono">{item.poNumber || '-'}</td>
+                      <td className="px-3 py-2">{item.productName}</td>
+                      <td className="px-3 py-2">{item.operationFamilyName || '-'}</td>
+                      <td className="px-3 py-2">{item.stepsCompleted} / {item.stepsTotal}</td>
+                      <td className="px-3 py-2 text-slate-600">{item.lastCompletedOperation || '-'}</td>
+                      <td className="px-3 py-2 font-medium">{item.operationName}</td>
+                      <td className="px-3 py-2 text-right font-semibold">{item.quantity}</td>
+                    </tr>
+                    {isExpanded && (
+                      <tr className="bg-slate-50">
+                        <td colSpan={10} className="px-6 py-3">
+                          <div className="text-xs text-slate-600 mb-1 font-semibold">Piece Serials ({item.pieces.length}):</div>
+                          <div className="flex flex-wrap gap-2">
+                            {item.pieces.map((p) => (
+                              <span
+                                key={p.pieceOperationId}
+                                className="px-2 py-1 rounded bg-white border border-slate-200 font-mono text-xs"
+                              >
+                                {p.serialNumber} ({p.status})
+                              </span>
+                            ))}
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                );
+              })}
             </tbody>
           </table>
         )}
       </div>
+
+      {totalPages > 1 && (
+        <div className="flex items-center justify-between text-sm text-slate-600">
+          <span>Total: {totalElements} line(s)</span>
+          <div className="flex items-center gap-2">
+            <button
+              disabled={page <= 0}
+              onClick={() => void loadQueue(page - 1)}
+              className="px-3 py-1 rounded border disabled:opacity-50"
+            >
+              Previous
+            </button>
+            <span>Page {page + 1} of {totalPages}</span>
+            <button
+              disabled={page + 1 >= totalPages}
+              onClick={() => void loadQueue(page + 1)}
+              className="px-3 py-1 rounded border disabled:opacity-50"
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      )}
+
+      {modalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="bg-white rounded-lg shadow-xl w-full max-w-4xl max-h-[90vh] flex flex-col">
+            <div className="px-6 py-4 border-b flex items-center justify-between">
+              <h2 className="text-lg font-semibold text-slate-900">Schedule / Route Allocations</h2>
+              <button onClick={() => setModalOpen(false)} className="text-slate-400 hover:text-slate-700">✕</button>
+            </div>
+
+            <div className="p-6 overflow-y-auto space-y-6">
+              {modalError && (
+                <div className="p-3 rounded bg-red-50 border border-red-200 text-red-700 text-sm">{modalError}</div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-3 bg-slate-50 p-3 rounded border">
+                <span className="text-xs font-semibold text-slate-700">Apply to all lines:</span>
+                <SearchableSelect
+                  value={applyAllUserId}
+                  onChange={setApplyAllUserId}
+                  options={allApplyUsers}
+                  placeholder="Select User"
+                  className="w-56"
+                />
+                <input
+                  type="date"
+                  value={applyAllDate}
+                  onChange={(e) => setApplyAllDate(e.target.value)}
+                  className="border rounded px-3 py-2 text-sm"
+                />
+                <button
+                  type="button"
+                  onClick={handleApplyToAll}
+                  className="px-3 py-2 rounded bg-slate-800 text-white text-xs hover:bg-slate-700"
+                >
+                  Apply to All
+                </button>
+              </div>
+
+              {selectedItems.map((item) => {
+                const rows = allocationsByLine[item.groupKey] || [];
+                const allocated = rows.reduce((s, r) => s + (Number.isFinite(r.quantity) ? r.quantity : 0), 0);
+                const remaining = item.quantity - allocated;
+                const userOpts = eligibleBySectionKey[`${item.sectionId}::${item.operationKind}`] || [];
+
+                return (
+                  <div key={item.groupKey} className="border rounded p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-sm">
+                        <span className="font-mono font-semibold">{item.scNumber}</span>
+                        {item.poNumber && <span className="ml-2 text-slate-500">({item.poNumber})</span>}
+                        <span className="mx-2">•</span>
+                        <span className="font-medium">{item.productName}</span>
+                        <span className="mx-2">•</span>
+                        <span className="text-indigo-700 font-medium">{item.operationName}</span>
+                      </div>
+                      <div className="text-xs">
+                        Available: <strong>{item.quantity}</strong> | Allocated: <strong>{allocated}</strong> |{' '}
+                        <span className={remaining < 0 ? 'text-red-600 font-bold' : 'text-emerald-700 font-semibold'}>
+                          Remaining: {remaining}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      {rows.map((row) => (
+                        <div key={row.id} className="grid grid-cols-1 md:grid-cols-12 gap-2 items-center">
+                          <div className="md:col-span-2">
+                            <select
+                              value={row.type}
+                              onChange={(e) => updateSplitRow(item.groupKey, row.id, { type: e.target.value as 'IN_HOUSE' | 'VENDOR' })}
+                              className="w-full border rounded px-2 py-2 text-sm bg-white"
+                            >
+                              <option value="IN_HOUSE">In-House</option>
+                              <option value="VENDOR">Vendor</option>
+                            </select>
+                          </div>
+                          <div className="md:col-span-2">
+                            <input
+                              type="number"
+                              min={1}
+                              max={item.quantity}
+                              value={row.quantity}
+                              onChange={(e) => updateSplitRow(item.groupKey, row.id, { quantity: Number(e.target.value) })}
+                              className="w-full border rounded px-3 py-2 text-sm"
+                              placeholder="Qty"
+                            />
+                          </div>
+                          {row.type === 'IN_HOUSE' ? (
+                            <>
+                              <div className="md:col-span-4">
+                                <SearchableSelect
+                                  value={row.userId}
+                                  onChange={(val) => updateSplitRow(item.groupKey, row.id, { userId: val })}
+                                  options={userOpts}
+                                  placeholder={userOpts.length === 0 ? 'No eligible users' : 'Select User'}
+                                />
+                              </div>
+                              <div className="md:col-span-3">
+                                <input
+                                  type="date"
+                                  value={row.date}
+                                  onChange={(e) => updateSplitRow(item.groupKey, row.id, { date: e.target.value })}
+                                  className="w-full border rounded px-3 py-2 text-sm"
+                                />
+                              </div>
+                            </>
+                          ) : (
+                            <div className="md:col-span-7">
+                              <SearchableSelect
+                                value={row.vendorId}
+                                onChange={(val) => updateSplitRow(item.groupKey, row.id, { vendorId: val })}
+                                options={vendorOptions}
+                                placeholder="Select Vendor"
+                              />
+                            </div>
+                          )}
+                          <div className="md:col-span-1 flex justify-end">
+                            {rows.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => removeSplitRow(item.groupKey, row.id)}
+                                className="px-2 py-1 text-xs text-rose-600 hover:underline"
+                              >
+                                Remove
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => addSplitRow(item.groupKey)}
+                      className="text-xs text-indigo-600 hover:underline font-medium"
+                    >
+                      + Add split
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="px-6 py-4 border-t flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                className="px-4 py-2 rounded border text-sm text-slate-700 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={submitting || Boolean(validationError)}
+                onClick={() => void handleConfirmSchedule()}
+                className="px-4 py-2 rounded bg-emerald-600 text-white text-sm hover:bg-emerald-500 disabled:opacity-50"
+              >
+                {submitting ? 'Scheduling...' : 'Confirm Schedule'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -22,8 +22,8 @@ public final class DynamicValuesExcelTemplate {
     public static final int MAX_ZIP_ENTRY_COUNT = 500;
     public static final long MAX_TEXT_SIZE_BYTES = 10L * 1024 * 1024;
 
-    public static final String COL_PRODUCT_CODE = "Product Code";
-    public static final String COL_OPERATION_CODE = "Operation Code";
+    public static final String COL_PRODUCT_CODE = "Product";
+    public static final String COL_OPERATION_CODE = "Operation";
     public static final String COL_PARAMETERS_NAME = "Parameters Name";
     public static final String COL_MIN = "Min";
     public static final String COL_MAX = "Max";
@@ -32,7 +32,6 @@ public final class DynamicValuesExcelTemplate {
     public static final List<String> CANONICAL_HEADERS = List.of(
             COL_PRODUCT_CODE,
             COL_OPERATION_CODE,
-            COL_PARAMETERS_NAME,
             COL_MIN,
             COL_MAX,
             COL_TARGET);

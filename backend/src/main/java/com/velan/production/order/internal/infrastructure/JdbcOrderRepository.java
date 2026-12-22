@@ -877,7 +877,13 @@ public class JdbcOrderRepository implements OrderRepository {
     private static String productResponseSelect() {
         return "SELECT sp.id, sp.sc_id, sp.product_id, pr.name AS product_name, sp.quantity, sp.version, "
                 + "       sp.design_confirmed, sp.created_at, sp.updated_at, "
-                + "       tpl.template_id, tpl.template_code, tpl.template_name, COALESCE(tpl.step_count, 0) AS step_count "
+                + "       tpl.template_id, tpl.template_code, tpl.template_name, COALESCE(tpl.step_count, 0) AS step_count, "
+                + "       COALESCE(pc.awaiting_material, 0) AS awaiting_material, "
+                + "       COALESCE(pc.in_production, 0) AS in_production, "
+                + "       COALESCE(pc.waiting, 0) AS waiting, "
+                + "       COALESCE(pc.qc, 0) AS qc, "
+                + "       COALESCE(pc.vendor, 0) AS vendor, "
+                + "       COALESCE(pc.completed, 0) AS completed "
                 + "FROM sc_products sp "
                 + "JOIN products pr ON pr.id = sp.product_id "
                 + "LEFT JOIN LATERAL ("
@@ -888,7 +894,18 @@ public class JdbcOrderRepository implements OrderRepository {
                 + "    WHERE s.sc_product_id = sp.id AND s.source_template_id IS NOT NULL "
                 + "    GROUP BY s.source_template_id, pt.code, pt.name "
                 + "    LIMIT 1"
-                + ") tpl ON TRUE ";
+                + ") tpl ON TRUE "
+                + "LEFT JOIN LATERAL ("
+                + "    SELECT "
+                + "        COUNT(*) FILTER (WHERE p.status = 'AWAITING_MATERIAL') AS awaiting_material, "
+                + "        COUNT(*) FILTER (WHERE p.status = 'IN_PRODUCTION') AS in_production, "
+                + "        COUNT(*) FILTER (WHERE p.status LIKE 'WAITING%') AS waiting, "
+                + "        COUNT(*) FILTER (WHERE p.status LIKE 'QC%') AS qc, "
+                + "        COUNT(*) FILTER (WHERE p.status LIKE '%VENDOR%') AS vendor, "
+                + "        COUNT(*) FILTER (WHERE p.status = 'COMPLETED') AS completed "
+                + "    FROM pieces p "
+                + "    WHERE p.sc_product_id = sp.id"
+                + ") pc ON TRUE ";
     }
 
     private static SizeCardProductResponse mapSizeCardProductResponse(ResultSet rs) throws SQLException {
@@ -900,6 +917,13 @@ public class JdbcOrderRepository implements OrderRepository {
                         rs.getString("template_code"),
                         rs.getString("template_name"),
                         rs.getLong("step_count"));
+        SizeCardProductResponse.StageCounts stageCounts = new SizeCardProductResponse.StageCounts(
+                rs.getLong("awaiting_material"),
+                rs.getLong("in_production"),
+                rs.getLong("waiting"),
+                rs.getLong("qc"),
+                rs.getLong("vendor"),
+                rs.getLong("completed"));
         return new SizeCardProductResponse(
                 MasterDataQuerySupport.readUuid(rs, "id"),
                 MasterDataQuerySupport.readUuid(rs, "sc_id"),
@@ -911,7 +935,8 @@ public class JdbcOrderRepository implements OrderRepository {
                 rs.getTimestamp("created_at").toInstant(),
                 rs.getTimestamp("updated_at").toInstant(),
                 null,
-                rs.getBoolean("design_confirmed"));
+                rs.getBoolean("design_confirmed"),
+                stageCounts);
     }
 
     private static PurchaseOrder mapPurchaseOrder(ResultSet rs) throws SQLException {

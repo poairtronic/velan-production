@@ -1,7 +1,25 @@
 import React, { useEffect, useState } from 'react';
 import { vendorApi, VendorAttentionItem, VendorDcSummary } from '@/lib/api/types/vendor';
+import { apiRequest } from '@/lib/api/client';
+
+interface VendorMarkItem {
+  id: string;
+  scNumber: string;
+  poNumber: string;
+  productName: string;
+  operationName: string;
+  vendorName: string;
+  quantity: number;
+  waitingForDcQty: number;
+  atVendorQty: number;
+  returnedQty: number;
+  cancelledQty: number;
+  status: string;
+  dcNumbers: string;
+}
 
 export function VendorDcTrackingPage() {
+  const [marks, setMarks] = useState<VendorMarkItem[]>([]);
   const [dcs, setDcs] = useState<VendorDcSummary[]>([]);
   const [attention, setAttention] = useState<VendorAttentionItem[]>([]);
   const [scId, setScId] = useState('');
@@ -18,12 +36,14 @@ export function VendorDcTrackingPage() {
     setLoading(true);
     setError(null);
     try {
-      const [dcRes, attRes] = await Promise.all([
+      const [dcRes, attRes, marksRes] = await Promise.all([
         vendorApi.listDcs({ page: 0, size: 50 }),
         vendorApi.getAttention(),
+        apiRequest<{ items: VendorMarkItem[] }>('/api/v1/vendor-marks?page=0&size=50').catch(() => ({ items: [] })),
       ]);
       setDcs(dcRes.content || []);
       setAttention(attRes || []);
+      setMarks(marksRes.items || []);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load vendor DCs');
     } finally {
@@ -34,6 +54,18 @@ export function VendorDcTrackingPage() {
   useEffect(() => {
     void load();
   }, []);
+
+  const handleCancelMark = async (markId: string) => {
+    setError(null);
+    setMessage(null);
+    try {
+      await apiRequest(`/api/v1/vendor-marks/${markId}/cancel`, { method: 'POST' });
+      setMessage('Vendor mark cancelled; unlinked pieces returned to Waiting Queue.');
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Cancel mark failed');
+    }
+  };
 
   const handleCreateDc = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -81,6 +113,63 @@ export function VendorDcTrackingPage() {
         <button onClick={() => void load()} className="px-4 py-2 rounded bg-slate-800 text-white text-sm">
           Refresh
         </button>
+      </div>
+
+      <div className="bg-white rounded border border-slate-200 overflow-x-auto">
+        <div className="px-4 py-3 border-b bg-slate-50 font-semibold text-sm text-slate-800">
+          Vendor Marks ({marks.length})
+        </div>
+        {marks.length === 0 ? (
+          <div className="p-4 text-sm text-slate-500">No vendor marks yet.</div>
+        ) : (
+          <table className="min-w-full divide-y divide-slate-200 text-xs">
+            <thead className="bg-slate-50">
+              <tr>
+                <th className="px-3 py-2 text-left">SC</th>
+                <th className="px-3 py-2 text-left">PO</th>
+                <th className="px-3 py-2 text-left">Product</th>
+                <th className="px-3 py-2 text-left">Operation</th>
+                <th className="px-3 py-2 text-left">Vendor</th>
+                <th className="px-3 py-2 text-right">Total</th>
+                <th className="px-3 py-2 text-right">Waiting DC</th>
+                <th className="px-3 py-2 text-right">At Vendor</th>
+                <th className="px-3 py-2 text-right">Returned</th>
+                <th className="px-3 py-2 text-right">Cancelled</th>
+                <th className="px-3 py-2 text-left">Status</th>
+                <th className="px-3 py-2 text-left">DC Number(s)</th>
+                <th className="px-3 py-2 text-left">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {marks.map((m) => (
+                <tr key={m.id} className="hover:bg-slate-50">
+                  <td className="px-3 py-2 font-mono">{m.scNumber}</td>
+                  <td className="px-3 py-2 font-mono">{m.poNumber || '-'}</td>
+                  <td className="px-3 py-2">{m.productName}</td>
+                  <td className="px-3 py-2">{m.operationName}</td>
+                  <td className="px-3 py-2">{m.vendorName}</td>
+                  <td className="px-3 py-2 text-right font-semibold">{m.quantity}</td>
+                  <td className="px-3 py-2 text-right">{m.waitingForDcQty}</td>
+                  <td className="px-3 py-2 text-right">{m.atVendorQty}</td>
+                  <td className="px-3 py-2 text-right">{m.returnedQty}</td>
+                  <td className="px-3 py-2 text-right">{m.cancelledQty}</td>
+                  <td className="px-3 py-2">{m.status}</td>
+                  <td className="px-3 py-2 font-mono">{m.dcNumbers || '-'}</td>
+                  <td className="px-3 py-2">
+                    {m.waitingForDcQty > 0 && (
+                      <button
+                        onClick={() => void handleCancelMark(m.id)}
+                        className="px-2 py-1 rounded bg-rose-600 text-white text-xs hover:bg-rose-500"
+                      >
+                        Cancel
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </div>
 
       {error && <div className="p-3 rounded bg-red-50 border border-red-200 text-red-700 text-sm">{error}</div>}

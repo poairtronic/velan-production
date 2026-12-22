@@ -47,15 +47,10 @@ public class WorklistService {
         int page = normalizePage(pageParam);
         int size = normalizeSize(sizeParam);
 
-        UUID effectiveOperatorId = requestedOperatorId;
-        if (!canManage && hasRole(actor, "OPERATOR")) {
-            if (requestedOperatorId != null && !requestedOperatorId.equals(actor.userId())) {
-                throw new AccessDeniedException("Operators may only view their own worklist");
-            }
-            effectiveOperatorId = actor.userId();
-        } else if (effectiveOperatorId == null) {
-            throw new ValidationException("operatorId is required");
+        if (requestedOperatorId != null && !requestedOperatorId.equals(actor.userId())) {
+            throw new AccessDeniedException("Users may only view their own My Work list");
         }
+        UUID effectiveOperatorId = actor.userId();
 
         List<OperatorWorklistResponse.EntrySummary> summaries =
                 repository.findOperatorEntrySummaries(date, effectiveOperatorId);
@@ -136,6 +131,22 @@ public class WorklistService {
         List<QcWorklistSummaryResponse.QcSummaryItem> items =
                 repository.findQcWorklistSummary(date, actor.userId(), restrictedSections);
         return new QcWorklistSummaryResponse(date, items);
+    }
+
+    @Transactional(readOnly = true)
+    public java.util.Map<String, Object> boardSummary(
+            LocalDate fromDate,
+            LocalDate toDate,
+            UUID sectionId,
+            UUID userId,
+            UUID vendorId,
+            String scNumber,
+            String poNumber,
+            UUID productId,
+            UUID operationId) {
+        LocalDate from = fromDate != null ? fromDate : LocalDate.now().minusDays(7);
+        LocalDate to = toDate != null ? toDate : LocalDate.now().plusDays(1);
+        return repository.findBoardSummaryS8(from, to, sectionId, userId, vendorId, scNumber, poNumber, productId, operationId);
     }
 
     @Transactional(readOnly = true)

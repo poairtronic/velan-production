@@ -41,6 +41,13 @@ public class OperatorExecutionController {
         return service.open(request, idempotencyKey, actor);
     }
 
+    @GetMapping("/drawings")
+    @PreAuthorize("@permissions.has('PLANNING_VIEW') or @permissions.has('PLANNING_MANAGE') or @permissions.has('OPERATOR_MEASUREMENTS_WRITE')")
+    @Operation(summary = "List product and SC drawings for a daily priority entry")
+    public java.util.List<java.util.Map<String, Object>> drawings(@RequestParam UUID entryId) {
+        return service.listDrawingsForEntry(entryId);
+    }
+
     @GetMapping("/grid")
     @PreAuthorize("@permissions.has('PLANNING_VIEW') or @permissions.has('PLANNING_MANAGE')")
     @Operation(summary = "Read operator measurement grid for OPENED piece operations of own ACTIVE entry")

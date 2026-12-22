@@ -9,7 +9,6 @@ import java.util.UUID;
 public record OpenPieceOperationsRequest(
         @NotNull(message = "entryId is required")
         UUID entryId,
-        @NotEmpty(message = "pieceOperationIds must not be empty")
         @Size(max = 150, message = "At most 150 piece operations may be opened in one request")
         List<@NotNull(message = "pieceOperationId must not be null") UUID> pieceOperationIds) {
 }

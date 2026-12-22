@@ -34,11 +34,42 @@ public class PlanningScheduleService {
     }
 
     @Transactional(readOnly = true)
+    public List<DailyScheduleSummary> getDailyScheduleSummary(LocalDate fromDate, LocalDate toDate) {
+        LocalDate from = fromDate != null ? fromDate : LocalDate.now(IST_ZONE).minusDays(3);
+        LocalDate to = toDate != null ? toDate : LocalDate.now(IST_ZONE).plusDays(7);
+        return jdbc.query("""
+                SELECT d.priority_date AS planned_date,
+                       COUNT(DISTINCT d.sc_product_id) AS product_count,
+                       COUNT(DISTINCT po.id) AS scheduled_pieces,
+                       COUNT(DISTINCT CASE WHEN po.status IN ('PASSED','CONCESSION_ACCEPTED','BYPASSED','RESOLVED_BY_EXTRA') THEN po.id END) AS completed_pieces,
+                       COUNT(DISTINCT CASE WHEN po.status IN ('PENDING','WAITING','READY','OPENED') THEN po.id END) AS pending_pieces
+                FROM daily_priority_entries d
+                JOIN piece_operations po ON po.daily_priority_entry_id = d.id
+                WHERE d.priority_date BETWEEN :fromDate AND :toDate
+                  AND d.status IN ('ACTIVE', 'DONE')
+                  AND po.status NOT IN ('SUPERSEDED', 'CANCELLED')
+                GROUP BY d.priority_date
+                ORDER BY d.priority_date ASC
+                """, new MapSqlParameterSource()
+                        .addValue("fromDate", Date.valueOf(from))
+                        .addValue("toDate", Date.valueOf(to)),
+                (rs, i) -> new DailyScheduleSummary(
+                        rs.getDate("planned_date").toLocalDate(),
+                        rs.getInt("product_count"),
+                        rs.getInt("scheduled_pieces"),
+                        rs.getInt("completed_pieces"),
+                        rs.getInt("pending_pieces")
+                ));
+    }
+
+    public record DailyScheduleSummary(LocalDate date, int productCount, int scheduledPieces, int completedPieces, int pendingPieces) {}
+
+    @Transactional(readOnly = true)
     public List<ScheduleSlotItem> getScheduleView(LocalDate date) {
         LocalDate targetDate = date != null ? date : LocalDate.now(IST_ZONE);
         return jdbc.query("""
                 SELECT po.scheduled_operator_id AS operator_id,
-                       COALESCE(u.full_name, CAST(po.scheduled_operator_id AS text)) AS operator_name,
+                       COALESCE(u.name, CAST(po.scheduled_operator_id AS text)) AS operator_name,
                        po.scheduled_machine_id AS machine_id,
                        COALESCE(m.name, 'Unassigned') AS machine_name,
                        o.name AS operation_name,
@@ -51,7 +82,7 @@ public class PlanningScheduleService {
                 WHERE po.status IN ('READY', 'OPENED')
                   AND po.scheduled_at IS NOT NULL
                   AND DATE(po.scheduled_at AT TIME ZONE 'Asia/Kolkata') = :targetDate
-                GROUP BY po.scheduled_operator_id, u.full_name, po.scheduled_machine_id, m.name, o.name
+                GROUP BY po.scheduled_operator_id, u.name, po.scheduled_machine_id, m.name, o.name
                 ORDER BY operator_name ASC, machine_name ASC
                 """, new MapSqlParameterSource("targetDate", Date.valueOf(targetDate)),
                 (rs, i) -> new ScheduleSlotItem(
@@ -70,7 +101,7 @@ public class PlanningScheduleService {
         return jdbc.query("""
                 SELECT sh.id AS sc_id,
                        sh.sc_number,
-                       COALESCE(sp.product_name, '') AS product_name,
+                       COALESCE(prod.name, '') AS product_name,
                        COUNT(po.id) AS remaining_ops,
                        COALESCE(SUM(COALESCE(o.target_days, :defaultTargetDays)), 0) AS total_target_days,
                        BOOL_AND(o.target_days IS NOT NULL AND o.target_days > 0) AS all_have_target_days,
@@ -79,12 +110,13 @@ public class PlanningScheduleService {
                 FROM sc_headers sh
                 JOIN pieces p ON p.sc_id = sh.id
                 LEFT JOIN sc_products sp ON sp.id = p.sc_product_id
+                LEFT JOIN products prod ON prod.id = sp.product_id
                 JOIN piece_operations po ON po.piece_id = p.id
                 JOIN sc_product_template_steps s ON s.id = po.snapshot_step_id
                 JOIN operations o ON o.id = s.operation_id
                 WHERE sh.status = 'ACTIVE'
                   AND po.status IN ('PENDING', 'WAITING', 'READY', 'OPENED')
-                GROUP BY sh.id, sh.sc_number, sp.product_name
+                GROUP BY sh.id, sh.sc_number, prod.name
                 ORDER BY sh.sc_number ASC, product_name ASC
                 """, new MapSqlParameterSource()
                         .addValue("defaultTargetDays", defaultTargetDays)
@@ -122,15 +154,16 @@ public class PlanningScheduleService {
         LocalDate targetDate = date != null ? date : LocalDate.now(IST_ZONE);
         int cap = Math.max(1, dailyCapacityPieces);
         return jdbc.query("""
-                SELECT po.scheduled_operator_id AS operator_id,
-                       COALESCE(u.full_name, CAST(po.scheduled_operator_id AS text)) AS operator_name,
-                       COUNT(*) AS scheduled_pieces
-                FROM piece_operations po
-                LEFT JOIN users u ON u.id = po.scheduled_operator_id
-                WHERE po.status IN ('READY', 'OPENED')
-                  AND po.scheduled_at IS NOT NULL
-                  AND DATE(po.scheduled_at AT TIME ZONE 'Asia/Kolkata') = :targetDate
-                GROUP BY po.scheduled_operator_id, u.full_name
+                SELECT d.operator_id AS operator_id,
+                       COALESCE(u.name, CAST(d.operator_id AS text)) AS operator_name,
+                       COUNT(DISTINCT po.id) AS scheduled_pieces
+                FROM daily_priority_entries d
+                JOIN piece_operations po ON po.daily_priority_entry_id = d.id
+                LEFT JOIN users u ON u.id = d.operator_id
+                WHERE d.priority_date = :targetDate
+                  AND d.status IN ('ACTIVE', 'DONE')
+                  AND po.status IN ('PENDING', 'WAITING', 'READY', 'OPENED')
+                GROUP BY d.operator_id, u.name
                 ORDER BY scheduled_pieces DESC
                 """, new MapSqlParameterSource("targetDate", Date.valueOf(targetDate)),
                 (rs, i) -> {

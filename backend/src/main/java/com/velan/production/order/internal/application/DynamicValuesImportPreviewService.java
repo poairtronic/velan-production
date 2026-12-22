@@ -142,6 +142,7 @@ public class DynamicValuesImportPreviewService {
         Map<String, ImportBatchRepository.MasterOperationRow> masterOpByCodeLower = new HashMap<>();
         for (ImportBatchRepository.MasterOperationRow op : masterOps) {
             masterOpByCodeLower.put(op.code().toLowerCase(Locale.ROOT), op);
+            masterOpByCodeLower.put(op.name().trim().toLowerCase(Locale.ROOT), op);
             allOperationIds.add(op.id());
         }
 
@@ -264,15 +265,27 @@ public class DynamicValuesImportPreviewService {
 
                 List<ImportBatchRepository.OperationParamLinkRow> opLinks =
                         paramsByOpId.getOrDefault(masterOp.id(), List.of());
-                ParamMatchResult paramMatch = matchParameterInOperation(
-                        row.parameterName(), masterOp.code(), opLinks, paramByNormCode, paramsByNormName);
-                if (!paramMatch.valid()) {
+                List<ImportBatchRepository.OperationParamLinkRow> dynamicNumericParams = opLinks.stream()
+                        .filter(l -> l.parameterActive()
+                                && "DYNAMIC".equals(l.kind())
+                                && "NUMERIC".equals(l.dataType()))
+                        .toList();
+                if (dynamicNumericParams.isEmpty()) {
                     prodErrors.add(new DynamicValuesPreviewResponse.RowError(
-                            row.rowNumber(), displayCode, DynamicValuesExcelTemplate.COL_PARAMETERS_NAME,
-                            paramMatch.errorCode(), paramMatch.errorMessage()));
+                            row.rowNumber(), displayCode, DynamicValuesExcelTemplate.COL_OPERATION_CODE,
+                            "DYNAMIC_NO_DYNAMIC_PARAMETER",
+                            "Operation '" + masterOp.name() + "' (" + masterOp.code() + ") has no active DYNAMIC NUMERIC parameter"));
                     continue;
                 }
-                ImportBatchRepository.OperationParamLinkRow matchedParam = paramMatch.link();
+                if (dynamicNumericParams.size() > 1) {
+                    prodErrors.add(new DynamicValuesPreviewResponse.RowError(
+                            row.rowNumber(), displayCode, DynamicValuesExcelTemplate.COL_OPERATION_CODE,
+                            "DYNAMIC_MULTIPLE_PARAMETERS",
+                            "Operation '" + masterOp.name() + "' (" + masterOp.code() + ") has "
+                                    + dynamicNumericParams.size() + " active DYNAMIC NUMERIC parameters; expected exactly 1"));
+                    continue;
+                }
+                ImportBatchRepository.OperationParamLinkRow matchedParam = dynamicNumericParams.getFirst();
 
                 for (ImportBatchRepository.ScopedProductRow sp : eligibleTargets) {
                     List<ImportBatchRepository.FrozenOperationStepRow> spSteps =

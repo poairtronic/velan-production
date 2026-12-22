@@ -32,12 +32,13 @@ public class PlanningScheduleController {
         this.defaultDailyCapacityPieces = defaultDailyCapacityPieces;
     }
 
-    @Operation(summary = "Read-only schedule view per operator, machine, and day")
+    @Operation(summary = "Read-only schedule view per day (planned date)")
     @GetMapping("/schedule")
     @PreAuthorize("@permissions.has('PLANNING_VIEW')")
-    public List<PlanningScheduleService.ScheduleSlotItem> schedule(
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
-        return service.getScheduleView(date);
+    public List<PlanningScheduleService.DailyScheduleSummary> schedule(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate) {
+        return service.getDailyScheduleSummary(fromDate, toDate);
     }
 
     @Operation(summary = "Forecast completion date per active Size Card")

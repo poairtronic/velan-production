@@ -72,12 +72,26 @@ public class SizeCardProductController {
         service.confirmDesign(scId, scProductId);
     }
 
-    @DeleteMapping("/{scProductId}/confirm")
+    @PostMapping("/{scProductId}/save-draft")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @PreAuthorize("@permissions.has('RECORD_CANCEL_DELETE')")
-    public void reopenDesign(
+    @PreAuthorize("@permissions.has('FLOW_SELECT')")
+    public void saveDraft(
             @PathVariable UUID scId,
             @PathVariable UUID scProductId) {
         service.reopenDesign(scId, scProductId);
+    }
+
+    @PostMapping("/confirm")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize("@permissions.has('FLOW_SELECT')")
+    public void confirmAll(@PathVariable UUID scId) {
+        service.confirmAllDesigns(scId);
+    }
+
+    @PostMapping("/save-draft")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize("@permissions.has('FLOW_SELECT')")
+    public void saveAllDraft(@PathVariable UUID scId) {
+        service.saveDesignDraft(scId);
     }
 }

@@ -80,15 +80,15 @@ interface ImportHistoryItem {
   createdAt: string;
 }
 interface DrawingItem {
-  id: string;
-  scId: string;
+  drawingId: string;
+  kind?: string;
   scProductId?: string | null;
   fileName: string;
   contentType: string;
-  fileSizeBytes: number;
-  version: number;
+  sizeBytes: number;
+  versionNo: number;
   isCurrent: boolean;
-  createdAt: string;
+  uploadedAt?: string;
 }
 
 interface SizeCardDetail {
@@ -135,6 +135,8 @@ export function DesignInputsPage(): React.JSX.Element {
   const [drawingModalOpen, setDrawingModalOpen] = useState(false);
   const [drawingProductId, setDrawingProductId] = useState<string | null>(null);
   const [drawingUploading, setDrawingUploading] = useState(false);
+  const [pdfPreviewUrl, setPdfPreviewUrl] = useState<string | null>(null);
+  const [pdfPreviewTitle, setPdfPreviewTitle] = useState<string>('');
   const [activeTab, setActiveTab] = useState<'products' | 'history' | 'drawings'>('products');
 
   const loadScList = useCallback(async () => {
@@ -230,97 +232,69 @@ export function DesignInputsPage(): React.JSX.Element {
     }
   };
 
-  const handleSaveDraft = async (product: SizeCardProductItem) => {
-    const templateId = draftTemplates[product.id] ?? '';
-    if (!selectedSc || !templateId) {
-      setActionError(
-        `Select an active Process Template for ${product.productCode || product.productName} before saving draft.`,
-      );
-      return;
-    }
-    setBusyProductId(product.id);
-    setActionError(null);
-    setActionNotice(null);
-    try {
-      await orderApi.selectTemplate(selectedSc.id, product.id, templateId, product.version ?? 0);
-      await loadScDetail(selectedSc.id);
-      setActionNotice(`Saved ${product.productName} as draft. You can continue editing before final submit.`);
-    } catch (err) {
-      setActionError(err instanceof ApiError ? err.message : 'Failed to save draft template');
-    } finally {
-      setBusyProductId(null);
-    }
-  };
+  const hasUnsavedChanges = Boolean(
+    selectedSc &&
+      selectedSc.products.some(
+        (p) => (draftTemplates[p.id] ?? p.processTemplateId ?? '') !== (p.processTemplateId ?? ''),
+      ),
+  );
 
-  const handleConfirm = async (product: SizeCardProductItem) => {
+  useEffect(() => {
+    if (!hasUnsavedChanges) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [hasUnsavedChanges]);
+
+  const handleSaveAllDraft = async () => {
     if (!selectedSc) return;
-    const selectedTpl = draftTemplates[product.id] ?? product.processTemplateId ?? '';
-    if (!product.isStock && !selectedTpl) {
-      setActionError(
-        `Select an active Process Template for ${product.productCode || product.productName} before confirming.`,
-      );
-      return;
-    }
-    setBusyProductId(product.id);
+    setBusyProductId(selectedSc.id);
     setActionError(null);
     setActionNotice(null);
     try {
-      if (selectedTpl && selectedTpl !== (product.processTemplateId ?? '')) {
-        await orderApi.selectTemplate(selectedSc.id, product.id, selectedTpl, product.version ?? 0);
-      }
-      await orderApi.confirmDesign(selectedSc.id, product.id);
-      await loadScDetail(selectedSc.id);
-      setActionNotice(`${product.productName} marked as Design Completed and locked.`);
-    } catch (err) {
-      setActionError(err instanceof ApiError ? err.message : 'Failed to confirm design');
-    } finally {
-      setBusyProductId(null);
-    }
-  };
-
-  const handleConfirmAll = async () => {
-    if (!selectedSc) return;
-    const missingTemplate = selectedSc.products.find(
-      (p) => !p.isStock && !(draftTemplates[p.id] ?? p.processTemplateId),
-    );
-    if (missingTemplate) {
-      setActionError(
-        `Select an active Process Template for ${missingTemplate.productCode || missingTemplate.productName} before confirming.`,
-      );
-      return;
-    }
-    const toConfirm = selectedSc.products.filter((p) => !p.designConfirmed);
-    if (toConfirm.length === 0) return;
-
-    setBusyProductId('ALL');
-    setActionError(null);
-    setActionNotice(null);
-    try {
-      for (const p of toConfirm) {
-        const selectedTpl = draftTemplates[p.id] ?? p.processTemplateId ?? '';
-        if (selectedTpl && selectedTpl !== (p.processTemplateId ?? '')) {
-          await orderApi.selectTemplate(selectedSc.id, p.id, selectedTpl, p.version ?? 0);
+      for (const p of selectedSc.products) {
+        const tpl = draftTemplates[p.id] ?? p.processTemplateId ?? '';
+        if (tpl && tpl !== (p.processTemplateId ?? '')) {
+          await orderApi.selectTemplate(selectedSc.id, p.id, tpl, p.version ?? 0);
         }
-        await orderApi.confirmDesign(selectedSc.id, p.id);
       }
+      await orderApi.saveAllDesignDraft(selectedSc.id);
       await loadScDetail(selectedSc.id);
-      setActionNotice('All products marked as Design Completed and locked.');
+      setActionNotice('Saved Size Card design as Draft.');
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.message : 'Failed to confirm Size Card design');
+      setActionError(err instanceof ApiError ? err.message : 'Failed to save draft');
     } finally {
       setBusyProductId(null);
     }
   };
 
-  const handleReopen = async (product: SizeCardProductItem) => {
+  const handleSaveAll = async () => {
     if (!selectedSc) return;
-    setBusyProductId(product.id);
+    const missing = selectedSc.products
+      .filter((p) => !p.isStock && !(draftTemplates[p.id] ?? p.processTemplateId ?? ''))
+      .map((p) => p.productCode || p.productName);
+    if (missing.length > 0) {
+      setActionError(`Select an active Process Template for: ${missing.join(', ')}`);
+      return;
+    }
+    setBusyProductId(selectedSc.id);
     setActionError(null);
+    setActionNotice(null);
     try {
-      await orderApi.reopenDesign(selectedSc.id, product.id);
+      for (const p of selectedSc.products) {
+        const tpl = draftTemplates[p.id] ?? p.processTemplateId ?? '';
+        if (tpl && tpl !== (p.processTemplateId ?? '')) {
+          await orderApi.selectTemplate(selectedSc.id, p.id, tpl, p.version ?? 0);
+        }
+      }
+      await orderApi.confirmAllDesigns(selectedSc.id);
       await loadScDetail(selectedSc.id);
+      setActionNotice('Size Card design saved and ready for production.');
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.message : 'Failed to reopen design');
+      setActionError(err instanceof ApiError ? err.message : 'Failed to save design');
     } finally {
       setBusyProductId(null);
     }
@@ -359,7 +333,17 @@ export function DesignInputsPage(): React.JSX.Element {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
         body: form,
       });
-      if (!res.ok) throw new Error('Failed to preview tolerance sheet');
+      if (!res.ok) {
+        let msg = `Failed to preview tolerance sheet (${res.status})`;
+        try {
+          const errBody = (await res.json()) as { message?: string; error?: string };
+          if (errBody?.message) msg = errBody.message;
+          else if (errBody?.error) msg = errBody.error;
+        } catch {
+          // ignore JSON parse failure
+        }
+        throw new Error(msg);
+      }
       const data = (await res.json()) as ImportPreviewResponse;
       setTolPreview(data);
     } catch (err) {
@@ -472,22 +456,55 @@ export function DesignInputsPage(): React.JSX.Element {
           <div>
             <button
               type="button"
-              onClick={() => setSearchParams({})}
+              onClick={() => {
+                if (hasUnsavedChanges && !window.confirm('You have unsaved template changes. Leave without saving?')) {
+                  return;
+                }
+                setSearchParams({});
+              }}
               className="text-secondary font-semibold hover:underline mb-1"
             >
               ← Back to Size Cards
             </button>
-            <h1 className="text-2xl font-bold">
-              {selectedSc.scNumber}{' '}
+            <h1 className="text-2xl font-bold flex items-center gap-2 flex-wrap">
+              <span>{selectedSc.scNumber}</span>
               {selectedSc.poNumber && (
                 <span className="text-on-surface-variant font-mono text-base">({selectedSc.poNumber})</span>
               )}
+              <span className="px-2 py-0.5 rounded-full text-xs bg-surface-container font-semibold">
+                {selectedSc.status}
+              </span>
+              <span
+                className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
+                  totalCount > 0 && confirmedCount === totalCount
+                    ? 'bg-secondary-container text-on-secondary-container'
+                    : 'bg-surface-container-high text-on-surface-variant'
+                }`}
+              >
+                Design: {totalCount > 0 && confirmedCount === totalCount ? 'Saved' : 'Draft'}
+              </span>
             </h1>
             <p className="text-on-surface-variant mt-0.5">
               Design Progress: {confirmedCount} / {totalCount} products ready
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              disabled={busyProductId !== null}
+              onClick={() => void handleSaveAllDraft()}
+              className="px-3 py-2 rounded-lg bg-surface-container-high font-semibold disabled:opacity-40"
+            >
+              Save draft
+            </button>
+            <button
+              type="button"
+              disabled={busyProductId !== null}
+              onClick={() => void handleSaveAll()}
+              className="px-3 py-2 rounded-lg bg-primary-container text-on-primary font-bold disabled:opacity-40"
+            >
+              Save
+            </button>
             <button
               type="button"
               onClick={() => void handleDownloadTemplate()}
@@ -514,18 +531,6 @@ export function DesignInputsPage(): React.JSX.Element {
               className="px-4 py-2 rounded-lg bg-primary-container text-on-primary font-bold"
             >
               Upload Diagram
-            </button>
-            <button
-              type="button"
-              disabled={busyProductId === 'ALL' || confirmedCount === totalCount}
-              onClick={() => void handleConfirmAll()}
-              className="px-4 py-2 rounded-lg bg-secondary-container text-on-secondary-container font-bold disabled:opacity-40"
-            >
-              {busyProductId === 'ALL'
-                ? 'Submitting...'
-                : confirmedCount === totalCount && totalCount > 0
-                  ? 'Design Completed'
-                  : 'Confirm & Submit All'}
             </button>
           </div>
         </div>
@@ -608,46 +613,76 @@ export function DesignInputsPage(): React.JSX.Element {
                     </td>
                   </tr>
                 ) : (
-                  drawings.map((d) => (
-                    <tr key={d.id}>
-                      <td className="py-3 px-4 font-mono font-semibold">{d.fileName}</td>
-                      <td className="py-3 px-4">{d.scProductId ? 'Product' : 'Size Card'}</td>
-                      <td className="py-3 px-4 font-mono">v{d.version}</td>
-                      <td className="py-3 px-4 font-mono">{(d.fileSizeBytes / 1024).toFixed(1)} KB</td>
-                      <td className="py-3 px-4 text-right space-x-2 whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void handleAuthenticatedDownload(`/api/v1/drawings/${d.id}/content`, d.fileName)
-                          }
-                          className="px-2.5 py-1 rounded bg-surface-container-low font-semibold text-secondary hover:underline"
-                        >
-                          Download
-                        </button>
-                        <label className="px-2.5 py-1 rounded bg-surface-container-high font-semibold cursor-pointer">
-                          Replace
-                          <input
-                            type="file"
-                            accept=".pdf,.xls,.xlsx,.doc,.docx"
-                            className="hidden"
-                            onChange={(e) => {
-                              const f = e.target.files?.[0];
-                              if (f) void handleReplaceDrawing(d.id, f);
-                            }}
-                          />
-                        </label>
-                        {user?.role === 'ADMIN' && (
+                  drawings.map((d) => {
+                    const isPdf =
+                      d.contentType === 'application/pdf' || d.fileName.toLowerCase().endsWith('.pdf');
+                    return (
+                      <tr key={d.drawingId}>
+                        <td className="py-3 px-4 font-mono font-semibold">{d.fileName}</td>
+                        <td className="py-3 px-4">{d.scProductId ? 'Product' : 'Size Card'}</td>
+                        <td className="py-3 px-4 font-mono">v{d.versionNo ?? 1}</td>
+                        <td className="py-3 px-4 font-mono">{((d.sizeBytes ?? 0) / 1024).toFixed(1)} KB</td>
+                        <td className="py-3 px-4 text-right space-x-2 whitespace-nowrap">
+                          {isPdf && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const token = getAccessToken();
+                                const res = await fetch(
+                                  buildApiUrl(`/api/v1/drawings/${d.drawingId}/content`),
+                                  { headers: token ? { Authorization: `Bearer ${token}` } : {} },
+                                );
+                                if (!res.ok) {
+                                  setActionError('Failed to load PDF preview');
+                                  return;
+                                }
+                                const blob = await res.blob();
+                                if (pdfPreviewUrl) URL.revokeObjectURL(pdfPreviewUrl);
+                                setPdfPreviewUrl(URL.createObjectURL(blob));
+                                setPdfPreviewTitle(d.fileName);
+                              }}
+                              className="px-2.5 py-1 rounded bg-primary-container/20 font-semibold text-primary hover:underline"
+                            >
+                              Preview
+                            </button>
+                          )}
                           <button
                             type="button"
-                            onClick={() => void handleDeleteDrawing(d.id)}
-                            className="px-2.5 py-1 rounded bg-error/10 text-error font-semibold"
+                            onClick={() =>
+                              void handleAuthenticatedDownload(
+                                `/api/v1/drawings/${d.drawingId}/content`,
+                                d.fileName,
+                              )
+                            }
+                            className="px-2.5 py-1 rounded bg-surface-container-low font-semibold text-secondary hover:underline"
                           >
-                            Delete
+                            Download
                           </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))
+                          <label className="px-2.5 py-1 rounded bg-surface-container-high font-semibold cursor-pointer">
+                            Replace
+                            <input
+                              type="file"
+                              accept=".pdf,.xls,.xlsx,.doc,.docx"
+                              className="hidden"
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                if (f) void handleReplaceDrawing(d.drawingId, f);
+                              }}
+                            />
+                          </label>
+                          {user?.role === 'ADMIN' && (
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteDrawing(d.drawingId)}
+                              className="px-2.5 py-1 rounded bg-error/10 text-error font-semibold"
+                            >
+                              Delete
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -724,7 +759,7 @@ export function DesignInputsPage(): React.JSX.Element {
                   <td className="py-3 px-4 font-mono">{p.quantity}</td>
                   <td className="py-3 px-4">
                     <select
-                      disabled={Boolean(p.isStock) || Boolean(p.designConfirmed) || busyProductId === p.id}
+                      disabled={Boolean(p.isStock) || busyProductId === p.id}
                       value={draftTemplates[p.id] ?? p.processTemplateId ?? ''}
                       onChange={(e) =>
                         setDraftTemplates((prev) => ({ ...prev, [p.id]: e.target.value }))
@@ -766,47 +801,14 @@ export function DesignInputsPage(): React.JSX.Element {
                       {p.isStock
                         ? 'Stock'
                         : p.designConfirmed
-                          ? 'Design Completed'
+                          ? 'Ready for Production'
                           : p.processTemplateId
                             ? 'Draft'
                             : 'Pending'}
                     </span>
                   </td>
-                  <td className="py-3 px-4 text-right whitespace-nowrap space-x-2">
-                    {p.designConfirmed ? (
-                      isAdmin ? (
-                        <button
-                          type="button"
-                          disabled={busyProductId === p.id}
-                          onClick={() => void handleReopen(p)}
-                          title="Admin override: reopen locked design"
-                          className="px-3 py-1 rounded bg-surface-container-high font-semibold disabled:opacity-40"
-                        >
-                          Reopen
-                        </button>
-                      ) : (
-                        <span className="text-on-surface-variant font-semibold">Locked</span>
-                      )
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          disabled={busyProductId === p.id || !(draftTemplates[p.id] ?? '')}
-                          onClick={() => void handleSaveDraft(p)}
-                          className="px-3 py-1 rounded bg-surface-container-high font-semibold disabled:opacity-40"
-                        >
-                          Save as Draft
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busyProductId === p.id || !(draftTemplates[p.id] ?? p.processTemplateId ?? '')}
-                          onClick={() => void handleConfirm(p)}
-                          className="px-3 py-1 rounded bg-primary-container text-on-primary font-bold disabled:opacity-40"
-                        >
-                          Confirm &amp; Submit
-                        </button>
-                      </>
-                    )}
+                  <td className="py-3 px-4 text-right whitespace-nowrap text-on-surface-variant">
+                    {p.isStock ? 'Stock' : p.designConfirmed ? 'Ready' : 'Draft'}
                   </td>
                 </tr>
               ))}
@@ -925,6 +927,27 @@ export function DesignInputsPage(): React.JSX.Element {
             </div>
           </div>
         )}
+        {pdfPreviewUrl && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+            <div className="w-full max-w-5xl h-[85vh] bg-surface-container-lowest rounded-2xl border border-outline-variant/40 shadow-2xl flex flex-col overflow-hidden">
+              <div className="flex items-center justify-between px-5 py-3 border-b border-outline-variant/30">
+                <h3 className="text-sm font-bold text-on-surface truncate">{pdfPreviewTitle}</h3>
+                <button
+                  type="button"
+                  onClick={() => {
+                    URL.revokeObjectURL(pdfPreviewUrl);
+                    setPdfPreviewUrl(null);
+                  }}
+                  className="px-3 py-1 rounded bg-surface-container-high text-xs font-semibold"
+                >
+                  Close
+                </button>
+              </div>
+              <iframe src={pdfPreviewUrl} title={pdfPreviewTitle} className="w-full flex-1 border-0" />
+            </div>
+          </div>
+        )}
+
         {drawingModalOpen && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-primary/30 backdrop-blur-[1px] p-4">
             <div className="w-full max-w-md bg-surface-container-lowest rounded-2xl border border-outline-variant/40 shadow-2xl p-6 space-y-4 text-xs">
@@ -1028,9 +1051,12 @@ export function DesignInputsPage(): React.JSX.Element {
                 <tr key={sc.id} className="hover:bg-surface-container-low/50">
                   <td className="py-3 px-4 font-mono font-bold text-secondary">{sc.scNumber}</td>
                   <td className="py-3 px-4 font-mono">{sc.poNumber ?? '—'}</td>
-                  <td className="py-3 px-4">
+                  <td className="py-3 px-4 space-x-1.5">
                     <span className="px-2 py-0.5 rounded-full bg-surface-container font-semibold">
                       {sc.status}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface-variant font-semibold">
+                      Design: {(sc as SizeCardSummary & { designConfirmed?: boolean }).designConfirmed ? 'Saved' : 'Draft'}
                     </span>
                   </td>
                   <td className="py-3 px-4 text-right">

@@ -58,6 +58,11 @@ export const orderApi = {
     }),
   createPurchaseOrder: (body: Record<string, unknown>) =>
     apiRequest<PurchaseOrderDto>('/api/v1/purchase-orders', { method: 'POST', body }),
+  createPurchaseOrderWithSizeCards: (body: Record<string, unknown>) =>
+    apiRequest<{ id: string; poNumber: string; sizeCards?: Array<{ id: string; scNumber: string }> }>(
+      '/api/v1/purchase-orders/with-size-cards',
+      { method: 'POST', body },
+    ),
   listSizeCards: (
     pageOrParams: number | { page?: number; size?: number; status?: string; source?: string; q?: string } = 0,
     sizeArg = 50,
@@ -117,9 +122,17 @@ export const orderApi = {
     apiRequest<void>(`/api/v1/size-cards/${scId}/products/${scProductId}/confirm`, {
       method: 'POST',
     }),
-  reopenDesign: (scId: string, scProductId: string) =>
-    apiRequest<void>(`/api/v1/size-cards/${scId}/products/${scProductId}/confirm`, {
-      method: 'DELETE',
+  saveDesignDraft: (scId: string, scProductId: string) =>
+    apiRequest<void>(`/api/v1/size-cards/${scId}/products/${scProductId}/save-draft`, {
+      method: 'POST',
+    }),
+  confirmAllDesigns: (scId: string) =>
+    apiRequest<void>(`/api/v1/size-cards/${scId}/products/confirm`, {
+      method: 'POST',
+    }),
+  saveAllDesignDraft: (scId: string) =>
+    apiRequest<void>(`/api/v1/size-cards/${scId}/products/save-draft`, {
+      method: 'POST',
     }),
   listPieces: (scId: string, scProductId: string) =>
     apiRequest<PageResult<unknown>>(`/api/v1/size-cards/${scId}/products/${scProductId}/pieces`),

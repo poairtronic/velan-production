@@ -33,6 +33,14 @@ public class PurchaseOrderController {
         return service.createManual(request);
     }
 
+    @PostMapping("/with-size-cards")
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("@permissions.has('SC_MANUAL_EXCEL_INTAKE')")
+    public PurchaseOrderDetailResponse createWithSizeCards(
+            @Valid @RequestBody CreatePurchaseOrderWithSizeCardsRequest request) {
+        return service.createManualWithSizeCards(request);
+    }
+
     @GetMapping
     @PreAuthorize("@permissions.has('SC_STATUS_VIEW')")
     public PageQuery.PageResult<PurchaseOrderSummaryResponse> list(

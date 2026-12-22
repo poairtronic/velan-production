@@ -1,15 +1,40 @@
 import { apiRequest } from '@/lib/api/client';
 
-export interface WaitingQueueItem {
+export interface WaitingQueuePieceRef {
   pieceOperationId: string;
   pieceId: string;
   serialNumber: string;
+  status: string;
+}
+
+export interface WaitingQueueGroupItem {
+  groupKey: string;
   scId: string;
+  scNumber: string;
+  poNumber: string;
+  scProductId: string;
+  productId: string;
   productName: string;
+  operationFamilyId?: string;
+  operationFamilyName?: string;
+  snapshotStepId: string;
   operationId: string;
   operationName: string;
-  status: string;
-  effectiveRoute: 'IN_HOUSE' | 'VENDOR' | 'QC' | string;
+  sectionId: string;
+  operationKind: string;
+  stepsCompleted: number;
+  stepsTotal: number;
+  lastCompletedOperation?: string;
+  quantity: number;
+  pieces: WaitingQueuePieceRef[];
+}
+
+export interface WaitingQueuePageResponse {
+  items: WaitingQueueGroupItem[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
 }
 
 export interface DailyPriorityEntry {
@@ -67,13 +92,51 @@ export interface BoardPieceItem {
 
 export const executionApi = {
   // Waiting Hall
-  listWaitingQueue: (params?: { sectionId?: string | undefined; operationId?: string | undefined; productId?: string | undefined }) => {
+  listWaitingQueue: (params?: {
+    operationFamilyId?: string | undefined;
+    operationId?: string | undefined;
+    productId?: string | undefined;
+    scNumber?: string | undefined;
+    poNumber?: string | undefined;
+    page?: number | undefined;
+    size?: number | undefined;
+  }) => {
     const qs = new URLSearchParams();
-    if (params?.sectionId) qs.set('sectionId', params.sectionId);
+    if (params?.operationFamilyId) qs.set('operationFamilyId', params.operationFamilyId);
     if (params?.operationId) qs.set('operationId', params.operationId);
     if (params?.productId) qs.set('productId', params.productId);
+    if (params?.scNumber) qs.set('scNumber', params.scNumber);
+    if (params?.poNumber) qs.set('poNumber', params.poNumber);
+    if (params?.page !== undefined) qs.set('page', String(params.page));
+    if (params?.size !== undefined) qs.set('size', String(params.size));
     const query = qs.toString();
-    return apiRequest<WaitingQueueItem[]>(`/api/v1/pm/waiting-queue${query ? `?${query}` : ''}`);
+    return apiRequest<WaitingQueuePageResponse>(`/api/v1/pm/waiting-queue${query ? `?${query}` : ''}`);
+  },
+
+  scheduleAllocations: (allocations: Array<{
+    scId: string;
+    scProductId: string;
+    snapshotStepId: string;
+    operationId: string;
+    type: 'IN_HOUSE' | 'VENDOR';
+    quantity: number;
+    userId?: string | null;
+    date?: string | null;
+    vendorId?: string | null;
+  }>) =>
+    apiRequest<{
+      totalScheduled: number;
+      byUser: Array<{ userId: string; userName: string; scheduledCount: number }>;
+      byVendor: Array<{ vendorId: string; vendorName: string; markedCount: number }>;
+    }>('/api/v1/pm/waiting-queue/schedule-allocations', {
+      method: 'POST',
+      body: { allocations },
+    }),
+
+  listEligibleUsers: (sectionId: string, operationKind?: string) => {
+    const qs = new URLSearchParams({ sectionId });
+    if (operationKind) qs.set('operationKind', operationKind);
+    return apiRequest<Array<{ id: string; name: string }>>(`/api/v1/pm/waiting-queue/eligible-users?${qs.toString()}`);
   },
 
   scheduleToPending: (pieceOperationIds: string[], machineId: string | null, operatorId: string) =>
@@ -107,22 +170,22 @@ export const executionApi = {
     return apiRequest<DailyPriorityListResponse>(`/api/v1/daily-priority?${qs.toString()}`);
   },
 
-  reorderDailyPriorities: (priorityDate: string, operatorId: string, entryIds: string[]) =>
+  reorderDailyPriorities: (priorityDate: string, operatorId: string, items: Array<{ id: string; version: number }>) =>
     apiRequest<DailyPriorityListResponse>('/api/v1/daily-priority/reorder', {
       method: 'PUT',
-      body: { priorityDate, operatorId, entryIds },
+      body: { priorityDate, operatorId, items },
     }),
 
-  removeDailyPriority: (entryId: string, reason: string) =>
+  removeDailyPriority: (entryId: string, reason: string, version = 0) =>
     apiRequest<DailyPriorityEntry>(`/api/v1/daily-priority/entries/${entryId}/remove`, {
       method: 'POST',
-      body: { reason },
+      body: { reason, version },
     }),
 
-  reassignDailyPriority: (entryId: string, newOperatorId: string, reason: string) =>
+  reassignDailyPriority: (entryId: string, newOperatorId: string, reason: string, version = 0) =>
     apiRequest<DailyPriorityEntry>(`/api/v1/daily-priority/entries/${entryId}/reassign`, {
       method: 'POST',
-      body: { newOperatorId, reason },
+      body: { newOperatorId, reason, version },
     }),
 
   reassignFromInactive: (fromOperatorId: string, toOperatorId: string, priorityDate: string, reason: string) =>
@@ -310,10 +373,15 @@ export const executionApi = {
     }),
 
   // S8: Planning Schedule, Forecast & Capacity
-  getPlanningSchedule: (date?: string) =>
-    apiRequest<Array<{ operatorId: string; operatorName: string; machineId?: string; machineName: string; operationName: string; pieceCount: number }>>(
-      `/api/v1/planning/schedule${date ? `?date=${date}` : ''}`,
-    ),
+  getPlanningSchedule: (fromDate?: string, toDate?: string) => {
+    const qs = new URLSearchParams();
+    if (fromDate) qs.set('fromDate', fromDate);
+    if (toDate) qs.set('toDate', toDate);
+    const q = qs.toString();
+    return apiRequest<Array<{ date: string; productCount: number; scheduledPieces: number; completedPieces: number; pendingPieces: number }>>(
+      `/api/v1/planning/schedule${q ? `?${q}` : ''}`,
+    );
+  },
 
   getPlanningForecast: (dailyCapacityPieces = 50) =>
     apiRequest<Array<{ scId: string; scNumber: string; remainingOps: number; estimatedDays: number; forecastCompletionDate: string }>>(

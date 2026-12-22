@@ -170,6 +170,7 @@ public class SizeCardService {
         }
 
         List<SizeCardProductLineRequest> lines = request.products() == null ? List.of() : request.products();
+        validateUniqueProductNames(lines);
         List<SetProductSplitter.SplitProduct> splitLines = setProductSplitter.split(
                 lines.stream()
                         .map(line -> new SetProductSplitter.LineInput(
@@ -249,6 +250,7 @@ public class SizeCardService {
 
     @Transactional(readOnly = true)
     public SizeCardDetailResponse updateDraft(UUID scId, CreateSizeCardRequest request) {
+        validateUniqueProductNames(request.products());
         SizeCardDetailResponse detail = getDetail(scId);
         if (detail.status() == null || !"DRAFT_INTAKE".equals(detail.status().name())) {
             throw new ConflictException(ErrorCode.ERR_CONFLICT, "Only DRAFT_INTAKE size cards can be edited");
@@ -271,6 +273,25 @@ public class SizeCardService {
             }
         }
         return getDetail(scId);
+    }
+
+    private void validateUniqueProductNames(List<SizeCardProductLineRequest> lines) {
+        if (lines == null || lines.isEmpty()) {
+            return;
+        }
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (SizeCardProductLineRequest line : lines) {
+            if (line == null || line.productName() == null || line.productName().isBlank()) {
+                continue;
+            }
+            String normalized = ProductNameNormalizer.normalize(line.productName());
+            if (!seen.add(normalized)) {
+                throw new ValidationException(
+                        "Duplicate product or sub-product name in Size Card: \""
+                                + line.productName().trim()
+                                + "\". A sub-product cannot have the same name as the main product or another sub-product.");
+            }
+        }
     }
 
     public SizeCardDetailResponse getDetail(UUID scId) {

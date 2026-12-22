@@ -65,6 +65,22 @@ public class WorklistController {
         return service.qcSummary(date, actor);
     }
 
+    @GetMapping("/board/summary")
+    @PreAuthorize("@permissions.has('PLANNING_MANAGE')")
+    @Operation(summary = "Get S8 PM section board summary with date range and filters")
+    public java.util.Map<String, Object> boardSummary(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @RequestParam(required = false) UUID sectionId,
+            @RequestParam(required = false) UUID userId,
+            @RequestParam(required = false) UUID vendorId,
+            @RequestParam(required = false) String scNumber,
+            @RequestParam(required = false) String poNumber,
+            @RequestParam(required = false) UUID productId,
+            @RequestParam(required = false) UUID operationId) {
+        return service.boardSummary(fromDate, toDate, sectionId, userId, vendorId, scNumber, poNumber, productId, operationId);
+    }
+
     @GetMapping("/board")
     @PreAuthorize("@permissions.has('PLANNING_MANAGE') or @permissions.has('PLANNING_VIEW')")
     @Operation(summary = "Get PM section board summary per section and operation step")

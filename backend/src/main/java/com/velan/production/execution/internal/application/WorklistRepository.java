@@ -57,4 +57,15 @@ public interface WorklistRepository {
 
     List<PmBoardPiecesResponse.BoardPieceItem> findBoardPieces(
             LocalDate date, UUID sectionId, UUID operationId, String status, int limit, int offset);
+
+    java.util.Map<String, Object> findBoardSummaryS8(
+            LocalDate fromDate,
+            LocalDate toDate,
+            UUID sectionId,
+            UUID userId,
+            UUID vendorId,
+            String scNumber,
+            String poNumber,
+            UUID productId,
+            UUID operationId);
 }

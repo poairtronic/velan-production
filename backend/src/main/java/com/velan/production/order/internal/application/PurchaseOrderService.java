@@ -2,6 +2,8 @@ package com.velan.production.order.internal.application;
 
 import com.velan.production.order.api.CancelRecordRequest;
 import com.velan.production.order.api.CreatePurchaseOrderRequest;
+import com.velan.production.order.api.CreatePurchaseOrderWithSizeCardsRequest;
+import com.velan.production.order.api.CreateSizeCardRequest;
 import com.velan.production.order.api.PurchaseOrderDetailResponse;
 import com.velan.production.order.api.PurchaseOrderSummaryResponse;
 import com.velan.production.order.internal.domain.IntakeConstraints;
@@ -36,16 +38,27 @@ public class PurchaseOrderService {
     private static final Set<String> ALLOWED_SORT_FIELDS = Set.of("poNumber", "status", "createdAt", "updatedAt");
 
     private final OrderRepository repository;
+    private final SizeCardService sizeCardService;
     private final AuditService auditService;
     private final Clock clock;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public PurchaseOrderService(
+            OrderRepository repository,
+            SizeCardService sizeCardService,
+            AuditService auditService,
+            ObjectProvider<Clock> clockProvider) {
+        this.repository = repository;
+        this.sizeCardService = sizeCardService;
+        this.auditService = auditService;
+        this.clock = clockProvider.getIfAvailable(Clock::systemUTC);
+    }
 
     public PurchaseOrderService(
             OrderRepository repository,
             AuditService auditService,
             ObjectProvider<Clock> clockProvider) {
-        this.repository = repository;
-        this.auditService = auditService;
-        this.clock = clockProvider.getIfAvailable(Clock::systemUTC);
+        this(repository, null, auditService, clockProvider);
     }
 
     @Transactional
@@ -82,6 +95,19 @@ public class PurchaseOrderService {
 
         return repository.findPurchaseOrderDetail(po.id())
                 .orElseThrow(() -> MasterDataErrors.notFound("PurchaseOrder", po.id()));
+    }
+
+    @Transactional
+    public PurchaseOrderDetailResponse createManualWithSizeCards(CreatePurchaseOrderWithSizeCardsRequest request) {
+        PurchaseOrderDetailResponse po = createManual(new CreatePurchaseOrderRequest(request.poNumber()));
+        for (CreatePurchaseOrderWithSizeCardsRequest.SizeCardItem scItem : request.sizeCards()) {
+            sizeCardService.createManual(new CreateSizeCardRequest(
+                    scItem.scNumber(),
+                    po.id(),
+                    scItem.products(),
+                    scItem.confirmCreateNew()));
+        }
+        return getDetail(po.id());
     }
 
     @Transactional(readOnly = true)

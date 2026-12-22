@@ -44,7 +44,7 @@ export function ScheduleForecastPage() {
   const [dailyCap, setDailyCap] = useState(50);
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
 
-  const [schedule, setSchedule] = useState<Array<{ operatorName: string; machineName: string; operationName: string; pieceCount: number }>>([]);
+  const [schedule, setSchedule] = useState<Array<{ date: string; productCount: number; scheduledPieces: number; completedPieces: number; pendingPieces: number }>>([]);
   const [forecast, setForecast] = useState<Array<{ scId: string; scNumber: string; productName?: string; remainingOps: number; estimatedDays: number; forecastCompletionDate: string; basis?: string; delayed?: boolean }>>([]);
   const [forecastScFilter, setForecastScFilter] = useState('');
   const [forecastProductFilter, setForecastProductFilter] = useState('');
@@ -73,7 +73,7 @@ export function ScheduleForecastPage() {
     setError(null);
     try {
       const [s, f, c, sum, scs] = await Promise.all([
-        executionApi.getPlanningSchedule(date),
+        executionApi.getPlanningSchedule(fromDate || undefined, toDate || undefined),
         executionApi.getPlanningForecast(dailyCap),
         executionApi.getPlanningCapacity(date, dailyCap),
         getDelaySummary(),
@@ -402,10 +402,13 @@ export function ScheduleForecastPage() {
           {schedule.length === 0 ? (
             <div className="text-sm text-slate-500">No scheduled jobs for {date}.</div>
           ) : (
-            schedule.map((s, idx) => (
-              <div key={idx} className="p-2 border rounded text-xs flex justify-between">
-                <span>{s.operatorName} / {s.machineName} — {s.operationName}</span>
-                <span className="font-semibold">{s.pieceCount} pcs</span>
+            schedule.map((s) => (
+              <div key={s.date} className="p-2 border rounded text-xs grid grid-cols-5 gap-2">
+                <span className="font-mono font-semibold">{s.date}</span>
+                <span>Products: <strong>{s.productCount}</strong></span>
+                <span>Scheduled: <strong>{s.scheduledPieces}</strong></span>
+                <span>Completed: <strong>{s.completedPieces}</strong></span>
+                <span>Pending: <strong>{s.pendingPieces}</strong></span>
               </div>
             ))
           )}

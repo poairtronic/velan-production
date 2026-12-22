@@ -59,6 +59,9 @@ public class RmVendorDcConsumerService implements RmVendorDcConsumerPort {
     private static final ObjectMapper JSON = JsonMapper.builder().build();
 
     private final RmVendorDcInboxPort inboxPort;
+    @Autowired(required = false)
+    private VendorMarkDcLinkService vendorMarkDcLinkService;
+
     private final RmVendorDcConsumerRepository repository;
     private final RmDcLineResolver resolver;
     private final AuditService auditService;
@@ -265,6 +268,12 @@ public class RmVendorDcConsumerService implements RmVendorDcConsumerPort {
             }
 
             repository.insertRmTrackersBatch(trackerInserts);
+            if (vendorMarkDcLinkService != null) {
+                for (RmTrackerInsert t : trackerInserts) {
+                    vendorMarkDcLinkService.linkDcToMarks(
+                            t.id(), t.scProductId(), t.snapshotStepId(), t.vendorId(), t.quantitySent());
+                }
+            }
             repository.applyRevisionUpdatesBatch(revisionUpdates);
             repository.insertAttentionsBatch(attentionInserts);
             if (eventPublisher != null && !attentionInserts.isEmpty()) {

@@ -81,6 +81,9 @@ public class OperatorExecutionService {
     public static final int MAX_TEXT_LENGTH = 1000;
     public static final String EVENT_OPERATOR_VALUES_SUBMITTED = "OPERATOR_VALUES_SUBMITTED";
 
+    @Autowired(required = false)
+    private org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate jdbc;
+
     private static final Logger log = LoggerFactory.getLogger(OperatorExecutionService.class);
     private static final Set<String> ALLOWED_PIECE_STATUSES = Set.of(
             "IN_PRODUCTION",
@@ -170,6 +173,26 @@ public class OperatorExecutionService {
     }
 
     @Transactional
+    public java.util.List<java.util.Map<String, Object>> listDrawingsForEntry(UUID entryId) {
+        if (jdbc == null || entryId == null) return List.of();
+        try {
+            return jdbc.queryForList("""
+                    SELECT f.id,
+                           f.original_filename AS file_name,
+                           f.content_type,
+                           '/api/v1/files/' || f.id || '/download' AS download_url
+                    FROM daily_priority_entries d
+                    JOIN sc_products sp ON sp.id = d.sc_product_id
+                    JOIN file_links fl ON (fl.entity_id = d.sc_id OR fl.entity_id = sp.product_id)
+                    JOIN files f ON f.id = fl.file_id
+                    WHERE d.id = :entryId
+                    ORDER BY fl.created_at DESC
+                    """, new org.springframework.jdbc.core.namedparam.MapSqlParameterSource("entryId", entryId));
+        } catch (Exception ex) {
+            return List.of();
+        }
+    }
+
     public OpenPieceOperationsResponse open(
             OpenPieceOperationsRequest request,
             String idempotencyKey,
@@ -184,10 +207,25 @@ public class OperatorExecutionService {
         if (request.entryId() == null) {
             throw new ValidationException("entryId is required");
         }
-        if (request.pieceOperationIds() == null || request.pieceOperationIds().isEmpty()) {
-            throw new ValidationException("pieceOperationIds must not be empty");
+        List<UUID> effectivePieceOpIds = request.pieceOperationIds();
+        if (effectivePieceOpIds == null || effectivePieceOpIds.isEmpty()) {
+            effectivePieceOpIds = jdbc.queryForList("""
+                    SELECT po.id
+                    FROM piece_operations po
+                    JOIN daily_priority_entries d ON d.id = po.daily_priority_entry_id
+                    WHERE po.daily_priority_entry_id = :entryId
+                      AND d.operator_id = :actorId
+                      AND po.status IN ('READY', 'OPENED', 'IN_PROGRESS')
+                    ORDER BY po.id ASC
+                    """, new org.springframework.jdbc.core.namedparam.MapSqlParameterSource()
+                    .addValue("entryId", request.entryId())
+                    .addValue("actorId", actor.userId()), UUID.class);
+            if (effectivePieceOpIds.isEmpty()) {
+                throw new ValidationException("No ready or opened piece operations found for this job entry");
+            }
         }
-        List<UUID> requestedIds = new ArrayList<>(new LinkedHashSet<>(request.pieceOperationIds()));
+        OpenPieceOperationsRequest effectiveRequest = new OpenPieceOperationsRequest(request.entryId(), effectivePieceOpIds);
+        List<UUID> requestedIds = new ArrayList<>(new LinkedHashSet<>(effectiveRequest.pieceOperationIds()));
         if (requestedIds.size() > MAX_OPEN_BATCH) {
             throw new ValidationException("At most " + MAX_OPEN_BATCH + " piece operations may be opened in one request");
         }
@@ -908,10 +946,25 @@ public class OperatorExecutionService {
         if (request.entryId() == null) {
             throw new ValidationException("entryId is required");
         }
-        if (request.pieceOperationIds() == null || request.pieceOperationIds().isEmpty()) {
-            throw new ValidationException("pieceOperationIds must not be empty");
+        List<UUID> effectivePieceOpIds = request.pieceOperationIds();
+        if (effectivePieceOpIds == null || effectivePieceOpIds.isEmpty()) {
+            effectivePieceOpIds = jdbc.queryForList("""
+                    SELECT po.id
+                    FROM piece_operations po
+                    JOIN daily_priority_entries d ON d.id = po.daily_priority_entry_id
+                    WHERE po.daily_priority_entry_id = :entryId
+                      AND d.operator_id = :actorId
+                      AND po.status IN ('READY', 'OPENED', 'IN_PROGRESS')
+                    ORDER BY po.id ASC
+                    """, new org.springframework.jdbc.core.namedparam.MapSqlParameterSource()
+                    .addValue("entryId", request.entryId())
+                    .addValue("actorId", actor.userId()), UUID.class);
+            if (effectivePieceOpIds.isEmpty()) {
+                throw new ValidationException("No ready or opened piece operations found for this job entry");
+            }
         }
-        List<UUID> requestedIds = new ArrayList<>(new LinkedHashSet<>(request.pieceOperationIds()));
+        OpenPieceOperationsRequest effectiveRequest = new OpenPieceOperationsRequest(request.entryId(), effectivePieceOpIds);
+        List<UUID> requestedIds = new ArrayList<>(new LinkedHashSet<>(effectiveRequest.pieceOperationIds()));
         if (requestedIds.size() > MAX_OPEN_BATCH) {
             throw new ValidationException("At most " + MAX_OPEN_BATCH + " piece operations may be reviewed in one request");
         }

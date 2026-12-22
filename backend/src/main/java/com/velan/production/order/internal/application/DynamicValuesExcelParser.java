@@ -158,7 +158,9 @@ public class DynamicValuesExcelParser {
             }
 
             for (DynamicValuesExcelColumn col : DynamicValuesExcelColumn.values()) {
-                if (col.required() && !colIndex.containsKey(col)) {
+                if (col != DynamicValuesExcelColumn.PARAMETERS_NAME
+                        && col.required()
+                        && !colIndex.containsKey(col)) {
                     return ParseResult.fileError(
                             "IMPORT_MISSING_COLUMN",
                             "Missing required column: " + col.header());
@@ -233,9 +235,12 @@ public class DynamicValuesExcelParser {
         String operationCode = readTextField(
                 oneBasedRowNum, row, colIndex.get(DynamicValuesExcelColumn.OPERATION_CODE),
                 DynamicValuesExcelTemplate.COL_OPERATION_CODE, MAX_CODE_LENGTH, errors);
-        String parameterName = readTextField(
-                oneBasedRowNum, row, colIndex.get(DynamicValuesExcelColumn.PARAMETERS_NAME),
-                DynamicValuesExcelTemplate.COL_PARAMETERS_NAME, MAX_PARAM_NAME_LENGTH, errors);
+        Integer paramCol = colIndex.get(DynamicValuesExcelColumn.PARAMETERS_NAME);
+        String parameterName = paramCol != null
+                ? readTextField(
+                        oneBasedRowNum, row, paramCol,
+                        DynamicValuesExcelTemplate.COL_PARAMETERS_NAME, MAX_PARAM_NAME_LENGTH, errors)
+                : null;
 
         BigDecimal minVal = readDecimalField(
                 oneBasedRowNum, row, colIndex.get(DynamicValuesExcelColumn.MIN),
@@ -278,17 +283,16 @@ public class DynamicValuesExcelParser {
         Map<String, Integer> seen = new HashMap<>();
         for (int i = 0; i < parsedRows.size(); i++) {
             ParsedRow row = parsedRows.get(i);
-            if (row.productCode() == null || row.operationCode() == null || row.parameterName() == null) {
+            if (row.productCode() == null || row.operationCode() == null) {
                 continue;
             }
             String key = ProductNameNormalizer.normalize(row.productCode())
-                    + "|" + row.operationCode().trim().toLowerCase(Locale.ROOT)
-                    + "|" + ProductNameNormalizer.normalize(row.parameterName());
+                    + "|" + ProductNameNormalizer.normalize(row.operationCode());
             Integer firstIdx = seen.putIfAbsent(key, i);
             if (firstIdx != null) {
-                addRowError(parsedRows, i, DynamicValuesExcelTemplate.COL_PARAMETERS_NAME,
+                addRowError(parsedRows, i, DynamicValuesExcelTemplate.COL_OPERATION_CODE,
                         "DYNAMIC_DUPLICATE_ROW",
-                        "Duplicate (Product Code, Operation Code, Parameters Name) in file (first seen at row "
+                        "Duplicate (Product, Operation) in file (first seen at row "
                                 + parsedRows.get(firstIdx).rowNumber() + ")");
             }
         }
