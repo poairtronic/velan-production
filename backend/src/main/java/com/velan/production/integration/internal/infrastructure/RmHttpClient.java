@@ -167,7 +167,7 @@ class RmHttpClient {
                         sc.revisionNumber(),
                         sc.submittedAt(),
                         items);
-                result.add(new RmMappedItem<SizeCardIntakeNotice>(notice, sc.rmScId()));
+                result.add(new RmMappedItem<>(notice, raw.data()));
             }
             cursor = parsed.envelope().hasMore() ? parsed.envelope().nextCursor() : null;
         } while (cursor != null && !cursor.isBlank() && ++pageGuard < 50);
@@ -198,20 +198,20 @@ class RmHttpClient {
                         BigDecimal halfReq = BigDecimal.valueOf(reqQty.intValue() / 2);
                         BigDecimal halfIssued = BigDecimal.valueOf(totalIssued.intValue() / 2);
                         boolean halfFlag = halfIssued.signum() > 0;
-                        result.add(new RmMappedItem<MaterialIssueNotice>(new MaterialIssueNotice(
+                        result.add(new RmMappedItem<>(new MaterialIssueNotice(
                                 sc.rmScId(), sc.scNumber(), item.rmItemId(), item.partName() + " hm",
                                 halfFlag, halfIssued, halfReq, null, item.materialIssued().lastIssuedAt()),
-                                sc.rmScId() + ":" + item.rmItemId() + ":hm"));
-                        result.add(new RmMappedItem<MaterialIssueNotice>(new MaterialIssueNotice(
+                                raw.data()));
+                        result.add(new RmMappedItem<>(new MaterialIssueNotice(
                                 sc.rmScId(), sc.scNumber(), item.rmItemId(), item.partName() + " lm",
                                 halfFlag, halfIssued, halfReq, null, item.materialIssued().lastIssuedAt()),
-                                sc.rmScId() + ":" + item.rmItemId() + ":lm"));
+                                raw.data()));
                     } else {
                         boolean issuedFlag = totalIssued.signum() > 0;
-                        result.add(new RmMappedItem<MaterialIssueNotice>(new MaterialIssueNotice(
+                        result.add(new RmMappedItem<>(new MaterialIssueNotice(
                                 sc.rmScId(), sc.scNumber(), item.rmItemId(), item.partName(),
                                 issuedFlag, totalIssued, reqQty, null, item.materialIssued().lastIssuedAt()),
-                                sc.rmScId() + ":" + item.rmItemId()));
+                                raw.data()));
                     }
                 }
             }
