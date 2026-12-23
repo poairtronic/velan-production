@@ -14,11 +14,31 @@ import java.util.List;
  */
 public interface RmLiveFetchPort {
 
+    record RmSizeCardSnapshot(
+            List<RmMappedItem<SizeCardIntakeNotice>> items,
+            List<String> seenRmScIds,
+            boolean fullSnapshot) {
+    }
+
     RmConnectorMode effectiveMode();
 
     boolean isEnabled();
 
     IntegrationResult<List<RmMappedItem<SizeCardIntakeNotice>>> fetchSizeCards();
+
+    default IntegrationResult<RmSizeCardSnapshot> fetchSizeCardsSnapshot() {
+        IntegrationResult<List<RmMappedItem<SizeCardIntakeNotice>>> res = fetchSizeCards();
+        if (!res.isAvailable()) {
+            return IntegrationResult.failed(res.message());
+        }
+        List<String> seenIds = res.data().stream()
+                .map(item -> item.dto().rmScId())
+                .filter(id -> id != null && !id.isBlank())
+                .map(String::trim)
+                .distinct()
+                .toList();
+        return IntegrationResult.available(new RmSizeCardSnapshot(res.data(), seenIds, true));
+    }
 
     IntegrationResult<List<RmMappedItem<MaterialIssueNotice>>> fetchMaterialIssues();
 

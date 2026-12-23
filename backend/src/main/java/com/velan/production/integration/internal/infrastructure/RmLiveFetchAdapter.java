@@ -57,6 +57,14 @@ class RmLiveFetchAdapter implements RmLiveFetchPort {
     }
 
     @Override
+    public IntegrationResult<RmSizeCardSnapshot> fetchSizeCardsSnapshot() {
+        if (rmHttpClient == null || effectiveMode() != RmConnectorMode.LIVE) {
+            return IntegrationResult.disabled();
+        }
+        return rmHttpClient.fetchSizeCardsSnapshot();
+    }
+
+    @Override
     public IntegrationResult<List<RmMappedItem<MaterialIssueNotice>>> fetchMaterialIssues() {
         if (rmHttpClient == null || effectiveMode() != RmConnectorMode.LIVE) {
             return IntegrationResult.disabled();

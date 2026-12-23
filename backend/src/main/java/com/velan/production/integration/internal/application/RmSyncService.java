@@ -148,7 +148,7 @@ public class RmSyncService {
                 eventPublisher.publishEvent(new RmScPollCompletedEvent(
                         scOutcome.startedAt(),
                         scOutcome.finishedAt(),
-                        true,
+                        scOutcome.fullSnapshot(),
                         scOutcome.seenRmScIds(),
                         List.of()));
             }
@@ -182,27 +182,26 @@ public class RmSyncService {
         int readCount = 0;
         int writtenCount = 0;
         List<String> seenRmScIds = List.of();
+        boolean fullSnapshot = false;
         try {
             switch (entityType) {
                 case SC -> {
-                    IntegrationResult<List<RmMappedItem<com.velan.production.integration.api.SizeCardIntakeNotice>>> res =
-                            liveFetchPort.fetchSizeCards();
+                    IntegrationResult<RmLiveFetchPort.RmSizeCardSnapshot> res =
+                            liveFetchPort.fetchSizeCardsSnapshot();
                     if (!res.isAvailable()) {
-                        return new EntitySyncOutcome(failRun(run, startedAt, 0, 0, res.message()), startedAt, clock.instant(), List.of());
+                        return new EntitySyncOutcome(failRun(run, startedAt, 0, 0, res.message()), startedAt, clock.instant(), List.of(), false);
                     }
-                    readCount = res.data().size();
-                    seenRmScIds = res.data().stream()
-                            .map(item -> item.dto().rmScId())
-                            .filter(id -> id != null && !id.isBlank())
-                            .distinct()
-                            .toList();
-                    writtenCount = inboxService.upsertSizeCardsBatch(res.data());
+                    RmLiveFetchPort.RmSizeCardSnapshot snapshot = res.data();
+                    readCount = snapshot.items().size();
+                    seenRmScIds = snapshot.seenRmScIds();
+                    fullSnapshot = snapshot.fullSnapshot();
+                    writtenCount = inboxService.upsertSizeCardsBatch(snapshot.items());
                 }
                 case MATERIAL_ISSUE -> {
                     IntegrationResult<List<RmMappedItem<com.velan.production.integration.api.MaterialIssueNotice>>> res =
                             liveFetchPort.fetchMaterialIssues();
                     if (!res.isAvailable()) {
-                        return new EntitySyncOutcome(failRun(run, startedAt, 0, 0, res.message()), startedAt, clock.instant(), List.of());
+                        return new EntitySyncOutcome(failRun(run, startedAt, 0, 0, res.message()), startedAt, clock.instant(), List.of(), false);
                     }
                     readCount = res.data().size();
                     writtenCount = inboxService.upsertMaterialIssuesBatch(res.data());
@@ -212,7 +211,7 @@ public class RmSyncService {
                     IntegrationResult<List<RmMappedItem<com.velan.production.integration.api.VendorReturnNotice>>> res =
                             liveFetchPort.fetchVendorReturns();
                     if (!res.isAvailable()) {
-                        return new EntitySyncOutcome(failRun(run, startedAt, 0, 0, res.message()), startedAt, clock.instant(), List.of());
+                        return new EntitySyncOutcome(failRun(run, startedAt, 0, 0, res.message()), startedAt, clock.instant(), List.of(), false);
                     }
                     readCount = res.data().size();
                     writtenCount = inboxService.upsertVendorDcsBatch(res.data());
@@ -221,7 +220,7 @@ public class RmSyncService {
                     IntegrationResult<List<RmMappedItem<com.velan.production.integration.api.EcrReplacementIssueNotice>>> res =
                             liveFetchPort.fetchEcrIssues();
                     if (!res.isAvailable()) {
-                        return new EntitySyncOutcome(failRun(run, startedAt, 0, 0, res.message()), startedAt, clock.instant(), List.of());
+                        return new EntitySyncOutcome(failRun(run, startedAt, 0, 0, res.message()), startedAt, clock.instant(), List.of(), false);
                     }
                     readCount = res.data().size();
                     writtenCount = inboxService.upsertEcrIssuesBatch(res.data());
@@ -230,14 +229,13 @@ public class RmSyncService {
 
             Instant finishedAt = clock.instant();
             long durationMs = Math.max(0L, Duration.between(startedAt, finishedAt).toMillis());
-            boolean fullSnapshot = entityType == RmEntityType.SC;
             cursorRepository.upsertSuccess(entityType, startedAt, finishedAt, fullSnapshot);
             historyRepository.updateFinished(
                     run.completeSuccess(finishedAt, readCount, writtenCount, startedAt, durationMs));
-            return new EntitySyncOutcome(RmSyncStatus.SUCCESS, startedAt, finishedAt, seenRmScIds);
+            return new EntitySyncOutcome(RmSyncStatus.SUCCESS, startedAt, finishedAt, seenRmScIds, fullSnapshot);
         } catch (Exception ex) {
             log.error("RM sync failed for {}: {}", entityType, ex.getMessage());
-            return new EntitySyncOutcome(failRun(run, startedAt, readCount, writtenCount, ex.getMessage()), startedAt, clock.instant(), List.of());
+            return new EntitySyncOutcome(failRun(run, startedAt, readCount, writtenCount, ex.getMessage()), startedAt, clock.instant(), List.of(), false);
         }
     }
 
@@ -245,7 +243,8 @@ public class RmSyncService {
             RmSyncStatus status,
             Instant startedAt,
             Instant finishedAt,
-            List<String> seenRmScIds) {
+            List<String> seenRmScIds,
+            boolean fullSnapshot) {
     }
 
     private void syncMaterialQuantitiesToProducts(

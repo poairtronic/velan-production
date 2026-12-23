@@ -94,18 +94,43 @@ class RmHttpClient {
     }
 
     IntegrationResult<List<RmMappedItem<SizeCardIntakeNotice>>> fetchSizeCards() {
+        IntegrationResult<com.velan.production.integration.internal.application.RmLiveFetchPort.RmSizeCardSnapshot> snap =
+                fetchSizeCardsSnapshot();
+        if (!snap.isAvailable()) {
+            return IntegrationResult.failed(snap.message());
+        }
+        return IntegrationResult.available(snap.data().items());
+    }
+
+    IntegrationResult<com.velan.production.integration.internal.application.RmLiveFetchPort.RmSizeCardSnapshot> fetchSizeCardsSnapshot() {
         if (properties.contract() == RmContractVersion.V1) {
-            return fetchSizeCardsV1();
+            return fetchSizeCardsV1Snapshot();
         }
         IntegrationResult<JsonNode> raw = getJsonWithRetry("/api/sc");
         if (!raw.isAvailable()) {
             return IntegrationResult.failed(raw.message());
         }
+        java.util.LinkedHashSet<String> seenIds = new java.util.LinkedHashSet<>();
+        boolean fullSnapshot = !raw.data().has("fullSnapshot") || raw.data().path("fullSnapshot").asBoolean(true);
+        JsonNode rootArray = raw.data().isArray() ? raw.data() : raw.data().path("items");
+        if (rootArray.isArray()) {
+            for (JsonNode scNode : rootArray) {
+                String id = scNode.path("rmScId").asString(null);
+                if (id == null || id.isBlank()) id = scNode.path("id").asString(null);
+                if (id != null && !id.isBlank()) seenIds.add(id.trim());
+            }
+        }
         RmPayloadMapper.MappingOutcome<SizeCardIntakeNotice> outcome = RmPayloadMapper.mapSizeCards(raw.data());
         if (!outcome.issues().isEmpty()) {
             log.warn("RM GET /api/sc returned {} unmappable SC/item issue(s)", outcome.issues().size());
         }
-        return IntegrationResult.available(outcome.mapped());
+        for (RmMappedItem<SizeCardIntakeNotice> item : outcome.mapped()) {
+            String id = item.dto().rmScId();
+            if (id != null && !id.isBlank()) seenIds.add(id.trim());
+        }
+        return IntegrationResult.available(
+                new com.velan.production.integration.internal.application.RmLiveFetchPort.RmSizeCardSnapshot(
+                        outcome.mapped(), List.copyOf(seenIds), fullSnapshot));
     }
 
     IntegrationResult<List<RmMappedItem<MaterialIssueNotice>>> fetchMaterialIssues() {
@@ -119,8 +144,10 @@ class RmHttpClient {
         return IntegrationResult.available(RmPayloadMapper.mapMaterialIssues(raw.data()));
     }
 
-    private IntegrationResult<List<RmMappedItem<SizeCardIntakeNotice>>> fetchSizeCardsV1() {
+    private IntegrationResult<com.velan.production.integration.internal.application.RmLiveFetchPort.RmSizeCardSnapshot> fetchSizeCardsV1Snapshot() {
         List<RmMappedItem<SizeCardIntakeNotice>> result = new ArrayList<>();
+        java.util.LinkedHashSet<String> seenIds = new java.util.LinkedHashSet<>();
+        boolean fullSnapshot = true;
         String cursor = null;
         int pageGuard = 0;
         do {
@@ -129,9 +156,17 @@ class RmHttpClient {
             if (!raw.isAvailable()) {
                 return IntegrationResult.failed(raw.message());
             }
+            if (raw.data().has("fullSnapshot") && !raw.data().path("fullSnapshot").asBoolean(true)) {
+                fullSnapshot = false;
+            }
             RmContractParseResult parsed = RmContractV1Mapper.parse(raw.data());
             if (!parsed.issues().isEmpty()) {
                 log.warn("RM GET {} returned {} mapping issue(s)", path, parsed.issues().size());
+                for (var issue : parsed.issues()) {
+                    if (issue.rmScId() != null && !issue.rmScId().isBlank()) {
+                        seenIds.add(issue.rmScId().trim());
+                    }
+                }
             }
             java.util.Map<String, JsonNode> rawScById = new java.util.HashMap<>();
             JsonNode itemsArray = raw.data().path("items");
@@ -139,11 +174,16 @@ class RmHttpClient {
                 for (JsonNode scNode : itemsArray) {
                     String id = scNode.path("rmScId").asString(null);
                     if (id != null && !id.isBlank()) {
-                        rawScById.put(id.trim(), scNode);
+                        String trimmed = id.trim();
+                        rawScById.put(trimmed, scNode);
+                        seenIds.add(trimmed);
                     }
                 }
             }
             for (RmScContractPayload sc : parsed.envelope().items()) {
+                if (sc.rmScId() != null && !sc.rmScId().isBlank()) {
+                    seenIds.add(sc.rmScId().trim());
+                }
                 List<SizeCardIntakeNotice.SizeCardIntakeItem> items = new ArrayList<>();
                 for (RmScContractItem item : sc.rmItems()) {
                     if (item.partName() == null || item.partName().isBlank() || item.quantity() == null) {
@@ -182,7 +222,13 @@ class RmHttpClient {
             }
             cursor = parsed.envelope().hasMore() ? parsed.envelope().nextCursor() : null;
         } while (cursor != null && !cursor.isBlank() && ++pageGuard < 50);
-        return IntegrationResult.available(result);
+        if (cursor != null && !cursor.isBlank()) {
+            log.warn("RM GET /api/integration/sc stopped at 50-page guard; marking fullSnapshot=false to skip deletion checks");
+            fullSnapshot = false;
+        }
+        return IntegrationResult.available(
+                new com.velan.production.integration.internal.application.RmLiveFetchPort.RmSizeCardSnapshot(
+                        result, List.copyOf(seenIds), fullSnapshot));
     }
 
     private IntegrationResult<List<RmMappedItem<MaterialIssueNotice>>> fetchMaterialIssuesV1() {
