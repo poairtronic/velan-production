@@ -521,7 +521,7 @@ public class SizeCardProductService {
             jdbcTemplate.update("""
                     UPDATE sc_products
                     SET is_stock = :isStock,
-                        design_confirmed = CASE WHEN :isStock THEN TRUE ELSE design_confirmed END,
+                        design_confirmed = :isStock,
                         updated_at = NOW()
                     WHERE sc_id = :scId AND id = :scProductId
                     """, new org.springframework.jdbc.core.namedparam.MapSqlParameterSource()
