@@ -51,6 +51,9 @@ public class RmSyncService {
             String message) {
     }
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate jdbcTemplate;
+
     private final RmLiveFetchPort liveFetchPort;
     private final RmInboxService inboxService;
     private final RmSyncCursorRepository cursorRepository;
@@ -203,6 +206,7 @@ public class RmSyncService {
                     }
                     readCount = res.data().size();
                     writtenCount = inboxService.upsertMaterialIssuesBatch(res.data());
+                    syncMaterialQuantitiesToProducts(res.data());
                 }
                 case VENDOR_DC -> {
                     IntegrationResult<List<RmMappedItem<com.velan.production.integration.api.VendorReturnNotice>>> res =
@@ -242,6 +246,52 @@ public class RmSyncService {
             Instant startedAt,
             Instant finishedAt,
             List<String> seenRmScIds) {
+    }
+
+    private void syncMaterialQuantitiesToProducts(
+            List<RmMappedItem<com.velan.production.integration.api.MaterialIssueNotice>> items) {
+        if (jdbcTemplate == null || items == null || items.isEmpty()) {
+            return;
+        }
+        for (RmMappedItem<com.velan.production.integration.api.MaterialIssueNotice> mapped : items) {
+            com.velan.production.integration.api.MaterialIssueNotice m = mapped.dto();
+            if (m.rmScId() == null || m.rmScId().isBlank() || m.rmItemId() == null || m.rmItemId().isBlank()) {
+                continue;
+            }
+            try {
+                org.springframework.jdbc.core.namedparam.MapSqlParameterSource params =
+                        new org.springframework.jdbc.core.namedparam.MapSqlParameterSource()
+                                .addValue("rmScId", m.rmScId())
+                                .addValue("rmItemId", m.rmItemId())
+                                .addValue("issuedQty", m.totalIssuedQty())
+                                .addValue("requestedQty", m.requestedQty());
+                jdbcTemplate.update("""
+                        UPDATE sc_products sp
+                        SET rm_issued_qty = :issuedQty,
+                            rm_requested_qty = :requestedQty,
+                            updated_at = NOW()
+                        FROM sc_headers sh
+                        WHERE sp.sc_id = sh.id
+                          AND sh.rm_sc_ref = :rmScId
+                          AND sp.rm_item_id = :rmItemId
+                        """, params);
+                if (m.requestedQty().signum() > 0 && m.totalIssuedQty().compareTo(m.requestedQty()) >= 0) {
+                    jdbcTemplate.update("""
+                            INSERT INTO product_material_gate (sc_product_id, status, source, updated_at)
+                            SELECT sp.id, 'ISSUED', 'RM', NOW()
+                            FROM sc_products sp
+                            JOIN sc_headers sh ON sh.id = sp.sc_id
+                            WHERE sh.rm_sc_ref = :rmScId
+                              AND sp.rm_item_id = :rmItemId
+                            ON CONFLICT (sc_product_id) DO UPDATE
+                            SET status = 'ISSUED', source = 'RM', updated_at = NOW()
+                            """, params);
+                }
+            } catch (Exception ex) {
+                log.warn("Failed to sync RM issued qty for rmScId={} rmItemId={}: {}",
+                        m.rmScId(), m.rmItemId(), ex.getMessage());
+            }
+        }
     }
 
     private RmSyncStatus failRun(
