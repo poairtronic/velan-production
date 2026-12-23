@@ -917,26 +917,31 @@ public class JdbcOrderRepository implements OrderRepository {
                         rs.getString("template_code"),
                         rs.getString("template_name"),
                         rs.getLong("step_count"));
+        long awaiting = rs.getLong("awaiting_material");
+        long inProd = rs.getLong("in_production");
+        long waiting = rs.getLong("waiting");
+        long qc = rs.getLong("qc");
+        long vendor = rs.getLong("vendor");
+        long completed = rs.getLong("completed");
         SizeCardProductResponse.StageCounts stageCounts = new SizeCardProductResponse.StageCounts(
-                rs.getLong("awaiting_material"),
-                rs.getLong("in_production"),
-                rs.getLong("waiting"),
-                rs.getLong("qc"),
-                rs.getLong("vendor"),
-                rs.getLong("completed"));
+                awaiting, inProd, waiting, qc, vendor, completed);
+        int qty = rs.getInt("quantity");
+        long released = inProd + waiting + qc + vendor + completed;
         return new SizeCardProductResponse(
                 MasterDataQuerySupport.readUuid(rs, "id"),
                 MasterDataQuerySupport.readUuid(rs, "sc_id"),
                 MasterDataQuerySupport.readUuid(rs, "product_id"),
                 rs.getString("product_name"),
-                rs.getInt("quantity"),
+                qty,
                 rs.getLong("version"),
                 selectedTemplate,
                 rs.getTimestamp("created_at").toInstant(),
                 rs.getTimestamp("updated_at").toInstant(),
                 null,
                 rs.getBoolean("design_confirmed"),
-                stageCounts);
+                stageCounts,
+                java.math.BigDecimal.valueOf(released),
+                java.math.BigDecimal.valueOf(qty));
     }
 
     private static PurchaseOrder mapPurchaseOrder(ResultSet rs) throws SQLException {

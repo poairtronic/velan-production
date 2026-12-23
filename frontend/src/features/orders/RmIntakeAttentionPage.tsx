@@ -59,7 +59,7 @@ export function RmIntakeAttentionPage(): React.JSX.Element {
     setNotice(null);
     setError(null);
     try {
-      await orderApi.triggerRmSync().catch(() => null);
+      await orderApi.triggerRmSync();
       setNotice('RM Requisitions synced.');
       await loadAll();
     } catch (err) {

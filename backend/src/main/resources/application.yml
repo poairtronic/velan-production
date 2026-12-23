@@ -103,6 +103,7 @@ app:
       base-url: ${RM_API_BASE_URL:}
       service-account-username: ${RM_SERVICE_USERNAME:}
       service-account-password: ${RM_SERVICE_PASSWORD:}
+      integration-key: ${RM_INTEGRATION_KEY:}
       poll-interval: ${RM_POLL_INTERVAL:PT5M}
       vendor-dc-live: ${RM_VENDOR_DC_LIVE:false}
       connect-timeout: ${RM_CONNECT_TIMEOUT:PT5S}

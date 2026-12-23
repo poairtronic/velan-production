@@ -243,18 +243,27 @@ class RmHttpClient {
     }
 
     private IntegrationResult<JsonNode> getJsonWithRetry(String path) {
+        boolean useIntegrationKey = properties.contract() == RmContractVersion.V1;
+        if (useIntegrationKey && (properties.integrationKey() == null || properties.integrationKey().isBlank())) {
+            return IntegrationResult.failed("RM_INTEGRATION_KEY is not configured for V1 mode");
+        }
         int maxAttempts = Math.max(1, properties.retryAttempts() + 1);
         boolean refreshedOn401 = false;
         String lastError = "RM request failed";
 
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
             try {
-                String token = getValidToken(false);
-                JsonNode body = executeGet(path, token);
+                JsonNode body;
+                if (useIntegrationKey) {
+                    body = executeGetWithKey(path, properties.integrationKey());
+                } else {
+                    String token = getValidToken(false);
+                    body = executeGet(path, token);
+                }
                 return IntegrationResult.available(body);
             } catch (HttpClientErrorException ex) {
                 HttpStatusCode status = ex.getStatusCode();
-                if (status.value() == 401 && !refreshedOn401) {
+                if (!useIntegrationKey && status.value() == 401 && !refreshedOn401) {
                     refreshedOn401 = true;
                     log.warn("RM returned 401 on GET {}; performing single re-login and retry", path);
                     invalidateToken();
@@ -288,6 +297,20 @@ class RmHttpClient {
             }
         }
         return IntegrationResult.failed(lastError);
+    }
+
+    private JsonNode executeGetWithKey(String path, String integrationKey) {
+        RestClient.RequestHeadersSpec<?> spec = restClient.get()
+                .uri(path)
+                .header("x-integration-key", integrationKey)
+                .accept(MediaType.APPLICATION_JSON);
+
+        String correlationId = MDC.get(CorrelationIdFilter.MDC_KEY);
+        if (correlationId != null && !correlationId.isBlank()) {
+            spec = spec.header("X-Correlation-Id", correlationId);
+        }
+
+        return spec.retrieve().body(JsonNode.class);
     }
 
     private JsonNode executeGet(String path, String accessToken) {

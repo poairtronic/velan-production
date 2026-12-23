@@ -60,6 +60,7 @@ public record IntegrationProperties(
             String baseUrl,
             String serviceAccountUsername,
             String serviceAccountPassword,
+            String integrationKey,
             @NotNull Duration pollInterval,
             @NotNull Duration connectTimeout,
             @NotNull Duration readTimeout,
@@ -110,6 +111,25 @@ public record IntegrationProperties(
             this(enabled, mode, baseUrl, serviceAccountUsername, serviceAccountPassword,
                     pollInterval, connectTimeout, readTimeout, retryAttempts, retryBackoff,
                     rawPayloadRetentionDays, contract, RmIntakeProperties.disabledDefaults());
+        }
+
+        public RmProperties(
+                boolean enabled,
+                RmConnectorMode mode,
+                String baseUrl,
+                String serviceAccountUsername,
+                String serviceAccountPassword,
+                Duration pollInterval,
+                Duration connectTimeout,
+                Duration readTimeout,
+                int retryAttempts,
+                Duration retryBackoff,
+                int rawPayloadRetentionDays,
+                RmContractVersion contract,
+                RmIntakeProperties intake) {
+            this(enabled, mode, baseUrl, serviceAccountUsername, serviceAccountPassword, null,
+                    pollInterval, connectTimeout, readTimeout, retryAttempts, retryBackoff,
+                    rawPayloadRetentionDays, contract, intake);
         }
 
         @ConstructorBinding

@@ -229,6 +229,18 @@ final class RmContractV1Mapper {
                 allItemsStructurallyParsed = false;
                 continue;
             }
+            if (partName == null || partName.isBlank()) {
+                issuesOut.add(new RmMappingIssue(
+                        RmMappingIssueCode.INVALID_CONTRACT_PAYLOAD,
+                        rmScId,
+                        rmItemId,
+                        scNumber,
+                        poNumber,
+                        "Missing or blank partName on RM item",
+                        itemRawRef));
+                allItemsStructurallyParsed = false;
+                continue;
+            }
             if (rmItemId == null) {
                 issuesOut.add(new RmMappingIssue(
                         RmMappingIssueCode.MISSING_RM_ITEM_ID,

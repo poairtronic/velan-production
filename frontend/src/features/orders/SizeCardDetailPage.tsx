@@ -19,6 +19,8 @@ interface ScProductRow {
   quantity: number;
   materialIssued?: boolean;
   materialIssuedByRm?: boolean;
+  totalIssuedQty?: number;
+  requestedQty?: number;
   hasRmRevision?: boolean;
   stageCounts?: StageCounts;
   currentOperations?: string[];
@@ -337,11 +339,17 @@ export function SizeCardDetailPage(): React.JSX.Element {
                       <div className="text-xs text-on-surface-variant mt-0.5">
                         Qty: {prod.quantity} NOS • Material:{' '}
                         <span className="font-semibold">
-                          {prod.materialIssuedByRm
-                            ? 'Issued by RM'
-                            : prod.materialIssued
-                              ? 'Issued (Manual)'
-                              : 'Awaiting Material'}
+                          {typeof prod.totalIssuedQty === 'number' && typeof prod.requestedQty === 'number' && prod.requestedQty > 0
+                            ? prod.totalIssuedQty <= 0
+                              ? 'Not issued'
+                              : prod.totalIssuedQty < prod.requestedQty
+                                ? `Partially issued (${Math.floor(prod.totalIssuedQty)} of ${Math.floor(prod.requestedQty)})`
+                                : 'Issued'
+                            : prod.materialIssuedByRm
+                              ? 'Issued'
+                              : prod.materialIssued
+                                ? 'Issued'
+                                : 'Not issued'}
                         </span>
                       </div>
                     </div>
