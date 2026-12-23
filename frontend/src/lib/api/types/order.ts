@@ -144,7 +144,7 @@ export const orderApi = {
       importedCount?: number;
       openAttentionCount?: number;
     }>('/api/v1/rm-intake/status'),
-  triggerRmSync: () => apiRequest<unknown>('/api/v1/rm-intake/sync', { method: 'POST' }),
+  triggerRmSync: () => apiRequest<unknown>('/api/v1/admin/integrations/rm/refresh', { method: 'POST', body: JSON.stringify({}) }),
   rmIntakeAvailable: (page = 0, size = 50, q = '') => {
     const qs = new URLSearchParams({ page: String(page), size: String(size) });
     if (q.trim()) qs.set('q', q.trim());
