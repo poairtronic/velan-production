@@ -780,15 +780,36 @@ export function DesignInputsPage(): React.JSX.Element {
                   <td className="py-3 px-4">
                     <button
                       type="button"
-                      disabled={true}
-                      title="Stock toggle is currently disabled"
-                      className={`px-2.5 py-1 rounded-full font-semibold opacity-50 cursor-not-allowed ${
+                      disabled={busyProductId === p.id}
+                      onClick={() => {
+                        void (async () => {
+                          setBusyProductId(p.id);
+                          setActionError(null);
+                          setActionNotice(null);
+                          try {
+                            const nextStock = !p.isStock;
+                            await orderApi.setProductStock(selectedSc.id, p.id, nextStock);
+                            await loadScDetail(selectedSc.id);
+                            setActionNotice(
+                              nextStock
+                                ? `${p.productName} marked as Stock (Completed).`
+                                : `${p.productName} marked as Custom.`,
+                            );
+                          } catch (err) {
+                            setActionError(err instanceof ApiError ? err.message : 'Failed to update stock flag');
+                          } finally {
+                            setBusyProductId(null);
+                          }
+                        })();
+                      }}
+                      title={p.isStock ? 'Click to switch to Custom (requires template)' : 'Click to mark as Stock (Completed, no template needed)'}
+                      className={`px-2.5 py-1 rounded-full font-semibold transition cursor-pointer ${
                         p.isStock
                           ? 'bg-secondary-container text-on-secondary-container'
-                          : 'bg-surface-container text-on-surface-variant'
+                          : 'bg-surface-container text-on-surface-variant hover:bg-surface-container-high'
                       }`}
                     >
-                      {p.isStock ? 'Stock' : 'Custom'}
+                      {p.isStock ? 'Stock (Completed)' : 'Custom'}
                     </button>
                   </td>
                   <td className="py-3 px-4">

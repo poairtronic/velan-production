@@ -34,6 +34,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class SizeCardProductService {
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate jdbcTemplate;
+
     private final OrderRepository repository;
     private final OrderProductResolver productResolver;
     private final SetProductSplitter setProductSplitter;
@@ -491,7 +494,7 @@ public class SizeCardProductService {
         }
         List<String> missing = new java.util.ArrayList<>();
         for (OrderRepository.ScProductLockItem sp : products) {
-            if (repository.findSelectedTemplateIdForProduct(sp.scProductId()).isEmpty()) {
+            if (!isProductStock(sp.scProductId()) && repository.findSelectedTemplateIdForProduct(sp.scProductId()).isEmpty()) {
                 missing.add(sp.productName() != null && !sp.productName().isBlank()
                         ? sp.productName()
                         : sp.scProductId().toString());
@@ -506,6 +509,39 @@ public class SizeCardProductService {
         for (OrderRepository.ScProductLockItem sp : products) {
             repository.confirmScProductDesign(scId, sp.scProductId(), now);
         }
+    }
+
+    @Transactional
+    public void setProductStock(UUID scId, UUID scProductId, boolean isStock) {
+        lockAndRequireEditable(scId);
+        repository.findSizeCardProduct(scId, scProductId)
+                .orElseThrow(() -> MasterDataErrors.notFound("SizeCardProduct", scProductId));
+        Instant now = Instant.now(clock);
+        if (jdbcTemplate != null) {
+            jdbcTemplate.update("""
+                    UPDATE sc_products
+                    SET is_stock = :isStock,
+                        design_confirmed = CASE WHEN :isStock THEN TRUE ELSE design_confirmed END,
+                        updated_at = NOW()
+                    WHERE sc_id = :scId AND id = :scProductId
+                    """, new org.springframework.jdbc.core.namedparam.MapSqlParameterSource()
+                    .addValue("isStock", isStock)
+                    .addValue("scId", scId)
+                    .addValue("scProductId", scProductId));
+        } else if (isStock) {
+            repository.confirmScProductDesign(scId, scProductId, now);
+        }
+    }
+
+    private boolean isProductStock(UUID scProductId) {
+        if (jdbcTemplate == null) {
+            return false;
+        }
+        Boolean val = jdbcTemplate.queryForObject(
+                "SELECT is_stock FROM sc_products WHERE id = :id",
+                new org.springframework.jdbc.core.namedparam.MapSqlParameterSource("id", scProductId),
+                Boolean.class);
+        return Boolean.TRUE.equals(val);
     }
 
     @Transactional

@@ -103,4 +103,15 @@ public class SizeCardProductController {
     public void saveAllDraft(@PathVariable UUID scId) {
         service.saveDesignDraft(scId);
     }
+
+    @org.springframework.web.bind.annotation.PatchMapping("/{scProductId}/stock")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize("@permissions.has('FLOW_SELECT')")
+    public void setStock(
+            @PathVariable UUID scId,
+            @PathVariable UUID scProductId,
+            @RequestBody java.util.Map<String, Boolean> body) {
+        boolean isStock = body != null && Boolean.TRUE.equals(body.get("isStock"));
+        service.setProductStock(scId, scProductId, isStock);
+    }
 }

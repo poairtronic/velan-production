@@ -134,6 +134,11 @@ export const orderApi = {
     apiRequest<void>(`/api/v1/size-cards/${scId}/products/save-draft`, {
       method: 'POST',
     }),
+  setProductStock: (scId: string, scProductId: string, isStock: boolean) =>
+    apiRequest<void>(`/api/v1/size-cards/${scId}/products/${scProductId}/stock`, {
+      method: 'PATCH',
+      body: { isStock },
+    }),
   listPieces: (scId: string, scProductId: string) =>
     apiRequest<PageResult<unknown>>(`/api/v1/size-cards/${scId}/products/${scProductId}/pieces`),
   rmIntakeStatus: () =>
