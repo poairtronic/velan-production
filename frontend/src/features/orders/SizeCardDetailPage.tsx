@@ -22,6 +22,7 @@ interface ScProductRow {
   totalIssuedQty?: number;
   requestedQty?: number;
   hasRmRevision?: boolean;
+  releasedCount?: number;
   stageCounts?: StageCounts;
   currentOperations?: string[];
 }
@@ -329,6 +330,10 @@ export function SizeCardDetailPage(): React.JSX.Element {
                             if (iss < req) return `Partially issued (${iss}/${req})`;
                             return `Issued (${iss}/${req})`;
                           })()}
+                        </span>
+                        {' • '}Released:{' '}
+                        <span className="font-semibold">
+                          {`${prod.releasedCount ?? 0}/${prod.quantity}`}
                         </span>
                       </div>
                     </div>

@@ -465,6 +465,9 @@ public class SizeCardProductService {
                 .orElseGet(() -> new ProductResolveResponse(false, null, null, false, norm));
     }
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.context.ApplicationEventPublisher autoStartEventPublisher;
+
     @Transactional
     public void confirmDesign(UUID scId, UUID scProductId) {
         lockAndRequireEditable(scId);
@@ -475,6 +478,9 @@ public class SizeCardProductService {
                     "Select an active Process Template before confirming design");
         }
         repository.confirmScProductDesign(scId, scProductId, Instant.now(clock));
+        if (autoStartEventPublisher != null) {
+            autoStartEventPublisher.publishEvent(new AutoStartProductionService.AutoStartSizeCardRequestedEvent(scId));
+        }
     }
 
     @Transactional
@@ -508,6 +514,9 @@ public class SizeCardProductService {
         Instant now = Instant.now(clock);
         for (OrderRepository.ScProductLockItem sp : products) {
             repository.confirmScProductDesign(scId, sp.scProductId(), now);
+        }
+        if (autoStartEventPublisher != null) {
+            autoStartEventPublisher.publishEvent(new AutoStartProductionService.AutoStartSizeCardRequestedEvent(scId));
         }
     }
 

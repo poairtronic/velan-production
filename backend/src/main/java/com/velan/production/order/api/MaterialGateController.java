@@ -21,6 +21,9 @@ public class MaterialGateController {
 
     private final MaterialStatusService service;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.context.ApplicationEventPublisher autoStartEventPublisher;
+
     public MaterialGateController(MaterialStatusService service) {
         this.service = service;
     }
@@ -33,7 +36,12 @@ public class MaterialGateController {
             @PathVariable UUID scProductId,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @Valid @RequestBody MaterialReasonRequest request) {
-        return service.manualOverride(scId, scProductId, request, idempotencyKey);
+        MaterialOverrideResponse response = service.manualOverride(scId, scProductId, request, idempotencyKey);
+        if (autoStartEventPublisher != null) {
+            autoStartEventPublisher.publishEvent(
+                    new com.velan.production.order.internal.application.AutoStartProductionService.AutoStartSizeCardRequestedEvent(scId));
+        }
+        return response;
     }
 
     @PostMapping("/size-cards/{scId}/products/{scProductId}/material-issued/revoke")

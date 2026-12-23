@@ -253,19 +253,31 @@ public class RmSyncService {
         if (jdbcTemplate == null || items == null || items.isEmpty()) {
             return;
         }
+        Set<String> affectedRmScIds = new java.util.LinkedHashSet<>();
         for (RmMappedItem<com.velan.production.integration.api.MaterialIssueNotice> mapped : items) {
             com.velan.production.integration.api.MaterialIssueNotice m = mapped.dto();
             if (m.rmScId() == null || m.rmScId().isBlank() || m.rmItemId() == null || m.rmItemId().isBlank()) {
                 continue;
             }
             try {
+                boolean hasReq = m.requestedQty() != null && m.requestedQty().signum() > 0;
+                boolean hasIssued = m.totalIssuedQty() != null && m.totalIssuedQty().signum() > 0;
+                String status;
+                if (hasReq && hasIssued && m.totalIssuedQty().compareTo(m.requestedQty()) >= 0) {
+                    status = "ISSUED";
+                } else if (hasIssued) {
+                    status = "PARTIALLY_ISSUED";
+                } else {
+                    status = "NOT_ISSUED";
+                }
                 org.springframework.jdbc.core.namedparam.MapSqlParameterSource params =
                         new org.springframework.jdbc.core.namedparam.MapSqlParameterSource()
                                 .addValue("rmScId", m.rmScId())
                                 .addValue("rmItemId", m.rmItemId())
                                 .addValue("issuedQty", m.totalIssuedQty())
-                                .addValue("requestedQty", m.requestedQty());
-                jdbcTemplate.update("""
+                                .addValue("requestedQty", hasReq ? m.requestedQty() : null)
+                                .addValue("status", status);
+                int updated = jdbcTemplate.update("""
                         UPDATE sc_products sp
                         SET rm_issued_qty = :issuedQty,
                             rm_requested_qty = :requestedQty,
@@ -275,22 +287,45 @@ public class RmSyncService {
                           AND sh.rm_sc_ref = :rmScId
                           AND sp.rm_item_id = :rmItemId
                         """, params);
-                if (m.requestedQty().signum() > 0 && m.totalIssuedQty().compareTo(m.requestedQty()) >= 0) {
-                    jdbcTemplate.update("""
-                            INSERT INTO product_material_gate (sc_product_id, status, source, updated_at)
-                            SELECT sp.id, 'ISSUED', 'RM', NOW()
-                            FROM sc_products sp
-                            JOIN sc_headers sh ON sh.id = sp.sc_id
-                            WHERE sh.rm_sc_ref = :rmScId
-                              AND sp.rm_item_id = :rmItemId
-                            ON CONFLICT (sc_product_id) DO UPDATE
-                            SET status = 'ISSUED', source = 'RM', updated_at = NOW()
-                            """, params);
+                jdbcTemplate.update("""
+                        INSERT INTO sc_product_material (
+                            id, sc_product_id, sc_id, status, source,
+                            issued_qty, requested_qty, issued_at, last_checked_at,
+                            version, created_at, updated_at
+                        )
+                        SELECT gen_random_uuid(), sp.id, sp.sc_id, :status, 'RM',
+                               :issuedQty, :requestedQty,
+                               CASE WHEN :status = 'ISSUED' THEN NOW() ELSE NULL END,
+                               NOW(), 0, NOW(), NOW()
+                        FROM sc_products sp
+                        JOIN sc_headers sh ON sh.id = sp.sc_id
+                        WHERE sh.rm_sc_ref = :rmScId
+                          AND sp.rm_item_id = :rmItemId
+                        ON CONFLICT (sc_product_id) DO UPDATE
+                        SET status = EXCLUDED.status,
+                            source = 'RM',
+                            issued_qty = EXCLUDED.issued_qty,
+                            requested_qty = EXCLUDED.requested_qty,
+                            issued_at = CASE
+                                WHEN EXCLUDED.status = 'ISSUED' THEN COALESCE(sc_product_material.issued_at, NOW())
+                                ELSE NULL
+                            END,
+                            last_checked_at = NOW(),
+                            version = sc_product_material.version + 1,
+                            updated_at = NOW()
+                        WHERE NOT (sc_product_material.source = 'MANUAL' AND sc_product_material.status = 'ISSUED')
+                        """, params);
+                if (updated > 0) {
+                    affectedRmScIds.add(m.rmScId());
                 }
             } catch (Exception ex) {
                 log.warn("Failed to sync RM issued qty for rmScId={} rmItemId={}: {}",
                         m.rmScId(), m.rmItemId(), ex.getMessage());
             }
+        }
+        if (!affectedRmScIds.isEmpty() && eventPublisher != null) {
+            eventPublisher.publishEvent(
+                    new com.velan.production.integration.api.RmMaterialQuantitiesSyncedEvent(affectedRmScIds));
         }
     }
 

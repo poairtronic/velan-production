@@ -24,7 +24,8 @@ public record SizeCardProductResponse(
         BigDecimal totalIssuedQty,
         @JsonInclude(JsonInclude.Include.NON_NULL)
         BigDecimal requestedQty,
-        boolean isStock) {
+        boolean isStock,
+        long releasedCount) {
 
     public record StageCounts(
             long awaitingMaterial,
@@ -33,6 +34,25 @@ public record SizeCardProductResponse(
             long qc,
             long vendor,
             long completed) {
+    }
+
+    public SizeCardProductResponse(
+            UUID id,
+            UUID scId,
+            UUID productId,
+            String productName,
+            int quantity,
+            long version,
+            SelectedTemplateSummary selectedTemplate,
+            Instant createdAt,
+            Instant updatedAt,
+            SizeCardProductResponse pairedProduct,
+            boolean designConfirmed,
+            StageCounts stageCounts,
+            BigDecimal totalIssuedQty,
+            BigDecimal requestedQty,
+            boolean isStock) {
+        this(id, scId, productId, productName, quantity, version, selectedTemplate, createdAt, updatedAt, pairedProduct, designConfirmed, stageCounts, totalIssuedQty, requestedQty, isStock, 0L);
     }
 
     public SizeCardProductResponse(

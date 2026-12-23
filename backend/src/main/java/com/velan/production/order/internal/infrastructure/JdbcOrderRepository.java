@@ -883,7 +883,8 @@ public class JdbcOrderRepository implements OrderRepository {
                 + "       COALESCE(pc.waiting, 0) AS waiting, "
                 + "       COALESCE(pc.qc, 0) AS qc, "
                 + "       COALESCE(pc.vendor, 0) AS vendor, "
-                + "       COALESCE(pc.completed, 0) AS completed "
+                + "       COALESCE(pc.completed, 0) AS completed, "
+                + "       COALESCE(pc.released_count, 0) AS released_count "
                 + "FROM sc_products sp "
                 + "JOIN products pr ON pr.id = sp.product_id "
                 + "LEFT JOIN LATERAL ("
@@ -902,7 +903,8 @@ public class JdbcOrderRepository implements OrderRepository {
                 + "        COUNT(*) FILTER (WHERE p.status LIKE 'WAITING%') AS waiting, "
                 + "        COUNT(*) FILTER (WHERE p.status LIKE 'QC%') AS qc, "
                 + "        COUNT(*) FILTER (WHERE p.status LIKE '%VENDOR%') AS vendor, "
-                + "        COUNT(*) FILTER (WHERE p.status = 'COMPLETED') AS completed "
+                + "        COUNT(*) FILTER (WHERE p.status = 'COMPLETED') AS completed, "
+                + "        COUNT(DISTINCT p.serial_number) FILTER (WHERE p.is_replacement = FALSE) AS released_count "
                 + "    FROM pieces p "
                 + "    WHERE p.sc_product_id = sp.id"
                 + ") pc ON TRUE ";
@@ -923,6 +925,7 @@ public class JdbcOrderRepository implements OrderRepository {
         long qc = rs.getLong("qc");
         long vendor = rs.getLong("vendor");
         long completed = rs.getLong("completed");
+        long releasedCount = rs.getLong("released_count");
         SizeCardProductResponse.StageCounts stageCounts = new SizeCardProductResponse.StageCounts(
                 awaiting, inProd, waiting, qc, vendor, completed);
         int qty = rs.getInt("quantity");
@@ -944,7 +947,8 @@ public class JdbcOrderRepository implements OrderRepository {
                 stageCounts,
                 rmIssued != null ? rmIssued : java.math.BigDecimal.valueOf(released),
                 rmRequested != null ? rmRequested : java.math.BigDecimal.valueOf(qty),
-                rs.getBoolean("is_stock"));
+                rs.getBoolean("is_stock"),
+                releasedCount);
     }
 
     private static PurchaseOrder mapPurchaseOrder(ResultSet rs) throws SQLException {
