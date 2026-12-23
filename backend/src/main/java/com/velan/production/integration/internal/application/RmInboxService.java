@@ -216,7 +216,7 @@ public class RmInboxService {
             Object rawPayload) {
         String normalizedJson = canonicalMapper.writeValueAsString(dto);
         String rawJson = canonicalMapper.writeValueAsString(rawPayload);
-        String hash = sha256Hex(normalizedJson);
+        String hash = sha256Hex(normalizedJson + "\n" + rawJson);
         return new PreparedCandidate(entityType, externalId, externalRef, hash, normalizedJson, rawJson);
     }
 
