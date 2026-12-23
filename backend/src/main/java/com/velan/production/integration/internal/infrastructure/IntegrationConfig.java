@@ -8,6 +8,7 @@ import com.velan.production.integration.api.SizeCardIntakeSource;
 import com.velan.production.integration.api.VendorReturnSource;
 import com.velan.production.integration.api.domain.EcrConnectorMode;
 import com.velan.production.integration.api.domain.RmConnectorMode;
+import com.velan.production.integration.api.domain.RmContractVersion;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
@@ -132,6 +133,12 @@ public class IntegrationConfig {
     }
 
     private static void validateLiveConfig(IntegrationProperties.RmProperties rm) {
+        if (rm.contract() == RmContractVersion.V1) {
+            if (isBlank(rm.baseUrl()) || isBlank(rm.integrationKey())) {
+                throw new IllegalStateException("RM LIVE V1 mode requires RM_API_BASE_URL and RM_INTEGRATION_KEY");
+            }
+            return;
+        }
         if (isBlank(rm.baseUrl()) || isBlank(rm.serviceAccountUsername()) || isBlank(rm.serviceAccountPassword())) {
             throw new IllegalStateException(RM_LIVE_MISSING_CONFIG);
         }
