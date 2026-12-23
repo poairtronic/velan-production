@@ -133,6 +133,16 @@ class RmHttpClient {
             if (!parsed.issues().isEmpty()) {
                 log.warn("RM GET {} returned {} mapping issue(s)", path, parsed.issues().size());
             }
+            java.util.Map<String, JsonNode> rawScById = new java.util.HashMap<>();
+            JsonNode itemsArray = raw.data().path("items");
+            if (itemsArray.isArray()) {
+                for (JsonNode scNode : itemsArray) {
+                    String id = scNode.path("rmScId").asString(null);
+                    if (id != null && !id.isBlank()) {
+                        rawScById.put(id.trim(), scNode);
+                    }
+                }
+            }
             for (RmScContractPayload sc : parsed.envelope().items()) {
                 List<SizeCardIntakeNotice.SizeCardIntakeItem> items = new ArrayList<>();
                 for (RmScContractItem item : sc.rmItems()) {
@@ -167,7 +177,8 @@ class RmHttpClient {
                         sc.revisionNumber(),
                         sc.submittedAt(),
                         items);
-                result.add(new RmMappedItem<>(notice, raw.data()));
+                JsonNode scRawNode = rawScById.getOrDefault(sc.rmScId(), raw.data());
+                result.add(new RmMappedItem<>(notice, scRawNode));
             }
             cursor = parsed.envelope().hasMore() ? parsed.envelope().nextCursor() : null;
         } while (cursor != null && !cursor.isBlank() && ++pageGuard < 50);
