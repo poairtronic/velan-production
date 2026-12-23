@@ -41,6 +41,14 @@ public class WorklistController {
         return service.operatorWorklist(date, operatorId, page, size, actor, canManage);
     }
 
+    @GetMapping("/operator/active-entries")
+    @PreAuthorize("@permissions.has('PLANNING_VIEW') or @permissions.has('PLANNING_MANAGE')")
+    @Operation(summary = "Get logged-in operator's ACTIVE daily priority entries (any date) with linked unfinished pieces")
+    public java.util.Map<String, Object> operatorActiveEntries(
+            @AuthenticationPrincipal AuthenticatedUser actor) {
+        return java.util.Map.of("entries", service.operatorActiveEntries(actor));
+    }
+
     @GetMapping("/qc")
     @PreAuthorize("@permissions.has('QC_MEASUREMENTS_WRITE') or @permissions.has('PLANNING_MANAGE')")
     @Operation(summary = "Get QC worklist (QC_PENDING and QC_IN_PROGRESS operations in QC user's sections)")

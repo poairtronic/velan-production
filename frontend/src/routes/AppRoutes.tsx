@@ -2,6 +2,7 @@ import React from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/features/iam/AuthContext';
+import type { SystemRole } from '@/features/iam/authTypes';
 import { LoginPage } from '@/features/iam/LoginPage';
 import { ChangePasswordPage } from '@/features/iam/ChangePasswordPage';
 import { UnifiedPoScCreatePage } from '@/features/orders/UnifiedPoScCreatePage';
@@ -18,6 +19,7 @@ import { VendorDcTrackingPage } from '@/features/vendor/VendorDcTrackingPage';
 import { VendorReturnsPage } from '@/features/vendor/VendorReturnsPage';
 import { MyWorkPage } from '@/features/execution/MyWorkPage';
 import { MyWorkOperationPage } from '@/features/execution/MyWorkOperationPage';
+import { JobBoardPage } from '@/features/execution/JobBoardPage';
 import { OperatorChecksheetPage } from '@/features/execution/OperatorChecksheetPage';
 import { QcQueuePage } from '@/features/quality/QcQueuePage';
 import { QcOperationPage } from '@/features/quality/QcOperationPage';
@@ -69,6 +71,35 @@ function ProtectedRoute({ children }: { children: React.ReactNode }): React.JSX.
   }
 
   return <>{children}</>;
+}
+
+function RoleGuard({
+  roles,
+  children,
+}: {
+  roles: readonly SystemRole[];
+  children: React.ReactNode;
+}): React.JSX.Element {
+  const { user } = useAuth();
+  const userRoles = user?.roles ?? [];
+  const allowed = roles.some((r) => userRoles.includes(r));
+  if (!allowed) {
+    if (userRoles.includes('OPERATOR')) return <Navigate to="/execution/my-work" replace />;
+    if (userRoles.includes('QC')) return <Navigate to="/execution/job-board" replace />;
+    return <Navigate to="/personal-dashboard" replace />;
+  }
+  return <>{children}</>;
+}
+
+function HomeLanding(): React.JSX.Element {
+  const { user } = useAuth();
+  const userRoles = user?.roles ?? [];
+  const hasDashboardRole = userRoles.some((r) => ['ADMIN', 'PM', 'DESIGNER', 'MANAGEMENT'].includes(r));
+  if (!hasDashboardRole) {
+    if (userRoles.includes('OPERATOR')) return <Navigate to="/execution/my-work" replace />;
+    if (userRoles.includes('QC')) return <Navigate to="/execution/job-board" replace />;
+  }
+  return <ApplicationDashboardPage />;
 }
 
 const SHELL_SCREENS = STITCH_SCREENS.filter((s) => !s.standaloneShell);
@@ -125,14 +156,15 @@ export function AppRoutes(): React.JSX.Element {
         <Route path="/execution/pm-board/controls" element={<PmOpControlsPage />} />
         <Route path="/vendor/dc-tracking" element={<VendorDcTrackingPage />} />
         <Route path="/vendor/returns" element={<VendorReturnsPage />} />
-        <Route path="/execution/my-work" element={<MyWorkPage />} />
-        <Route path="/execution/my-work/operation" element={<MyWorkOperationPage />} />
+        <Route path="/execution/job-board" element={<RoleGuard roles={['ADMIN', 'PM', 'OPERATOR', 'QC']}><JobBoardPage /></RoleGuard>} />
+        <Route path="/execution/my-work" element={<RoleGuard roles={['ADMIN', 'PM', 'OPERATOR']}><MyWorkPage /></RoleGuard>} />
+        <Route path="/execution/my-work/operation" element={<RoleGuard roles={['ADMIN', 'PM', 'OPERATOR']}><MyWorkOperationPage /></RoleGuard>} />
         <Route path="/execution/operator-checksheet" element={<OperatorChecksheetPage />} />
         <Route path="/quality/qc-queue" element={<QcQueuePage />} />
         <Route path="/quality/qc-queue/operation" element={<QcOperationPage />} />
         <Route path="/quality/exceptions" element={<ExceptionsNcrPage />} />
         <Route path="/orders/size-cards/timeline" element={<SizeCardTimelinePage />} />
-        <Route path="/" element={<ApplicationDashboardPage />} />
+        <Route path="/" element={<HomeLanding />} />
         <Route path="/personal-dashboard" element={<PersonalDashboardPage />} />
         <Route path="/analytics" element={<ManagementAnalyticsPage />} />
         <Route path="/reports" element={<ReportsPage />} />

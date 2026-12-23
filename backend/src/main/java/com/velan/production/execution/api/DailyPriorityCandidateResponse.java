@@ -17,6 +17,7 @@ public record DailyPriorityCandidateResponse(
         UUID sectionId,
         long readyPieceCount,
         long startedPieceCount,
+        long availableCount,
         boolean addable,
         String blockedReason,
         boolean alreadyPrioritized) {

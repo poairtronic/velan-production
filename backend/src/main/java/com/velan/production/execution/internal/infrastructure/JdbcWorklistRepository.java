@@ -62,8 +62,8 @@ public class JdbcWorklistRepository implements WorklistRepository {
                   JOIN products p ON p.id = sp.product_id
                   JOIN sc_product_template_steps spts ON spts.id = d.snapshot_step_id AND spts.sc_id = d.sc_id
                   JOIN operations op ON op.id = d.operation_id
-                  LEFT JOIN piece_operations po ON po.snapshot_step_id = d.snapshot_step_id AND po.sc_id = d.sc_id
-                  LEFT JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
+                  JOIN piece_operations po ON po.daily_priority_entry_id = d.id
+                  JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
                  WHERE d.priority_date = ?
                    AND d.operator_id = ?
                    AND d.status = 'ACTIVE'
@@ -100,7 +100,7 @@ public class JdbcWorklistRepository implements WorklistRepository {
                 SELECT COUNT(*)
                   FROM daily_priority_entries d
                   JOIN sc_headers sh ON sh.id = d.sc_id
-                  JOIN piece_operations po ON po.snapshot_step_id = d.snapshot_step_id AND po.sc_id = d.sc_id
+                  JOIN piece_operations po ON po.daily_priority_entry_id = d.id
                   JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
                  WHERE d.priority_date = ?
                    AND d.operator_id = ?
@@ -145,7 +145,7 @@ public class JdbcWorklistRepository implements WorklistRepository {
                   JOIN products p ON p.id = sp.product_id
                   JOIN sc_product_template_steps spts ON spts.id = d.snapshot_step_id AND spts.sc_id = d.sc_id
                   JOIN operations op ON op.id = d.operation_id
-                  JOIN piece_operations po ON po.snapshot_step_id = d.snapshot_step_id AND po.sc_id = d.sc_id
+                  JOIN piece_operations po ON po.daily_priority_entry_id = d.id
                   JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
                  WHERE d.priority_date = ?
                    AND d.operator_id = ?
@@ -180,6 +180,60 @@ public class JdbcWorklistRepository implements WorklistRepository {
                 operatorId,
                 limit,
                 offset);
+    }
+
+    @Override
+    public List<java.util.Map<String, Object>> findOperatorActiveEntries(UUID operatorId) {
+        Objects.requireNonNull(operatorId, "operatorId must not be null");
+        return requireJdbc().query(
+                """
+                SELECT d.id AS entry_id,
+                       d.priority_date,
+                       d.priority_rank,
+                       d.sc_id,
+                       sh.sc_number,
+                       d.sc_product_id,
+                       p.name AS product_name,
+                       d.snapshot_step_id,
+                       spts.step_order,
+                       d.operation_id,
+                       op.code AS operation_code,
+                       op.name AS operation_name,
+                       COUNT(po.id) AS active_piece_count
+                  FROM daily_priority_entries d
+                  JOIN sc_headers sh ON sh.id = d.sc_id
+                  JOIN sc_products sp ON sp.id = d.sc_product_id AND sp.sc_id = d.sc_id
+                  JOIN products p ON p.id = sp.product_id
+                  JOIN sc_product_template_steps spts ON spts.id = d.snapshot_step_id AND spts.sc_id = d.sc_id
+                  JOIN operations op ON op.id = d.operation_id
+                  JOIN piece_operations po ON po.daily_priority_entry_id = d.id
+                 WHERE d.operator_id = ?
+                   AND d.status = 'ACTIVE'
+                   AND sh.status = 'ACTIVE'
+                   AND po.status IN ('PENDING', 'READY', 'OPENED', 'IN_PROGRESS')
+                 GROUP BY d.id, d.priority_date, d.priority_rank, d.sc_id, sh.sc_number,
+                          d.sc_product_id, p.name, d.snapshot_step_id, spts.step_order,
+                          d.operation_id, op.code, op.name
+                 ORDER BY d.priority_date ASC, d.priority_rank ASC, spts.step_order ASC
+                """,
+                (rs, rn) -> {
+                    java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
+                    m.put("entryId", MasterDataQuerySupport.readUuid(rs, "entry_id"));
+                    m.put("priorityDate", rs.getDate("priority_date").toLocalDate().toString());
+                    m.put("priorityRank", rs.getInt("priority_rank"));
+                    m.put("scId", MasterDataQuerySupport.readUuid(rs, "sc_id"));
+                    m.put("scNumber", rs.getString("sc_number"));
+                    m.put("scProductId", MasterDataQuerySupport.readUuid(rs, "sc_product_id"));
+                    m.put("productName", rs.getString("product_name"));
+                    m.put("snapshotStepId", MasterDataQuerySupport.readUuid(rs, "snapshot_step_id"));
+                    m.put("stepOrder", rs.getInt("step_order"));
+                    m.put("operationId", MasterDataQuerySupport.readUuid(rs, "operation_id"));
+                    m.put("operationCode", rs.getString("operation_code"));
+                    m.put("operationName", rs.getString("operation_name"));
+                    m.put("activePieceCount", rs.getLong("active_piece_count"));
+                    return m;
+                },
+                operatorId);
     }
 
     @Override

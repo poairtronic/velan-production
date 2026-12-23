@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from 'react';
-import { DailyPriorityEntry, executionApi } from '@/lib/api/types/execution';
+import { DailyPriorityCandidate, DailyPriorityEntry, executionApi } from '@/lib/api/types/execution';
 import { iamApi } from '@/lib/api/types/iam';
 import { apiRequest } from '@/lib/api/client';
 import { SearchableSelect, SelectOption } from '@/components/ui/SearchableSelect';
@@ -37,6 +37,13 @@ export function DailyPrioritiesPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+
+  // Add Entry (Candidates) state
+  const [candidates, setCandidates] = useState<DailyPriorityCandidate[]>([]);
+  const [candidatesLoading, setCandidatesLoading] = useState(false);
+  const [selectedCandidateKey, setSelectedCandidateKey] = useState('');
+  const [addQuantity, setAddQuantity] = useState('');
+  const [adding, setAdding] = useState(false);
 
   // With Vendor tab state
   const [marks, setMarks] = useState<VendorMarkItem[]>([]);
@@ -88,6 +95,67 @@ export function DailyPrioritiesPage() {
   useEffect(() => {
     void loadPeople();
   }, [priorityDate, operatorId]);
+
+  useEffect(() => {
+    if (!operatorId.trim()) {
+      setCandidates([]);
+      setSelectedCandidateKey('');
+      return;
+    }
+    setCandidatesLoading(true);
+    executionApi
+      .getDailyPriorityCandidates(priorityDate, operatorId.trim())
+      .then((res) => {
+        setCandidates(res || []);
+        setSelectedCandidateKey('');
+        setAddQuantity('');
+      })
+      .catch((err) => {
+        setError(err instanceof Error ? err.message : 'Failed to load candidates');
+        setCandidates([]);
+      })
+      .finally(() => setCandidatesLoading(false));
+  }, [priorityDate, operatorId]);
+
+  const selectedCandidate = candidates.find(
+    (c) => `${c.scProductId}:${c.snapshotStepId}` === selectedCandidateKey,
+  );
+  const parsedAddQty = Number(addQuantity);
+  const addQtyInvalid =
+    !selectedCandidate ||
+    selectedCandidate.availableCount === 0 ||
+    !addQuantity.trim() ||
+    !Number.isInteger(parsedAddQty) ||
+    parsedAddQty < 1 ||
+    parsedAddQty > selectedCandidate.availableCount;
+
+  const handleAddEntry = async () => {
+    if (!selectedCandidate || addQtyInvalid) return;
+    setAdding(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await executionApi.createDailyPriority({
+        priorityDate,
+        operatorId: operatorId.trim(),
+        scId: selectedCandidate.scId,
+        scProductId: selectedCandidate.scProductId,
+        snapshotStepId: selectedCandidate.snapshotStepId,
+        operationId: selectedCandidate.operationId,
+        targetQuantity: parsedAddQty,
+      });
+      setMessage('Daily priority entry added.');
+      setSelectedCandidateKey('');
+      setAddQuantity('');
+      await loadPeople();
+      const updated = await executionApi.getDailyPriorityCandidates(priorityDate, operatorId.trim());
+      setCandidates(updated || []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to add daily priority entry');
+    } finally {
+      setAdding(false);
+    }
+  };
 
   useEffect(() => {
     void iamApi.listUsers(0, 100, '').then((res) =>
@@ -257,6 +325,68 @@ export function DailyPrioritiesPage() {
             />
           </div>
 
+          {operatorId.trim() && (
+            <div className="bg-white p-4 rounded border border-slate-200 space-y-3">
+              <div className="text-sm font-semibold text-slate-800">Add Entry for Selected Operator</div>
+              {candidatesLoading ? (
+                <div className="text-xs text-slate-500">Loading candidates...</div>
+              ) : candidates.length === 0 ? (
+                <div className="text-xs text-slate-500">No candidates available for this operator on {priorityDate}.</div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
+                  <div className="md:col-span-2">
+                    <label className="block text-xs text-slate-600 mb-1">Operation Step</label>
+                    <select
+                      value={selectedCandidateKey}
+                      onChange={(e) => {
+                        setSelectedCandidateKey(e.target.value);
+                        setAddQuantity('');
+                      }}
+                      className="w-full border rounded px-3 py-2 text-sm bg-white"
+                    >
+                      <option value="">Select candidate...</option>
+                      {candidates.map((c) => {
+                        const key = `${c.scProductId}:${c.snapshotStepId}`;
+                        return (
+                          <option key={key} value={key} disabled={!c.addable}>
+                            {c.scNumber} · {c.productName} · Step {c.stepOrder} {c.operationName} (Available: {c.availableCount})
+                            {c.blockedReason ? ` [${c.blockedReason}]` : ''}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs text-slate-600 mb-1">
+                      Quantity {selectedCandidate ? `(Available: ${selectedCandidate.availableCount})` : ''}
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={selectedCandidate?.availableCount ?? 0}
+                      required
+                      disabled={!selectedCandidate || selectedCandidate.availableCount === 0}
+                      value={addQuantity}
+                      onChange={(e) => setAddQuantity(e.target.value)}
+                      placeholder="1"
+                      className="w-full border rounded px-3 py-2 text-sm disabled:bg-slate-100"
+                    />
+                  </div>
+                  <div>
+                    <button
+                      type="button"
+                      disabled={adding || addQtyInvalid}
+                      onClick={() => void handleAddEntry()}
+                      className="w-full px-4 py-2 rounded bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {adding ? 'Adding...' : 'Add Entry'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="bg-white rounded border border-slate-200 overflow-x-auto">
             {loading ? (
               <div className="p-6 text-sm text-slate-500">Loading daily priorities...</div>
@@ -282,7 +412,7 @@ export function DailyPrioritiesPage() {
                     const done = entry.completedQuantity ?? 0;
                     const pending = Math.max(0, assigned - done);
                     return (
-                      <tr key={entry.entryId} className="hover:bg-slate-50">
+                      <tr key={entry.entryId || `${entry.scId ?? ''}-${entry.snapshotStepId ?? ''}-${idx}`} className="hover:bg-slate-50">
                         <td className="px-4 py-2 font-semibold">
                           <div className="flex items-center gap-1">
                             <span>P{entry.priorityRank}</span>

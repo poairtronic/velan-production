@@ -110,7 +110,7 @@ export function MyWorkPage() {
                     <td className="px-4 py-2 text-right font-semibold">{q.pendingCount}</td>
                     <td className="px-4 py-2">
                       <button
-                        onClick={() => navigate(`/quality/qc?scProductId=${q.scProductId}&snapshotStepId=${q.snapshotStepId}`)}
+                        onClick={() => navigate(`/quality/qc-queue/operation?scProductId=${q.scProductId}&snapshotStepId=${q.snapshotStepId}`)}
                         className="px-3 py-1 rounded bg-indigo-600 text-white text-xs hover:bg-indigo-500"
                       >
                         Inspect

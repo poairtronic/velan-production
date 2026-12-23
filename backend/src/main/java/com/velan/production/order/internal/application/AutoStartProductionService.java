@@ -94,6 +94,8 @@ public class AutoStartProductionService {
                 JOIN sc_headers sh ON sh.id = sp.sc_id
                 WHERE sp.sc_id = :scId
                   AND sh.status NOT IN ('CANCELLED', 'ARCHIVED')
+                  AND sh.rm_deleted_at IS NULL
+                  AND sp.rm_deleted_at IS NULL
                 ORDER BY sp.id ASC
                 """, new MapSqlParameterSource("scId", scId), UUID.class);
 
@@ -122,6 +124,7 @@ public class AutoStartProductionService {
                        sp.rm_item_id,
                        sp.rm_issued_qty,
                        sp.rm_requested_qty,
+                       sp.rm_deleted_at IS NOT NULL AS rm_deleted,
                        pm.status AS mat_status,
                        pm.source AS mat_source
                 FROM sc_products sp
@@ -139,11 +142,12 @@ public class AutoStartProductionService {
                         rs.getString("rm_item_id"),
                         rs.getBigDecimal("rm_issued_qty"),
                         rs.getBigDecimal("rm_requested_qty"),
+                        rs.getBoolean("rm_deleted"),
                         rs.getString("mat_status"),
                         rs.getString("mat_source")));
 
         List<ScHeaderRow> headers = jdbcTemplate.query("""
-                SELECT id, sc_number, status, rm_sc_ref
+                SELECT id, sc_number, status, rm_sc_ref, rm_deleted_at IS NOT NULL AS rm_deleted
                 FROM sc_headers
                 WHERE id = :scId
                 FOR UPDATE
@@ -153,12 +157,13 @@ public class AutoStartProductionService {
                         UUID.fromString(rs.getString("id")),
                         rs.getString("sc_number"),
                         rs.getString("status"),
-                        rs.getString("rm_sc_ref")));
+                        rs.getString("rm_sc_ref"),
+                        rs.getBoolean("rm_deleted")));
         if (headers.isEmpty()) {
             return 0;
         }
         ScHeaderRow header = headers.getFirst();
-        if ("CANCELLED".equals(header.status()) || "ARCHIVED".equals(header.status())) {
+        if ("CANCELLED".equals(header.status()) || "ARCHIVED".equals(header.status()) || header.rmDeleted()) {
             return 0;
         }
 
@@ -166,14 +171,14 @@ public class AutoStartProductionService {
                 .filter(row -> row.id().equals(scProductId))
                 .findFirst()
                 .orElse(null);
-        if (p == null || p.isStock() || p.quantity() <= 0 || !p.designConfirmed()) {
+        if (p == null || p.isStock() || p.rmDeleted() || p.quantity() <= 0 || !p.designConfirmed()) {
             return 0;
         }
 
         boolean hasAnyRmLinked = false;
         boolean allRmLinkedFullyIssued = true;
         for (ProductRow row : products) {
-            if (row.isStock()) {
+            if (row.isStock() || row.rmDeleted()) {
                 continue;
             }
             if (isNonBlank(row.rmItemId())) {
@@ -262,6 +267,7 @@ public class AutoStartProductionService {
                     .addValue("id", pieceId)
                     .addValue("scId", header.id())
                     .addValue("scProductId", p.id())
+                    .addValue("serialNo", serialNo)
                     .addValue("serialNumber", serialNumber));
             for (int stepIdx = 0; stepIdx < operationStepIds.size(); stepIdx++) {
                 opBatch.add(new MapSqlParameterSource()
@@ -274,8 +280,8 @@ public class AutoStartProductionService {
         }
 
         jdbcTemplate.batchUpdate("""
-                INSERT INTO pieces (id, sc_id, sc_product_id, serial_number, status, is_replacement, version, created_at, updated_at)
-                VALUES (:id, :scId, :scProductId, :serialNumber, 'IN_PRODUCTION', FALSE, 0, NOW(), NOW())
+                INSERT INTO pieces (id, sc_id, sc_product_id, serial_no, serial_number, status, is_replacement, version, created_at, updated_at)
+                VALUES (:id, :scId, :scProductId, :serialNo, :serialNumber, 'IN_PRODUCTION', FALSE, 0, NOW(), NOW())
                 ON CONFLICT (serial_number) DO NOTHING
                 """, pieceBatch.toArray(new MapSqlParameterSource[0]));
 
@@ -369,7 +375,7 @@ public class AutoStartProductionService {
         }
     }
 
-    private record ScHeaderRow(UUID id, String scNumber, String status, String rmScRef) {
+    private record ScHeaderRow(UUID id, String scNumber, String status, String rmScRef, boolean rmDeleted) {
     }
 
     private record ProductRow(
@@ -380,6 +386,7 @@ public class AutoStartProductionService {
             String rmItemId,
             BigDecimal rmIssuedQty,
             BigDecimal rmRequestedQty,
+            boolean rmDeleted,
             String matStatus,
             String matSource) {
     }

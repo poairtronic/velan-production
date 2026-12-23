@@ -57,6 +57,27 @@ export interface DailyPriorityEntry {
   status: string;
 }
 
+export interface DailyPriorityCandidate {
+  scId: string;
+  scNumber: string;
+  scProductId: string;
+  productName: string;
+  productQuantity: number;
+  snapshotStepId: string;
+  stepOrder: number;
+  operationId: string;
+  operationCode: string;
+  operationName: string;
+  operationKind: string;
+  sectionId: string;
+  readyPieceCount: number;
+  startedPieceCount: number;
+  availableCount: number;
+  addable: boolean;
+  blockedReason?: string | null;
+  alreadyPrioritized: boolean;
+}
+
 export interface DailyPriorityListResponse {
   priorityDate: string;
   entries: DailyPriorityEntry[];
@@ -169,6 +190,26 @@ export const executionApi = {
     if (operatorId) qs.set('operatorId', operatorId);
     return apiRequest<DailyPriorityListResponse>(`/api/v1/daily-priority?${qs.toString()}`);
   },
+
+  getDailyPriorityCandidates: (priorityDate: string, operatorId: string) => {
+    const qs = new URLSearchParams({ priorityDate, operatorId });
+    return apiRequest<DailyPriorityCandidate[]>(`/api/v1/daily-priority/candidates?${qs.toString()}`);
+  },
+
+  createDailyPriority: (payload: {
+    priorityDate: string;
+    operatorId: string;
+    scId: string;
+    scProductId: string;
+    snapshotStepId: string;
+    operationId: string;
+    targetQuantity: number;
+    pmNote?: string;
+  }) =>
+    apiRequest<DailyPriorityEntry>('/api/v1/daily-priority', {
+      method: 'POST',
+      body: payload,
+    }),
 
   reorderDailyPriorities: (priorityDate: string, operatorId: string, items: Array<{ id: string; version: number }>) =>
     apiRequest<DailyPriorityListResponse>('/api/v1/daily-priority/reorder', {
@@ -286,6 +327,25 @@ export const executionApi = {
       }>;
     }>(`/api/v1/worklists/operator${query ? `?${query}` : ''}`);
   },
+
+  getOperatorActiveEntries: () =>
+    apiRequest<{
+      entries: Array<{
+        entryId: string;
+        priorityDate: string;
+        priorityRank: number;
+        scId: string;
+        scNumber: string;
+        scProductId: string;
+        productName: string;
+        snapshotStepId: string;
+        stepOrder: number;
+        operationId: string;
+        operationCode: string;
+        operationName: string;
+        activePieceCount: number;
+      }>;
+    }>('/api/v1/worklists/operator/active-entries'),
 
   openPieceOperations: (entryId: string, pieceOperationIds: string[], idempotencyKey: string) =>
     apiRequest<{ openedCount: number; alreadyOpenedCount: number }>('/api/v1/piece-operations/open', {

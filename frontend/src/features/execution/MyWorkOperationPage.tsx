@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { executionApi } from '@/lib/api/types/execution';
 import { apiRequest } from '@/lib/api/client';
@@ -48,12 +48,16 @@ export function MyWorkOperationPage() {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
+  const openedForEntryRef = useRef<string | null>(null);
   const loadGrid = async () => {
     if (!entryId) return;
     setLoading(true);
     setError(null);
     try {
-      await executionApi.openPieceOperations(entryId, [], crypto.randomUUID()).catch(() => {});
+      if (openedForEntryRef.current !== entryId) {
+        openedForEntryRef.current = entryId;
+        await executionApi.openPieceOperations(entryId, [], crypto.randomUUID());
+      }
       const [res, drRes] = await Promise.all([
         executionApi.getOperatorGrid(entryId),
         apiRequest<DrawingItem[]>(`/api/v1/piece-operations/drawings?entryId=${entryId}`).catch(() => []),

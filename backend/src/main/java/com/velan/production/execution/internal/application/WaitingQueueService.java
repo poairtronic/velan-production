@@ -28,6 +28,9 @@ public class WaitingQueueService {
     private final NamedParameterJdbcTemplate jdbc;
     private final AuditService auditService;
 
+    @Autowired(required = false)
+    private PieceEntryLinker pieceEntryLinker;
+
     public WaitingQueueService(NamedParameterJdbcTemplate jdbc, AuditService auditService) {
         this.jdbc = jdbc;
         this.auditService = auditService;
@@ -417,18 +420,22 @@ public class WaitingQueueService {
                             .addValue("targetQuantity", alloc.quantity())
                             .addValue("createdBy", actorId));
 
-                    jdbc.update("""
-                            UPDATE piece_operations
-                            SET status = 'READY',
-                                scheduled_at = NOW(),
-                                scheduled_operator_id = :operatorId,
-                                daily_priority_entry_id = :entryId,
-                                version = version + 1
-                            WHERE id IN (:ids)
-                            """, new MapSqlParameterSource()
-                            .addValue("operatorId", alloc.userId())
-                            .addValue("entryId", entryId)
-                            .addValue("ids", slice));
+                    if (pieceEntryLinker != null) {
+                        pieceEntryLinker.linkSpecificUnfinishedPieces(entryId, slice, alloc.userId(), true);
+                    } else {
+                        jdbc.update("""
+                                UPDATE piece_operations
+                                SET status = 'READY',
+                                    scheduled_at = NOW(),
+                                    scheduled_operator_id = :operatorId,
+                                    daily_priority_entry_id = :entryId,
+                                    version = version + 1
+                                WHERE id IN (:ids)
+                                """, new MapSqlParameterSource()
+                                .addValue("operatorId", alloc.userId())
+                                .addValue("entryId", entryId)
+                                .addValue("ids", slice));
+                    }
 
                     userTotals.merge(alloc.userId(), alloc.quantity(), (a, b) -> a + b);
                     totalScheduled += alloc.quantity();
@@ -498,51 +505,7 @@ public class WaitingQueueService {
                 .addValue("operatorId", operatorId));
 
         if (updated > 0 && operatorId != null) {
-            jdbc.update("""
-                    INSERT INTO daily_priority_entries (
-                        id, priority_date, operator_id, sc_id, sc_product_id, snapshot_step_id, operation_id,
-                        priority_rank, target_quantity, status, created_by, created_at, updated_by, updated_at
-                    )
-                    SELECT DISTINCT
-                           gen_random_uuid(),
-                           :priorityDate,
-                           :operatorId,
-                           po.sc_id,
-                           p.sc_product_id,
-                           po.snapshot_step_id,
-                           s.operation_id,
-                           COALESCE((
-                               SELECT MAX(d2.priority_rank)
-                               FROM daily_priority_entries d2
-                               WHERE d2.priority_date = :priorityDate
-                                 AND d2.operator_id = :operatorId
-                                 AND d2.status = 'ACTIVE'
-                           ), 0) + ROW_NUMBER() OVER (ORDER BY po.snapshot_step_id),
-                           1,
-                           'ACTIVE',
-                           :actorId,
-                           :now,
-                           :actorId,
-                           :now
-                    FROM piece_operations po
-                    JOIN pieces p ON p.id = po.piece_id
-                    JOIN sc_product_template_steps s ON s.id = po.snapshot_step_id
-                    WHERE po.id = ANY(:ids)
-                      AND po.scheduled_operator_id = :operatorId
-                      AND NOT EXISTS (
-                          SELECT 1
-                          FROM daily_priority_entries d
-                          WHERE d.priority_date = :priorityDate
-                            AND d.operator_id = :operatorId
-                            AND d.snapshot_step_id = po.snapshot_step_id
-                            AND d.status = 'ACTIVE'
-                      )
-                    """, new MapSqlParameterSource()
-                    .addValue("ids", pieceOperationIds.toArray(new UUID[0]))
-                    .addValue("priorityDate", Date.valueOf(businessDate))
-                    .addValue("operatorId", operatorId)
-                    .addValue("actorId", actorId)
-                    .addValue("now", Timestamp.from(now)));
+            linkAndCreateEntriesPerStep(pieceOperationIds, operatorId, businessDate, actorId, now, true);
         }
 
         auditService.record(AuditEvent.of(
@@ -641,51 +604,7 @@ public class WaitingQueueService {
                 .addValue("actorId", actorId));
 
         if (updated > 0) {
-            jdbc.update("""
-                    INSERT INTO daily_priority_entries (
-                        id, priority_date, operator_id, sc_id, sc_product_id, snapshot_step_id, operation_id,
-                        priority_rank, target_quantity, status, created_by, created_at, updated_by, updated_at
-                    )
-                    SELECT DISTINCT
-                           gen_random_uuid(),
-                           :priorityDate,
-                           :operatorId,
-                           po.sc_id,
-                           p.sc_product_id,
-                           po.snapshot_step_id,
-                           s.operation_id,
-                           COALESCE((
-                               SELECT MAX(d2.priority_rank)
-                               FROM daily_priority_entries d2
-                               WHERE d2.priority_date = :priorityDate
-                                 AND d2.operator_id = :operatorId
-                                 AND d2.status = 'ACTIVE'
-                           ), 0) + ROW_NUMBER() OVER (ORDER BY po.snapshot_step_id),
-                           1,
-                           'ACTIVE',
-                           :actorId,
-                           :now,
-                           :actorId,
-                           :now
-                    FROM piece_operations po
-                    JOIN pieces p ON p.id = po.piece_id
-                    JOIN sc_product_template_steps s ON s.id = po.snapshot_step_id
-                    WHERE po.id = ANY(:ids)
-                      AND po.scheduled_operator_id = :operatorId
-                      AND NOT EXISTS (
-                          SELECT 1
-                          FROM daily_priority_entries d
-                          WHERE d.priority_date = :priorityDate
-                            AND d.operator_id = :operatorId
-                            AND d.snapshot_step_id = po.snapshot_step_id
-                            AND d.status = 'ACTIVE'
-                      )
-                    """, new MapSqlParameterSource()
-                    .addValue("ids", pieceOperationIds.toArray(new UUID[0]))
-                    .addValue("priorityDate", Date.valueOf(businessDate))
-                    .addValue("operatorId", newOperatorId)
-                    .addValue("actorId", actorId)
-                    .addValue("now", Timestamp.from(now)));
+            linkAndCreateEntriesPerStep(pieceOperationIds, newOperatorId, businessDate, actorId, now, false);
         }
 
         auditService.record(AuditEvent.of(
@@ -714,5 +633,115 @@ public class WaitingQueueService {
             UUID scheduledOperatorId,
             UUID scheduledMachineId
     ) {
+    }
+
+    private void linkAndCreateEntriesPerStep(
+            List<UUID> pieceOperationIds,
+            UUID operatorId,
+            LocalDate businessDate,
+            UUID actorId,
+            Instant now,
+            boolean requireUnlinked) {
+        String statusClause = requireUnlinked
+                ? "AND po.status IN ('READY', 'PENDING') AND po.daily_priority_entry_id IS NULL"
+                : "AND po.status IN ('READY', 'PENDING', 'OPENED', 'IN_PROGRESS')";
+        List<Map<String, Object>> rows = jdbc.queryForList("""
+                SELECT po.id AS piece_op_id,
+                       po.sc_id,
+                       p.sc_product_id,
+                       po.snapshot_step_id,
+                       s.operation_id
+                FROM piece_operations po
+                JOIN pieces p ON p.id = po.piece_id
+                JOIN sc_product_template_steps s ON s.id = po.snapshot_step_id
+                WHERE po.id = ANY(:ids)
+                  AND po.scheduled_operator_id = :operatorId
+                """ + statusClause + """
+                ORDER BY po.snapshot_step_id, po.id
+                """, new MapSqlParameterSource()
+                .addValue("ids", pieceOperationIds.toArray(new UUID[0]))
+                .addValue("operatorId", operatorId));
+
+        if (rows.isEmpty()) {
+            throw new ValidationException("No eligible unfinished piece operations found to link");
+        }
+
+        Map<UUID, List<Map<String, Object>>> byStep = new java.util.LinkedHashMap<>();
+        for (Map<String, Object> r : rows) {
+            UUID stepId = (UUID) r.get("snapshot_step_id");
+            byStep.computeIfAbsent(stepId, k -> new java.util.ArrayList<>()).add(r);
+        }
+
+        for (Map.Entry<UUID, List<Map<String, Object>>> stepEntry : byStep.entrySet()) {
+            UUID stepId = stepEntry.getKey();
+            List<Map<String, Object>> stepRows = stepEntry.getValue();
+            List<UUID> stepPieceIds = stepRows.stream().map(r -> (UUID) r.get("piece_op_id")).toList();
+            Map<String, Object> sample = stepRows.get(0);
+
+            List<UUID> existingIds = jdbc.queryForList("""
+                    SELECT id
+                    FROM daily_priority_entries
+                    WHERE priority_date = :priorityDate
+                      AND operator_id = :operatorId
+                      AND snapshot_step_id = :stepId
+                      AND status = 'ACTIVE'
+                    LIMIT 1
+                    """, new MapSqlParameterSource()
+                    .addValue("priorityDate", Date.valueOf(businessDate))
+                    .addValue("operatorId", operatorId)
+                    .addValue("stepId", stepId), UUID.class);
+
+            boolean reusedEntry = !existingIds.isEmpty();
+            UUID entryId;
+            if (reusedEntry) {
+                entryId = existingIds.get(0);
+            } else {
+                Integer maxRank = jdbc.queryForObject("""
+                        SELECT COALESCE(MAX(priority_rank), 0)
+                        FROM daily_priority_entries
+                        WHERE priority_date = :priorityDate
+                          AND operator_id = :operatorId
+                          AND status = 'ACTIVE'
+                        """, new MapSqlParameterSource()
+                        .addValue("priorityDate", Date.valueOf(businessDate))
+                        .addValue("operatorId", operatorId), Integer.class);
+                entryId = UUID.randomUUID();
+                jdbc.update("""
+                        INSERT INTO daily_priority_entries (
+                            id, priority_date, operator_id, sc_id, sc_product_id, snapshot_step_id, operation_id,
+                            priority_rank, target_quantity, status, created_by, created_at, updated_by, updated_at
+                        ) VALUES (
+                            :id, :priorityDate, :operatorId, :scId, :scProductId, :snapshotStepId, :operationId,
+                            :priorityRank, :targetQuantity, 'ACTIVE', :actorId, :now, :actorId, :now
+                        )
+                        """, new MapSqlParameterSource()
+                        .addValue("id", entryId)
+                        .addValue("priorityDate", Date.valueOf(businessDate))
+                        .addValue("operatorId", operatorId)
+                        .addValue("scId", sample.get("sc_id"))
+                        .addValue("scProductId", sample.get("sc_product_id"))
+                        .addValue("snapshotStepId", stepId)
+                        .addValue("operationId", sample.get("operation_id"))
+                        .addValue("priorityRank", (maxRank != null ? maxRank : 0) + 1)
+                        .addValue("targetQuantity", stepPieceIds.size())
+                        .addValue("actorId", actorId)
+                        .addValue("now", Timestamp.from(now)));
+            }
+
+            if (pieceEntryLinker != null) {
+                pieceEntryLinker.linkSpecificUnfinishedPieces(entryId, stepPieceIds, operatorId, requireUnlinked, reusedEntry);
+            } else {
+                jdbc.update("""
+                        UPDATE piece_operations
+                        SET daily_priority_entry_id = :entryId,
+                            scheduled_operator_id = :operatorId,
+                            version = version + 1
+                        WHERE id IN (:ids)
+                        """, new MapSqlParameterSource()
+                        .addValue("entryId", entryId)
+                        .addValue("operatorId", operatorId)
+                        .addValue("ids", stepPieceIds));
+            }
+        }
     }
 }

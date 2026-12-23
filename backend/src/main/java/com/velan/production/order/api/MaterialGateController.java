@@ -59,7 +59,12 @@ public class MaterialGateController {
     @PreAuthorize("@permissions.has('MATERIAL_ISSUED_SET_MANUAL')")
     @Operation(summary = "On-demand RM material-issues refresh for one Size Card")
     public MaterialRefreshResponse refreshFromRm(@PathVariable UUID scId) {
-        return service.refreshFromRm(scId);
+        MaterialRefreshResponse response = service.refreshFromRm(scId);
+        if (autoStartEventPublisher != null) {
+            autoStartEventPublisher.publishEvent(
+                    new com.velan.production.order.internal.application.AutoStartProductionService.AutoStartSizeCardRequestedEvent(scId));
+        }
+        return response;
     }
 
     @GetMapping("/size-cards/{scId}/material-status")

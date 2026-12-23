@@ -1,0 +1,5 @@
+ALTER TABLE sc_headers
+    ADD COLUMN IF NOT EXISTS rm_deleted_at TIMESTAMPTZ NULL;
+
+ALTER TABLE sc_products
+    ADD COLUMN IF NOT EXISTS rm_deleted_at TIMESTAMPTZ NULL;

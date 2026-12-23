@@ -56,6 +56,9 @@ public class DailyPriorityService {
 
     private static final int RANK_SHIFT_PADDING = 1000;
 
+    @Autowired(required = false)
+    private PieceEntryLinker pieceEntryLinker;
+
     private final DailyPriorityRepository repository;
     private final IdempotencyService idempotencyService;
     private final AuditService auditService;
@@ -170,6 +173,9 @@ public class DailyPriorityService {
             }
         }
 
+        if (req.targetQuantity() == null || req.targetQuantity() <= 0) {
+            throw new ValidationException("targetQuantity must be greater than 0");
+        }
         String normalizedNote = req.pmNote() == null || req.pmNote().isBlank() ? null : req.pmNote().trim();
         DailyPriorityEntry created = repository.create(new DailyPriorityEntry(
                 UUID.randomUUID(),
@@ -193,6 +199,10 @@ public class DailyPriorityService {
                 0L,
                 now,
                 now));
+        if (pieceEntryLinker != null) {
+            pieceEntryLinker.linkUnlinkedPieces(
+                    created.id(), step.scId(), step.snapshotStepId(), req.operatorId(), req.targetQuantity());
+        }
 
         auditService.record(
                 new AuditEvent(
@@ -798,6 +808,20 @@ public class DailyPriorityService {
                     !opOpt.get().active()));
         }
         repository.createBatch(toCreate);
+        if (pieceEntryLinker != null) {
+            for (DailyPriorityEntry target : toCreate) {
+                // Find matching source entry from yesterday via snapshotStepId + scProductId
+                List<DailyPriorityEntry> matching = repository.lockActiveByDateAndOperator(req.sourceDate(), target.operatorId());
+                for (DailyPriorityEntry srcEntry : matching) {
+                    if (srcEntry.scProductId().equals(target.scProductId())
+                            && srcEntry.snapshotStepId().equals(target.snapshotStepId())) {
+                        pieceEntryLinker.carryOverUnfinishedFromSource(
+                                srcEntry.id(), target.id(), target.operatorId());
+                        break;
+                    }
+                }
+            }
+        }
 
         auditService.record(
                 new AuditEvent(
@@ -873,6 +897,7 @@ public class DailyPriorityService {
                             row.sectionId(),
                             row.readyPieceCount(),
                             row.startedPieceCount(),
+                            row.availableCount(),
                             blockedReason == null,
                             blockedReason,
                             row.alreadyPrioritized());

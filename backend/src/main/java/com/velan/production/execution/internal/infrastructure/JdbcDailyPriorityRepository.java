@@ -734,6 +734,10 @@ public class JdbcDailyPriorityRepository implements DailyPriorityRepository {
                        COALESCE(SUM(CASE
                            WHEN po.status NOT IN ('PENDING', 'READY', 'CANCELLED')
                            THEN 1 ELSE 0 END), 0) AS started_piece_count,
+                       COALESCE(SUM(CASE
+                           WHEN po.daily_priority_entry_id IS NULL
+                            AND po.status IN ('READY', 'PENDING')
+                           THEN 1 ELSE 0 END), 0) AS available_count,
                        COALESCE(spm.status = 'ISSUED', FALSE) AS material_issued,
                        EXISTS (
                            SELECT 1
@@ -777,6 +781,7 @@ public class JdbcDailyPriorityRepository implements DailyPriorityRepository {
                         MasterDataQuerySupport.readUuid(rs, "section_id"),
                         rs.getLong("ready_piece_count"),
                         rs.getLong("started_piece_count"),
+                        rs.getLong("available_count"),
                         rs.getBoolean("material_issued"),
                         rs.getBoolean("already_prioritized")),
                 Date.valueOf(priorityDate),

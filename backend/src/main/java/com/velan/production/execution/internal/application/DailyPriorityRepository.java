@@ -92,6 +92,7 @@ public interface DailyPriorityRepository {
             UUID sectionId,
             long readyPieceCount,
             long startedPieceCount,
+            long availableCount,
             boolean materialIssued,
             boolean alreadyPrioritized) {
     }

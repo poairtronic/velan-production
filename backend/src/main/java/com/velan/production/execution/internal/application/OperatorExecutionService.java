@@ -215,13 +215,15 @@ public class OperatorExecutionService {
                     JOIN daily_priority_entries d ON d.id = po.daily_priority_entry_id
                     WHERE po.daily_priority_entry_id = :entryId
                       AND d.operator_id = :actorId
+                      AND d.status = 'ACTIVE'
                       AND po.status IN ('READY', 'OPENED', 'IN_PROGRESS')
                     ORDER BY po.id ASC
+                    FOR UPDATE OF po SKIP LOCKED
                     """, new org.springframework.jdbc.core.namedparam.MapSqlParameterSource()
                     .addValue("entryId", request.entryId())
                     .addValue("actorId", actor.userId()), UUID.class);
             if (effectivePieceOpIds.isEmpty()) {
-                throw new ValidationException("No ready or opened piece operations found for this job entry");
+                throw new ValidationException("No ready or opened piece operations linked to this job entry");
             }
         }
         OpenPieceOperationsRequest effectiveRequest = new OpenPieceOperationsRequest(request.entryId(), effectivePieceOpIds);
@@ -954,13 +956,15 @@ public class OperatorExecutionService {
                     JOIN daily_priority_entries d ON d.id = po.daily_priority_entry_id
                     WHERE po.daily_priority_entry_id = :entryId
                       AND d.operator_id = :actorId
+                      AND d.status = 'ACTIVE'
                       AND po.status IN ('READY', 'OPENED', 'IN_PROGRESS')
                     ORDER BY po.id ASC
+                    FOR UPDATE OF po SKIP LOCKED
                     """, new org.springframework.jdbc.core.namedparam.MapSqlParameterSource()
                     .addValue("entryId", request.entryId())
                     .addValue("actorId", actor.userId()), UUID.class);
             if (effectivePieceOpIds.isEmpty()) {
-                throw new ValidationException("No ready or opened piece operations found for this job entry");
+                throw new ValidationException("No ready or opened piece operations linked to this job entry");
             }
         }
         OpenPieceOperationsRequest effectiveRequest = new OpenPieceOperationsRequest(request.entryId(), effectivePieceOpIds);

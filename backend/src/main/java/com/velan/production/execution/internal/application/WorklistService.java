@@ -67,6 +67,12 @@ public class WorklistService {
     }
 
     @Transactional(readOnly = true)
+    public List<java.util.Map<String, Object>> operatorActiveEntries(AuthenticatedUser actor) {
+        Objects.requireNonNull(actor, "actor must not be null");
+        return repository.findOperatorActiveEntries(actor.userId());
+    }
+
+    @Transactional(readOnly = true)
     public QcWorklistResponse qcWorklist(
             LocalDate date,
             Integer pageParam,

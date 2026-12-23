@@ -19,7 +19,11 @@ export function AppShell(): React.JSX.Element {
 
   if (!user) return <Outlet />;
 
-  const visibleNav = NAV_ITEMS.filter((item) => !item.permission || user.permissions.includes(item.permission));
+  const visibleNav = NAV_ITEMS.filter((item) => {
+    const roleMatch = !item.roles?.length || item.roles.some((r) => user.roles?.includes(r));
+    const permMatch = !item.permission || user.permissions.includes(item.permission);
+    return roleMatch && permMatch;
+  });
   const groups = Array.from(new Set(visibleNav.map((i) => i.group)));
   const meta = ROUTE_META[location.pathname] ?? {
     section: 'Velan Production',

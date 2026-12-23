@@ -259,11 +259,11 @@ class DailyPriorityServiceTests {
         repo.candidates.add(new DailyPriorityRepository.CandidateRow(
                 SC_ID, "SC-100", SC_PRODUCT_ID, "Flange", 10, STEP_ID, 1,
                 OPERATION_ID, "OP-10", "Turning", "IN_HOUSE", true, SECTION_ID,
-                0, 0, false, false));
+                0, 0, 0, false, false));
         repo.candidates.add(new DailyPriorityRepository.CandidateRow(
                 SC_ID, "SC-100", SC_PRODUCT_ID, "Flange", 10, STEP_ID_2, 2,
                 OPERATION_ID, "OP-20", "Grinding", "IN_HOUSE", true, SECTION_ID,
-                4, 0, true, false));
+                4, 0, 4, true, false));
 
         List<DailyPriorityCandidateResponse> candidates = service.candidates(today, OP_USER_ID);
         assertEquals(2, candidates.size());

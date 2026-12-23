@@ -19,6 +19,10 @@ public interface WorklistRepository {
     List<OperatorWorklistResponse.PieceOperationItem> findOperatorWorklistItems(
             LocalDate date, UUID operatorId, int limit, int offset);
 
+    default List<java.util.Map<String, Object>> findOperatorActiveEntries(UUID operatorId) {
+        return List.of();
+    }
+
     long countQcWorklistItems(LocalDate date, Set<UUID> restrictedSectionIds);
 
     List<QcWorklistResponse.QcWorklistItem> findQcWorklistItems(
