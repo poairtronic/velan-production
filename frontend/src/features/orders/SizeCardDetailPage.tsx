@@ -59,7 +59,6 @@ export function SizeCardDetailPage(): React.JSX.Element {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [starting, setStarting] = useState(false);
 
   // Cancel SC Modal
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
@@ -137,21 +136,6 @@ export function SizeCardDetailPage(): React.JSX.Element {
       await load();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to mark material issued');
-    }
-  };
-
-  const handleStartProduction = async (): Promise<void> => {
-    setNotice(null);
-    setError(null);
-    setStarting(true);
-    try {
-      await orderApi.startProduction(scId, (sc as { version?: number } | null)?.version ?? 0);
-      setNotice('Production started. Pieces generated.');
-      await load();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to start production');
-    } finally {
-      setStarting(false);
     }
   };
 
