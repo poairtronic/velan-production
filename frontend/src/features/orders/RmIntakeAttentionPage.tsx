@@ -60,8 +60,28 @@ export function RmIntakeAttentionPage(): React.JSX.Element {
     setError(null);
     try {
       await orderApi.triggerRmSync();
-      setNotice('RM Requisitions synced.');
+      const availAfterSync = await orderApi.rmIntakeAvailable(0, 200, '').catch(() => ({ items: [] }));
+      const toImport = (availAfterSync.items ?? [])
+        .map((item) => String(item.rmScId ?? '').trim())
+        .filter((id) => id.length > 0);
+      let importedNow = 0;
+      const failed: string[] = [];
+      for (const rmScId of toImport) {
+        try {
+          await orderApi.importAvailableRmSc(rmScId);
+          importedNow++;
+        } catch (err) {
+          failed.push(err instanceof ApiError ? err.message : rmScId);
+        }
+      }
       await loadAll();
+      if (failed.length > 0) {
+        setError(`Synced, imported ${importedNow}/${toImport.length}. Failed: ${failed.slice(0, 3).join('; ')}`);
+      } else if (importedNow > 0) {
+        setNotice(`RM Requisitions synced and ${importedNow} Size Card(s) auto-imported.`);
+      } else {
+        setNotice('RM Requisitions synced.');
+      }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'RM sync failed');
     } finally {
