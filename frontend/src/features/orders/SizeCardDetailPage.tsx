@@ -339,17 +339,15 @@ export function SizeCardDetailPage(): React.JSX.Element {
                       <div className="text-xs text-on-surface-variant mt-0.5">
                         Qty: {prod.quantity} NOS • Material:{' '}
                         <span className="font-semibold">
-                          {typeof prod.totalIssuedQty === 'number' && typeof prod.requestedQty === 'number' && prod.requestedQty > 0
-                            ? prod.totalIssuedQty <= 0
-                              ? 'Not issued'
-                              : prod.totalIssuedQty < prod.requestedQty
+                          {prod.materialIssuedByRm || prod.materialIssued
+                            ? typeof prod.totalIssuedQty === 'number' && typeof prod.requestedQty === 'number' && prod.requestedQty > 0 && prod.totalIssuedQty > 0 && prod.totalIssuedQty < prod.requestedQty
+                              ? `Partially issued (${Math.floor(prod.totalIssuedQty)} of ${Math.floor(prod.requestedQty)})`
+                              : 'Issued'
+                            : typeof prod.totalIssuedQty === 'number' && typeof prod.requestedQty === 'number' && prod.requestedQty > 0 && prod.totalIssuedQty > 0
+                              ? prod.totalIssuedQty < prod.requestedQty
                                 ? `Partially issued (${Math.floor(prod.totalIssuedQty)} of ${Math.floor(prod.requestedQty)})`
                                 : 'Issued'
-                            : prod.materialIssuedByRm
-                              ? 'Issued'
-                              : prod.materialIssued
-                                ? 'Issued'
-                                : 'Not issued'}
+                              : 'Not issued'}
                         </span>
                       </div>
                     </div>
