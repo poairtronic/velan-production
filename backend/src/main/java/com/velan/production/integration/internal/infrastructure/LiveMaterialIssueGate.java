@@ -35,23 +35,6 @@ class LiveMaterialIssueGate implements MaterialIssueGate {
     }
 
     @Override
-    public IntegrationResult<Boolean> isIssuedByRmId(String rmScId, String rmItemId) {
-        if (rmScId == null || rmScId.isBlank() || rmItemId == null || rmItemId.isBlank()) {
-            return IntegrationResult.available(false);
-        }
-        IntegrationResult<List<RmMappedItem<MaterialIssueNotice>>> res = client.fetchMaterialIssues();
-        if (!res.isAvailable()) {
-            return IntegrationResult.failed(res.message());
-        }
-        boolean issued = res.data().stream()
-                .map(item -> item.dto())
-                .anyMatch(m -> rmScId.equals(m.rmScId())
-                        && rmItemId.equals(m.rmItemId())
-                        && m.issued());
-        return IntegrationResult.available(issued);
-    }
-
-    @Override
     public IntegrationResult<Boolean> isReplacementMaterialIssued(String ecrReportNumber) {
         IntegrationResult<List<RmMappedItem<EcrReplacementIssueNotice>>> res = client.fetchEcrIssues();
         if (!res.isAvailable()) {

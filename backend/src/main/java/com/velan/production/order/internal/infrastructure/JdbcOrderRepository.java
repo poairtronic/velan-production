@@ -876,7 +876,7 @@ public class JdbcOrderRepository implements OrderRepository {
 
     private static String productResponseSelect() {
         return "SELECT sp.id, sp.sc_id, sp.product_id, pr.name AS product_name, sp.quantity, sp.version, "
-                + "       sp.design_confirmed, sp.created_at, sp.updated_at, "
+                + "       sp.design_confirmed, sp.rm_issued_qty, sp.rm_requested_qty, sp.created_at, sp.updated_at, "
                 + "       tpl.template_id, tpl.template_code, tpl.template_name, COALESCE(tpl.step_count, 0) AS step_count, "
                 + "       COALESCE(pc.awaiting_material, 0) AS awaiting_material, "
                 + "       COALESCE(pc.in_production, 0) AS in_production, "
@@ -927,6 +927,8 @@ public class JdbcOrderRepository implements OrderRepository {
                 awaiting, inProd, waiting, qc, vendor, completed);
         int qty = rs.getInt("quantity");
         long released = inProd + waiting + qc + vendor + completed;
+        java.math.BigDecimal rmIssued = rs.getBigDecimal("rm_issued_qty");
+        java.math.BigDecimal rmRequested = rs.getBigDecimal("rm_requested_qty");
         return new SizeCardProductResponse(
                 MasterDataQuerySupport.readUuid(rs, "id"),
                 MasterDataQuerySupport.readUuid(rs, "sc_id"),
@@ -940,8 +942,8 @@ public class JdbcOrderRepository implements OrderRepository {
                 null,
                 rs.getBoolean("design_confirmed"),
                 stageCounts,
-                java.math.BigDecimal.valueOf(released),
-                java.math.BigDecimal.valueOf(qty));
+                rmIssued != null ? rmIssued : java.math.BigDecimal.valueOf(released),
+                rmRequested != null ? rmRequested : java.math.BigDecimal.valueOf(qty));
     }
 
     private static PurchaseOrder mapPurchaseOrder(ResultSet rs) throws SQLException {
