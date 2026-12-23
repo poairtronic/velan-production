@@ -113,6 +113,9 @@ export function DesignInputsPage(): React.JSX.Element {
     Boolean(user?.roles?.some((r) => r === 'PM' || r === 'DESIGNER'));
 
   const [scList, setScList] = useState<SizeCardSummary[]>([]);
+  const [groupMode, setGroupMode] = useState<'PO' | 'SC'>('SC');
+  const [layoutMode, setLayoutMode] = useState<'BOX' | 'ROW'>('BOX');
+  const [selectedPo, setSelectedPo] = useState<string | null>(null);
   const [scSearch, setScSearch] = useState('');
   const [scStatus, setScStatus] = useState('ALL');
   const [isLoading, setIsLoading] = useState(true);
@@ -984,17 +987,83 @@ export function DesignInputsPage(): React.JSX.Element {
     );
   }
 
-  // Level 1: SC List
+  // Level 1: SC / PO List
+  const poGroups = Array.from(
+    scList.reduce((map, sc) => {
+      const key = sc.poNumber?.trim() || 'No PO';
+      const arr = map.get(key) ?? [];
+      arr.push(sc);
+      map.set(key, arr);
+      return map;
+    }, new Map<string, SizeCardSummary[]>()),
+  );
+  const activeScList =
+    groupMode === 'PO' && selectedPo !== null
+      ? scList.filter((sc) => (sc.poNumber?.trim() || 'No PO') === selectedPo)
+      : scList;
+
   return (
     <div className="w-full p-6 space-y-5 text-xs">
-      <div>
-        <div className="text-[11px] font-semibold uppercase tracking-wider text-secondary">
-          Engineering &amp; Design
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-secondary">
+            Engineering &amp; Design
+          </div>
+          <h1 className="text-2xl font-bold mt-0.5">Design Inputs &amp; Tolerance</h1>
+          <p className="text-on-surface-variant mt-0.5">
+            Select a Size Card to assign process templates, import tolerances, and upload drawings.
+          </p>
         </div>
-        <h1 className="text-2xl font-bold mt-0.5">Design Inputs &amp; Tolerance</h1>
-        <p className="text-on-surface-variant mt-0.5">
-          Select a Size Card to assign process templates, import tolerances, and upload drawings.
-        </p>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-lg border border-outline-variant/40 bg-surface-container-low p-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                setGroupMode('PO');
+                setSelectedPo(null);
+              }}
+              className={`px-3 py-1.5 rounded-md font-semibold transition ${
+                groupMode === 'PO' ? 'bg-primary-container text-on-primary' : 'text-on-surface-variant hover:text-on-surface'
+              }`}
+            >
+              PO View
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setGroupMode('SC');
+                setSelectedPo(null);
+              }}
+              className={`px-3 py-1.5 rounded-md font-semibold transition ${
+                groupMode === 'SC' ? 'bg-primary-container text-on-primary' : 'text-on-surface-variant hover:text-on-surface'
+              }`}
+            >
+              SC View
+            </button>
+          </div>
+
+          <div className="inline-flex rounded-lg border border-outline-variant/40 bg-surface-container-low p-0.5">
+            <button
+              type="button"
+              onClick={() => setLayoutMode('BOX')}
+              className={`px-3 py-1.5 rounded-md font-semibold transition ${
+                layoutMode === 'BOX' ? 'bg-primary-container text-on-primary' : 'text-on-surface-variant hover:text-on-surface'
+              }`}
+            >
+              Box View
+            </button>
+            <button
+              type="button"
+              onClick={() => setLayoutMode('ROW')}
+              className={`px-3 py-1.5 rounded-md font-semibold transition ${
+                layoutMode === 'ROW' ? 'bg-primary-container text-on-primary' : 'text-on-surface-variant hover:text-on-surface'
+              }`}
+            >
+              Row View
+            </button>
+          </div>
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-3 bg-surface-container-lowest p-3 rounded-xl border border-outline-variant/40">
@@ -1017,37 +1086,127 @@ export function DesignInputsPage(): React.JSX.Element {
         </select>
       </div>
 
+      {groupMode === 'PO' && selectedPo !== null && (
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setSelectedPo(null)}
+            className="text-secondary font-semibold hover:underline"
+          >
+            ← Back to POs
+          </button>
+          <span className="text-on-surface-variant">/</span>
+          <span className="font-mono font-bold text-on-surface">{selectedPo}</span>
+        </div>
+      )}
+
       {error && (
         <div className="p-3 rounded-xl bg-error/10 border border-error/30 text-error font-semibold">
           {error}
         </div>
       )}
 
-      <div className="bg-surface-container-lowest rounded-xl border border-outline-variant/40 overflow-hidden">
-        <table className="w-full text-left border-collapse">
-          <thead>
-            <tr className="bg-surface-container-low text-on-surface-variant border-b border-outline-variant/30">
-              <th className="py-2.5 px-4">SC Number</th>
-              <th className="py-2.5 px-4">PO Number</th>
-              <th className="py-2.5 px-4">Status</th>
-              <th className="py-2.5 px-4 text-right">Action</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-outline-variant/20">
-            {isLoading ? (
-              <tr>
-                <td colSpan={4} className="py-8 text-center text-on-surface-variant">
-                  Loading...
-                </td>
+      {isLoading ? (
+        <div className="p-8 text-center text-on-surface-variant bg-surface-container-lowest rounded-xl border border-outline-variant/40">
+          Loading...
+        </div>
+      ) : groupMode === 'PO' && selectedPo === null ? (
+        poGroups.length === 0 ? (
+          <div className="p-8 text-center text-on-surface-variant bg-surface-container-lowest rounded-xl border border-outline-variant/40">
+            No Purchase Orders found.
+          </div>
+        ) : layoutMode === 'BOX' ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {poGroups.map(([poKey, scs]) => (
+              <button
+                key={poKey}
+                type="button"
+                onClick={() => setSelectedPo(poKey)}
+                className="text-left p-4 rounded-xl bg-surface-container-lowest border border-outline-variant/40 hover:border-secondary transition space-y-2"
+              >
+                <div className="font-mono font-bold text-sm text-secondary">{poKey}</div>
+                <div className="text-on-surface-variant">
+                  {scs.length} Size Card{scs.length === 1 ? '' : 's'}
+                </div>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className="bg-surface-container-lowest rounded-xl border border-outline-variant/40 overflow-hidden">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="bg-surface-container-low text-on-surface-variant border-b border-outline-variant/30">
+                  <th className="py-2.5 px-4">PO Number</th>
+                  <th className="py-2.5 px-4">Size Cards</th>
+                  <th className="py-2.5 px-4 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-outline-variant/20">
+                {poGroups.map(([poKey, scs]) => (
+                  <tr key={poKey} className="hover:bg-surface-container-low/50">
+                    <td className="py-3 px-4 font-mono font-bold text-secondary">{poKey}</td>
+                    <td className="py-3 px-4">{scs.length}</td>
+                    <td className="py-3 px-4 text-right">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedPo(poKey)}
+                        className="px-3 py-1 rounded bg-primary-container text-on-primary font-bold"
+                      >
+                        Open PO
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )
+      ) : activeScList.length === 0 ? (
+        <div className="p-8 text-center text-on-surface-variant bg-surface-container-lowest rounded-xl border border-outline-variant/40">
+          No Size Cards found.
+        </div>
+      ) : layoutMode === 'BOX' ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {activeScList.map((sc) => (
+            <div
+              key={sc.id}
+              className="p-4 rounded-xl bg-surface-container-lowest border border-outline-variant/40 hover:border-secondary transition flex flex-col justify-between gap-3"
+            >
+              <div className="space-y-1.5">
+                <div className="font-mono font-bold text-sm text-secondary">{sc.scNumber}</div>
+                <div className="font-mono text-on-surface-variant">PO: {sc.poNumber ?? '—'}</div>
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  <span className="px-2 py-0.5 rounded-full bg-surface-container font-semibold">
+                    {sc.status}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface-variant font-semibold">
+                    Design: {(sc as SizeCardSummary & { designConfirmed?: boolean }).designConfirmed ? 'Saved' : 'Draft'}
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSearchParams({ scId: sc.id })}
+                className="w-full py-1.5 rounded-lg bg-primary-container text-on-primary font-bold"
+              >
+                Configure
+              </button>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="bg-surface-container-lowest rounded-xl border border-outline-variant/40 overflow-hidden">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="bg-surface-container-low text-on-surface-variant border-b border-outline-variant/30">
+                <th className="py-2.5 px-4">SC Number</th>
+                <th className="py-2.5 px-4">PO Number</th>
+                <th className="py-2.5 px-4">Status</th>
+                <th className="py-2.5 px-4 text-right">Action</th>
               </tr>
-            ) : scList.length === 0 ? (
-              <tr>
-                <td colSpan={4} className="py-8 text-center text-on-surface-variant">
-                  No Size Cards found.
-                </td>
-              </tr>
-            ) : (
-              scList.map((sc) => (
+            </thead>
+            <tbody className="divide-y divide-outline-variant/20">
+              {activeScList.map((sc) => (
                 <tr key={sc.id} className="hover:bg-surface-container-low/50">
                   <td className="py-3 px-4 font-mono font-bold text-secondary">{sc.scNumber}</td>
                   <td className="py-3 px-4 font-mono">{sc.poNumber ?? '—'}</td>
@@ -1069,11 +1228,11 @@ export function DesignInputsPage(): React.JSX.Element {
                     </button>
                   </td>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }
