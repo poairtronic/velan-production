@@ -60,7 +60,7 @@ export function RmIntakeAttentionPage(): React.JSX.Element {
     setError(null);
     try {
       await orderApi.triggerRmSync();
-      const availAfterSync = await orderApi.rmIntakeAvailable(0, 200, '').catch(() => ({ items: [] }));
+      const availAfterSync = await orderApi.rmIntakeAvailable(0, 100, '').catch(() => ({ items: [] }));
       const toImport = (availAfterSync.items ?? [])
         .map((item) => String(item.rmScId ?? '').trim())
         .filter((id) => id.length > 0);
