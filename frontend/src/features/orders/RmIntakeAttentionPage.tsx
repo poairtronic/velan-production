@@ -30,13 +30,13 @@ export function RmIntakeAttentionPage(): React.JSX.Element {
     setLoading(true);
     setError(null);
     try {
-      const [statusRes, syncedRes, attRes, availRes, revRes] = await Promise.all([
+      const [statusRes, syncedRes, attRes, availRes] = await Promise.all([
         orderApi.rmIntakeStatus().catch(() => null),
         orderApi.listSizeCards({ page: 0, size: 50, source: 'RM' }).catch(() => ({ items: [] })),
         orderApi.rmIntakeAttention(0, 50).catch(() => ({ items: [] })),
         orderApi.rmIntakeAvailable(0, 50, availableSearch).catch(() => ({ items: [] })),
-        orderApi.rmIntakeRevisions(0, 50).catch(() => ({ items: [] })),
       ]);
+      const revRes = { items: [] as Record<string, unknown>[] };
       setStatus(statusRes);
       setSyncedScs(syncedRes.items ?? []);
       setAttentionItems(attRes.items ?? []);

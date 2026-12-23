@@ -176,7 +176,15 @@ export function SizeCardDetailPage(): React.JSX.Element {
   };
 
   const productRows = sc ? (sc.products ?? sc.scProducts ?? sc.lines ?? []) : [];
-  const issuedCount = productRows.filter((p) => p.materialIssued || p.materialIssuedByRm).length;
+  const isProductFullyIssued = (p: SizeCardProductRow): boolean => {
+    if (p.materialIssued || p.materialIssuedByRm) return true;
+    const scCounts = p.stageCounts;
+    const released = scCounts
+      ? (scCounts.inProduction ?? 0) + (scCounts.waiting ?? 0) + (scCounts.qc ?? 0) + (scCounts.vendor ?? 0) + (scCounts.completed ?? 0)
+      : 0;
+    return p.quantity > 0 && released >= p.quantity;
+  };
+  const issuedCount = productRows.filter(isProductFullyIssued).length;
   const materialBadge =
     productRows.length === 0
       ? null
@@ -352,7 +360,7 @@ export function SizeCardDetailPage(): React.JSX.Element {
                       </div>
                     </div>
 
-                    {canMarkRmIssued && !prod.materialIssued && !prod.materialIssuedByRm && (
+                    {canMarkRmIssued && !isProductFullyIssued(prod) && (
                       <button
                         type="button"
                         onClick={() => void handleMaterialIssued(prod.id)}
