@@ -270,23 +270,7 @@ export function SizeCardDetailPage(): React.JSX.Element {
               View on Shop Floor
             </Link>
           )}
-          {canManageProduction && sc?.status === 'DRAFT_INTAKE' && (
-            <button
-              type="button"
-              disabled={!readyToStart || issuedCount < productRows.length || starting}
-              onClick={() => void handleStartProduction()}
-              title={
-                !readyToStart
-                  ? 'All products must have a startable template and confirmed design'
-                  : issuedCount < productRows.length
-                    ? 'Mark RM Issued for all products before starting production'
-                    : 'Start production and generate pieces'
-              }
-              className="px-4 py-2 rounded-lg bg-primary-container text-on-primary text-xs font-semibold disabled:opacity-40"
-            >
-              {starting ? 'Starting...' : 'Start Production'}
-            </button>
-          )}
+          {canManageProduction && sc?.status === 'DRAFT_INTAKE' && null}
           {isAdmin && sc && sc.status !== 'CANCELLED' && (
             <button
               type="button"
@@ -350,15 +334,17 @@ export function SizeCardDetailPage(): React.JSX.Element {
                       <div className="text-xs text-on-surface-variant mt-0.5">
                         Qty: {prod.quantity} NOS • Material:{' '}
                         <span className="font-semibold">
-                          {prod.materialIssuedByRm || prod.materialIssued
-                            ? typeof prod.totalIssuedQty === 'number' && typeof prod.requestedQty === 'number' && prod.requestedQty > 0 && prod.totalIssuedQty > 0 && prod.totalIssuedQty < prod.requestedQty
-                              ? `Partially issued (${Math.floor(prod.totalIssuedQty)} of ${Math.floor(prod.requestedQty)})`
-                              : 'Issued'
-                            : typeof prod.totalIssuedQty === 'number' && typeof prod.requestedQty === 'number' && prod.requestedQty > 0 && prod.totalIssuedQty > 0
-                              ? prod.totalIssuedQty < prod.requestedQty
-                                ? `Partially issued (${Math.floor(prod.totalIssuedQty)} of ${Math.floor(prod.requestedQty)})`
-                                : 'Issued'
-                              : 'Not issued'}
+                          {(() => {
+                            const req = typeof prod.requestedQty === 'number' && prod.requestedQty > 0
+                              ? Math.floor(prod.requestedQty)
+                              : prod.quantity;
+                            const iss = typeof prod.totalIssuedQty === 'number'
+                              ? Math.floor(prod.totalIssuedQty)
+                              : (prod.materialIssuedByRm || prod.materialIssued ? req : 0);
+                            if (iss <= 0) return `Not issued (0/${req})`;
+                            if (iss < req) return `Partially issued (${iss}/${req})`;
+                            return `Issued (${iss}/${req})`;
+                          })()}
                         </span>
                       </div>
                     </div>
