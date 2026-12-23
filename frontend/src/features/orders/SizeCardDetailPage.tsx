@@ -178,6 +178,9 @@ export function SizeCardDetailPage(): React.JSX.Element {
   const productRows = sc ? (sc.products ?? sc.scProducts ?? sc.lines ?? []) : [];
   const isProductFullyIssued = (p: ScProductRow): boolean => {
     if (p.materialIssued || p.materialIssuedByRm) return true;
+    if (typeof p.totalIssuedQty === 'number' && typeof p.requestedQty === 'number' && p.requestedQty > 0 && p.totalIssuedQty >= p.requestedQty) {
+      return true;
+    }
     const scCounts = p.stageCounts;
     const released = scCounts
       ? (scCounts.inProduction ?? 0) + (scCounts.waiting ?? 0) + (scCounts.qc ?? 0) + (scCounts.vendor ?? 0) + (scCounts.completed ?? 0)
