@@ -23,6 +23,7 @@
 ---
 
 ## 2. End-to-End Trace: New SC-Only Tolerance Row (`preview → commit → operator page`)
+
 1. **Excel parse:** `DynamicValuesExcelTemplate.java:27` reads `Parameter Description` (defaults to `"Tolerance"` if blank).
 2. **Preview:** `DynamicValuesImportPreviewService.java:240-335` sees zero master `DYNAMIC NUMERIC` params, allows the product through, sets `parameterId = null`, and displays `<name> (will be created)` in `PreviewValueRow`.
 3. **Commit:** `DynamicValuesImportCommitService.java:239-250` allows `item.parameterId() == null` through re-validation. Lines `290-395` check `scOnlyStepParamIdByStepAndName`:
@@ -34,6 +35,7 @@
 ---
 
 ## 3. Files Changed
+
 1. `backend/src/main/java/com/velan/production/order/internal/infrastructure/JdbcOrderRepository.java`
 2. `backend/src/main/java/com/velan/production/order/internal/application/DynamicValuesImportPreviewService.java`
 3. `backend/src/main/java/com/velan/production/order/internal/application/DynamicValuesImportCommitService.java`
@@ -42,6 +44,7 @@
 ---
 
 ## 4. Manual Test Steps
+
 1. Upload a tolerance `.xlsx` for a product whose template operation has no master `DYNAMIC NUMERIC` parameter: verify Preview marks it **VALID** with `<Parameter Description> (will be created)`.
 2. Click **Commit**: verify a row is inserted in `velan_dev.sc_product_step_parameters` with `source_parameter_id IS NULL` and its `Min/Max/Target` is saved in `sc_product_dynamic_values`.
 3. Re-upload the same `.xlsx` with updated `Min/Max/Target`: verify the values update and **no duplicate** row is created.

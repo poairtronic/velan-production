@@ -254,6 +254,19 @@ export function DesignInputsPage(): React.JSX.Element {
 
   const handleSaveAllDraft = async () => {
     if (!selectedSc) return;
+    const changedProducts = selectedSc.products.filter((p) => {
+      const tpl = draftTemplates[p.id] ?? p.processTemplateId ?? '';
+      return Boolean(tpl && p.processTemplateId && tpl !== p.processTemplateId);
+    });
+    if (changedProducts.length > 0) {
+      const names = changedProducts.map((p) => p.productName || p.productCode).join(', ');
+      const ok = window.confirm(
+        `Changing the process template for: ${names}.\n\nAny uploaded tolerance rows for operations removed from the new template will be deleted.\n\nClick OK to continue or Cancel to keep the old template.`,
+      );
+      if (!ok) {
+        return;
+      }
+    }
     setBusyProductId(selectedSc.id);
     setActionError(null);
     setActionNotice(null);
@@ -282,6 +295,19 @@ export function DesignInputsPage(): React.JSX.Element {
     if (missing.length > 0) {
       setActionError(`Select an active Process Template for: ${missing.join(', ')}`);
       return;
+    }
+    const changedProducts = selectedSc.products.filter((p) => {
+      const tpl = draftTemplates[p.id] ?? p.processTemplateId ?? '';
+      return Boolean(tpl && p.processTemplateId && tpl !== p.processTemplateId);
+    });
+    if (changedProducts.length > 0) {
+      const names = changedProducts.map((p) => p.productName || p.productCode).join(', ');
+      const ok = window.confirm(
+        `Changing the process template for: ${names}.\n\nAny uploaded tolerance rows for operations removed from the new template will be deleted.\n\nClick OK to continue or Cancel to keep the old template.`,
+      );
+      if (!ok) {
+        return;
+      }
     }
     setBusyProductId(selectedSc.id);
     setActionError(null);

@@ -297,7 +297,7 @@ public class DynamicValuesImportCommitService {
         Set<UUID> stepsAlreadySnapshotted = new HashSet<>();
         for (ImportBatchRepository.ScProductStepParamRow spParam : existingStepParams) {
             stepsAlreadySnapshotted.add(spParam.snapshotStepId());
-            countByStep.merge(spParam.snapshotStepId(), 1, Integer::sum);
+            countByStep.put(spParam.snapshotStepId(), countByStep.getOrDefault(spParam.snapshotStepId(), 0) + 1);
             if (spParam.sourceParameterId() != null) {
                 stepParamIdByStepAndSourceParam
                         .computeIfAbsent(spParam.snapshotStepId(), k -> new HashMap<>())
@@ -374,7 +374,8 @@ public class DynamicValuesImportCommitService {
             if (stepScOnlyMap.containsKey(normName)) {
                 continue; // Re-upload: reuse existing SC-only parameter, no duplicates
             }
-            int nextOrder = countByStep.merge(item.snapshotStepId(), 1, Integer::sum);
+            int nextOrder = countByStep.getOrDefault(item.snapshotStepId(), 0) + 1;
+            countByStep.put(item.snapshotStepId(), nextOrder);
             UUID newStepParamId = UUID.randomUUID();
             scOnlyInserts.add(new ImportBatchRepository.StepParameterInsert(
                     newStepParamId,
