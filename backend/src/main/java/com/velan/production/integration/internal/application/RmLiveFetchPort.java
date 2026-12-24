@@ -34,7 +34,7 @@ public interface RmLiveFetchPort {
         List<String> seenIds = res.data().stream()
                 .map(item -> item.dto().rmScId())
                 .filter(id -> id != null && !id.isBlank())
-                .map(String::trim)
+                .map(id -> id.trim())
                 .distinct()
                 .toList();
         return IntegrationResult.available(new RmSizeCardSnapshot(res.data(), seenIds, true));

@@ -1,9 +1,104 @@
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { executionApi, WaitingQueueGroupItem } from '@/lib/api/types/execution';
 import { engineeringApi } from '@/lib/api/types/engineering';
 import { apiRequest } from '@/lib/api/client';
 import { PageResult } from '@/lib/api/types/common';
 import { SearchableSelect, SelectOption } from '@/components/ui/SearchableSelect';
+
+function MultiSelectDropdown({
+  label,
+  options,
+  selected,
+  onChange,
+  searchPlaceholder,
+}: {
+  label: string;
+  options: SelectOption[];
+  selected: string[];
+  onChange: (next: string[]) => void;
+  searchPlaceholder: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return options;
+    return options.filter((o) => o.label.toLowerCase().includes(q));
+  }, [options, query]);
+
+  const toggle = (val: string) => {
+    onChange(selected.includes(val) ? selected.filter((v) => v !== val) : [...selected, val]);
+  };
+
+  const buttonText =
+    selected.length === 0 ? label : `${selected.length} selected`;
+
+  return (
+    <div ref={ref} className="relative md:col-span-3">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        className="w-full flex items-center justify-between gap-2 border border-slate-300 rounded px-3 py-2 text-sm bg-white text-left hover:bg-slate-50"
+      >
+        <span className="truncate">{buttonText}</span>
+        <span className="text-slate-400 text-xs">{open ? '▲' : '▼'}</span>
+      </button>
+      {open && (
+        <div className="absolute z-30 mt-1 w-full bg-white border border-slate-300 rounded shadow-lg">
+          <div className="p-2 border-b border-slate-200 flex items-center gap-2">
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={searchPlaceholder}
+              className="flex-1 border border-slate-300 rounded px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            />
+            {selected.length > 0 && (
+              <button
+                type="button"
+                onClick={() => onChange([])}
+                className="text-xs text-indigo-600 hover:underline shrink-0"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+          <div className="max-h-60 overflow-y-auto p-1">
+            {filtered.length === 0 ? (
+              <div className="px-2 py-2 text-xs text-slate-400">No matches</div>
+            ) : (
+              filtered.map((opt) => (
+                <label
+                  key={opt.value}
+                  className="flex items-center gap-2 px-2 py-1.5 text-xs rounded hover:bg-slate-100 cursor-pointer"
+                >
+                  <input
+                    type="checkbox"
+                    checked={selected.includes(opt.value)}
+                    onChange={() => toggle(opt.value)}
+                  />
+                  <span className="truncate">{opt.label}</span>
+                </label>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 interface SplitRow {
   id: string;
@@ -24,18 +119,15 @@ export function WaitingQueuePage() {
   const [items, setItems] = useState<WaitingQueueGroupItem[]>([]);
   const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
   const [expandedKeys, setExpandedKeys] = useState<string[]>([]);
-  const [operationFamilyId, setOperationFamilyId] = useState('');
-  const [operationId, setOperationId] = useState('');
-  const [productId, setProductId] = useState('');
-  const [scNumber, setScNumber] = useState('');
-  const [poNumber, setPoNumber] = useState('');
+  const [selectedFamilyIds, setSelectedFamilyIds] = useState<string[]>([]);
+  const [selectedOperationIds, setSelectedOperationIds] = useState<string[]>([]);
+  const [searchQuery, setSearchQuery] = useState('');
   const [page, setPage] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
   const [totalElements, setTotalElements] = useState(0);
 
   const [familyOptions, setFamilyOptions] = useState<SelectOption[]>([]);
   const [operationOptions, setOperationOptions] = useState<SelectOption[]>([]);
-  const [productOptions, setProductOptions] = useState<SelectOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -55,11 +147,6 @@ export function WaitingQueuePage() {
     setError(null);
     try {
       const data = await executionApi.listWaitingQueue({
-        operationFamilyId: operationFamilyId || undefined,
-        operationId: operationId || undefined,
-        productId: productId || undefined,
-        scNumber: scNumber.trim() || undefined,
-        poNumber: poNumber.trim() || undefined,
         page: targetPage,
         size: 50,
       });
@@ -83,9 +170,6 @@ export function WaitingQueuePage() {
       engineeringApi.listOperations(0, 100)
         .then((res) => setOperationOptions((res.items || []).map((o) => ({ value: o.id, label: o.name }))))
         .catch(() => {}),
-      apiRequest<Array<{ id: string; name: string }>>('/api/v1/pm/waiting-queue/products')
-        .then((res) => setProductOptions((res || []).map((p) => ({ value: p.id, label: p.name }))))
-        .catch(() => {}),
     ]);
   }, []);
 
@@ -101,6 +185,24 @@ export function WaitingQueuePage() {
     );
   };
 
+  const filteredItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return items.filter((item) => {
+      if (selectedFamilyIds.length > 0 && (!item.operationFamilyId || !selectedFamilyIds.includes(item.operationFamilyId))) {
+        return false;
+      }
+      if (selectedOperationIds.length > 0 && !selectedOperationIds.includes(item.operationId)) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        (item.productName || '').toLowerCase().includes(q) ||
+        (item.scNumber || '').toLowerCase().includes(q) ||
+        (item.poNumber || '').toLowerCase().includes(q)
+      );
+    });
+  }, [items, searchQuery, selectedFamilyIds, selectedOperationIds]);
+
   const selectedItems = useMemo(
     () => items.filter((item) => selectedKeys.includes(item.groupKey)),
     [items, selectedKeys],
@@ -112,11 +214,9 @@ export function WaitingQueuePage() {
   );
 
   const handleClearFilters = () => {
-    setOperationFamilyId('');
-    setOperationId('');
-    setProductId('');
-    setScNumber('');
-    setPoNumber('');
+    setSelectedFamilyIds([]);
+    setSelectedOperationIds([]);
+    setSearchQuery('');
     setSelectedKeys([]);
     void loadQueue(0);
   };
@@ -310,38 +410,28 @@ export function WaitingQueuePage() {
       {error && <div className="p-3 rounded bg-red-50 border border-red-200 text-red-700 text-sm">{error}</div>}
       {message && <div className="p-3 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm">{message}</div>}
 
-      <div className="grid grid-cols-1 md:grid-cols-6 gap-3 bg-white p-4 rounded border border-slate-200">
-        <SearchableSelect
-          value={operationFamilyId}
-          onChange={setOperationFamilyId}
+      <div className="grid grid-cols-1 md:grid-cols-12 gap-3 bg-white p-4 rounded border border-slate-200 items-center">
+        <MultiSelectDropdown
+          label="All Operation Families"
           options={familyOptions}
-          placeholder="Operation Family"
+          selected={selectedFamilyIds}
+          onChange={setSelectedFamilyIds}
+          searchPlaceholder="Search operation family..."
         />
-        <SearchableSelect
-          value={operationId}
-          onChange={setOperationId}
+        <MultiSelectDropdown
+          label="All Operations"
           options={operationOptions}
-          placeholder="Operation"
-        />
-        <SearchableSelect
-          value={productId}
-          onChange={setProductId}
-          options={productOptions}
-          placeholder="Product"
+          selected={selectedOperationIds}
+          onChange={setSelectedOperationIds}
+          searchPlaceholder="Search operation..."
         />
         <input
-          value={scNumber}
-          onChange={(e) => setScNumber(e.target.value)}
-          placeholder="SC Number"
-          className="border rounded px-3 py-2 text-sm"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="Search Product Name, SC No, or PO No..."
+          className="md:col-span-4 border border-slate-300 rounded px-3 py-2 text-sm"
         />
-        <input
-          value={poNumber}
-          onChange={(e) => setPoNumber(e.target.value)}
-          placeholder="PO Number"
-          className="border rounded px-3 py-2 text-sm"
-        />
-        <div className="flex gap-2">
+        <div className="md:col-span-2 flex gap-2">
           <button
             onClick={() => {
               setSelectedKeys([]);
@@ -382,7 +472,7 @@ export function WaitingQueuePage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
-              {items.map((item) => {
+              {filteredItems.map((item) => {
                 const isExpanded = expandedKeys.includes(item.groupKey);
                 return (
                   <Fragment key={item.groupKey}>
@@ -405,7 +495,7 @@ export function WaitingQueuePage() {
                       </td>
                       <td className="px-3 py-2 font-mono">{item.scNumber}</td>
                       <td className="px-3 py-2 font-mono">{item.poNumber || '-'}</td>
-                      <td className="px-3 py-2">{item.productName}</td>
+                      <td className="px-3 py-2">{item.productName} <span className="text-xs font-semibold text-slate-500">({item.quantity} Qty)</span></td>
                       <td className="px-3 py-2">{item.operationFamilyName || '-'}</td>
                       <td className="px-3 py-2">{item.stepsCompleted} / {item.stepsTotal}</td>
                       <td className="px-3 py-2 text-slate-600">{item.lastCompletedOperation || '-'}</td>

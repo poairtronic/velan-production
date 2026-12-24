@@ -572,6 +572,22 @@ class OperatorGridTests {
         }
 
         @Override
+        public List<PieceOperationExecutionRow> findOpenedPieceOperationsForDailyPriorityEntry(UUID entryId) {
+            totalRepoQueries.incrementAndGet();
+            if (entry == null || !entry.id().equals(entryId)) {
+                return List.of();
+            }
+            return ops.values().stream()
+                    .filter(o -> "OPENED".equals(o.status())
+                            && o.scProductId().equals(entry.scProductId())
+                            && o.snapshotStepId().equals(entry.snapshotStepId()))
+                    .map(o -> new PieceOperationExecutionRow(
+                            o.id(), o.scId(), o.pieceId(), o.scProductId(), o.snapshotStepId(),
+                            o.serialNumber(), o.status(), "IN_PRODUCTION", null, NOW, null, o.version()))
+                    .toList();
+        }
+
+        @Override
         public List<PieceOperationExecutionRow> findOpenedPieceOperationsForEntry(
                 UUID scProductId, UUID snapshotStepId) {
             totalRepoQueries.incrementAndGet();

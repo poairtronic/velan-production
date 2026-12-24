@@ -361,6 +361,11 @@ export const executionApi = {
       scProductId: string;
       snapshotStepId: string;
       operationId: string;
+      scNumber?: string;
+      poNumber?: string;
+      productName?: string;
+      operationName?: string;
+      entryQuantity?: number;
       parameters: Array<{
         parameterId: string;
         parameterCode: string;

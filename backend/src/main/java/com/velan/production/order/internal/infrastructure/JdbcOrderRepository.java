@@ -688,6 +688,62 @@ public class JdbcOrderRepository implements OrderRepository {
             List<SnapshotStepInsert> steps,
             UUID actorId,
             Instant now) {
+        // Capture SC-only parameters (source_parameter_id IS NULL) and their dynamic values before deleting old steps
+        record PreservedScParam(
+                UUID operationId,
+                String code,
+                String name,
+                String kind,
+                String dataType,
+                String unit,
+                String optionsJson,
+                java.math.BigDecimal expectedNumeric,
+                Boolean expectedBool,
+                String expectedOptionCode,
+                String expectedOptionLabel,
+                int paramOrder,
+                boolean isOptional,
+                java.math.BigDecimal minValue,
+                java.math.BigDecimal targetValue,
+                java.math.BigDecimal maxValue) {}
+
+        List<PreservedScParam> preserved = jdbcTemplate.query(
+                """
+                SELECT s.operation_id, p.code, p.name, p.kind, p.data_type, p.unit,
+                       p.options_json::text AS options_json,
+                       p.expected_numeric, p.expected_bool, p.expected_option_code, p.expected_option_label,
+                       p.param_order, p.is_optional,
+                       dv.min_value, dv.target_value, dv.max_value
+                FROM sc_product_step_parameters p
+                JOIN sc_product_template_steps s ON s.id = p.snapshot_step_id AND s.sc_id = p.sc_id
+                LEFT JOIN sc_product_dynamic_values dv
+                       ON dv.snapshot_step_id = p.snapshot_step_id AND dv.step_parameter_id = p.id
+                WHERE p.sc_id = ?
+                  AND p.sc_product_id = ?
+                  AND p.source_parameter_id IS NULL
+                  AND s.operation_id IS NOT NULL
+                ORDER BY s.step_order ASC, p.param_order ASC
+                """,
+                (rs, rowNum) -> new PreservedScParam(
+                        MasterDataQuerySupport.readUuid(rs, "operation_id"),
+                        rs.getString("code"),
+                        rs.getString("name"),
+                        rs.getString("kind"),
+                        rs.getString("data_type"),
+                        rs.getString("unit"),
+                        rs.getString("options_json"),
+                        rs.getBigDecimal("expected_numeric"),
+                        rs.getObject("expected_bool", Boolean.class),
+                        rs.getString("expected_option_code"),
+                        rs.getString("expected_option_label"),
+                        rs.getInt("param_order"),
+                        rs.getBoolean("is_optional"),
+                        rs.getBigDecimal("min_value"),
+                        rs.getBigDecimal("target_value"),
+                        rs.getBigDecimal("max_value")),
+                scId,
+                scProductId);
+
         deleteProductSnapshotRows(scId, scProductId);
 
         if (steps.isEmpty()) {
@@ -704,8 +760,12 @@ public class JdbcOrderRepository implements OrderRepository {
 
         List<Object[]> stepBatch = new ArrayList<>(steps.size());
         List<Object[]> nodeStatusBatch = new ArrayList<>();
+        java.util.Map<UUID, UUID> newStepIdByOperationId = new java.util.HashMap<>();
         Timestamp ts = Timestamp.from(now);
         for (SnapshotStepInsert step : steps) {
+            if (step.operationId() != null) {
+                newStepIdByOperationId.putIfAbsent(step.operationId(), step.id());
+            }
             stepBatch.add(new Object[]{
                     step.id(),
                     scId,
@@ -743,6 +803,114 @@ public class JdbcOrderRepository implements OrderRepository {
                             + "(id, sc_id, sc_product_id, snapshot_step_id, node_status, updated_by, updated_at) "
                             + "VALUES (?, ?, ?, ?, ?, ?, ?)",
                     nodeStatusBatch);
+        }
+
+        // S4.2: Snapshot static + dynamic operation parameters immediately when template steps are frozen
+        jdbcTemplate.update(
+                """
+                INSERT INTO sc_product_step_parameters (
+                    id, sc_id, sc_product_id, snapshot_step_id, source_parameter_id,
+                    code, name, kind, data_type, unit, options_json,
+                    expected_numeric, expected_bool, expected_option_code, expected_option_label,
+                    param_order, is_optional
+                )
+                SELECT gen_random_uuid(), s.sc_id, s.sc_product_id, s.id, p.id,
+                       p.code, p.name, p.kind, p.data_type, p.unit,
+                       (SELECT jsonb_agg(jsonb_build_object('code', po.code, 'label', po.label, 'position', po.position) ORDER BY po.position ASC)
+                        FROM parameter_options po
+                        WHERE po.parameter_id = p.id AND po.active = TRUE),
+                       p.expected_numeric, p.expected_bool,
+                       exp_opt.code, exp_opt.label,
+                       op.position, p.is_optional
+                FROM sc_product_template_steps s
+                JOIN operation_parameters op ON op.operation_id = s.operation_id
+                JOIN parameters p ON p.id = op.parameter_id
+                LEFT JOIN parameter_options exp_opt ON exp_opt.id = p.expected_option_id
+                WHERE s.sc_id = ?
+                  AND s.sc_product_id = ?
+                  AND s.node_type = 'OPERATION'
+                  AND s.operation_id IS NOT NULL
+                  AND NOT EXISTS (
+                      SELECT 1 FROM sc_product_step_parameters existing
+                      WHERE existing.snapshot_step_id = s.id
+                        AND existing.source_parameter_id = p.id
+                  )
+                ORDER BY s.step_order ASC, op.position ASC
+                """,
+                scId,
+                scProductId);
+
+        // Re-attach preserved SC-only tolerance parameters (source_parameter_id IS NULL) to matching new steps
+        for (PreservedScParam pp : preserved) {
+            UUID newStepId = newStepIdByOperationId.get(pp.operationId());
+            if (newStepId == null) {
+                continue; // Operation no longer in template; drop its SC-only tolerance row
+            }
+            Boolean dupExists = jdbcTemplate.queryForObject(
+                    """
+                    SELECT EXISTS(
+                        SELECT 1 FROM sc_product_step_parameters
+                        WHERE snapshot_step_id = ?
+                          AND LOWER(TRIM(name)) = LOWER(TRIM(?))
+                    )
+                    """,
+                    Boolean.class,
+                    newStepId,
+                    pp.name());
+            if (Boolean.TRUE.equals(dupExists)) {
+                continue;
+            }
+            Integer nextOrder = jdbcTemplate.queryForObject(
+                    "SELECT COALESCE(MAX(param_order), 0) + 1 FROM sc_product_step_parameters WHERE snapshot_step_id = ?",
+                    Integer.class,
+                    newStepId);
+            UUID newParamId = UUID.randomUUID();
+            jdbcTemplate.update(
+                    """
+                    INSERT INTO sc_product_step_parameters (
+                        id, sc_id, sc_product_id, snapshot_step_id, source_parameter_id,
+                        code, name, kind, data_type, unit, options_json,
+                        expected_numeric, expected_bool, expected_option_code, expected_option_label,
+                        param_order, is_optional
+                    )
+                    VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?, ?, ?, ?, ?)
+                    """,
+                    newParamId,
+                    scId,
+                    scProductId,
+                    newStepId,
+                    pp.code(),
+                    pp.name(),
+                    pp.kind(),
+                    pp.dataType(),
+                    pp.unit(),
+                    pp.optionsJson(),
+                    pp.expectedNumeric(),
+                    pp.expectedBool(),
+                    pp.expectedOptionCode(),
+                    pp.expectedOptionLabel(),
+                    nextOrder != null ? nextOrder : pp.paramOrder(),
+                    pp.isOptional());
+            if (pp.minValue() != null || pp.maxValue() != null || pp.targetValue() != null) {
+                jdbcTemplate.update(
+                        """
+                        INSERT INTO sc_product_dynamic_values (
+                            id, sc_id, sc_product_id, snapshot_step_id, step_parameter_id,
+                            min_value, target_value, max_value, updated_by, updated_at
+                        )
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        UUID.randomUUID(),
+                        scId,
+                        scProductId,
+                        newStepId,
+                        newParamId,
+                        pp.minValue(),
+                        pp.targetValue(),
+                        pp.maxValue(),
+                        actorId,
+                        ts);
+            }
         }
     }
 

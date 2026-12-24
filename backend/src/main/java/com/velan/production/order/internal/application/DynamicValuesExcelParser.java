@@ -286,13 +286,15 @@ public class DynamicValuesExcelParser {
             if (row.productCode() == null || row.operationCode() == null) {
                 continue;
             }
+            String paramDescKey = row.parameterName() == null ? "" : ProductNameNormalizer.normalize(row.parameterName());
             String key = ProductNameNormalizer.normalize(row.productCode())
-                    + "|" + ProductNameNormalizer.normalize(row.operationCode());
+                    + "|" + ProductNameNormalizer.normalize(row.operationCode())
+                    + "|" + paramDescKey;
             Integer firstIdx = seen.putIfAbsent(key, i);
             if (firstIdx != null) {
                 addRowError(parsedRows, i, DynamicValuesExcelTemplate.COL_OPERATION_CODE,
                         "DYNAMIC_DUPLICATE_ROW",
-                        "Duplicate (Product, Operation) in file (first seen at row "
+                        "Duplicate (Product, Operation, Parameter Description) in file (first seen at row "
                                 + parsedRows.get(firstIdx).rowNumber() + ")");
             }
         }

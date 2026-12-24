@@ -13,6 +13,11 @@ public record OperatorGridResponse(
         UUID scProductId,
         UUID snapshotStepId,
         UUID operationId,
+        String scNumber,
+        String poNumber,
+        String productName,
+        String operationName,
+        Integer entryQuantity,
         List<ToleranceParameterResponse> parameters,
         List<GridRow> rows) {
 

@@ -64,7 +64,7 @@ public class JdbcWorklistRepository implements WorklistRepository {
                   JOIN operations op ON op.id = d.operation_id
                   JOIN piece_operations po ON po.daily_priority_entry_id = d.id
                   JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
-                 WHERE d.priority_date = ?
+                 WHERE (d.priority_date = ? OR (d.priority_date < ? AND ? <= ?))
                    AND d.operator_id = ?
                    AND d.status = 'ACTIVE'
                    AND sh.status = 'ACTIVE'
@@ -92,6 +92,9 @@ public class JdbcWorklistRepository implements WorklistRepository {
                         rs.getLong("ready_count"),
                         rs.getLong("opened_count")),
                 Date.valueOf(date),
+                Date.valueOf(date),
+                Date.valueOf(date),
+                Date.valueOf(LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"))),
                 operatorId);
     }
 
@@ -104,7 +107,7 @@ public class JdbcWorklistRepository implements WorklistRepository {
                   JOIN sc_headers sh ON sh.id = d.sc_id
                   JOIN piece_operations po ON po.daily_priority_entry_id = d.id
                   JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
-                 WHERE d.priority_date = ?
+                 WHERE (d.priority_date = ? OR (d.priority_date < ? AND ? <= ?))
                    AND d.operator_id = ?
                    AND d.status = 'ACTIVE'
                    AND sh.status = 'ACTIVE'
@@ -114,6 +117,9 @@ public class JdbcWorklistRepository implements WorklistRepository {
                 """,
                 Long.class,
                 Date.valueOf(date),
+                Date.valueOf(date),
+                Date.valueOf(date),
+                Date.valueOf(LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"))),
                 operatorId);
         return cnt == null ? 0L : cnt;
     }
@@ -149,7 +155,7 @@ public class JdbcWorklistRepository implements WorklistRepository {
                   JOIN operations op ON op.id = d.operation_id
                   JOIN piece_operations po ON po.daily_priority_entry_id = d.id
                   JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
-                 WHERE d.priority_date = ?
+                 WHERE (d.priority_date = ? OR (d.priority_date < ? AND ? <= ?))
                    AND d.operator_id = ?
                    AND d.status = 'ACTIVE'
                    AND sh.status = 'ACTIVE'
@@ -179,6 +185,9 @@ public class JdbcWorklistRepository implements WorklistRepository {
                         rs.getInt("priority_rank"),
                         rs.getLong("version")),
                 Date.valueOf(date),
+                Date.valueOf(date),
+                Date.valueOf(date),
+                Date.valueOf(LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"))),
                 operatorId,
                 limit,
                 offset);

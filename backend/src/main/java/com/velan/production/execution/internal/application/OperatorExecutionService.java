@@ -172,25 +172,26 @@ public class OperatorExecutionService {
         this.transactionTemplate = transactionTemplate;
     }
 
-    @Transactional
+    @Transactional(readOnly = true)
     public java.util.List<java.util.Map<String, Object>> listDrawingsForEntry(UUID entryId) {
         if (jdbc == null || entryId == null) return List.of();
-        try {
-            return jdbc.queryForList("""
-                    SELECT f.id,
-                           f.original_filename AS file_name,
-                           f.content_type,
-                           '/api/v1/files/' || f.id || '/download' AS download_url
-                    FROM daily_priority_entries d
-                    JOIN sc_products sp ON sp.id = d.sc_product_id
-                    JOIN file_links fl ON (fl.entity_id = d.sc_id OR fl.entity_id = sp.product_id)
-                    JOIN files f ON f.id = fl.file_id
-                    WHERE d.id = :entryId
-                    ORDER BY fl.created_at DESC
-                    """, new org.springframework.jdbc.core.namedparam.MapSqlParameterSource("entryId", entryId));
-        } catch (Exception ex) {
-            return List.of();
-        }
+        return jdbc.queryForList("""
+                SELECT f.id,
+                       f.file_name,
+                       f.content_type,
+                       dd.kind,
+                       dd.version_no,
+                       dd.is_current,
+                       (ROW_NUMBER() OVER (ORDER BY dd.created_at DESC, dd.version_no DESC) = 1) AS is_latest,
+                       '/api/v1/drawings/' || dd.id || '/content' AS download_url
+                FROM daily_priority_entries d
+                JOIN drawing_documents dd
+                  ON dd.sc_product_id = d.sc_product_id
+                  OR (dd.sc_id = d.sc_id AND dd.sc_product_id IS NULL)
+                JOIN files f ON f.id = dd.file_id
+                WHERE d.id = :entryId
+                ORDER BY dd.created_at DESC, dd.version_no DESC
+                """, new org.springframework.jdbc.core.namedparam.MapSqlParameterSource("entryId", entryId));
     }
 
     public OpenPieceOperationsResponse open(
@@ -434,7 +435,7 @@ public class OperatorExecutionService {
         }
 
         List<OperatorExecutionRepository.PieceOperationExecutionRow> openedRows =
-                repository.findOpenedPieceOperationsForEntry(entry.scProductId(), entry.snapshotStepId());
+                repository.findOpenedPieceOperationsForDailyPriorityEntry(entryId);
         List<UUID> openedIds = new ArrayList<>(openedRows.size());
         for (OperatorExecutionRepository.PieceOperationExecutionRow op : openedRows) {
             openedIds.add(op.id());
@@ -489,12 +490,44 @@ public class OperatorExecutionService {
                     List.copyOf(cells)));
         }
 
+        String scNumber = null;
+        String poNumber = null;
+        String productName = null;
+        String operationName = null;
+        if (jdbc != null) {
+            List<Map<String, Object>> meta = jdbc.queryForList("""
+                    SELECT sh.sc_number,
+                           COALESCE(pur.po_number, '') AS po_number,
+                           pr.name AS product_name,
+                           op.name AS operation_name
+                    FROM daily_priority_entries d
+                    JOIN sc_headers sh ON sh.id = d.sc_id
+                    LEFT JOIN purchase_orders pur ON pur.id = sh.po_id
+                    JOIN sc_products sp ON sp.id = d.sc_product_id AND sp.sc_id = d.sc_id
+                    JOIN products pr ON pr.id = sp.product_id
+                    JOIN operations op ON op.id = d.operation_id
+                    WHERE d.id = :entryId
+                    """, new org.springframework.jdbc.core.namedparam.MapSqlParameterSource("entryId", entry.id()));
+            if (!meta.isEmpty()) {
+                Map<String, Object> m = meta.get(0);
+                scNumber = Objects.toString(m.get("sc_number"), null);
+                poNumber = Objects.toString(m.get("po_number"), null);
+                productName = Objects.toString(m.get("product_name"), null);
+                operationName = Objects.toString(m.get("operation_name"), null);
+            }
+        }
+
         return new OperatorGridResponse(
                 entry.id(),
                 entry.scId(),
                 entry.scProductId(),
                 entry.snapshotStepId(),
                 entry.operationId(),
+                scNumber,
+                poNumber,
+                productName,
+                operationName,
+                entry.targetQuantity(),
                 parameters,
                 List.copyOf(gridRows));
     }
@@ -1117,10 +1150,11 @@ public class OperatorExecutionService {
                     findMissingRequiredParameters(specsByParamId, rowValues);
 
             if (!missing.isEmpty()) {
-                // Q25-24 Option B: submit complete ones and report incomplete ones
-                incomplete.add(new ReviewPieceOperationsResponse.IncompletePieceItem(
-                        op.id(), op.pieceId(), op.serialNumber(), op.version(), missing));
-                continue;
+                String missingNames = missing.stream()
+                        .map(item -> item.name())
+                        .collect(Collectors.joining(", "));
+                throw new BusinessRuleException(
+                        "Cannot submit piece " + op.serialNumber() + ": blank field(s): " + missingNames);
             }
 
             completeIds.add(id);
@@ -1250,10 +1284,6 @@ public class OperatorExecutionService {
             Map<UUID, OperatorExecutionRepository.OperatorValueRow> rowValues) {
         List<ReviewPieceOperationsResponse.MissingParameterItem> missing = new ArrayList<>();
         for (OperatorExecutionRepository.StepParameterSpecRow spec : specsByParamId.values()) {
-            boolean optionalText = "TEXT".equals(spec.dataType()) && spec.isOptional();
-            if (optionalText) {
-                continue;
-            }
             OperatorExecutionRepository.OperatorValueRow v = rowValues.get(spec.stepParameterId());
             if (v == null || !hasAnyValue(v)) {
                 missing.add(new ReviewPieceOperationsResponse.MissingParameterItem(
@@ -1318,7 +1348,8 @@ public class OperatorExecutionService {
             OperatorExecutionRepository.PieceOperationGridRow row = rowById.get(id);
             if (!entry.scId().equals(row.scId())
                     || !entry.snapshotStepId().equals(row.snapshotStepId())
-                    || (row.scProductId() != null && !entry.scProductId().equals(row.scProductId()))) {
+                    || (row.scProductId() != null && !entry.scProductId().equals(row.scProductId()))
+                    || !entry.id().equals(row.dailyPriorityEntryId())) {
                 throw new BusinessRuleException("Piece operation " + id + " does not belong to daily priority entry");
             }
             if (row.submittedAt() != null || SUBMITTED_OP_STATUSES.contains(row.status())) {

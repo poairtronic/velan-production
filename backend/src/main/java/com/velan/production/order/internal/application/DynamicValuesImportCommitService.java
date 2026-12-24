@@ -158,7 +158,7 @@ public class DynamicValuesImportCommitService {
         }
         repository.lockScHeadersOrdered(candidateScIds);
 
-        Set<UUID> startedScProductIds = repository.findScProductIdsWithPiecesOrStartedOperations(candidateScProductIds);
+        Map<UUID, String> lockReasonsByScProductId = repository.findProductionLockReasons(candidateScProductIds);
 
         List<ImportBatchRepository.FrozenOperationStepRow> frozenSteps =
                 repository.findFrozenOperationStepsForProducts(candidateScProductIds);
@@ -212,11 +212,13 @@ public class DynamicValuesImportCommitService {
                             "Size Card " + lp.scNumber() + " is in status " + lp.scStatus()));
                     continue;
                 }
-                if (startedScProductIds.contains(lp.scProductId())) {
+                if (lockReasonsByScProductId.containsKey(lp.scProductId())) {
+                    String lockReason = lockReasonsByScProductId.get(lp.scProductId());
                     errs.add(new DynamicValuesPreviewResponse.RowError(
                             item.rowNumber(), productCode, DynamicValuesExcelTemplate.COL_PRODUCT_CODE,
                             "DYNAMIC_PRODUCTION_ALREADY_STARTED",
-                            "Cannot modify dynamic values after pieces/operations started on '" + lp.productName() + "'"));
+                            "Cannot modify dynamic values after pieces/operations started on '"
+                                    + lp.productName() + "' (" + lockReason + ")"));
                     continue;
                 }
                 ImportBatchRepository.FrozenOperationStepRow step = stepById.get(item.snapshotStepId());
@@ -234,16 +236,18 @@ public class DynamicValuesImportCommitService {
                             "Operation is no longer active: " + step.operationCode()));
                     continue;
                 }
-                ImportBatchRepository.OperationParamLinkRow link = opParamByOpAndParam
-                        .getOrDefault(item.operationId(), Map.of())
-                        .get(item.parameterId());
-                if (link == null || !link.parameterActive()
-                        || !"DYNAMIC".equals(link.kind())
-                        || !"NUMERIC".equals(link.dataType())) {
-                    errs.add(new DynamicValuesPreviewResponse.RowError(
-                            item.rowNumber(), productCode, DynamicValuesExcelTemplate.COL_PARAMETERS_NAME,
-                            "DYNAMIC_PARAMETER_INVALID",
-                            "Parameter is no longer active/dynamic/numeric on operation " + item.operationCode()));
+                if (item.parameterId() != null) {
+                    ImportBatchRepository.OperationParamLinkRow link = opParamByOpAndParam
+                            .getOrDefault(item.operationId(), Map.of())
+                            .get(item.parameterId());
+                    if (link == null || !link.parameterActive()
+                            || !"DYNAMIC".equals(link.kind())
+                            || !"NUMERIC".equals(link.dataType())) {
+                        errs.add(new DynamicValuesPreviewResponse.RowError(
+                                item.rowNumber(), productCode, DynamicValuesExcelTemplate.COL_PARAMETERS_NAME,
+                                "DYNAMIC_PARAMETER_INVALID",
+                                "Parameter is no longer active/dynamic/numeric on operation " + item.operationCode()));
+                    }
                 }
             }
 
@@ -261,8 +265,14 @@ public class DynamicValuesImportCommitService {
         }
 
         if (survivingItems.isEmpty()) {
+            String details = commitErrorsByProductCode.values().stream()
+                    .flatMap(list -> list.stream())
+                    .map(e -> e.message())
+                    .distinct()
+                    .collect(java.util.stream.Collectors.joining("; "));
             throw MasterDataErrors.businessRule(
-                    "Cannot commit dynamic values: 0 valid products remain after re-validation");
+                    "Cannot commit dynamic values: 0 valid products remain after re-validation"
+                            + (details.isBlank() ? "" : " (" + details + ")"));
         }
 
         // 3. Ensure sc_product_step_parameters snapshot exists for all frozen OPERATION steps of surviving products (in batch)
@@ -282,13 +292,20 @@ public class DynamicValuesImportCommitService {
         List<ImportBatchRepository.ScProductStepParamRow> existingStepParams =
                 repository.findStepParametersForSteps(allStepsForSurvivingProducts);
         Map<UUID, Map<UUID, UUID>> stepParamIdByStepAndSourceParam = new HashMap<>();
+        Map<UUID, Map<String, UUID>> scOnlyStepParamIdByStepAndName = new HashMap<>();
+        Map<UUID, Integer> countByStep = new HashMap<>();
         Set<UUID> stepsAlreadySnapshotted = new HashSet<>();
         for (ImportBatchRepository.ScProductStepParamRow spParam : existingStepParams) {
             stepsAlreadySnapshotted.add(spParam.snapshotStepId());
+            countByStep.merge(spParam.snapshotStepId(), 1, Integer::sum);
             if (spParam.sourceParameterId() != null) {
                 stepParamIdByStepAndSourceParam
                         .computeIfAbsent(spParam.snapshotStepId(), k -> new HashMap<>())
                         .put(spParam.sourceParameterId(), spParam.id());
+            } else if (spParam.name() != null && !spParam.name().isBlank()) {
+                scOnlyStepParamIdByStepAndName
+                        .computeIfAbsent(spParam.snapshotStepId(), k -> new HashMap<>())
+                        .put(spParam.name().trim().toLowerCase(java.util.Locale.ROOT), spParam.id());
             }
         }
 
@@ -342,12 +359,63 @@ public class DynamicValuesImportCommitService {
             repository.batchInsertStepParameters(stepParamInserts);
         }
 
+        // 3b. Create missing SC-only DYNAMIC NUMERIC parameters (source_parameter_id = NULL)
+        List<ImportBatchRepository.StepParameterInsert> scOnlyInserts = new ArrayList<>();
+        for (DynamicValuesImportPreviewService.ValidatedValueItem item : survivingItems) {
+            if (item.parameterId() != null) {
+                continue;
+            }
+            String paramName = (item.parameterName() == null || item.parameterName().isBlank())
+                    ? "Tolerance"
+                    : item.parameterName().trim();
+            String normName = paramName.toLowerCase(java.util.Locale.ROOT);
+            Map<String, UUID> stepScOnlyMap = scOnlyStepParamIdByStepAndName
+                    .computeIfAbsent(item.snapshotStepId(), k -> new HashMap<>());
+            if (stepScOnlyMap.containsKey(normName)) {
+                continue; // Re-upload: reuse existing SC-only parameter, no duplicates
+            }
+            int nextOrder = countByStep.merge(item.snapshotStepId(), 1, Integer::sum);
+            UUID newStepParamId = UUID.randomUUID();
+            scOnlyInserts.add(new ImportBatchRepository.StepParameterInsert(
+                    newStepParamId,
+                    item.scId(),
+                    item.scProductId(),
+                    item.snapshotStepId(),
+                    null,
+                    "TOLERANCE",
+                    paramName,
+                    "DYNAMIC",
+                    "NUMERIC",
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    nextOrder,
+                    false));
+            stepScOnlyMap.put(normName, newStepParamId);
+        }
+        if (!scOnlyInserts.isEmpty()) {
+            repository.batchInsertStepParameters(scOnlyInserts);
+        }
+
         // 4. Batch upsert sc_product_dynamic_values
         List<ImportBatchRepository.DynamicValueUpsert> upserts = new ArrayList<>(survivingItems.size());
         for (DynamicValuesImportPreviewService.ValidatedValueItem item : survivingItems) {
-            UUID stepParamId = stepParamIdByStepAndSourceParam
-                    .getOrDefault(item.snapshotStepId(), Map.of())
-                    .get(item.parameterId());
+            UUID stepParamId;
+            if (item.parameterId() != null) {
+                stepParamId = stepParamIdByStepAndSourceParam
+                        .getOrDefault(item.snapshotStepId(), Map.of())
+                        .get(item.parameterId());
+            } else {
+                String paramName = (item.parameterName() == null || item.parameterName().isBlank())
+                        ? "Tolerance"
+                        : item.parameterName().trim();
+                stepParamId = scOnlyStepParamIdByStepAndName
+                        .getOrDefault(item.snapshotStepId(), Map.of())
+                        .get(paramName.toLowerCase(java.util.Locale.ROOT));
+            }
             if (stepParamId == null) {
                 throw new IllegalStateException("Missing step parameter snapshot for parameter " + item.parameterCode());
             }

@@ -42,7 +42,34 @@ export function OperationsPage(): React.JSX.Element {
   const [linkedMachines, setLinkedMachines] = useState<OperationMachineLinkDto[]>([]);
   const [selChecklistId, setSelChecklistId] = useState('');
   const [selParameterId, setSelParameterId] = useState('');
+  const [paramQuery, setParamQuery] = useState('');
+  const [paramMenuOpen, setParamMenuOpen] = useState(false);
   const [selMachineId, setSelMachineId] = useState('');
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const q = paramQuery.trim();
+    if (!q) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      engineeringApi.parameters
+        .list({ active: true, q, size: 100 })
+        .then((res) => {
+          if (!active) return;
+          setActiveParameters((prev) => {
+            const byId = new Map<string, ParameterDto>();
+            prev.forEach((p) => byId.set(p.id, p));
+            (res || []).forEach((p) => byId.set(p.id, p));
+            return Array.from(byId.values());
+          });
+        })
+        .catch(() => {});
+    }, 200);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [drawerOpen, paramQuery]);
 
   const loadOperations = useCallback(async () => {
     setIsLoading(true);
@@ -57,7 +84,7 @@ export function OperationsPage(): React.JSX.Element {
         engineeringApi.sections.list({ active: true }),
         engineeringApi.operationFamilies.list({ active: true }),
         engineeringApi.checklists.list({ active: true }),
-        engineeringApi.parameters.list({ active: true }),
+        engineeringApi.parameters.list({ active: true, size: 100 }),
         engineeringApi.machines.list({ active: true }),
       ]);
       setRows(opData);
@@ -386,21 +413,71 @@ export function OperationsPage(): React.JSX.Element {
               {/* Direct Parameters */}
               <div className="space-y-1.5">
                 <div className="font-bold">Direct Parameters ({linkedParameters.length})</div>
-                <div className="flex gap-2">
-                  <select
-                    value={selParameterId}
-                    onChange={(e) => setSelParameterId(e.target.value)}
-                    className="flex-1 px-2 py-1.5 rounded bg-surface-container-low border border-outline-variant/50"
-                  >
-                    <option value="">Add active parameter...</option>
-                    {activeParameters
-                      .filter((p) => !linkedParameters.some((lp) => lp.parameterId === p.id))
-                      .map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.code} — {p.name}
-                        </option>
-                      ))}
-                  </select>
+                <div className="flex gap-2 min-w-0 relative">
+                  <div className="flex-1 min-w-0 relative">
+                    <input
+                      type="text"
+                      value={paramQuery}
+                      onFocus={() => setParamMenuOpen(true)}
+                      onChange={(e) => {
+                        setParamQuery(e.target.value);
+                        setSelParameterId('');
+                        setParamMenuOpen(true);
+                      }}
+                      placeholder="Search and select active parameter..."
+                      className="w-full px-2.5 py-1.5 rounded bg-surface-container-low border border-outline-variant/50 text-xs focus:outline-none focus:ring-1 focus:ring-primary"
+                    />
+                    {paramMenuOpen && (
+                      <div className="absolute left-0 right-0 top-full mt-1 z-30 max-h-56 overflow-y-auto rounded border border-outline-variant/60 bg-white shadow-lg divide-y divide-slate-100">
+                        {activeParameters
+                          .filter((p) => !linkedParameters.some((lp) => lp.parameterId === p.id))
+                          .filter((p) => {
+                            const q = paramQuery.trim().toLowerCase();
+                            if (!q) return true;
+                            return (
+                              p.code.toLowerCase().includes(q) ||
+                              p.name.toLowerCase().includes(q) ||
+                              (p.kind || '').toLowerCase().includes(q) ||
+                              (p.dataType || '').toLowerCase().includes(q)
+                            );
+                          })
+                          .map((p) => (
+                            <button
+                              key={p.id}
+                              type="button"
+                              onClick={() => {
+                                setSelParameterId(p.id);
+                                setParamQuery(p.code === p.name ? p.code : `${p.code} — ${p.name}`);
+                                setParamMenuOpen(false);
+                              }}
+                              className="w-full px-2.5 py-2 text-left hover:bg-slate-50 flex items-center justify-between gap-2"
+                            >
+                              <div className="min-w-0">
+                                <div className="text-xs font-medium text-slate-800 truncate">{p.code}</div>
+                                {p.name !== p.code && (
+                                  <div className="text-[11px] text-slate-500 truncate">{p.name}</div>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${p.kind === 'DYNAMIC' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'}`}>
+                                  {p.kind}
+                                </span>
+                                <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[10px] font-medium">
+                                  {p.dataType}
+                                </span>
+                              </div>
+                            </button>
+                          ))}
+                        <button
+                          type="button"
+                          onClick={() => setParamMenuOpen(false)}
+                          className="w-full px-2.5 py-1.5 text-center text-[11px] text-slate-500 hover:bg-slate-50"
+                        >
+                          Close
+                        </button>
+                      </div>
+                    )}
+                  </div>
                   <button
                     type="button"
                     disabled={!selParameterId}
@@ -410,13 +487,15 @@ export function OperationsPage(): React.JSX.Element {
                       try {
                         await engineeringApi.operations.parameters.add(editing.id, selParameterId);
                         setSelParameterId('');
+                        setParamQuery('');
+                        setParamMenuOpen(false);
                         await loadLinks(editing.id);
                         await loadOperations();
                       } catch (err) {
                         setSubmitError(err instanceof ApiError ? err.message : 'Failed to attach parameter');
                       }
                     }}
-                    className="px-3 py-1.5 rounded bg-secondary text-on-secondary font-bold disabled:opacity-40"
+                    className="shrink-0 px-3 py-1.5 rounded bg-secondary text-on-secondary font-bold disabled:opacity-40"
                   >
                     Add
                   </button>

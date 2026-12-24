@@ -125,6 +125,7 @@ public class DynamicValuesImportPreviewService {
 
         List<ImportBatchRepository.FrozenOperationStepRow> frozenSteps =
                 repository.findFrozenOperationStepsForProducts(allScProductIds);
+        Map<UUID, String> lockReasonsByScProductId = repository.findProductionLockReasons(allScProductIds);
         Map<UUID, List<ImportBatchRepository.FrozenOperationStepRow>> stepsByScProduct = new HashMap<>();
         Set<UUID> allOperationIds = new HashSet<>();
         for (ImportBatchRepository.FrozenOperationStepRow step : frozenSteps) {
@@ -209,6 +210,17 @@ public class DynamicValuesImportPreviewService {
 
             List<ImportBatchRepository.ScopedProductRow> eligibleTargets = new ArrayList<>();
             for (ImportBatchRepository.ScopedProductRow sp : matchedTargets) {
+                String lockReason = lockReasonsByScProductId.get(sp.scProductId());
+                if (lockReason != null) {
+                    prodErrors.add(new DynamicValuesPreviewResponse.RowError(
+                            prodRows.getFirst().rowNumber(),
+                            displayCode,
+                            DynamicValuesExcelTemplate.COL_PRODUCT_CODE,
+                            "DYNAMIC_PRODUCTION_ALREADY_STARTED",
+                            "Cannot modify dynamic values after pieces/operations started on '"
+                                    + sp.productName() + "' (" + lockReason + ")"));
+                    continue;
+                }
                 List<ImportBatchRepository.FrozenOperationStepRow> spSteps =
                         stepsByScProduct.getOrDefault(sp.scProductId(), List.of());
                 if (spSteps.isEmpty()) {
@@ -227,14 +239,7 @@ public class DynamicValuesImportPreviewService {
                                 && "DYNAMIC".equals(l.kind())
                                 && "NUMERIC".equals(l.dataType()));
                 if (!hasAnyDynamicNumericParam) {
-                    prodErrors.add(new DynamicValuesPreviewResponse.RowError(
-                            prodRows.getFirst().rowNumber(),
-                            displayCode,
-                            DynamicValuesExcelTemplate.COL_PRODUCT_CODE,
-                            "DYNAMIC_NO_DYNAMIC_PARAMETERS",
-                            "Product '" + sp.productName() + "' on Size Card " + sp.scNumber()
-                                    + " has no dynamic numeric parameters in its selected template"));
-                    continue;
+                    // Allowed: missing DYNAMIC NUMERIC parameter will be created on the SC step only at commit
                 }
                 eligibleTargets.add(sp);
             }
@@ -270,22 +275,9 @@ public class DynamicValuesImportPreviewService {
                                 && "DYNAMIC".equals(l.kind())
                                 && "NUMERIC".equals(l.dataType()))
                         .toList();
-                if (dynamicNumericParams.isEmpty()) {
-                    prodErrors.add(new DynamicValuesPreviewResponse.RowError(
-                            row.rowNumber(), displayCode, DynamicValuesExcelTemplate.COL_OPERATION_CODE,
-                            "DYNAMIC_NO_DYNAMIC_PARAMETER",
-                            "Operation '" + masterOp.name() + "' (" + masterOp.code() + ") has no active DYNAMIC NUMERIC parameter"));
-                    continue;
-                }
-                if (dynamicNumericParams.size() > 1) {
-                    prodErrors.add(new DynamicValuesPreviewResponse.RowError(
-                            row.rowNumber(), displayCode, DynamicValuesExcelTemplate.COL_OPERATION_CODE,
-                            "DYNAMIC_MULTIPLE_PARAMETERS",
-                            "Operation '" + masterOp.name() + "' (" + masterOp.code() + ") has "
-                                    + dynamicNumericParams.size() + " active DYNAMIC NUMERIC parameters; expected exactly 1"));
-                    continue;
-                }
-                ImportBatchRepository.OperationParamLinkRow matchedParam = dynamicNumericParams.getFirst();
+                ImportBatchRepository.OperationParamLinkRow matchedParam = dynamicNumericParams.isEmpty()
+                        ? null
+                        : dynamicNumericParams.getFirst();
 
                 for (ImportBatchRepository.ScopedProductRow sp : eligibleTargets) {
                     List<ImportBatchRepository.FrozenOperationStepRow> spSteps =
@@ -301,6 +293,12 @@ public class DynamicValuesImportPreviewService {
                                         + sp.productName() + "' on Size Card " + sp.scNumber()));
                         continue;
                     }
+                    String effectiveParamName = (row.parameterName() == null || row.parameterName().isBlank())
+                            ? "Tolerance"
+                            : row.parameterName().trim();
+                    UUID pId = matchedParam != null ? matchedParam.parameterId() : null;
+                    String pCode = matchedParam != null ? matchedParam.parameterCode() : "TOLERANCE";
+                    String pName = matchedParam != null ? matchedParam.parameterName() : effectiveParamName;
                     for (ImportBatchRepository.FrozenOperationStepRow step : matchingSteps) {
                         candidateItems.add(new ValidatedValueItem(
                                 displayCode,
@@ -309,9 +307,9 @@ public class DynamicValuesImportPreviewService {
                                 step.snapshotStepId(),
                                 masterOp.id(),
                                 masterOp.code(),
-                                matchedParam.parameterId(),
-                                matchedParam.parameterCode(),
-                                matchedParam.parameterName(),
+                                pId,
+                                pCode,
+                                pName,
                                 row.minValue(),
                                 row.maxValue(),
                                 row.targetValue(),
@@ -319,11 +317,14 @@ public class DynamicValuesImportPreviewService {
                     }
                 }
 
+                String effectivePreviewName = (row.parameterName() == null || row.parameterName().isBlank())
+                        ? "Tolerance"
+                        : row.parameterName().trim();
                 previewRows.add(new DynamicValuesPreviewResponse.PreviewValueRow(
                         row.rowNumber(),
                         masterOp.code(),
-                        matchedParam.parameterCode(),
-                        matchedParam.parameterName(),
+                        matchedParam != null ? matchedParam.parameterCode() : "TOLERANCE",
+                        matchedParam != null ? matchedParam.parameterName() : effectivePreviewName + " (will be created)",
                         row.minValue(),
                         row.maxValue(),
                         row.targetValue()));

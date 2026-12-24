@@ -23,6 +23,10 @@ public interface OperatorExecutionRepository {
         return List.of();
     }
 
+    default List<PieceOperationExecutionRow> findOpenedPieceOperationsForDailyPriorityEntry(UUID entryId) {
+        return List.of();
+    }
+
     default List<OperatorValueRow> findOperatorValuesByPieceOperationIds(List<UUID> pieceOperationIds) {
         return List.of();
     }
@@ -125,7 +129,8 @@ public interface OperatorExecutionRepository {
             long version,
             UUID scProductId,
             Instant submittedAt,
-            String serialNumber) {
+            String serialNumber,
+            UUID dailyPriorityEntryId) {
 
         public PieceOperationGridRow(
                 UUID id,
@@ -134,7 +139,7 @@ public interface OperatorExecutionRepository {
                 UUID snapshotStepId,
                 String status,
                 long version) {
-            this(id, scId, pieceId, snapshotStepId, status, version, null, null, null);
+            this(id, scId, pieceId, snapshotStepId, status, version, null, null, null, null);
         }
 
         public PieceOperationGridRow(
@@ -146,7 +151,20 @@ public interface OperatorExecutionRepository {
                 long version,
                 UUID scProductId,
                 Instant submittedAt) {
-            this(id, scId, pieceId, snapshotStepId, status, version, scProductId, submittedAt, null);
+            this(id, scId, pieceId, snapshotStepId, status, version, scProductId, submittedAt, null, null);
+        }
+
+        public PieceOperationGridRow(
+                UUID id,
+                UUID scId,
+                UUID pieceId,
+                UUID snapshotStepId,
+                String status,
+                long version,
+                UUID scProductId,
+                Instant submittedAt,
+                String serialNumber) {
+            this(id, scId, pieceId, snapshotStepId, status, version, scProductId, submittedAt, serialNumber, null);
         }
     }
 

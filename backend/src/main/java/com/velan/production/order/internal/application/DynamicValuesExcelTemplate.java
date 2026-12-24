@@ -24,7 +24,7 @@ public final class DynamicValuesExcelTemplate {
 
     public static final String COL_PRODUCT_CODE = "Product";
     public static final String COL_OPERATION_CODE = "Operation";
-    public static final String COL_PARAMETERS_NAME = "Parameters Name";
+    public static final String COL_PARAMETERS_NAME = "Parameter Description";
     public static final String COL_MIN = "Min";
     public static final String COL_MAX = "Max";
     public static final String COL_TARGET = "Target";
@@ -32,6 +32,7 @@ public final class DynamicValuesExcelTemplate {
     public static final List<String> CANONICAL_HEADERS = List.of(
             COL_PRODUCT_CODE,
             COL_OPERATION_CODE,
+            COL_PARAMETERS_NAME,
             COL_MIN,
             COL_MAX,
             COL_TARGET);
@@ -43,6 +44,9 @@ public final class DynamicValuesExcelTemplate {
             Map.entry("operationcode", DynamicValuesExcelColumn.OPERATION_CODE),
             Map.entry("opcode", DynamicValuesExcelColumn.OPERATION_CODE),
             Map.entry("operation", DynamicValuesExcelColumn.OPERATION_CODE),
+            Map.entry("parameterdescription", DynamicValuesExcelColumn.PARAMETERS_NAME),
+            Map.entry("paramdescription", DynamicValuesExcelColumn.PARAMETERS_NAME),
+            Map.entry("description", DynamicValuesExcelColumn.PARAMETERS_NAME),
             Map.entry("parametersname", DynamicValuesExcelColumn.PARAMETERS_NAME),
             Map.entry("parametername", DynamicValuesExcelColumn.PARAMETERS_NAME),
             Map.entry("parameter", DynamicValuesExcelColumn.PARAMETERS_NAME),

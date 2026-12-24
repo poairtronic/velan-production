@@ -446,7 +446,14 @@ export function DailyPrioritiesPage() {
                         <td className="px-4 py-2">{entry.productName || entry.scProductId}</td>
                         <td className="px-4 py-2">{entry.operationName || entry.operationId}</td>
                         <td className="px-4 py-2">{assigned} / {done} / {pending}</td>
-                        <td className="px-4 py-2">{entry.status}</td>
+                        <td className="px-4 py-2">
+                          <span>{entry.status}</span>
+                          {entry.priorityDate && entry.priorityDate < priorityDate && (
+                            <span className="ml-2 px-2 py-0.5 text-xs rounded bg-amber-100 text-amber-800 border border-amber-200">
+                              Carried from {entry.priorityDate}
+                            </span>
+                          )}
+                        </td>
                         <td className="px-4 py-2 flex gap-2">
                           <button
                             onClick={() => void handleReassign(entry)}

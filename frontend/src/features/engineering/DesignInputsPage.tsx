@@ -865,6 +865,11 @@ export function DesignInputsPage(): React.JSX.Element {
                 className="w-full px-3 py-2 rounded-lg bg-surface-container-low border border-outline-variant/50"
               />
               {tolUploading && <div className="text-on-surface-variant">Parsing .xlsx...</div>}
+              {actionError && (
+                <div className="p-3 rounded-lg bg-error/10 border border-error/30 text-error font-medium">
+                  {actionError}
+                </div>
+              )}
               {tolPreview && (
                 <div className="space-y-3">
                   <div className="flex items-center justify-between font-semibold">

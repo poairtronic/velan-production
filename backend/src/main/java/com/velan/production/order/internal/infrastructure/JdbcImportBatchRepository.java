@@ -16,7 +16,7 @@ import java.sql.Types;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -353,15 +353,40 @@ public class JdbcImportBatchRepository implements ImportBatchRepository {
 
     @Override
     public Set<UUID> findScProductIdsWithPiecesOrStartedOperations(Collection<UUID> scProductIds) {
+        return findProductionLockReasons(scProductIds).keySet();
+    }
+
+    @Override
+    public Map<UUID, String> findProductionLockReasons(Collection<UUID> scProductIds) {
         if (scProductIds == null || scProductIds.isEmpty()) {
-            return Set.of();
+            return Map.of();
         }
         UUID[] ids = scProductIds.toArray(UUID[]::new);
-        List<UUID> found = jdbcTemplate.query(
+        Map<UUID, String> reasons = new HashMap<>();
+        jdbcTemplate.query(
                 con -> {
                     Array sqlArr = con.createArrayOf("uuid", ids);
                     var ps = con.prepareStatement("""
-                            SELECT sp.id
+                            SELECT sp.id,
+                                   EXISTS (SELECT 1 FROM pieces pc WHERE pc.sc_product_id = sp.id) AS has_pieces,
+                                   EXISTS (
+                                       SELECT 1
+                                       FROM sc_product_template_steps spts
+                                       JOIN piece_operations po ON po.snapshot_step_id = spts.id
+                                       WHERE spts.sc_product_id = sp.id AND po.status <> 'PENDING'
+                                   ) AS has_started_ops,
+                                   EXISTS (
+                                       SELECT 1
+                                       FROM sc_product_template_steps spts
+                                       JOIN operator_values ov ON ov.snapshot_step_id = spts.id
+                                       WHERE spts.sc_product_id = sp.id
+                                   ) AS has_operator_values,
+                                   EXISTS (
+                                       SELECT 1
+                                       FROM sc_product_template_steps spts
+                                       JOIN measurement_values mv ON mv.snapshot_step_id = spts.id
+                                       WHERE spts.sc_product_id = sp.id
+                                   ) AS has_measurement_values
                             FROM sc_products sp
                             WHERE sp.id = ANY(?)
                               AND (
@@ -389,8 +414,24 @@ public class JdbcImportBatchRepository implements ImportBatchRepository {
                     ps.setArray(1, sqlArr);
                     return ps;
                 },
-                (rs, rowNum) -> UUID.fromString(rs.getString(1)));
-        return new HashSet<>(found);
+                rs -> {
+                    UUID id = UUID.fromString(rs.getString("id"));
+                    List<String> parts = new ArrayList<>();
+                    if (rs.getBoolean("has_pieces")) {
+                        parts.add("pieces exist");
+                    }
+                    if (rs.getBoolean("has_started_ops")) {
+                        parts.add("operations started");
+                    }
+                    if (rs.getBoolean("has_operator_values")) {
+                        parts.add("operator values recorded");
+                    }
+                    if (rs.getBoolean("has_measurement_values")) {
+                        parts.add("measurement values recorded");
+                    }
+                    reasons.put(id, String.join(", ", parts));
+                });
+        return reasons;
     }
 
     @Override

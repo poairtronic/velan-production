@@ -388,6 +388,50 @@ public class JdbcOperatorExecutionRepository implements OperatorExecutionReposit
     }
 
     @Override
+    public List<PieceOperationExecutionRow> findOpenedPieceOperationsForDailyPriorityEntry(UUID entryId) {
+        if (jdbcTemplate == null || entryId == null) {
+            return List.of();
+        }
+        return jdbcTemplate.query(
+                """
+                SELECT po.id,
+                       po.sc_id,
+                       po.piece_id,
+                       pc.sc_product_id,
+                       po.snapshot_step_id,
+                       pc.serial_number,
+                       po.status,
+                       pc.status AS piece_status,
+                       po.machine_id,
+                       po.started_at,
+                       po.started_by,
+                       po.version
+                FROM piece_operations po
+                JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
+                WHERE po.daily_priority_entry_id = ?
+                  AND po.status IN ('OPENED', 'QC_PENDING', 'QC_IN_PROGRESS', 'PASSED', 'FAILED', 'CONCESSION_ACCEPTED', 'BYPASSED')
+                ORDER BY pc.serial_number ASC, po.id ASC
+                """,
+                (rs, rowNum) -> {
+                    Timestamp startedTs = rs.getTimestamp("started_at");
+                    return new PieceOperationExecutionRow(
+                            MasterDataQuerySupport.readUuid(rs, "id"),
+                            MasterDataQuerySupport.readUuid(rs, "sc_id"),
+                            MasterDataQuerySupport.readUuid(rs, "piece_id"),
+                            MasterDataQuerySupport.readUuid(rs, "sc_product_id"),
+                            MasterDataQuerySupport.readUuid(rs, "snapshot_step_id"),
+                            rs.getString("serial_number"),
+                            rs.getString("status"),
+                            rs.getString("piece_status"),
+                            MasterDataQuerySupport.readUuid(rs, "machine_id"),
+                            startedTs == null ? null : startedTs.toInstant(),
+                            MasterDataQuerySupport.readUuid(rs, "started_by"),
+                            rs.getLong("version"));
+                },
+                entryId);
+    }
+
+    @Override
     public List<OperatorValueRow> findOperatorValuesByPieceOperationIds(List<UUID> pieceOperationIds) {
         if (jdbcTemplate == null || pieceOperationIds == null || pieceOperationIds.isEmpty()) {
             return List.of();
@@ -459,7 +503,8 @@ public class JdbcOperatorExecutionRepository implements OperatorExecutionReposit
                        po.version,
                        pc.sc_product_id,
                        po.submitted_at,
-                       pc.serial_number
+                       pc.serial_number,
+                       po.daily_priority_entry_id
                 FROM piece_operations po
                 JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
                 WHERE po.id = ANY(?)
@@ -482,7 +527,8 @@ public class JdbcOperatorExecutionRepository implements OperatorExecutionReposit
                             rs.getLong("version"),
                             MasterDataQuerySupport.readUuid(rs, "sc_product_id"),
                             submittedTs == null ? null : submittedTs.toInstant(),
-                            rs.getString("serial_number"));
+                            rs.getString("serial_number"),
+                            MasterDataQuerySupport.readUuid(rs, "daily_priority_entry_id"));
                 });
     }
 

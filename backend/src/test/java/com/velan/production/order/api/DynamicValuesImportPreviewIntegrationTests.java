@@ -392,7 +392,6 @@ class DynamicValuesImportPreviewIntegrationTests {
                                 return null;
                         }).when(auditService).record(any(AuditEvent.class));
 
-                        JdbcOrderRepository orderRepo = new JdbcOrderRepository(jdbcProvider);
                         JdbcImportBatchRepository batchRepo = new JdbcImportBatchRepository(jdbcProvider);
                         DynamicValuesImportPreviewService previewService = new DynamicValuesImportPreviewService(
                                         batchRepo,

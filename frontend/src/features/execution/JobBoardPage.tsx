@@ -58,6 +58,8 @@ interface StepInfo {
   entryId?: string;
   scProductId?: string;
   pendingCount?: number;
+  completedPieces?: number;
+  totalPieces?: number;
 }
 
 export function JobBoardPage() {
@@ -195,6 +197,8 @@ export function JobBoardPage() {
             status: 'GREEN_OP' as const,
             entryId: op.entryId,
             scProductId: s.scProductId,
+            completedPieces: s.completedPieces,
+            totalPieces: s.totalPieces,
           };
         }
         if (isQc && qc) {
@@ -206,6 +210,8 @@ export function JobBoardPage() {
             status: 'GREEN_QC' as const,
             scProductId: s.scProductId,
             pendingCount: qc.pendingCount,
+            completedPieces: s.completedPieces,
+            totalPieces: s.totalPieces,
           };
         }
         return {
@@ -215,6 +221,8 @@ export function JobBoardPage() {
           operationName: s.operationName,
           status: s.allFinished ? ('COMPLETED' as const) : ('UPCOMING' as const),
           scProductId: s.scProductId,
+          completedPieces: s.completedPieces,
+          totalPieces: s.totalPieces,
         };
       });
     }
@@ -364,6 +372,11 @@ export function JobBoardPage() {
                               {step.operationName}
                               {step.status === 'GREEN_OP' && step.priorityDate && (
                                 <span className="ml-2 text-[11px] font-normal text-emerald-700">({step.priorityDate})</span>
+                              )}
+                              {typeof step.totalPieces === 'number' && step.totalPieces > 0 && (
+                                <div className="text-[11px] font-normal text-slate-600 mt-0.5">
+                                  {step.completedPieces ?? 0} completed out of {step.totalPieces}
+                                </div>
                               )}
                             </span>
                             {clickable ? (

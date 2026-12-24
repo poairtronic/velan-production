@@ -1,23 +1,134 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { executionApi } from '@/lib/api/types/execution';
-import { apiRequest } from '@/lib/api/client';
+import { apiRequest, buildApiUrl, getAccessToken } from '@/lib/api/client';
+
+function AuthenticatedDrawingFrame({ downloadUrl, fileName, isPdf }: { downloadUrl: string; fileName: string; isPdf: boolean }) {
+  const [blobUrl, setBlobUrl] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [fullScreen, setFullScreen] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    let objectUrl: string | null = null;
+    const token = getAccessToken();
+    fetch(buildApiUrl(downloadUrl), {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const blob = await res.blob();
+        if (!active) return;
+        objectUrl = URL.createObjectURL(blob);
+        setBlobUrl(objectUrl);
+      })
+      .catch((e: unknown) => {
+        if (active) setErr(e instanceof Error ? e.message : 'Failed to load file');
+      });
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [downloadUrl]);
+
+  if (err) {
+    return <div className="p-2 text-xs text-red-700 bg-red-50 rounded border border-red-200">Preview failed: {err}</div>;
+  }
+  if (!blobUrl) {
+    return <div className="p-4 text-xs text-slate-500 bg-slate-50 rounded">Loading {fileName}...</div>;
+  }
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-end gap-2">
+        {isPdf && (
+          <button
+            type="button"
+            onClick={() => setFullScreen(true)}
+            className="px-2.5 py-1 rounded border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50"
+          >
+            Full Screen
+          </button>
+        )}
+        <a
+          href={blobUrl}
+          download={fileName}
+          className="px-2.5 py-1 rounded border border-indigo-200 bg-indigo-50 text-xs font-medium text-indigo-700 hover:bg-indigo-100"
+        >
+          Download
+        </a>
+      </div>
+      {isPdf && (
+        <iframe src={blobUrl} title={fileName} className="w-full h-96 border rounded" />
+      )}
+      {fullScreen && (
+        <div className="fixed inset-0 z-50 flex flex-col bg-black/80 p-4">
+          <div className="flex items-center justify-between bg-white px-4 py-2 rounded-t border-b">
+            <span className="text-sm font-semibold text-slate-800 truncate">{fileName}</span>
+            <div className="flex items-center gap-2 shrink-0">
+              <a
+                href={blobUrl}
+                download={fileName}
+                className="px-3 py-1.5 rounded border border-indigo-200 bg-indigo-50 text-xs font-medium text-indigo-700 hover:bg-indigo-100"
+              >
+                Download
+              </a>
+              <button
+                type="button"
+                onClick={() => setFullScreen(false)}
+                className="px-3 py-1.5 rounded bg-slate-800 text-white text-xs font-medium hover:bg-slate-700"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+          <iframe src={blobUrl} title={`${fileName} (Full Screen)`} className="flex-1 w-full bg-white rounded-b" />
+        </div>
+      )}
+    </div>
+  );
+}
 
 interface DrawingItem {
   id: string;
   file_name: string;
   content_type?: string;
+  kind?: string;
+  version_no?: number;
+  is_current?: boolean;
+  is_latest?: boolean;
   download_url: string;
 }
 
 interface ParamDef {
   parameterId: string;
-  parameterName: string;
+  code?: string;
+  name?: string;
+  parameterName?: string;
+  description?: string;
   kind: string;
   dataType: string;
+  unit?: string;
+  min?: number;
+  max?: number;
+  target?: number;
   minValue?: number;
   maxValue?: number;
+  targetValue?: number;
+  isOptional?: boolean;
 }
+
+const getParamLabel = (p: ParamDef): string =>
+  p.name || p.parameterName || p.code || 'Parameter';
+
+const getParamMin = (p: ParamDef): number | undefined => p.min ?? p.minValue;
+const getParamMax = (p: ParamDef): number | undefined => p.max ?? p.maxValue;
+const getParamTarget = (p: ParamDef): number | undefined => p.target ?? p.targetValue;
+
+const formatOrdinal = (n: number): string => {
+  const s = ['th', 'st', 'nd', 'rd'];
+  const v = n % 100;
+  return `${n}${s[(v - 20) % 10] || s[v] || s[0]} Qty`;
+};
 
 interface CellVal {
   stepParameterId: string;
@@ -35,15 +146,33 @@ interface OpRow {
   cells: CellVal[];
 }
 
+const SAVED_LOCKED_STATUSES = new Set([
+  'QC_PENDING',
+  'QC_IN_PROGRESS',
+  'PASSED',
+  'FAILED',
+  'CONCESSION_ACCEPTED',
+  'BYPASSED',
+  'COMPLETED',
+]);
+
 export function MyWorkOperationPage() {
   const [searchParams] = useSearchParams();
   const entryId = searchParams.get('entryId') || '';
   const [parameters, setParameters] = useState<ParamDef[]>([]);
   const [rows, setRows] = useState<OpRow[]>([]);
+  const [headerMeta, setHeaderMeta] = useState<{
+    scNumber?: string;
+    poNumber?: string;
+    productName?: string;
+    operationName?: string;
+    entryQuantity?: number;
+  }>({});
   const [drawings, setDrawings] = useState<DrawingItem[]>([]);
+  const [drawingsError, setDrawingsError] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, Record<string, unknown>>>({});
-  const [completionChoice, setCompletionChoice] = useState<Record<string, 'COMPLETED' | 'NOT_COMPLETED'>>({});
-  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmPiece, setConfirmPiece] = useState<OpRow | null>(null);
+  const [savingPieceId, setSavingPieceId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -58,20 +187,26 @@ export function MyWorkOperationPage() {
         openedForEntryRef.current = entryId;
         await executionApi.openPieceOperations(entryId, [], crypto.randomUUID());
       }
+      setDrawingsError(null);
       const [res, drRes] = await Promise.all([
         executionApi.getOperatorGrid(entryId),
-        apiRequest<DrawingItem[]>(`/api/v1/piece-operations/drawings?entryId=${entryId}`).catch(() => []),
+        apiRequest<DrawingItem[]>(`/api/v1/piece-operations/drawings?entryId=${entryId}`).catch((drErr: unknown) => {
+          setDrawingsError(drErr instanceof Error ? drErr.message : 'Failed to load drawings');
+          return [] as DrawingItem[];
+        }),
       ]);
       setDrawings(drRes || []);
       const loadedParams = res.parameters || [];
       const loadedRows = res.rows || [];
+      setHeaderMeta({
+        ...(res.scNumber ? { scNumber: res.scNumber } : {}),
+        ...(res.poNumber ? { poNumber: res.poNumber } : {}),
+        ...(res.productName ? { productName: res.productName } : {}),
+        ...(res.operationName ? { operationName: res.operationName } : {}),
+        ...(res.entryQuantity != null ? { entryQuantity: res.entryQuantity } : {}),
+      });
       setParameters(loadedParams);
       setRows(loadedRows);
-      const initChoice: Record<string, 'COMPLETED' | 'NOT_COMPLETED'> = {};
-      loadedRows.forEach((r) => {
-        initChoice[r.pieceOperationId] = 'COMPLETED';
-      });
-      setCompletionChoice(initChoice);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load operator grid');
     } finally {
@@ -84,15 +219,15 @@ export function MyWorkOperationPage() {
   }, [entryId]);
 
   const checklistParams = useMemo(
-    () => parameters.filter((p) => p.dataType === 'BOOLEAN' || p.kind === 'CHECKLIST'),
+    () => parameters.filter((p) => p.dataType === 'BOOLEAN' || p.dataType === 'YES_NO' || p.kind === 'CHECKLIST'),
     [parameters],
   );
   const toleranceParams = useMemo(
-    () => parameters.filter((p) => p.dataType !== 'BOOLEAN' && p.kind !== 'CHECKLIST' && (p.minValue != null || p.maxValue != null)),
+    () => parameters.filter((p) => p.dataType !== 'BOOLEAN' && p.dataType !== 'YES_NO' && p.kind !== 'CHECKLIST' && (getParamMin(p) != null || getParamMax(p) != null)),
     [parameters],
   );
   const otherParams = useMemo(
-    () => parameters.filter((p) => p.dataType !== 'BOOLEAN' && p.kind !== 'CHECKLIST' && p.minValue == null && p.maxValue == null),
+    () => parameters.filter((p) => p.dataType !== 'BOOLEAN' && p.dataType !== 'YES_NO' && p.kind !== 'CHECKLIST' && getParamMin(p) == null && getParamMax(p) == null),
     [parameters],
   );
 
@@ -103,16 +238,22 @@ export function MyWorkOperationPage() {
     }));
   };
 
-  const getCellValue = (row: OpRow, param: ParamDef): string | boolean => {
+  const getCellValue = (row: OpRow, param: ParamDef): string | boolean | undefined => {
     const draft = drafts[row.pieceOperationId]?.[param.parameterId];
     if (draft !== undefined) {
-      return param.dataType === 'BOOLEAN' ? Boolean(draft) : String(draft);
+      if (param.dataType === 'BOOLEAN') return draft === '' || draft === null ? undefined : Boolean(draft);
+      return String(draft);
     }
     const existing = row.cells.find((c) => c.stepParameterId === param.parameterId);
-    if (!existing) return param.dataType === 'BOOLEAN' ? false : '';
-    if (param.dataType === 'BOOLEAN') return Boolean(existing.valBool);
+    if (!existing) return param.dataType === 'BOOLEAN' ? undefined : '';
+    if (param.dataType === 'BOOLEAN') return existing.valBool === true || existing.valBool === false ? existing.valBool : undefined;
     if (existing.valNumeric != null) return String(existing.valNumeric);
     return existing.valText ?? '';
+  };
+
+  const isBlankValue = (val: string | boolean | undefined, param: ParamDef): boolean => {
+    if (param.dataType === 'BOOLEAN') return val !== true && val !== false;
+    return val === undefined || String(val).trim() === '';
   };
 
   const handleSaveDraft = async () => {
@@ -143,48 +284,53 @@ export function MyWorkOperationPage() {
     }
   };
 
-  const completedRows = useMemo(
-    () => rows.filter((r) => r.status !== 'QC_PENDING' && r.status !== 'COMPLETED' && completionChoice[r.pieceOperationId] === 'COMPLETED'),
-    [rows, completionChoice],
-  );
-  const notCompletedCount = useMemo(
-    () => rows.filter((r) => r.status !== 'QC_PENDING' && r.status !== 'COMPLETED' && completionChoice[r.pieceOperationId] === 'NOT_COMPLETED').length,
-    [rows, completionChoice],
-  );
-
-  const handleConfirmSubmit = async () => {
+  const handleConfirmSavePiece = async (row: OpRow) => {
     if (!entryId) return;
-    setConfirmOpen(false);
+    setConfirmPiece(null);
     setError(null);
     setMessage(null);
+    const blanks = parameters
+      .filter((p) => isBlankValue(getCellValue(row, p), p))
+      .map((p) => getParamLabel(p));
+    if (blanks.length > 0) {
+      setError(`Cannot save piece ${row.serialNumber}: blank field(s): ${blanks.join(', ')}`);
+      return;
+    }
+    setSavingPieceId(row.pieceOperationId);
     try {
-      const payloadRows = rows
-        .filter((r) => drafts[r.pieceOperationId])
-        .map((r) => ({
-          pieceOperationId: r.pieceOperationId,
-          version: r.version,
-          cells: Object.entries(drafts[r.pieceOperationId] || {}).map(([stepParameterId, value]) => ({
-            stepParameterId,
-            value,
-          })),
-        }));
-      if (payloadRows.length > 0) {
-        await executionApi.saveOperatorGrid(entryId, payloadRows);
-        setDrafts({});
+      const pieceDraft = drafts[row.pieceOperationId];
+      let freshVersion = row.version;
+      if (pieceDraft && Object.keys(pieceDraft).length > 0) {
+        await executionApi.saveOperatorGrid(entryId, [
+          {
+            pieceOperationId: row.pieceOperationId,
+            version: row.version,
+            cells: Object.entries(pieceDraft).map(([stepParameterId, value]) => ({
+              stepParameterId,
+              value,
+            })),
+          },
+        ]);
+        setDrafts((prev) => {
+          const next = { ...prev };
+          delete next[row.pieceOperationId];
+          return next;
+        });
+        const freshGrid = await executionApi.getOperatorGrid(entryId);
+        const freshRow = (freshGrid.rows || []).find((fr) => fr.pieceOperationId === row.pieceOperationId);
+        if (freshRow) freshVersion = freshRow.version;
       }
-      if (completedRows.length > 0) {
-        const res = await executionApi.submitOperatorOperations(
-          entryId,
-          completedRows.map((r) => ({ pieceOperationId: r.pieceOperationId, version: r.version })),
-          crypto.randomUUID(),
-        );
-        setMessage(`Submitted ${res.submittedCount} piece(s) to QC. ${notCompletedCount} piece(s) kept pending.`);
-      } else {
-        setMessage(`Saved draft. ${notCompletedCount} piece(s) kept pending (Not completed).`);
-      }
+      await executionApi.submitOperatorOperations(
+        entryId,
+        [{ pieceOperationId: row.pieceOperationId, version: freshVersion }],
+        crypto.randomUUID(),
+      );
+      setMessage(`Saved ${row.serialNumber}. Saved data is now locked and cannot be edited.`);
       await loadGrid();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Submit failed');
+      setError(err instanceof Error ? err.message : 'Save failed');
+    } finally {
+      setSavingPieceId(null);
     }
   };
 
@@ -193,6 +339,15 @@ export function MyWorkOperationPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-semibold text-slate-900">Operator Operation</h1>
+          {headerMeta.scNumber && (
+            <div className="mt-1 flex flex-wrap gap-3 text-xs text-slate-700">
+              <span><strong>SC:</strong> <span className="font-mono">{headerMeta.scNumber}</span></span>
+              {headerMeta.poNumber && <span><strong>PO:</strong> <span className="font-mono">{headerMeta.poNumber}</span></span>}
+              {headerMeta.productName && <span><strong>Product:</strong> {headerMeta.productName}</span>}
+              {headerMeta.operationName && <span><strong>Operation:</strong> {headerMeta.operationName}</span>}
+              {headerMeta.entryQuantity != null && <span><strong>Qty:</strong> {headerMeta.entryQuantity}</span>}
+            </div>
+          )}
           <p className="text-sm text-slate-500">
             Enter Checklist, Tolerance, and Parameter values. Out-of-tolerance values warn only and never block submit.
           </p>
@@ -201,13 +356,6 @@ export function MyWorkOperationPage() {
           <button onClick={() => void handleSaveDraft()} className="px-4 py-2 rounded bg-slate-800 text-white text-sm">
             Save Draft
           </button>
-          <button
-            disabled={rows.length === 0}
-            onClick={() => setConfirmOpen(true)}
-            className="px-4 py-2 rounded bg-emerald-600 text-white text-sm disabled:opacity-50"
-          >
-            Submit
-          </button>
         </div>
       </div>
 
@@ -215,164 +363,231 @@ export function MyWorkOperationPage() {
       {error && <div className="p-3 rounded bg-red-50 border border-red-200 text-red-700 text-sm">{error}</div>}
       {message && <div className="p-3 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm">{message}</div>}
 
-      {drawings.length > 0 && (
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
         <div className="bg-white rounded border border-slate-200 p-4 space-y-3">
           <h2 className="text-sm font-semibold text-slate-800">Product &amp; SC Drawings ({drawings.length})</h2>
-          <div className="space-y-3">
-            {drawings.map((d) => {
-              const isPdf = (d.content_type || '').toLowerCase().includes('pdf') || d.file_name.toLowerCase().endsWith('.pdf');
-              return isPdf ? (
-                <div key={d.id} className="border rounded p-2 space-y-1">
-                  <div className="text-xs font-medium text-slate-600">{d.file_name}</div>
-                  <iframe src={d.download_url} title={d.file_name} className="w-full h-96 border rounded" />
-                </div>
-              ) : (
-                <a
-                  key={d.id}
-                  href={d.download_url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-block px-3 py-1.5 rounded border text-xs text-indigo-600 hover:bg-slate-50 mr-2"
-                >
-                  Download {d.file_name}
-                </a>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {loading ? (
-        <div className="p-6 text-sm text-slate-500 bg-white rounded border">Loading operation...</div>
-      ) : rows.length === 0 ? (
-        <div className="p-6 text-sm text-slate-500 bg-white rounded border">No opened piece operations in this job.</div>
-      ) : (
-        <div className="space-y-4">
-          {rows.map((row) => {
-            const locked = row.status === 'QC_PENDING' || row.status === 'COMPLETED';
-            return (
-              <div key={row.pieceOperationId} className="bg-white rounded border border-slate-200 p-4 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
-                  <div className="flex items-center gap-3">
-                    <span className="font-mono font-semibold text-slate-900">{row.serialNumber}</span>
-                    <span className="px-2 py-0.5 text-xs rounded bg-slate-100 text-slate-700">{row.status}</span>
-                  </div>
-                  <div className="flex items-center gap-4 text-sm">
-                    <label className="flex items-center gap-1 cursor-pointer">
-                      <input
-                        type="radio"
-                        disabled={locked}
-                        name={`choice-${row.pieceOperationId}`}
-                        checked={completionChoice[row.pieceOperationId] === 'COMPLETED'}
-                        onChange={() => setCompletionChoice((p) => ({ ...p, [row.pieceOperationId]: 'COMPLETED' }))}
-                      />
-                      <span>Completed</span>
-                    </label>
-                    <label className="flex items-center gap-1 cursor-pointer">
-                      <input
-                        type="radio"
-                        disabled={locked}
-                        name={`choice-${row.pieceOperationId}`}
-                        checked={completionChoice[row.pieceOperationId] === 'NOT_COMPLETED'}
-                        onChange={() => setCompletionChoice((p) => ({ ...p, [row.pieceOperationId]: 'NOT_COMPLETED' }))}
-                      />
-                      <span>Not completed</span>
-                    </label>
-                  </div>
-                </div>
-
-                {checklistParams.length > 0 && (
-                  <div>
-                    <h3 className="text-xs font-semibold uppercase text-slate-500 mb-2">Checklist Values</h3>
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                      {checklistParams.map((p) => (
-                        <label key={p.parameterId} className="flex items-center gap-2 text-sm border rounded p-2">
-                          <input
-                            type="checkbox"
-                            disabled={locked}
-                            checked={Boolean(getCellValue(row, p))}
-                            onChange={(e) => setCellDraft(row.pieceOperationId, p.parameterId, e.target.checked)}
-                          />
-                          <span>{p.parameterName}</span>
-                        </label>
-                      ))}
+          {drawingsError && (
+            <div className="p-2 text-xs text-red-700 bg-red-50 rounded border border-red-200">
+              Could not load drawings: {drawingsError}
+            </div>
+          )}
+          {drawings.length === 0 ? (
+            <div className="p-4 text-sm text-slate-500 bg-slate-50 rounded border border-dashed border-slate-300">
+              No diagram uploaded
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {drawings.map((d, idx) => {
+                const isLatest = d.is_latest === true || idx === 0;
+                const isPdf = (d.content_type || '').toLowerCase().includes('pdf') || d.file_name.toLowerCase().endsWith('.pdf');
+                return (
+                  <div key={`${d.id}-${d.version_no ?? idx}`} className="border rounded p-2 space-y-2">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-medium text-slate-700 truncate">{d.file_name}</span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {d.version_no != null && (
+                          <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">v{d.version_no}</span>
+                        )}
+                        {isLatest && (
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white font-semibold">Latest</span>
+                        )}
+                      </div>
                     </div>
+                    <AuthenticatedDrawingFrame
+                      downloadUrl={d.download_url}
+                      fileName={d.file_name}
+                      isPdf={isPdf}
+                    />
                   </div>
-                )}
+                );
+              })}
+            </div>
+          )}
+        </div>
 
-                {toleranceParams.length > 0 && (
-                  <div>
-                    <h3 className="text-xs font-semibold uppercase text-slate-500 mb-2">Tolerance Values</h3>
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                      {toleranceParams.map((p) => {
-                        const valStr = String(getCellValue(row, p));
-                        const num = valStr !== '' ? Number(valStr) : NaN;
-                        const outOfTol =
-                          !Number.isNaN(num) &&
-                          ((p.minValue != null && num < p.minValue) || (p.maxValue != null && num > p.maxValue));
-                        return (
-                          <div key={p.parameterId} className="border rounded p-2 space-y-1">
-                            <div className="flex justify-between text-xs text-slate-600">
-                              <span className="font-medium">{p.parameterName}</span>
-                              <span>Min: {p.minValue ?? '-'} | Max: {p.maxValue ?? '-'}</span>
+        <div className="space-y-4">
+          {loading ? (
+            <div className="p-6 text-sm text-slate-500 bg-white rounded border">Loading operation...</div>
+          ) : rows.length === 0 ? (
+            <div className="p-6 text-sm text-slate-500 bg-white rounded border">No opened piece operations in this job.</div>
+          ) : (
+            rows.map((row, idx) => {
+              const locked = SAVED_LOCKED_STATUSES.has(row.status);
+              const isSaving = savingPieceId === row.pieceOperationId;
+              const qtyLabel = headerMeta.productName
+                ? `${headerMeta.productName} — ${formatOrdinal(idx + 1)}`
+                : formatOrdinal(idx + 1);
+              return (
+                <div key={row.pieceOperationId} className="bg-white rounded-lg border border-slate-200 p-5 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
+                    <div>
+                      <div className="text-base font-semibold text-slate-900">{qtyLabel}</div>
+                      <div className="text-xs font-mono text-slate-500 mt-0.5">{row.serialNumber}</div>
+                    </div>
+                    {locked ? (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded bg-amber-100 text-amber-800 border border-amber-300">
+                        <span aria-hidden="true">⚠</span> Saved — Cannot be edited
+                      </span>
+                    ) : (
+                      <span className="px-2.5 py-1 text-xs font-medium rounded bg-slate-100 text-slate-700">{row.status}</span>
+                    )}
+                  </div>
+
+                  {checklistParams.length > 0 && (
+                    <div>
+                      <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-2">Checklist Values</h3>
+                      <div className="space-y-3">
+                        {checklistParams.map((p) => {
+                          const val = getCellValue(row, p);
+                          return (
+                            <div key={p.parameterId} className="border rounded-lg p-3 space-y-2 bg-slate-50/40">
+                              <div className="flex items-center justify-between gap-2">
+                                <div>
+                                  <div className="text-sm font-semibold text-slate-800">{getParamLabel(p)}</div>
+                                  {p.description && <div className="text-xs text-slate-500 mt-0.5">{p.description}</div>}
+                                </div>
+                                <div className="flex items-center gap-4 shrink-0">
+                                  <label className="flex items-center gap-1.5 text-sm cursor-pointer">
+                                    <input
+                                      type="radio"
+                                      disabled={locked}
+                                      name={`chk-${row.pieceOperationId}-${p.parameterId}`}
+                                      checked={val === true}
+                                      onChange={() => setCellDraft(row.pieceOperationId, p.parameterId, true)}
+                                    />
+                                    <span>Yes</span>
+                                  </label>
+                                  <label className="flex items-center gap-1.5 text-sm cursor-pointer">
+                                    <input
+                                      type="radio"
+                                      disabled={locked}
+                                      name={`chk-${row.pieceOperationId}-${p.parameterId}`}
+                                      checked={val === false}
+                                      onChange={() => setCellDraft(row.pieceOperationId, p.parameterId, false)}
+                                    />
+                                    <span>No</span>
+                                  </label>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {toleranceParams.length > 0 && (
+                    <div>
+                      <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-2">Dynamic Values (Tolerance)</h3>
+                      <div className="space-y-3">
+                        {toleranceParams.map((p) => {
+                          const valStr = String(getCellValue(row, p) ?? '');
+                          const num = valStr !== '' ? Number(valStr) : NaN;
+                          const minVal = getParamMin(p);
+                          const maxVal = getParamMax(p);
+                          const targetVal = getParamTarget(p);
+                          const outOfTol =
+                            !Number.isNaN(num) &&
+                            ((minVal != null && num < minVal) || (maxVal != null && num > maxVal));
+                          return (
+                            <div key={p.parameterId} className="border rounded-lg p-3 space-y-2 bg-slate-50/40">
+                              <div className="flex flex-wrap items-start justify-between gap-2">
+                                <div>
+                                  <div className="text-sm font-semibold text-slate-800">
+                                    {getParamLabel(p)}
+                                    {p.unit ? ` (${p.unit})` : ''}
+                                  </div>
+                                  {p.description && <div className="text-xs text-slate-500 mt-0.5">{p.description}</div>}
+                                </div>
+                                <div className="text-xs font-mono text-slate-700 bg-white border rounded px-2 py-1">
+                                  Min: {minVal ?? '-'} | Max: {maxVal ?? '-'} | Target: {targetVal ?? '-'}
+                                </div>
+                              </div>
+                              <input
+                                type="number"
+                                step="any"
+                                disabled={locked}
+                                value={valStr}
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  setCellDraft(row.pieceOperationId, p.parameterId, raw !== '' ? Number(raw) : '');
+                                }}
+                                className="w-full border border-slate-300 rounded-md px-3 py-2.5 text-base bg-white disabled:bg-slate-100 disabled:text-slate-500"
+                              />
+                              {outOfTol && (
+                                <div className="text-xs text-amber-600 font-medium">Warning: outside tolerance</div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {otherParams.length > 0 && (
+                    <div>
+                      <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-2">Static Values (Parameters)</h3>
+                      <div className="space-y-3">
+                        {otherParams.map((p) => (
+                          <div key={p.parameterId} className="border rounded-lg p-3 space-y-2 bg-slate-50/40">
+                            <div>
+                              <div className="text-sm font-semibold text-slate-800">
+                                {getParamLabel(p)}
+                                {p.unit ? ` (${p.unit})` : ''}
+                              </div>
+                              {p.description && <div className="text-xs text-slate-500 mt-0.5">{p.description}</div>}
                             </div>
                             <input
-                              type="number"
-                              step="any"
+                              type={p.dataType === 'NUMERIC' || p.dataType === 'NUMBER' ? 'number' : 'text'}
+                              step={p.dataType === 'NUMERIC' || p.dataType === 'NUMBER' ? 'any' : undefined}
                               disabled={locked}
-                              value={valStr}
-                              onChange={(e) => setCellDraft(row.pieceOperationId, p.parameterId, e.target.value)}
-                              className="w-full border rounded px-2 py-1 text-sm"
+                              value={String(getCellValue(row, p) ?? '')}
+                              onChange={(e) => {
+                                const raw = e.target.value;
+                                const isNum = p.dataType === 'NUMERIC' || p.dataType === 'NUMBER';
+                                setCellDraft(row.pieceOperationId, p.parameterId, isNum && raw !== '' ? Number(raw) : raw);
+                              }}
+                              className="w-full border border-slate-300 rounded-md px-3 py-2.5 text-base bg-white disabled:bg-slate-100 disabled:text-slate-500"
                             />
-                            {outOfTol && (
-                              <div className="text-xs text-amber-600 font-medium">Warning: outside tolerance</div>
-                            )}
                           </div>
-                        );
-                      })}
+                        ))}
+                      </div>
                     </div>
-                  </div>
-                )}
+                  )}
 
-                {otherParams.length > 0 && (
-                  <div>
-                    <h3 className="text-xs font-semibold uppercase text-slate-500 mb-2">Parameter Values</h3>
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                      {otherParams.map((p) => (
-                        <div key={p.parameterId} className="border rounded p-2 space-y-1">
-                          <div className="text-xs font-medium text-slate-600">{p.parameterName}</div>
-                          <input
-                            type={p.dataType === 'NUMBER' ? 'number' : 'text'}
-                            disabled={locked}
-                            value={String(getCellValue(row, p))}
-                            onChange={(e) => setCellDraft(row.pieceOperationId, p.parameterId, e.target.value)}
-                            className="w-full border rounded px-2 py-1 text-sm"
-                          />
-                        </div>
-                      ))}
-                    </div>
+                  <div className="flex items-center justify-end pt-2 border-t">
+                    <button
+                      type="button"
+                      disabled={locked || isSaving}
+                      onClick={() => setConfirmPiece(row)}
+                      className="px-5 py-2 rounded-md bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {locked ? 'Saved' : isSaving ? 'Saving...' : 'Save'}
+                    </button>
                   </div>
-                )}
-              </div>
-            );
-          })}
+                </div>
+              );
+            })
+          )}
         </div>
-      )}
+      </div>
 
-      {confirmOpen && (
+      {confirmPiece && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="bg-white rounded-lg shadow-xl max-w-md w-full p-6 space-y-4">
-            <h2 className="text-lg font-semibold text-slate-900">Confirm Submit</h2>
+            <h2 className="text-lg font-semibold text-slate-900">Confirm Save</h2>
             <p className="text-sm text-slate-600">
-              <strong>{completedRows.length}</strong> piece(s) marked <strong>Completed</strong> will be sent to QC (no edits after submit).{' '}
-              <strong>{notCompletedCount}</strong> piece(s) marked <strong>Not completed</strong> will stay pending.
+              Once saved, <strong>{confirmPiece.serialNumber}</strong> cannot be edited. Continue?
             </p>
             <div className="flex justify-end gap-2">
-              <button onClick={() => setConfirmOpen(false)} className="px-4 py-2 rounded border text-sm">
+              <button onClick={() => setConfirmPiece(null)} className="px-4 py-2 rounded border text-sm">
                 Cancel
               </button>
-              <button onClick={() => void handleConfirmSubmit()} className="px-4 py-2 rounded bg-emerald-600 text-white text-sm">
-                Confirm Submit
+              <button
+                onClick={() => void handleConfirmSavePiece(confirmPiece)}
+                className="px-4 py-2 rounded bg-emerald-600 text-white text-sm font-semibold"
+              >
+                Save &amp; Lock
               </button>
             </div>
           </div>

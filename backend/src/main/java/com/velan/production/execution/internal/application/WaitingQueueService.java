@@ -77,6 +77,15 @@ public class WaitingQueueService {
                   AND po.daily_priority_entry_id IS NULL
                   AND po.vendor_mark_id IS NULL
                   AND COALESCE(po.route_type, o.kind) <> 'VENDOR'
+                  AND sh.status = 'ACTIVE'
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM piece_operations po_prev
+                      JOIN sc_product_template_steps s_prev ON s_prev.id = po_prev.snapshot_step_id
+                      WHERE po_prev.piece_id = po.piece_id
+                        AND s_prev.step_order < s.step_order
+                        AND po_prev.status <> 'COMPLETED'
+                  )
                   AND (CAST(:operationFamilyId AS uuid) IS NULL OR o.operation_family_id = CAST(:operationFamilyId AS uuid))
                   AND (CAST(:operationId AS uuid) IS NULL OR o.id = CAST(:operationId AS uuid))
                   AND (CAST(:productId AS uuid) IS NULL OR pr.id = CAST(:productId AS uuid))
@@ -118,6 +127,15 @@ public class WaitingQueueService {
                            o.section_id,
                            o.kind AS operation_kind,
                            COUNT(po.id) AS quantity,
+                           MAX(COALESCE(
+                               (SELECT MAX(po_prev.completed_at)
+                                FROM piece_operations po_prev
+                                JOIN sc_product_template_steps s_prev ON s_prev.id = po_prev.snapshot_step_id
+                                WHERE po_prev.piece_id = po.piece_id
+                                  AND s_prev.step_order < s.step_order
+                                  AND po_prev.status = 'COMPLETED'),
+                               sh.created_at
+                           )) AS queue_entered_at,
                            ARRAY_AGG(po.id::text || '|' || p.id::text || '|' || p.serial_number || '|' || po.status ORDER BY p.serial_no ASC) AS piece_refs
                     FROM piece_operations po
                     JOIN pieces p ON p.id = po.piece_id
@@ -130,7 +148,7 @@ public class WaitingQueueService {
                     LEFT JOIN operation_families ofam ON ofam.id = o.operation_family_id
                     """ + whereClause + """
                     GROUP BY sh.id, sh.sc_number, pur.po_number, sp.id, pr.id, pr.name, ofam.id, ofam.name, s.id, o.id, o.name, o.section_id, o.kind
-                    ORDER BY sh.sc_number ASC, pr.name ASC, o.name ASC
+                    ORDER BY queue_entered_at ASC, sh.sc_number ASC, pr.name ASC, o.name ASC
                     LIMIT :limit OFFSET :offset
                 )
                 SELECT g.*,

@@ -8,7 +8,9 @@ import com.velan.production.shared.persistence.PageQuery;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -303,6 +305,14 @@ public interface ImportBatchRepository {
     void lockScHeadersOrdered(Collection<UUID> scIds);
 
     Set<UUID> findScProductIdsWithPiecesOrStartedOperations(Collection<UUID> scProductIds);
+
+    default Map<UUID, String> findProductionLockReasons(Collection<UUID> scProductIds) {
+        Map<UUID, String> reasons = new HashMap<>();
+        for (UUID id : findScProductIdsWithPiecesOrStartedOperations(scProductIds)) {
+            reasons.put(id, "pieces or operations started");
+        }
+        return reasons;
+    }
 
     List<ScProductStepParamRow> findStepParametersForSteps(Collection<UUID> snapshotStepIds);
 
