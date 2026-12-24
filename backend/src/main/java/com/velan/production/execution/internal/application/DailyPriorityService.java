@@ -59,6 +59,9 @@ public class DailyPriorityService {
     @Autowired(required = false)
     private PieceEntryLinker pieceEntryLinker;
 
+    @Autowired(required = false)
+    private org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate jdbc;
+
     private final DailyPriorityRepository repository;
     private final IdempotencyService idempotencyService;
     private final AuditService auditService;
@@ -347,12 +350,51 @@ public class DailyPriorityService {
             }
         }
 
+        if (jdbc != null) {
+            Integer inProgressCount = jdbc.queryForObject("""
+                    SELECT COUNT(*) FROM piece_operations
+                    WHERE daily_priority_entry_id = :entryId
+                      AND status = 'IN_PROGRESS'
+                    """, new org.springframework.jdbc.core.namedparam.MapSqlParameterSource("entryId", entryId), Integer.class);
+            if (inProgressCount != null && inProgressCount > 0) {
+                throw new ConflictException(
+                        ErrorCode.ERR_CONFLICT,
+                        "Cannot remove: operation is IN_PROGRESS; use Reassign");
+            }
+            Integer valueCount = jdbc.queryForObject("""
+                    SELECT COUNT(*) FROM piece_operation_values pov
+                    JOIN piece_operations po ON po.id = pov.piece_operation_id
+                    WHERE po.daily_priority_entry_id = :entryId
+                      AND po.status IN ('READY', 'PENDING', 'OPENED', 'IN_PROGRESS')
+                    """, new org.springframework.jdbc.core.namedparam.MapSqlParameterSource("entryId", entryId), Integer.class);
+            if (valueCount != null && valueCount > 0) {
+                throw new ConflictException(
+                        ErrorCode.ERR_CONFLICT,
+                        "Cannot remove: saved draft values exist; use Reassign");
+            }
+        }
+
         Instant now = Instant.now(clock);
         String trimmedReason = req.reason().trim();
         boolean closed = repository.close(
                 entryId, DailyPriorityStatus.REMOVED, trimmedReason, actor.userId(), req.version(), now);
         if (!closed) {
             throw new ConflictException(ErrorCode.ERR_CONFLICT, "Concurrent modification while removing entry");
+        }
+
+        if (jdbc != null) {
+            jdbc.update("""
+                    UPDATE piece_operations
+                    SET status = CASE WHEN status = 'OPENED' THEN 'READY' ELSE status END,
+                        daily_priority_entry_id = NULL,
+                        scheduled_at = NULL,
+                        scheduled_by = NULL,
+                        scheduled_operator_id = NULL,
+                        scheduled_machine_id = NULL,
+                        version = version + 1
+                    WHERE daily_priority_entry_id = :entryId
+                      AND status IN ('READY', 'PENDING', 'OPENED')
+                    """, new org.springframework.jdbc.core.namedparam.MapSqlParameterSource("entryId", entryId));
         }
 
         auditService.record(
@@ -481,6 +523,37 @@ public class DailyPriorityService {
                 entryId, req.newOperatorId(), nextRank, req.version(), actor.userId(), now);
         if (!updated) {
             throw new ConflictException(ErrorCode.ERR_CONFLICT, "Concurrent modification while reassigning entry");
+        }
+
+        if (jdbc != null) {
+            List<UUID> unfinishedIds = jdbc.queryForList("""
+                    SELECT id FROM piece_operations
+                    WHERE daily_priority_entry_id = :entryId
+                      AND status IN ('PENDING', 'READY', 'OPENED', 'IN_PROGRESS')
+                    ORDER BY id ASC
+                    FOR UPDATE
+                    """, new org.springframework.jdbc.core.namedparam.MapSqlParameterSource("entryId", entryId), UUID.class);
+            if (!unfinishedIds.isEmpty()) {
+                if (pieceEntryLinker != null) {
+                    pieceEntryLinker.linkSpecificUnfinishedPieces(entryId, unfinishedIds, req.newOperatorId(), false, false);
+                } else {
+                    jdbc.update("""
+                            UPDATE piece_operations
+                            SET scheduled_operator_id = :newOperatorId,
+                                version = version + 1
+                            WHERE id IN (:ids)
+                            """, new org.springframework.jdbc.core.namedparam.MapSqlParameterSource()
+                            .addValue("newOperatorId", req.newOperatorId())
+                            .addValue("ids", unfinishedIds));
+                    jdbc.update("""
+                            UPDATE daily_priority_entries
+                            SET target_quantity = :qty, updated_at = NOW()
+                            WHERE id = :entryId
+                            """, new org.springframework.jdbc.core.namedparam.MapSqlParameterSource()
+                            .addValue("qty", unfinishedIds.size())
+                            .addValue("entryId", entryId));
+                }
+            }
         }
 
         auditService.record(

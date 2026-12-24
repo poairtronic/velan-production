@@ -73,6 +73,12 @@ public class WorklistService {
     }
 
     @Transactional(readOnly = true)
+    public List<java.util.Map<String, Object>> scSteps(UUID scId) {
+        Objects.requireNonNull(scId, "scId must not be null");
+        return repository.findScSteps(scId);
+    }
+
+    @Transactional(readOnly = true)
     public QcWorklistResponse qcWorklist(
             LocalDate date,
             Integer pageParam,

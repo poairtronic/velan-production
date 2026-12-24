@@ -49,6 +49,13 @@ public class WorklistController {
         return java.util.Map.of("entries", service.operatorActiveEntries(actor));
     }
 
+    @GetMapping("/sc-steps")
+    @PreAuthorize("@permissions.has('PLANNING_VIEW') or @permissions.has('PLANNING_MANAGE') or @permissions.has('QC_MEASUREMENTS_WRITE')")
+    @Operation(summary = "Get all operation steps of every product in a Size Card for Job Board")
+    public java.util.Map<String, Object> scSteps(@RequestParam UUID scId) {
+        return java.util.Map.of("steps", service.scSteps(scId));
+    }
+
     @GetMapping("/qc")
     @PreAuthorize("@permissions.has('QC_MEASUREMENTS_WRITE') or @permissions.has('PLANNING_MANAGE')")
     @Operation(summary = "Get QC worklist (QC_PENDING and QC_IN_PROGRESS operations in QC user's sections)")

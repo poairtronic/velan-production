@@ -23,6 +23,10 @@ public interface WorklistRepository {
         return List.of();
     }
 
+    default List<java.util.Map<String, Object>> findScSteps(UUID scId) {
+        return List.of();
+    }
+
     long countQcWorklistItems(LocalDate date, Set<UUID> restrictedSectionIds);
 
     List<QcWorklistResponse.QcWorklistItem> findQcWorklistItems(

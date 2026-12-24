@@ -53,7 +53,7 @@ public class JdbcWorklistRepository implements WorklistRepository {
                             AND pc.status IN ('IN_PRODUCTION', 'IN_PRODUCTION_REWORK', 'IN_PRODUCTION_EXTRA_PROCESS')
                            THEN 1 ELSE 0 END), 0) AS ready_count,
                        COALESCE(SUM(CASE
-                           WHEN po.status = 'OPENED'
+                           WHEN po.status IN ('OPENED', 'IN_PROGRESS')
                             AND pc.status IN ('IN_PRODUCTION', 'IN_PRODUCTION_REWORK', 'IN_PRODUCTION_EXTRA_PROCESS')
                            THEN 1 ELSE 0 END), 0) AS opened_count
                   FROM daily_priority_entries d
@@ -68,6 +68,8 @@ public class JdbcWorklistRepository implements WorklistRepository {
                    AND d.operator_id = ?
                    AND d.status = 'ACTIVE'
                    AND sh.status = 'ACTIVE'
+                   AND po.status IN ('PENDING', 'READY', 'OPENED', 'IN_PROGRESS')
+                   AND pc.status IN ('IN_PRODUCTION', 'IN_PRODUCTION_REWORK', 'IN_PRODUCTION_EXTRA_PROCESS')
                  GROUP BY d.id, d.priority_rank, d.sc_id, sh.sc_number, d.sc_product_id, p.name,
                           d.snapshot_step_id, spts.step_order, d.operation_id, op.code, op.name,
                           d.target_quantity, d.pm_note
@@ -234,6 +236,52 @@ public class JdbcWorklistRepository implements WorklistRepository {
                     return m;
                 },
                 operatorId);
+    }
+
+    @Override
+    public List<java.util.Map<String, Object>> findScSteps(UUID scId) {
+        Objects.requireNonNull(scId, "scId must not be null");
+        return requireJdbc().query(
+                """
+                SELECT spts.id AS snapshot_step_id,
+                       spts.step_order,
+                       sp.id AS sc_product_id,
+                       p.name AS product_name,
+                       op.id AS operation_id,
+                       op.name AS operation_name,
+                       op.kind AS operation_kind,
+                       COUNT(po.id) AS total_pieces,
+                       COUNT(po.id) FILTER (WHERE po.status IN ('PENDING', 'WAITING', 'READY', 'OPENED', 'IN_PROGRESS')) AS unfinished_pieces,
+                       COUNT(po.id) FILTER (WHERE po.status IN ('QC_PENDING', 'QC_IN_PROGRESS', 'PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'RESOLVED_BY_EXTRA')) AS completed_pieces
+                  FROM sc_product_template_steps spts
+                  JOIN sc_products sp ON sp.id = spts.sc_product_id AND sp.sc_id = spts.sc_id
+                  JOIN products p ON p.id = sp.product_id
+                  JOIN operations op ON op.id = spts.operation_id
+                  LEFT JOIN piece_operations po ON po.snapshot_step_id = spts.id AND po.sc_id = spts.sc_id AND po.status <> 'SUPERSEDED'
+                 WHERE spts.sc_id = ?
+                   AND spts.node_type = 'OPERATION'
+                   AND spts.scoped_piece_id IS NULL
+                 GROUP BY spts.id, spts.step_order, sp.id, p.name, op.id, op.name, op.kind
+                 ORDER BY p.name ASC, spts.step_order ASC
+                """,
+                (rs, rn) -> {
+                    java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
+                    long total = rs.getLong("total_pieces");
+                    long unfinished = rs.getLong("unfinished_pieces");
+                    m.put("snapshotStepId", MasterDataQuerySupport.readUuid(rs, "snapshot_step_id"));
+                    m.put("stepOrder", rs.getInt("step_order"));
+                    m.put("scProductId", MasterDataQuerySupport.readUuid(rs, "sc_product_id"));
+                    m.put("productName", rs.getString("product_name"));
+                    m.put("operationId", MasterDataQuerySupport.readUuid(rs, "operation_id"));
+                    m.put("operationName", rs.getString("operation_name"));
+                    m.put("operationKind", rs.getString("operation_kind"));
+                    m.put("totalPieces", total);
+                    m.put("unfinishedPieces", unfinished);
+                    m.put("completedPieces", rs.getLong("completed_pieces"));
+                    m.put("allFinished", total > 0 && unfinished == 0);
+                    return m;
+                },
+                scId);
     }
 
     @Override

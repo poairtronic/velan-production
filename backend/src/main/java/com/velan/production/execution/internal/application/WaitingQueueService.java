@@ -73,8 +73,9 @@ public class WaitingQueueService {
                 .addValue("offset", offset);
 
         String whereClause = """
-                WHERE po.status IN ('WAITING', 'READY')
-                  AND po.scheduled_at IS NULL
+                WHERE po.status IN ('WAITING', 'READY', 'PENDING')
+                  AND po.daily_priority_entry_id IS NULL
+                  AND po.vendor_mark_id IS NULL
                   AND COALESCE(po.route_type, o.kind) <> 'VENDOR'
                   AND (CAST(:operationFamilyId AS uuid) IS NULL OR o.operation_family_id = CAST(:operationFamilyId AS uuid))
                   AND (CAST(:operationId AS uuid) IS NULL OR o.id = CAST(:operationId AS uuid))
@@ -318,8 +319,9 @@ public class WaitingQueueService {
                     WHERE po.sc_id = :scId
                       AND p.sc_product_id = :scProductId
                       AND po.snapshot_step_id = :snapshotStepId
-                      AND po.status IN ('WAITING', 'READY')
-                      AND po.scheduled_at IS NULL
+                      AND po.status IN ('WAITING', 'READY', 'PENDING')
+                      AND po.daily_priority_entry_id IS NULL
+                      AND po.vendor_mark_id IS NULL
                       AND COALESCE(po.route_type, o.kind) <> 'VENDOR'
                     ORDER BY p.serial_no ASC
                     FOR UPDATE OF po
@@ -527,6 +529,16 @@ public class WaitingQueueService {
         if (reason == null || reason.trim().length() < 10) {
             throw new ValidationException("reason must be at least 10 characters");
         }
+        Integer blockedCount = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM piece_operations po
+                WHERE po.id = ANY(:ids)
+                  AND po.status = 'IN_PROGRESS'
+                """, new MapSqlParameterSource("ids", pieceOperationIds.toArray(new UUID[0])), Integer.class);
+        if (blockedCount != null && blockedCount > 0) {
+            throw new com.velan.production.shared.error.ConflictException(
+                    com.velan.production.shared.error.ErrorCode.ERR_CONFLICT,
+                    "Cannot unschedule: operation is IN_PROGRESS; use Reassign");
+        }
         Integer valueCount = jdbc.queryForObject("""
                 SELECT COUNT(*) FROM piece_operation_values
                 WHERE piece_operation_id = ANY(:ids)
@@ -534,27 +546,48 @@ public class WaitingQueueService {
         if (valueCount != null && valueCount > 0) {
             throw new com.velan.production.shared.error.ConflictException(
                     com.velan.production.shared.error.ErrorCode.ERR_CONFLICT,
-                    "Cannot unschedule: operator values already exist; use Reopen");
+                    "Cannot unschedule: saved draft values exist; use Reassign");
         }
+        List<UUID> sourceEntryIds = jdbc.queryForList("""
+                SELECT DISTINCT daily_priority_entry_id
+                FROM piece_operations
+                WHERE id = ANY(:ids)
+                  AND daily_priority_entry_id IS NOT NULL
+                  AND status IN ('READY', 'PENDING', 'OPENED')
+                """, new MapSqlParameterSource("ids", pieceOperationIds.toArray(new UUID[0])), UUID.class);
         int updated = jdbc.update("""
                 UPDATE piece_operations
-                SET scheduled_at = NULL,
+                SET status = CASE WHEN status = 'OPENED' THEN 'READY' ELSE status END,
+                    daily_priority_entry_id = NULL,
+                    scheduled_at = NULL,
                     scheduled_by = NULL,
                     scheduled_machine_id = NULL,
-                    scheduled_operator_id = NULL
+                    scheduled_operator_id = NULL,
+                    version = version + 1
                 WHERE id = ANY(:ids)
-                  AND scheduled_at IS NOT NULL
-                  AND status IN ('READY', 'PENDING')
+                  AND status IN ('READY', 'PENDING', 'OPENED')
                 """, new MapSqlParameterSource("ids", pieceOperationIds.toArray(new UUID[0])));
 
-        if (updated > 0) {
+        if (updated > 0 && !sourceEntryIds.isEmpty()) {
             jdbc.update("""
                     DELETE FROM daily_priority_entries d
-                    USING piece_operations po
-                    WHERE po.id = ANY(:ids)
-                      AND d.snapshot_step_id = po.snapshot_step_id
+                    WHERE d.id IN (:entryIds)
                       AND d.status = 'ACTIVE'
-                    """, new MapSqlParameterSource("ids", pieceOperationIds.toArray(new UUID[0])));
+                      AND NOT EXISTS (
+                          SELECT 1 FROM piece_operations po
+                          WHERE po.daily_priority_entry_id = d.id
+                      )
+                    """, new MapSqlParameterSource("entryIds", sourceEntryIds));
+            jdbc.update("""
+                    UPDATE daily_priority_entries d
+                    SET target_quantity = (
+                        SELECT COUNT(*) FROM piece_operations po
+                        WHERE po.daily_priority_entry_id = d.id
+                    ),
+                    updated_at = NOW()
+                    WHERE d.id IN (:entryIds)
+                      AND d.status = 'ACTIVE'
+                    """, new MapSqlParameterSource("entryIds", sourceEntryIds));
         }
 
         auditService.record(AuditEvent.of(
@@ -585,6 +618,13 @@ public class WaitingQueueService {
                     com.velan.production.shared.error.ErrorCode.ERR_CONFLICT,
                     "Cannot reassign: operator values already exist; use Reopen");
         }
+        List<UUID> sourceEntryIds = jdbc.queryForList("""
+                SELECT DISTINCT daily_priority_entry_id
+                FROM piece_operations
+                WHERE id = ANY(:ids)
+                  AND daily_priority_entry_id IS NOT NULL
+                  AND status IN ('READY', 'PENDING', 'OPENED')
+                """, new MapSqlParameterSource("ids", pieceOperationIds.toArray(new UUID[0])), UUID.class);
         Instant now = Instant.now();
         LocalDate businessDate = LocalDate.now(IST_ZONE);
         int updated = jdbc.update("""
@@ -605,6 +645,17 @@ public class WaitingQueueService {
 
         if (updated > 0) {
             linkAndCreateEntriesPerStep(pieceOperationIds, newOperatorId, businessDate, actorId, now, false);
+            if (!sourceEntryIds.isEmpty()) {
+                jdbc.update("""
+                        UPDATE daily_priority_entries d
+                        SET target_quantity = (
+                            SELECT COUNT(*) FROM piece_operations po
+                            WHERE po.daily_priority_entry_id = d.id
+                        ),
+                        updated_at = NOW()
+                        WHERE d.id IN (:entryIds)
+                        """, new MapSqlParameterSource("entryIds", sourceEntryIds));
+            }
         }
 
         auditService.record(AuditEvent.of(
