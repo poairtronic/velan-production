@@ -5,9 +5,11 @@ import com.velan.production.execution.api.DailyPriorityEntryCompletionPort;
 import com.velan.production.order.api.StepTolerancesReadPort;
 import com.velan.production.order.api.ToleranceParameterResponse;
 import com.velan.production.quality.api.ApplyToAllQcRequest;
+import com.velan.production.quality.api.AssignQcPieceOperationsRequest;
 import com.velan.production.quality.api.OpenQcPieceOperationsRequest;
 import com.velan.production.quality.api.OpenQcPieceOperationsResponse;
 import com.velan.production.quality.api.QcGridResponse;
+import com.velan.production.quality.api.QcPassedOperatorOotEvent;
 import com.velan.production.quality.api.QcValueFileUploadResponse;
 import com.velan.production.quality.api.ReviewQcPieceOperationsRequest;
 import com.velan.production.quality.api.ReviewQcPieceOperationsResponse;
@@ -116,6 +118,8 @@ public class QcExecutionService {
     private final DailyPriorityEntryCompletionPort dailyPriorityEntryCompletionPort;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private CompletionRecalculationPort completionRecalculationPort;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.context.ApplicationEventPublisher eventPublisher;
     private final QcExceptionService qcExceptionService;
     private final com.velan.production.quality.internal.domain.ExceptionExecutionRepository exceptionExecutionRepository;
 
@@ -526,15 +530,37 @@ public class QcExecutionService {
             kindByParamId.put(param.parameterId(), param.kind());
         }
 
-        List<QcExecutionRepository.QcPieceOperationRow> claimedRows =
-                repository.findQcInProgressPieceOperations(scProductId, snapshotStepId, actor.userId());
+        boolean isVendorKind = "VENDOR".equals(stepCtx.operationKind());
+        boolean isQcKind = "QC".equals(stepCtx.operationKind());
+        List<QcExecutionRepository.QcPieceOperationRow> claimedRows;
+        if (isVendorKind) {
+            claimedRows = repository.findQcInProgressPieceOperations(scProductId, snapshotStepId, actor.userId());
+        } else {
+            Set<String> visibleStatuses = isQcKind
+                    ? Set.of(STATUS_READY, STATUS_QC_IN_PROGRESS, STATUS_PASSED, STATUS_FAILED)
+                    : Set.of(STATUS_QC_PENDING, STATUS_QC_IN_PROGRESS, STATUS_PASSED, STATUS_FAILED);
+            claimedRows = repository.findQcPieceOperationsForStep(scProductId, snapshotStepId, visibleStatuses);
+        }
         List<UUID> openedIds = new ArrayList<>(claimedRows.size());
         for (QcExecutionRepository.QcPieceOperationRow op : claimedRows) {
             openedIds.add(op.id());
         }
 
-        // D8 Blind QC: never expose operator values in QC grid response
-        Map<UUID, Map<UUID, QcExecutionRepository.OperatorSubmittedValueRow>> opValuesByOpAndParam = Map.of();
+        // Vendor stays blind (out of scope); IN_HOUSE exposes read-only operator submitted values (R3)
+        Map<UUID, Map<UUID, QcExecutionRepository.OperatorSubmittedValueRow>> opValuesByOpAndParam = new HashMap<>();
+        if ("IN_HOUSE".equals(stepCtx.operationKind()) && !openedIds.isEmpty()) {
+            for (QcExecutionRepository.OperatorSubmittedValueRow ov :
+                    repository.findSubmittedOperatorValues(openedIds)) {
+                opValuesByOpAndParam
+                        .computeIfAbsent(ov.pieceOperationId(), k -> new HashMap<>())
+                        .put(ov.stepParameterId(), ov);
+            }
+        }
+
+        Map<UUID, QcExecutionRepository.QcAssignmentAndRemarkRow> assignRemarksByOpId =
+                (!isVendorKind && !openedIds.isEmpty())
+                        ? repository.findQcAssignmentAndRemarks(openedIds)
+                        : Map.of();
 
         Map<UUID, Map<UUID, QcExecutionRepository.MeasurementValueRow>> qcValuesByOpAndParam = new HashMap<>();
         if (!openedIds.isEmpty()) {
@@ -598,6 +624,7 @@ public class QcExecutionService {
             QcExecutionRepository.QcVendorDcInfo dcInfo = op.vendorDcTrackerId() != null
                     ? dcInfoById.get(op.vendorDcTrackerId())
                     : null;
+            QcExecutionRepository.QcAssignmentAndRemarkRow ar = assignRemarksByOpId.get(op.id());
             gridRows.add(new QcGridResponse.GridRow(
                     op.id(),
                     op.pieceId(),
@@ -609,7 +636,12 @@ public class QcExecutionService {
                     List.copyOf(cells),
                     op.vendorDcTrackerId(),
                     dcInfo != null ? dcInfo.dcNumber() : null,
-                    dcInfo != null ? dcInfo.vendorName() : null));
+                    dcInfo != null ? dcInfo.vendorName() : null,
+                    ar != null ? ar.qcAssignedTo() : null,
+                    ar != null ? ar.qcAssignedToName() : null,
+                    op.qcDecidedAt(),
+                    op.qcDecidedBy(),
+                    ar != null ? ar.qcRemark() : null));
         }
 
         return new QcGridResponse(
@@ -662,20 +694,33 @@ public class QcExecutionService {
         QcExecutionRepository.QcStepContextRow stepCtx = lockAndValidateActiveStep(
                 request.scProductId(), request.snapshotStepId(), scope);
 
+        boolean isVendorKind = "VENDOR".equals(stepCtx.operationKind());
+        boolean isQcKind = "QC".equals(stepCtx.operationKind());
+        Set<String> allowedFromStatuses = isQcKind
+                ? Set.of(STATUS_READY, STATUS_QC_IN_PROGRESS)
+                : Set.of(STATUS_QC_PENDING, STATUS_QC_IN_PROGRESS);
+
         List<UUID> orderedOpIds = new ArrayList<>(expectedVersions.keySet());
-        Map<UUID, QcExecutionRepository.QcPieceOperationRow> lockedById = validateGridPieceOperations(
-                repository.lockPieceOperationsForQcGrid(orderedOpIds),
-                orderedOpIds,
-                stepCtx,
-                actor,
-                expectedVersions);
+        Map<UUID, QcExecutionRepository.QcPieceOperationRow> lockedById = isVendorKind
+                ? validateGridPieceOperations(
+                        repository.lockPieceOperationsForQcGrid(orderedOpIds),
+                        orderedOpIds,
+                        stepCtx,
+                        actor,
+                        expectedVersions)
+                : validateDirectSubmitPieceOperations(
+                        repository.lockPieceOperationsForQcGrid(orderedOpIds),
+                        orderedOpIds,
+                        stepCtx,
+                        allowedFromStatuses,
+                        expectedVersions);
 
         if ("IN_HOUSE".equals(stepCtx.operationKind())) {
             for (UUID id : orderedOpIds) {
                 QcExecutionRepository.QcPieceOperationRow row = lockedById.get(id);
                 if (row.operatorSubmitterIds().contains(actor.userId())) {
                     throw new BusinessRuleException(
-                            "QC user cannot submit inspection for " + label(row)
+                            "QC user cannot save draft inspection for " + label(row)
                                     + " because they submitted its operator values");
                 }
             }
@@ -686,12 +731,33 @@ public class QcExecutionService {
         Map<UUID, Map<String, String>> optionsByParamId = new HashMap<>();
 
         Instant now = Instant.now(clock);
+        List<QcExecutionRepository.QcInspectionClaimUpsert> scheduledInserts = new ArrayList<>();
+        List<QcExecutionRepository.QcInspectionDraftNoteUpdate> draftNoteUpdates = new ArrayList<>();
         List<QcExecutionRepository.QcDraftValueUpsert> upserts = new ArrayList<>(totalCells);
         Set<UUID> modifiedOpIds = new LinkedHashSet<>();
         List<SaveQcGridResponse.SavedRowResult> responseRows = new ArrayList<>(request.rows().size());
 
         for (SaveQcGridRequest.RowInput row : request.rows()) {
             QcExecutionRepository.QcPieceOperationRow locked = lockedById.get(row.pieceOperationId());
+            UUID inspId = locked.activeQcInspectionId();
+            boolean hasRemarkField = row.remark() != null;
+            if (!isVendorKind && inspId == null && (!row.cells().isEmpty() || hasRemarkField)) {
+                inspId = UUID.randomUUID();
+                scheduledInserts.add(new QcExecutionRepository.QcInspectionClaimUpsert(
+                        inspId,
+                        locked.scId(),
+                        locked.pieceId(),
+                        locked.id(),
+                        actor.userId(),
+                        QcInspectionDecision.SCHEDULED,
+                        null));
+            }
+            if (!isVendorKind && hasRemarkField) {
+                draftNoteUpdates.add(new QcExecutionRepository.QcInspectionDraftNoteUpdate(
+                        locked.id(), row.remark().trim()));
+                modifiedOpIds.add(locked.id());
+            }
+
             Set<UUID> seenParams = new LinkedHashSet<>();
             List<SaveQcGridResponse.SavedCellResult> savedCells = new ArrayList<>(row.cells().size());
 
@@ -718,7 +784,7 @@ public class QcExecutionService {
                 upserts.add(new QcExecutionRepository.QcDraftValueUpsert(
                         UUID.randomUUID(),
                         locked.scId(),
-                        locked.activeQcInspectionId(),
+                        inspId,
                         locked.pieceId(),
                         locked.id(),
                         locked.snapshotStepId(),
@@ -741,14 +807,24 @@ public class QcExecutionService {
                     locked.id(), nextVersion, List.copyOf(savedCells)));
         }
 
+        if (!scheduledInserts.isEmpty()) {
+            repository.upsertScheduledQcInspections(scheduledInserts);
+        }
         if (!upserts.isEmpty()) {
-            List<UUID> modifiedList = List.copyOf(modifiedOpIds);
             repository.upsertDraftMeasurementValues(upserts, actor.userId(), now);
-            int bumped = repository.bumpPieceOperationVersions(modifiedList);
+        }
+        if (!draftNoteUpdates.isEmpty()) {
+            repository.updateQcInspectionDraftNotes(draftNoteUpdates);
+        }
+        if (!modifiedOpIds.isEmpty()) {
+            List<UUID> modifiedList = List.copyOf(modifiedOpIds);
+            int bumped = isVendorKind
+                    ? repository.bumpPieceOperationVersions(modifiedList)
+                    : repository.bumpPieceOperationVersionsFromStatuses(modifiedList, allowedFromStatuses);
             if (bumped != modifiedList.size()) {
                 throw new ConflictException(
                         ErrorCode.ERR_CONFLICT,
-                        "Concurrent modification while saving QC grid");
+                        "Concurrent modification while saving QC draft");
             }
             auditService.record(
                     new AuditEvent(
@@ -1182,6 +1258,75 @@ public class QcExecutionService {
                 List.copyOf(flaggedCells));
     }
 
+    @Transactional(readOnly = true)
+    public List<QcExecutionRepository.EligibleQcUserRow> listEligibleQcUsers(UUID sectionId) {
+        if (sectionId == null) {
+            throw new ValidationException("sectionId is required");
+        }
+        return repository.findEligibleQcUsersForSection(sectionId);
+    }
+
+    @Transactional
+    public Map<String, Object> assign(AssignQcPieceOperationsRequest request, AuthenticatedUser actor) {
+        Objects.requireNonNull(request, "request must not be null");
+        Objects.requireNonNull(actor, "actor must not be null");
+        if (request.scProductId() == null || request.snapshotStepId() == null) {
+            throw new ValidationException("scProductId and snapshotStepId are required");
+        }
+        QcExecutionRepository.QcStepContextRow stepCtx = repository
+                .lockStepContext(request.scProductId(), request.snapshotStepId())
+                .orElseThrow(() -> new NotFoundException(
+                        "Step not found for scProductId=" + request.scProductId()
+                                + " and snapshotStepId=" + request.snapshotStepId()));
+        QcExecutionSupport.requireSupportedActiveStep(stepCtx);
+        if ("VENDOR".equals(stepCtx.operationKind())) {
+            throw new BusinessRuleException("Vendor QC operations cannot be assigned via in-house QC assignment");
+        }
+        if (request.assigneeUserId() != null
+                && !repository.isEligibleQcUserForSection(request.assigneeUserId(), stepCtx.sectionId())) {
+            throw new BusinessRuleException(
+                    "Assignee must be an active QC user belonging to section " + stepCtx.sectionId());
+        }
+
+        Set<String> allowedStatuses = "QC".equals(stepCtx.operationKind())
+                ? Set.of(STATUS_READY, STATUS_QC_IN_PROGRESS)
+                : Set.of(STATUS_QC_PENDING, STATUS_QC_IN_PROGRESS);
+        List<UUID> targetIds = (request.pieceOperationIds() == null || request.pieceOperationIds().isEmpty())
+                ? repository.findAssignableQcPieceOperationIds(
+                        request.scProductId(), request.snapshotStepId(), allowedStatuses)
+                : new ArrayList<>(new LinkedHashSet<>(request.pieceOperationIds()));
+
+        int updated = 0;
+        if (!targetIds.isEmpty()) {
+            Instant now = Instant.now(clock);
+            updated = repository.assignQcPieceOperations(
+                    targetIds, allowedStatuses, request.assigneeUserId(), actor.userId(), now);
+            auditService.record(
+                    new AuditEvent(
+                            AuditAction.UPDATE,
+                            "QC_PIECE_OPERATION_ASSIGN",
+                            stepCtx.snapshotStepId().toString(),
+                            stepCtx.scId(),
+                            null,
+                            Map.of(
+                                    "scProductId", stepCtx.scProductId(),
+                                    "snapshotStepId", stepCtx.snapshotStepId(),
+                                    "assigneeUserId", request.assigneeUserId() != null
+                                            ? request.assigneeUserId().toString() : "CLEARED",
+                                    "assignedCount", updated),
+                            null),
+                    actor.userId(),
+                    primaryRole(actor));
+        }
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("scProductId", request.scProductId());
+        result.put("snapshotStepId", request.snapshotStepId());
+        result.put("assigneeUserId", request.assigneeUserId());
+        result.put("assignedCount", updated);
+        return result;
+    }
+
     @Transactional
     public SubmitQcPieceOperationsResponse submit(
             SubmitQcPieceOperationsRequest request,
@@ -1206,6 +1351,7 @@ public class QcExecutionService {
         }
 
         Map<UUID, Long> expectedVersions = new LinkedHashMap<>();
+        Map<UUID, SubmitQcPieceOperationsRequest.SubmitRowRef> refByOpId = new LinkedHashMap<>();
         for (SubmitQcPieceOperationsRequest.SubmitRowRef ref : request.pieceOperations()) {
             if (ref.pieceOperationId() == null || ref.version() == null) {
                 throw new ValidationException("pieceOperationId and version are required");
@@ -1213,6 +1359,7 @@ public class QcExecutionService {
             if (expectedVersions.put(ref.pieceOperationId(), ref.version()) != null) {
                 throw new ValidationException("Duplicate pieceOperationId in request: " + ref.pieceOperationId());
             }
+            refByOpId.put(ref.pieceOperationId(), ref);
         }
         List<UUID> orderedOpIds = new ArrayList<>(expectedVersions.keySet());
 
@@ -1220,7 +1367,8 @@ public class QcExecutionService {
         StringBuilder hashInput = new StringBuilder(request.scProductId().toString())
                 .append(':').append(request.snapshotStepId());
         for (SubmitQcPieceOperationsRequest.SubmitRowRef ref : request.pieceOperations()) {
-            hashInput.append(':').append(ref.pieceOperationId()).append('@').append(ref.version());
+            hashInput.append(':').append(ref.pieceOperationId()).append('@').append(ref.version())
+                    .append(':').append(Objects.toString(ref.decision(), ""));
         }
         String requestHash = sha256Hex(hashInput.toString());
 
@@ -1238,14 +1386,28 @@ public class QcExecutionService {
         // Canonical lock order: sc_products -> sc_headers (above) -> daily_priority_entries -> pieces -> piece_operations
         repository.lockDailyPriorityEntries(request.scProductId(), request.snapshotStepId());
 
-        Map<UUID, QcExecutionRepository.QcPieceOperationRow> lockedById = validateGridPieceOperations(
-                repository.lockPieceOperationsForQcGrid(orderedOpIds),
-                orderedOpIds,
-                stepCtx,
-                actor,
-                expectedVersions);
+        boolean isVendorKind = "VENDOR".equals(stepCtx.operationKind());
+        boolean isQcKind = "QC".equals(stepCtx.operationKind());
+        boolean isInHouseKind = "IN_HOUSE".equals(stepCtx.operationKind());
+        Set<String> allowedFromStatuses = isQcKind
+                ? Set.of(STATUS_READY, STATUS_QC_IN_PROGRESS)
+                : Set.of(STATUS_QC_PENDING, STATUS_QC_IN_PROGRESS);
 
-        if ("IN_HOUSE".equals(stepCtx.operationKind())) {
+        Map<UUID, QcExecutionRepository.QcPieceOperationRow> lockedById = isVendorKind
+                ? validateGridPieceOperations(
+                        repository.lockPieceOperationsForQcGrid(orderedOpIds),
+                        orderedOpIds,
+                        stepCtx,
+                        actor,
+                        expectedVersions)
+                : validateDirectSubmitPieceOperations(
+                        repository.lockPieceOperationsForQcGrid(orderedOpIds),
+                        orderedOpIds,
+                        stepCtx,
+                        allowedFromStatuses,
+                        expectedVersions);
+
+        if (isInHouseKind) {
             for (UUID id : orderedOpIds) {
                 QcExecutionRepository.QcPieceOperationRow row = lockedById.get(id);
                 if (row.operatorSubmitterIds().contains(actor.userId())) {
@@ -1265,102 +1427,335 @@ public class QcExecutionService {
         List<UUID> passedIds = new ArrayList<>();
         List<UUID> failedIds = new ArrayList<>();
         List<ReviewQcPieceOperationsResponse.IncompletePieceItem> incomplete = new ArrayList<>();
+        List<QcExecutionRepository.QcDraftValueUpsert> inlineDraftUpserts = new ArrayList<>();
         List<QcExecutionRepository.QcSubmittedValueUpdate> valueUpdates = new ArrayList<>();
         List<QcExecutionRepository.QcPieceOperationDecisionUpdate> opDecisionUpdates = new ArrayList<>();
         List<QcExecutionRepository.QcInspectionDecisionUpdate> inspDecisionUpdates = new ArrayList<>();
+        List<QcExecutionRepository.QcInspectionClaimUpsert> missingInspectionClaims = new ArrayList<>();
         Map<UUID, String> verdictByOpId = new LinkedHashMap<>();
+        Map<UUID, String> remarkByOpId = new LinkedHashMap<>();
+        Map<UUID, String> failReasonsByOpId = new LinkedHashMap<>();
+        Map<UUID, Map<String, String>> optionsByParamId = new HashMap<>();
         boolean hasBlankDrafts = false;
         Instant now = Instant.now(clock);
 
-        for (UUID id : orderedOpIds) {
-            QcExecutionRepository.QcPieceOperationRow op = lockedById.get(id);
-            Map<UUID, QcExecutionRepository.MeasurementValueRow> rowValues =
-                    valuesByOpAndParam.getOrDefault(id, Map.of());
-            List<ReviewQcPieceOperationsResponse.MissingParameterItem> missing =
-                    findMissingRequiredParameters(specsByParamId, rowValues);
+        if (!isVendorKind) {
+            // S5 C1-C4, C6, C7: auto-derived verdict on Submit; explicit Reject with mandatory description; Submit All skips incomplete.
+            boolean singlePieceRequest = orderedOpIds.size() == 1;
+            for (UUID id : orderedOpIds) {
+                QcExecutionRepository.QcPieceOperationRow op = lockedById.get(id);
+                SubmitQcPieceOperationsRequest.SubmitRowRef ref = refByOpId.get(id);
+                String rawDecision = ref.decision() == null ? "" : ref.decision().trim().toUpperCase(Locale.ROOT);
+                boolean isRejectAction = "REJECT".equals(rawDecision) || "REJECTED".equals(rawDecision);
+                String trimmedRemark = ref.remark() == null ? "" : ref.remark().trim();
 
-            if (!missing.isEmpty()) {
-                incomplete.add(new ReviewQcPieceOperationsResponse.IncompletePieceItem(
-                        op.id(), op.pieceId(), op.serialNumber(), op.version(), "INCOMPLETE", missing));
-                continue;
-            }
+                Map<UUID, QcExecutionRepository.MeasurementValueRow> rowValues =
+                        new HashMap<>(valuesByOpAndParam.getOrDefault(id, Map.of()));
+                UUID inspId = op.activeQcInspectionId();
 
-            completeIds.add(id);
-            boolean hasDynamicFail = false;
-
-            for (QcExecutionRepository.QcStepParameterSpecRow spec : specsByParamId.values()) {
-                QcExecutionRepository.MeasurementValueRow v = rowValues.get(spec.stepParameterId());
-                if (v == null) {
-                    continue;
-                }
-                if (!hasAnyValue(v)) {
-                    hasBlankDrafts = true;
-                    continue;
-                }
-
-                BigDecimal judgedMin = null;
-                BigDecimal judgedMax = null;
-                BigDecimal judgedTarget = null;
-                if ("NUMERIC".equals(spec.dataType())) {
-                    if ("STATIC".equals(spec.kind())) {
-                        judgedTarget = spec.expectedNumeric();
-                    } else if ("DYNAMIC".equals(spec.kind())) {
-                        judgedMin = spec.minValue();
-                        judgedMax = spec.maxValue();
-                        judgedTarget = spec.targetValue();
+                // Parse inline cells if provided
+                List<QcExecutionRepository.QcDraftValueUpsert> pendingInline = new ArrayList<>();
+                if (ref.cells() != null && !ref.cells().isEmpty()) {
+                    Set<UUID> seenParams = new LinkedHashSet<>();
+                    for (SubmitQcPieceOperationsRequest.CellInput cell : ref.cells()) {
+                        if (cell == null || cell.stepParameterId() == null) {
+                            throw new ValidationException("stepParameterId is required");
+                        }
+                        if (!seenParams.add(cell.stepParameterId())) {
+                            throw new ValidationException("Duplicate stepParameterId: " + cell.stepParameterId());
+                        }
+                        QcExecutionRepository.QcStepParameterSpecRow spec = specsByParamId.get(cell.stepParameterId());
+                        if (spec == null) {
+                            throw new ValidationException("Step parameter does not belong to step: " + cell.stepParameterId());
+                        }
+                        ParsedCellValue parsed = parseAndValidateCellValue(spec, cell.value(), optionsByParamId);
+                        boolean isEmpty = parsed.valNumeric() == null && parsed.valBool() == null
+                                && parsed.valText() == null && parsed.valOptionCode() == null;
+                        if (isEmpty) {
+                            rowValues.remove(spec.stepParameterId());
+                            continue;
+                        }
+                        String res = evaluateResult(
+                                spec, parsed.valNumeric(), parsed.valBool(), parsed.valText(), parsed.valOptionCode(), null);
+                        QcExecutionRepository.MeasurementValueRow merged = new QcExecutionRepository.MeasurementValueRow(
+                                UUID.randomUUID(),
+                                inspId,
+                                op.id(),
+                                spec.stepParameterId(),
+                                com.velan.production.quality.internal.domain.QcValueStatus.DRAFT,
+                                parsed.valNumeric(),
+                                parsed.valBool(),
+                                parsed.valText(),
+                                parsed.valOptionCode(),
+                                parsed.valOptionLabel(),
+                                null,
+                                res,
+                                now,
+                                actor.userId(),
+                                null,
+                                null);
+                        rowValues.put(spec.stepParameterId(), merged);
+                        pendingInline.add(new QcExecutionRepository.QcDraftValueUpsert(
+                                merged.id(),
+                                op.scId(),
+                                inspId,
+                                op.pieceId(),
+                                op.id(),
+                                op.snapshotStepId(),
+                                spec.stepParameterId(),
+                                parsed.valNumeric(),
+                                parsed.valBool(),
+                                parsed.valText(),
+                                parsed.valOptionCode(),
+                                parsed.valOptionLabel(),
+                                null,
+                                null,
+                                null,
+                                null,
+                                res));
                     }
-                    if (judgedTarget == null) {
-                        throw new BusinessRuleException(
-                                "Tolerance target is missing for numeric parameter " + spec.code());
+                }
+
+                String verdict;
+                if (isRejectAction) {
+                    // C4: Separate Reject action fails an in-range or no-tolerance piece with mandatory description
+                    if (trimmedRemark.isEmpty()) {
+                        if (singlePieceRequest) {
+                            throw new ValidationException("Description is required to Reject " + label(op));
+                        }
+                        incomplete.add(new ReviewQcPieceOperationsResponse.IncompletePieceItem(
+                                op.id(), op.pieceId(), op.serialNumber(), op.version(),
+                                "REJECT_REASON_REQUIRED", List.of(),
+                                "Description is required to Reject"));
+                        continue;
+                    }
+                    verdict = STATUS_FAILED;
+                } else {
+                    // C1-C3: Require every DYNAMIC numeric tolerance field; backend derives verdict.
+                    List<ReviewQcPieceOperationsResponse.MissingParameterItem> missingDynamic = new ArrayList<>();
+                    boolean hasDynamicOutOfRange = false;
+                    for (QcExecutionRepository.QcStepParameterSpecRow spec : specsByParamId.values()) {
+                        if (!"DYNAMIC".equals(spec.kind()) || !"NUMERIC".equals(spec.dataType())) {
+                            continue;
+                        }
+                        QcExecutionRepository.MeasurementValueRow v = rowValues.get(spec.stepParameterId());
+                        if (v == null || v.valNumeric() == null) {
+                            missingDynamic.add(new ReviewQcPieceOperationsResponse.MissingParameterItem(
+                                    spec.stepParameterId(), spec.code(), spec.name(), spec.dataType()));
+                            continue;
+                        }
+                        String res = evaluateResult(spec, v.valNumeric(), null, null, null, null);
+                        if ("FAIL".equals(res)) {
+                            hasDynamicOutOfRange = true;
+                        }
+                    }
+                    if (!missingDynamic.isEmpty()) {
+                        String names = missingDynamic.stream()
+                                .map(m -> m.name() != null && !m.name().isBlank() ? m.name() : m.code())
+                                .collect(Collectors.joining(", "));
+                        String reason = "Blank tolerance field(s): " + names;
+                        if (singlePieceRequest) {
+                            throw new ValidationException(reason + " for " + label(op));
+                        }
+                        incomplete.add(new ReviewQcPieceOperationsResponse.IncompletePieceItem(
+                                op.id(), op.pieceId(), op.serialNumber(), op.version(),
+                                "INCOMPLETE", List.copyOf(missingDynamic), reason));
+                        continue;
+                    }
+
+                    // C3: Any value outside Min/Max -> FAIL with mandatory description. Passing is never possible.
+                    if (hasDynamicOutOfRange) {
+                        if (trimmedRemark.isEmpty()) {
+                            String reason = "Fail description is required (value outside Min/Max)";
+                            if (singlePieceRequest) {
+                                throw new ValidationException(reason + " for " + label(op));
+                            }
+                            incomplete.add(new ReviewQcPieceOperationsResponse.IncompletePieceItem(
+                                    op.id(), op.pieceId(), op.serialNumber(), op.version(),
+                                    "FAIL_REASON_REQUIRED", List.of(), reason));
+                            continue;
+                        }
+                        verdict = STATUS_FAILED;
+                    } else {
+                        // C2: All values within Min/Max (or no tolerance fields) -> PASS, no description needed.
+                        verdict = STATUS_PASSED;
                     }
                 }
 
-                String result = evaluateResult(
-                        spec, v.valNumeric(), v.valBool(), v.valText(), v.valOptionCode(), v.valFileId());
-                valueUpdates.add(new QcExecutionRepository.QcSubmittedValueUpdate(
+                // Ensure qc_inspections row exists (idempotent when already SCHEDULED or CLAIMED_IN_PROGRESS)
+                if (inspId == null) {
+                    inspId = UUID.randomUUID();
+                    missingInspectionClaims.add(new QcExecutionRepository.QcInspectionClaimUpsert(
+                            inspId,
+                            op.scId(),
+                            op.pieceId(),
+                            op.id(),
+                            actor.userId(),
+                            QcInspectionDecision.CLAIMED_IN_PROGRESS,
+                            now));
+                }
+                for (QcExecutionRepository.QcDraftValueUpsert d : pendingInline) {
+                    inlineDraftUpserts.add(new QcExecutionRepository.QcDraftValueUpsert(
+                            d.id(), d.scId(), inspId, d.pieceId(), d.pieceOperationId(),
+                            d.snapshotStepId(), d.stepParameterId(), d.valNumeric(), d.valBool(),
+                            d.valText(), d.valOptionCode(), d.valOptionLabel(), d.valFileId(),
+                            d.judgedMin(), d.judgedMax(), d.judgedTarget(), d.result()));
+                }
+
+                completeIds.add(id);
+                for (QcExecutionRepository.QcStepParameterSpecRow spec : specsByParamId.values()) {
+                    QcExecutionRepository.MeasurementValueRow v = rowValues.get(spec.stepParameterId());
+                    if (v == null) {
+                        continue;
+                    }
+                    if (!hasAnyValue(v)) {
+                        hasBlankDrafts = true;
+                        continue;
+                    }
+                    BigDecimal judgedMin = null;
+                    BigDecimal judgedMax = null;
+                    BigDecimal judgedTarget = null;
+                    if ("NUMERIC".equals(spec.dataType())) {
+                        if ("STATIC".equals(spec.kind())) {
+                            judgedTarget = spec.expectedNumeric();
+                        } else if ("DYNAMIC".equals(spec.kind())) {
+                            judgedMin = spec.minValue();
+                            judgedMax = spec.maxValue();
+                            judgedTarget = spec.targetValue();
+                        }
+                        if (judgedTarget == null) {
+                            throw new BusinessRuleException(
+                                    "Tolerance target is missing for numeric parameter " + spec.code());
+                        }
+                    }
+                    String result = evaluateResult(
+                            spec, v.valNumeric(), v.valBool(), v.valText(), v.valOptionCode(), v.valFileId());
+                    valueUpdates.add(new QcExecutionRepository.QcSubmittedValueUpdate(
+                            op.id(),
+                            spec.stepParameterId(),
+                            judgedMin,
+                            judgedMax,
+                            judgedTarget,
+                            result));
+                }
+
+                verdictByOpId.put(id, verdict);
+                if (!trimmedRemark.isEmpty()) {
+                    remarkByOpId.put(id, trimmedRemark);
+                }
+                if (STATUS_FAILED.equals(verdict)) {
+                    failedIds.add(id);
+                    failReasonsByOpId.put(id, trimmedRemark);
+                } else {
+                    passedIds.add(id);
+                }
+                opDecisionUpdates.add(new QcExecutionRepository.QcPieceOperationDecisionUpdate(op.id(), verdict));
+                inspDecisionUpdates.add(new QcExecutionRepository.QcInspectionDecisionUpdate(
                         op.id(),
-                        spec.stepParameterId(),
-                        judgedMin,
-                        judgedMax,
-                        judgedTarget,
-                        result));
+                        STATUS_FAILED.equals(verdict) ? QcInspectionDecision.FAILED : QcInspectionDecision.PASSED,
+                        trimmedRemark.isEmpty() ? null : trimmedRemark));
+            }
+        } else {
+            // Existing VENDOR path (out of scope — unchanged)
+            for (UUID id : orderedOpIds) {
+                QcExecutionRepository.QcPieceOperationRow op = lockedById.get(id);
+                Map<UUID, QcExecutionRepository.MeasurementValueRow> rowValues =
+                        valuesByOpAndParam.getOrDefault(id, Map.of());
+                List<ReviewQcPieceOperationsResponse.MissingParameterItem> missing =
+                        findMissingRequiredParameters(specsByParamId, rowValues);
 
-                if ("DYNAMIC".equals(spec.kind()) && "NUMERIC".equals(spec.dataType()) && "FAIL".equals(result)) {
-                    hasDynamicFail = true;
+                if (!missing.isEmpty()) {
+                    incomplete.add(new ReviewQcPieceOperationsResponse.IncompletePieceItem(
+                            op.id(), op.pieceId(), op.serialNumber(), op.version(), "INCOMPLETE", missing));
+                    continue;
                 }
-            }
 
-            String verdict = hasDynamicFail ? STATUS_FAILED : STATUS_PASSED;
-            verdictByOpId.put(id, verdict);
-            if (hasDynamicFail) {
-                failedIds.add(id);
-            } else {
-                passedIds.add(id);
+                completeIds.add(id);
+                boolean hasDynamicFail = false;
+
+                for (QcExecutionRepository.QcStepParameterSpecRow spec : specsByParamId.values()) {
+                    QcExecutionRepository.MeasurementValueRow v = rowValues.get(spec.stepParameterId());
+                    if (v == null) {
+                        continue;
+                    }
+                    if (!hasAnyValue(v)) {
+                        hasBlankDrafts = true;
+                        continue;
+                    }
+
+                    BigDecimal judgedMin = null;
+                    BigDecimal judgedMax = null;
+                    BigDecimal judgedTarget = null;
+                    if ("NUMERIC".equals(spec.dataType())) {
+                        if ("STATIC".equals(spec.kind())) {
+                            judgedTarget = spec.expectedNumeric();
+                        } else if ("DYNAMIC".equals(spec.kind())) {
+                            judgedMin = spec.minValue();
+                            judgedMax = spec.maxValue();
+                            judgedTarget = spec.targetValue();
+                        }
+                        if (judgedTarget == null) {
+                            throw new BusinessRuleException(
+                                    "Tolerance target is missing for numeric parameter " + spec.code());
+                        }
+                    }
+
+                    String result = evaluateResult(
+                            spec, v.valNumeric(), v.valBool(), v.valText(), v.valOptionCode(), v.valFileId());
+                    valueUpdates.add(new QcExecutionRepository.QcSubmittedValueUpdate(
+                            op.id(),
+                            spec.stepParameterId(),
+                            judgedMin,
+                            judgedMax,
+                            judgedTarget,
+                            result));
+
+                    if ("DYNAMIC".equals(spec.kind()) && "NUMERIC".equals(spec.dataType()) && "FAIL".equals(result)) {
+                        hasDynamicFail = true;
+                    }
+                }
+
+                String verdict = hasDynamicFail ? STATUS_FAILED : STATUS_PASSED;
+                verdictByOpId.put(id, verdict);
+                if (hasDynamicFail) {
+                    failedIds.add(id);
+                } else {
+                    passedIds.add(id);
+                }
+                opDecisionUpdates.add(new QcExecutionRepository.QcPieceOperationDecisionUpdate(op.id(), verdict));
+                inspDecisionUpdates.add(new QcExecutionRepository.QcInspectionDecisionUpdate(
+                        op.id(),
+                        hasDynamicFail ? QcInspectionDecision.FAILED : QcInspectionDecision.PASSED,
+                        null));
             }
-            opDecisionUpdates.add(new QcExecutionRepository.QcPieceOperationDecisionUpdate(op.id(), verdict));
-            inspDecisionUpdates.add(new QcExecutionRepository.QcInspectionDecisionUpdate(
-                    op.id(),
-                    hasDynamicFail ? QcInspectionDecision.FAILED : QcInspectionDecision.PASSED,
-                    null));
         }
 
         List<SubmitQcPieceOperationsResponse.SubmittedPieceItem> submittedItems = new ArrayList<>(completeIds.size());
         if (!completeIds.isEmpty()) {
+            if (!missingInspectionClaims.isEmpty()) {
+                repository.upsertClaimedQcInspections(missingInspectionClaims);
+            }
+            if (!inlineDraftUpserts.isEmpty()) {
+                repository.upsertDraftMeasurementValues(inlineDraftUpserts, actor.userId(), now);
+            }
             if (hasBlankDrafts) {
                 repository.deleteBlankOptionalQcDrafts(completeIds);
             }
             if (!valueUpdates.isEmpty()) {
                 repository.markMeasurementValuesSubmitted(valueUpdates, actor.userId(), now);
             }
-            boolean isVendorKind = "VENDOR".equals(stepCtx.operationKind());
-            int opDecided = repository.markPieceOperationsQcDecided(
-                    opDecisionUpdates, isVendorKind, actor.userId(), now);
+            int opDecided = isVendorKind
+                    ? repository.markPieceOperationsQcDecided(opDecisionUpdates, true, actor.userId(), now)
+                    : repository.markPieceOperationsQcDecidedFromStatuses(
+                            opDecisionUpdates, allowedFromStatuses, actor.userId(), now);
             if (opDecided != completeIds.size()) {
                 throw new ConflictException(
                         ErrorCode.ERR_CONFLICT,
                         "Concurrent modification while deciding QC piece operations");
             }
-            int inspDecided = repository.markQcInspectionsDecided(inspDecisionUpdates, now);
+            int inspDecided = isVendorKind
+                    ? repository.markQcInspectionsDecided(inspDecisionUpdates, now)
+                    : repository.markQcInspectionsDecided(inspDecisionUpdates, actor.userId(), now);
             if (inspDecided != completeIds.size()) {
                 throw new ConflictException(
                         ErrorCode.ERR_CONFLICT,
@@ -1374,17 +1769,18 @@ public class QcExecutionService {
 
             for (UUID id : failedIds) {
                 QcExecutionRepository.QcPieceOperationRow op = lockedById.get(id);
+                String note = remarkByOpId.get(id);
                 events.add(new QcExecutionRepository.QcPieceEventInsert(
                         UUID.randomUUID(),
                         op.scId(),
                         op.pieceId(),
                         op.id(),
                         EVENT_QC_FAILED,
-                        STATUS_QC_IN_PROGRESS,
+                        op.status(),
                         STATUS_FAILED,
                         actor.userId(),
                         now,
-                        null));
+                        note));
                 pieceStatusUpdates.add(new QcExecutionRepository.QcPieceStatusUpdate(
                         op.pieceId(), "ON_HOLD_QC_FAILED"));
                 resultingPieceStatusByPieceId.put(op.pieceId(), "ON_HOLD_QC_FAILED");
@@ -1398,7 +1794,7 @@ public class QcExecutionService {
                         "ON_HOLD_QC_FAILED",
                         actor.userId(),
                         now,
-                        null));
+                        note));
             }
             if (!failedIds.isEmpty()) {
                 List<UUID> failedExtraIds = new ArrayList<>();
@@ -1420,7 +1816,7 @@ public class QcExecutionService {
                             failedReturnIds, actor.userId(), now);
                 }
                 if (qcExceptionService != null) {
-                    qcExceptionService.createForFailedOperations(failedIds, actor.userId(), now);
+                    qcExceptionService.createForFailedOperations(failedIds, actor.userId(), now, failReasonsByOpId);
                 }
             }
 
@@ -1475,11 +1871,11 @@ public class QcExecutionService {
                             op.pieceId(),
                             op.id(),
                             EVENT_QC_PASSED,
-                            STATUS_QC_IN_PROGRESS,
+                            op.status(),
                             STATUS_PASSED,
                             actor.userId(),
                             now,
-                            null));
+                            remarkByOpId.get(id)));
 
                     QcExecutionRepository.NextOperationCandidateRow next = nextByPieceId.get(op.pieceId());
                     boolean isResumeToInProduction = "IN_PRODUCTION_EXTRA_PROCESS".equals(op.pieceStatus())
@@ -1545,6 +1941,36 @@ public class QcExecutionService {
                         .distinct()
                         .toList();
                 completionRecalculationPort.recalculateForPieces(pieceIds, actor.userId());
+            }
+            // R9: Admin-only in-app reminder when operator value was outside Min/Max and QC Passed (never on Fail)
+            if (isInHouseKind && !passedIds.isEmpty() && eventPublisher != null) {
+                Map<UUID, Integer> ootCountByOpId = new LinkedHashMap<>();
+                for (QcExecutionRepository.OperatorSubmittedValueRow ov :
+                        repository.findSubmittedOperatorValues(passedIds)) {
+                    QcExecutionRepository.QcStepParameterSpecRow spec = specsByParamId.get(ov.stepParameterId());
+                    if (spec == null || !"DYNAMIC".equals(spec.kind()) || !"NUMERIC".equals(spec.dataType())) {
+                        continue;
+                    }
+                    String opRes = ov.result() != null
+                            ? ov.result()
+                            : evaluateResult(spec, ov.valNumeric(), null, null, null, null);
+                    if ("FAIL".equals(opRes)) {
+                        ootCountByOpId.merge(ov.pieceOperationId(), 1, (a, b) -> a + b);
+                    }
+                }
+                for (Map.Entry<UUID, Integer> entry : ootCountByOpId.entrySet()) {
+                    QcExecutionRepository.QcPieceOperationRow op = lockedById.get(entry.getKey());
+                    if (op != null && entry.getValue() > 0) {
+                        eventPublisher.publishEvent(new QcPassedOperatorOotEvent(
+                                op.scId(),
+                                op.scProductId(),
+                                op.pieceId(),
+                                op.id(),
+                                op.snapshotStepId(),
+                                op.serialNumber(),
+                                entry.getValue()));
+                    }
+                }
             }
 
             auditService.record(
@@ -1699,6 +2125,71 @@ public class QcExecutionService {
                 || "CONCESSION_ACCEPTED".equals(previousStatus)
                 || "BYPASSED".equals(previousStatus)
                 || "RESOLVED_BY_EXTRA".equals(previousStatus);
+    }
+
+    private static String normalizeExplicitDecision(String rawDecision, String opLabel) {
+        if (rawDecision == null || rawDecision.isBlank()) {
+            throw new ValidationException("decision (PASSED or FAILED) is required for " + opLabel);
+        }
+        String upper = rawDecision.trim().toUpperCase(Locale.ROOT);
+        if ("PASSED".equals(upper) || "PASS".equals(upper)) {
+            return STATUS_PASSED;
+        }
+        if ("FAILED".equals(upper) || "FAIL".equals(upper)) {
+            return STATUS_FAILED;
+        }
+        throw new ValidationException("Invalid decision '" + rawDecision + "' for " + opLabel + " (expected PASSED or FAILED)");
+    }
+
+    private Map<UUID, QcExecutionRepository.QcPieceOperationRow> validateDirectSubmitPieceOperations(
+            List<QcExecutionRepository.QcPieceOperationRow> lockedRows,
+            List<UUID> orderedIds,
+            QcExecutionRepository.QcStepContextRow stepCtx,
+            Set<String> allowedFromStatuses,
+            Map<UUID, Long> expectedVersions) {
+        Map<UUID, QcExecutionRepository.QcPieceOperationRow> rowById = new LinkedHashMap<>();
+        for (QcExecutionRepository.QcPieceOperationRow row : lockedRows) {
+            rowById.put(row.id(), row);
+        }
+        List<UUID> missingIds = new ArrayList<>();
+        for (UUID id : orderedIds) {
+            if (!rowById.containsKey(id)) {
+                missingIds.add(id);
+            }
+        }
+        if (!missingIds.isEmpty()) {
+            throw new NotFoundException("Piece operation(s) not found: " + missingIds);
+        }
+        for (UUID id : orderedIds) {
+            QcExecutionRepository.QcPieceOperationRow row = rowById.get(id);
+            if (!stepCtx.scId().equals(row.scId())
+                    || !stepCtx.scProductId().equals(row.scProductId())
+                    || !stepCtx.snapshotStepId().equals(row.snapshotStepId())) {
+                throw new BusinessRuleException(
+                        "Piece operation " + id + " does not belong to (scProductId, snapshotStepId)");
+            }
+            if (row.qcDecidedAt() != null || SUBMITTED_OP_STATUSES.contains(row.status())) {
+                throw new ConflictException(
+                        ErrorCode.ERR_CONFLICT,
+                        "Piece operation " + label(row) + " is already decided/locked (status: " + row.status() + ")");
+            }
+            if (!ALLOWED_PIECE_STATUSES.contains(row.pieceStatus())) {
+                throw new BusinessRuleException(
+                        "Piece operation " + label(row) + " piece status is " + row.pieceStatus());
+            }
+            if (!allowedFromStatuses.contains(row.status())) {
+                throw new BusinessRuleException(
+                        "Piece operation " + label(row) + " is not ready for QC (status: " + row.status() + ")");
+            }
+            Long expectedVersion = expectedVersions.get(id);
+            if (expectedVersion != null && row.version() != expectedVersion) {
+                throw new ConflictException(
+                        ErrorCode.ERR_CONFLICT,
+                        "Stale version for piece operation " + id
+                                + " (expected " + expectedVersion + ", actual " + row.version() + ")");
+            }
+        }
+        return rowById;
     }
 
     private Map<UUID, QcExecutionRepository.QcPieceOperationRow> validateGridPieceOperations(

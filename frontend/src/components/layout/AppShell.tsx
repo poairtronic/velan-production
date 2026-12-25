@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/features/iam/AuthContext';
 import { NAV_ITEMS, ROUTE_META } from '@/routes/navigation';
+import { qualityApi } from '@/lib/api/types/quality';
 
 function getInitials(name: string | undefined): string {
   if (!name) return 'VP';
@@ -16,6 +17,45 @@ export function AppShell(): React.JSX.Element {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const [qcPendingBadge, setQcPendingBadge] = useState(0);
+
+  const canSeeQcQueue = Boolean(
+    user?.roles?.some((r) => r === 'ADMIN' || r === 'PM' || r === 'QC'),
+  );
+
+  useEffect(() => {
+    if (!user || !canSeeQcQueue) {
+      setQcPendingBadge(0);
+      return;
+    }
+    let active = true;
+    const fetchBadge = async (): Promise<void> => {
+      try {
+        const res = await qualityApi.getQcSummary();
+        if (!active) return;
+        const count = (res.items || []).reduce(
+          (sum, item) => sum + (item.qcPendingCount || 0) + (item.qcInProgressCount || 0),
+          0,
+        );
+        setQcPendingBadge(count);
+      } catch {
+        // Leave last known count on transient failure
+      }
+    };
+    void fetchBadge();
+    const timer = window.setInterval(() => {
+      void fetchBadge();
+    }, 30_000);
+    const onRefresh = (): void => {
+      void fetchBadge();
+    };
+    window.addEventListener('velan:qc-queue-updated', onRefresh);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener('velan:qc-queue-updated', onRefresh);
+    };
+  }, [user, canSeeQcQueue]);
 
   if (!user) return <Outlet />;
 
@@ -73,7 +113,15 @@ export function AppShell(): React.JSX.Element {
                         }
                       >
                         <span className="material-symbols-outlined text-[16px]">{item.icon}</span>
-                        <span>{item.label}</span>
+                        <span className="flex-1 truncate">{item.label}</span>
+                        {item.path === '/quality/qc-queue' && qcPendingBadge > 0 && (
+                          <span
+                            data-testid="qc-queue-badge"
+                            className="min-w-[18px] h-[18px] px-1.5 rounded-full bg-error text-white text-[10px] font-bold flex items-center justify-center leading-none"
+                          >
+                            {qcPendingBadge}
+                          </span>
+                        )}
                       </NavLink>
                     );
                   })}

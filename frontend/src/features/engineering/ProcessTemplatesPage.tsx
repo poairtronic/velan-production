@@ -126,7 +126,17 @@ export function ProcessTemplatesPage(): React.JSX.Element {
       setBuilderOpen(false);
       await loadTemplates();
     } catch (err) {
-      setSubmitError(err instanceof ApiError ? err.message : 'Failed to save template');
+      if (err instanceof ApiError) {
+        const detailsText =
+          err.details && typeof err.details === 'object'
+            ? Object.entries(err.details as Record<string, unknown>)
+                .map(([k, v]) => `${k}: ${String(v)}`)
+                .join('; ')
+            : '';
+        setSubmitError(detailsText ? `${err.message}: ${detailsText}` : err.message);
+      } else {
+        setSubmitError('Failed to save template');
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -173,6 +183,7 @@ export function ProcessTemplatesPage(): React.JSX.Element {
       await engineeringApi.processTemplates.steps.reorder(
         editing.id,
         reordered.map((s) => s.id),
+        editing.version ?? 0,
       );
       const detail = await engineeringApi.processTemplates.getById(editing.id);
       setSteps(detail.steps ?? []);
@@ -376,6 +387,7 @@ export function ProcessTemplatesPage(): React.JSX.Element {
                         await engineeringApi.processTemplates.steps.reorder(
                           editing.id,
                           reordered.map((st) => st.id),
+                          editing.version ?? 0,
                         );
                         const detail = await engineeringApi.processTemplates.getById(editing.id);
                         setSteps(detail.steps ?? []);

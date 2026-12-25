@@ -5,6 +5,7 @@ import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import java.util.List;
 import java.util.UUID;
+import tools.jackson.databind.JsonNode;
 
 public record SubmitQcPieceOperationsRequest(
         @NotNull UUID scProductId,
@@ -13,6 +14,18 @@ public record SubmitQcPieceOperationsRequest(
 
     public record SubmitRowRef(
             @NotNull UUID pieceOperationId,
-            @NotNull Long version) {
+            @NotNull Long version,
+            String decision,
+            String remark,
+            List<CellInput> cells) {
+
+        public SubmitRowRef(UUID pieceOperationId, Long version) {
+            this(pieceOperationId, version, null, null, null);
+        }
+    }
+
+    public record CellInput(
+            @NotNull UUID stepParameterId,
+            JsonNode value) {
     }
 }

@@ -23,6 +23,7 @@ spring:
 
 app:
   notifications:
+    enabled: ${NOTIFICATIONS_ENABLED:true}
     sse-enabled: true
   database:
     url: ${DATABASE_URL:}

@@ -182,7 +182,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     path: '/execution/my-work',
     icon: 'engineering',
     group: '4. Shop Floor & Planning',
-    roles: ['ADMIN', 'PM', 'OPERATOR'],
+    roles: ['ADMIN', 'PM', 'OPERATOR', 'QC'],
   },
 
   // 5. Quality & Vendor

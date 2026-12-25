@@ -246,12 +246,50 @@ public class DynamicValuesImportPreviewService {
 
             List<DynamicValuesPreviewResponse.PreviewValueRow> previewRows = new ArrayList<>();
             List<ValidatedValueItem> candidateItems = new ArrayList<>();
+            Map<String, Set<String>> seenDescByOpNorm = new HashMap<>();
+            List<UUID> eligibleStepIds = eligibleTargets.stream()
+                    .flatMap(sp -> stepsByScProduct.getOrDefault(sp.scProductId(), List.of()).stream())
+                    .map(ImportBatchRepository.FrozenOperationStepRow::snapshotStepId)
+                    .toList();
+            List<ImportBatchRepository.ScProductStepParamRow> existingStepParams = eligibleStepIds.isEmpty()
+                    ? List.of()
+                    : repository.findStepParametersForSteps(eligibleStepIds);
+            Set<String> existingScOnlyKeys = new HashSet<>();
+            Map<UUID, ImportBatchRepository.FrozenOperationStepRow> stepById = new HashMap<>();
+            for (ImportBatchRepository.ScopedProductRow sp : eligibleTargets) {
+                for (ImportBatchRepository.FrozenOperationStepRow st : stepsByScProduct.getOrDefault(sp.scProductId(), List.of())) {
+                    stepById.put(st.snapshotStepId(), st);
+                }
+            }
+            for (ImportBatchRepository.ScProductStepParamRow existing : existingStepParams) {
+                if (existing.sourceParameterId() == null && "DYNAMIC".equals(existing.kind())) {
+                    String existingNameKey = (existing.name() == null ? "" : existing.name().trim()).toLowerCase(Locale.ROOT);
+                    existingScOnlyKeys.add(existing.snapshotStepId() + "|" + existingNameKey);
+                }
+            }
+            Set<String> incomingStepParamKeys = new HashSet<>();
 
             for (DynamicValuesExcelParser.ParsedRow row : prodRows) {
                 if (!row.valid()) {
                     continue;
                 }
+                String rawDesc = row.parameterName() == null ? "" : row.parameterName().trim();
+                if (rawDesc.isEmpty()) {
+                    prodErrors.add(new DynamicValuesPreviewResponse.RowError(
+                            row.rowNumber(), displayCode, DynamicValuesExcelTemplate.COL_PARAMETERS_NAME,
+                            "DYNAMIC_BLANK_DESCRIPTION",
+                            "Parameter Description is blank on row " + row.rowNumber()));
+                    continue;
+                }
                 String opKey = row.operationCode().trim().toLowerCase(Locale.ROOT);
+                String descNorm = rawDesc.toLowerCase(Locale.ROOT);
+                if (!seenDescByOpNorm.computeIfAbsent(opKey, k -> new HashSet<>()).add(descNorm)) {
+                    prodErrors.add(new DynamicValuesPreviewResponse.RowError(
+                            row.rowNumber(), displayCode, DynamicValuesExcelTemplate.COL_PARAMETERS_NAME,
+                            "DYNAMIC_DUPLICATE_DESCRIPTION",
+                            "Duplicate Parameter Description '" + rawDesc + "' for operation '" + row.operationCode() + "' on product '" + displayCode + "'"));
+                    continue;
+                }
                 ImportBatchRepository.MasterOperationRow masterOp = masterOpByCodeLower.get(opKey);
                 if (masterOp == null) {
                     prodErrors.add(new DynamicValuesPreviewResponse.RowError(
@@ -268,17 +306,7 @@ public class DynamicValuesImportPreviewService {
                     continue;
                 }
 
-                List<ImportBatchRepository.OperationParamLinkRow> opLinks =
-                        paramsByOpId.getOrDefault(masterOp.id(), List.of());
-                List<ImportBatchRepository.OperationParamLinkRow> dynamicNumericParams = opLinks.stream()
-                        .filter(l -> l.parameterActive()
-                                && "DYNAMIC".equals(l.kind())
-                                && "NUMERIC".equals(l.dataType()))
-                        .toList();
-                ImportBatchRepository.OperationParamLinkRow matchedParam = dynamicNumericParams.isEmpty()
-                        ? null
-                        : dynamicNumericParams.getFirst();
-
+                boolean isUpdated = false;
                 for (ImportBatchRepository.ScopedProductRow sp : eligibleTargets) {
                     List<ImportBatchRepository.FrozenOperationStepRow> spSteps =
                             stepsByScProduct.getOrDefault(sp.scProductId(), List.of());
@@ -293,13 +321,12 @@ public class DynamicValuesImportPreviewService {
                                         + sp.productName() + "' on Size Card " + sp.scNumber()));
                         continue;
                     }
-                    String effectiveParamName = (row.parameterName() == null || row.parameterName().isBlank())
-                            ? "Tolerance"
-                            : row.parameterName().trim();
-                    UUID pId = matchedParam != null ? matchedParam.parameterId() : null;
-                    String pCode = matchedParam != null ? matchedParam.parameterCode() : "TOLERANCE";
-                    String pName = matchedParam != null ? matchedParam.parameterName() : effectiveParamName;
                     for (ImportBatchRepository.FrozenOperationStepRow step : matchingSteps) {
+                        String key = step.snapshotStepId() + "|" + descNorm;
+                        incomingStepParamKeys.add(key);
+                        if (existingScOnlyKeys.contains(key)) {
+                            isUpdated = true;
+                        }
                         candidateItems.add(new ValidatedValueItem(
                                 displayCode,
                                 sp.scId(),
@@ -307,9 +334,9 @@ public class DynamicValuesImportPreviewService {
                                 step.snapshotStepId(),
                                 masterOp.id(),
                                 masterOp.code(),
-                                pId,
-                                pCode,
-                                pName,
+                                null,
+                                "TOLERANCE",
+                                rawDesc,
                                 row.minValue(),
                                 row.maxValue(),
                                 row.targetValue(),
@@ -317,17 +344,50 @@ public class DynamicValuesImportPreviewService {
                     }
                 }
 
-                String effectivePreviewName = (row.parameterName() == null || row.parameterName().isBlank())
-                        ? "Tolerance"
-                        : row.parameterName().trim();
                 previewRows.add(new DynamicValuesPreviewResponse.PreviewValueRow(
                         row.rowNumber(),
                         masterOp.code(),
-                        matchedParam != null ? matchedParam.parameterCode() : "TOLERANCE",
-                        matchedParam != null ? matchedParam.parameterName() : effectivePreviewName + " (will be created)",
+                        "TOLERANCE",
+                        rawDesc,
                         row.minValue(),
                         row.maxValue(),
-                        row.targetValue()));
+                        row.targetValue(),
+                        isUpdated ? "UPDATED" : "ADDED"));
+            }
+
+            List<ImportBatchRepository.ScProductStepParamRow> droppedParams = existingStepParams.stream()
+                    .filter(existing -> existing.sourceParameterId() == null && "DYNAMIC".equals(existing.kind()))
+                    .filter(existing -> {
+                        String existingNameKey = (existing.name() == null ? "" : existing.name().trim()).toLowerCase(Locale.ROOT);
+                        return !incomingStepParamKeys.contains(existing.snapshotStepId() + "|" + existingNameKey);
+                    })
+                    .toList();
+            if (!droppedParams.isEmpty()) {
+                Set<UUID> blockedIds = repository.findStepParameterIdsWithOperatorValues(
+                        droppedParams.stream().map(ImportBatchRepository.ScProductStepParamRow::id).toList());
+                for (ImportBatchRepository.ScProductStepParamRow dropped : droppedParams) {
+                    ImportBatchRepository.FrozenOperationStepRow st = stepById.get(dropped.snapshotStepId());
+                    String opCode = st != null ? st.operationCode() : "OP";
+                    boolean isBlocked = blockedIds.contains(dropped.id());
+                    previewRows.add(new DynamicValuesPreviewResponse.PreviewValueRow(
+                            0,
+                            opCode,
+                            "TOLERANCE",
+                            dropped.name(),
+                            null,
+                            null,
+                            null,
+                            isBlocked ? "BLOCKED" : "REMOVED"));
+                    if (isBlocked) {
+                        prodErrors.add(new DynamicValuesPreviewResponse.RowError(
+                                0,
+                                displayCode,
+                                DynamicValuesExcelTemplate.COL_PARAMETERS_NAME,
+                                "DYNAMIC_REMOVED_PARAM_HAS_VALUES",
+                                "Cannot remove '" + dropped.name() + "' on " + opCode
+                                        + " for '" + displayCode + "' because saved/draft operator values exist"));
+                    }
+                }
             }
 
             List<DynamicValuesPreviewResponse.TargetScProduct> targetDtos = matchedTargets.stream()

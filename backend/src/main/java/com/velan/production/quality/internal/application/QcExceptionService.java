@@ -121,6 +121,15 @@ public class QcExceptionService {
 
     @Transactional(propagation = Propagation.MANDATORY)
     public List<UUID> createForFailedOperations(List<UUID> pieceOperationIds, UUID actorId, Instant occurredAt) {
+        return createForFailedOperations(pieceOperationIds, actorId, occurredAt, Map.of());
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public List<UUID> createForFailedOperations(
+            List<UUID> pieceOperationIds,
+            UUID actorId,
+            Instant occurredAt,
+            Map<UUID, String> reasonsByPieceOpId) {
         Objects.requireNonNull(actorId, "actorId must not be null");
         Objects.requireNonNull(occurredAt, "occurredAt must not be null");
         if (pieceOperationIds == null || pieceOperationIds.isEmpty()) {
@@ -145,8 +154,11 @@ public class QcExceptionService {
             }
         }
 
-        List<UUID> createdIds = repository.createExceptionsForFailedPieceOperations(
-                contexts, DEFAULT_QC_FAIL_REASON, actorId, occurredAt);
+        List<UUID> createdIds = (reasonsByPieceOpId == null || reasonsByPieceOpId.isEmpty())
+                ? repository.createExceptionsForFailedPieceOperations(
+                        contexts, DEFAULT_QC_FAIL_REASON, actorId, occurredAt)
+                : repository.createExceptionsForFailedPieceOperationsWithReasons(
+                        contexts, reasonsByPieceOpId, DEFAULT_QC_FAIL_REASON, actorId, occurredAt);
         repository.insertAttentionItemsForExceptions(createdIds, contexts, actorId, occurredAt);
         if (eventPublisher != null && !createdIds.isEmpty()) {
             UUID submitId = UUID.randomUUID();

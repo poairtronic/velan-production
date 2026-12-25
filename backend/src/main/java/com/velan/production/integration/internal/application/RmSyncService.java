@@ -54,6 +54,9 @@ public class RmSyncService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate jdbcTemplate;
 
+    @org.springframework.beans.factory.annotation.Value("${app.integration.rm.poll-legacy-entities:false}")
+    private boolean pollLegacyEntities;
+
     private final RmLiveFetchPort liveFetchPort;
     private final RmInboxService inboxService;
     private final RmSyncCursorRepository cursorRepository;
@@ -132,6 +135,11 @@ public class RmSyncService {
 
             Map<RmEntityType, RmSyncStatus> statuses = new EnumMap<>(RmEntityType.class);
             for (RmEntityType entityType : targets) {
+                if (!pollLegacyEntities
+                        && (entityType == RmEntityType.VENDOR_DC || entityType == RmEntityType.ECR_ISSUE)) {
+                    log.debug("Skipping {} sync because app.integration.rm.poll-legacy-entities=false", entityType);
+                    continue;
+                }
                 EntitySyncOutcome outcome = syncEntity(entityType, triggerType, triggeredByUserId);
                 statuses.put(entityType, outcome.status());
                 if (entityType == RmEntityType.SC) {

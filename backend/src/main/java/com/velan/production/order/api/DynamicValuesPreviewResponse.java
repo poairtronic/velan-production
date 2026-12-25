@@ -39,7 +39,18 @@ public record DynamicValuesPreviewResponse(
             String parameterName,
             BigDecimal minValue,
             BigDecimal maxValue,
-            BigDecimal targetValue) {
+            BigDecimal targetValue,
+            String changeType) {
+        public PreviewValueRow(
+                int rowNumber,
+                String operationCode,
+                String parameterCode,
+                String parameterName,
+                BigDecimal minValue,
+                BigDecimal maxValue,
+                BigDecimal targetValue) {
+            this(rowNumber, operationCode, parameterCode, parameterName, minValue, maxValue, targetValue, "ADDED");
+        }
     }
 
     public record RowError(

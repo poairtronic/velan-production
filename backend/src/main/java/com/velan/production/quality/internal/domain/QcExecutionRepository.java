@@ -44,6 +44,76 @@ public interface QcExecutionRepository {
         return findQcInProgressPieceOperations(scProductId, snapshotStepId);
     }
 
+    default List<QcPieceOperationRow> findQcPieceOperationsForStep(
+            UUID scProductId, UUID snapshotStepId, Set<String> statuses) {
+        return List.of();
+    }
+
+    default java.util.Map<UUID, QcAssignmentAndRemarkRow> findQcAssignmentAndRemarks(List<UUID> pieceOperationIds) {
+        return java.util.Map.of();
+    }
+
+    default List<EligibleQcUserRow> findEligibleQcUsersForSection(UUID sectionId) {
+        return List.of();
+    }
+
+    default boolean isEligibleQcUserForSection(UUID userId, UUID sectionId) {
+        return false;
+    }
+
+    default int assignQcPieceOperations(
+            List<UUID> pieceOperationIds,
+            Set<String> allowedStatuses,
+            UUID assigneeUserId,
+            UUID actorId,
+            Instant now) {
+        return 0;
+    }
+
+    default List<UUID> findAssignableQcPieceOperationIds(
+            UUID scProductId, UUID snapshotStepId, Set<String> allowedStatuses) {
+        return List.of();
+    }
+
+    default void upsertScheduledQcInspections(List<QcInspectionClaimUpsert> rows) {
+        upsertClaimedQcInspections(rows);
+    }
+
+    default int updateQcInspectionDraftNotes(List<QcInspectionDraftNoteUpdate> updates) {
+        return 0;
+    }
+
+    default int bumpPieceOperationVersionsFromStatuses(
+            List<UUID> pieceOperationIds, Set<String> allowedStatuses) {
+        return bumpPieceOperationVersions(pieceOperationIds);
+    }
+
+    record QcInspectionDraftNoteUpdate(UUID pieceOperationId, String notes) {
+    }
+
+    default int markPieceOperationsQcDecidedFromStatuses(
+            List<QcPieceOperationDecisionUpdate> updates,
+            Set<String> allowedFromStatuses,
+            UUID actorId,
+            Instant now) {
+        return markPieceOperationsQcDecided(updates, actorId, now);
+    }
+
+    default int markQcInspectionsDecided(
+            List<QcInspectionDecisionUpdate> updates, UUID inspectorId, Instant now) {
+        return markQcInspectionsDecided(updates, now);
+    }
+
+    record EligibleQcUserRow(UUID id, String name, String employeeId) {
+    }
+
+    record QcAssignmentAndRemarkRow(
+            UUID pieceOperationId,
+            UUID qcAssignedTo,
+            String qcAssignedToName,
+            String qcRemark) {
+    }
+
     List<QcPieceOperationRow> findQcInProgressPieceOperations(UUID scProductId, UUID snapshotStepId);
 
     List<QcPieceOperationRow> lockPieceOperationsForQcGrid(List<UUID> pieceOperationIds);

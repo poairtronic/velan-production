@@ -23,13 +23,18 @@ interface QcSummaryItem {
   productName: string;
   snapshotStepId: string;
   operationName: string;
-  pendingCount: number;
+  qcPendingCount?: number;
+  qcInProgressCount?: number;
+  pendingCount?: number;
+  assignedToMeCount?: number;
+  assignedUserName?: string | null;
 }
 
 export function MyWorkPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const isQc = Boolean(user?.roles?.includes('QC'));
+  const isOperator = Boolean(user?.roles?.includes('OPERATOR'));
 
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [entries, setEntries] = useState<WorkEntry[]>([]);
@@ -42,7 +47,9 @@ export function MyWorkPage() {
     setError(null);
     try {
       const [opRes, qcRes] = await Promise.all([
-        executionApi.getOperatorWorklist({ date, page: 0, size: 50 }).catch(() => ({ entries: [] })),
+        isOperator || !isQc
+          ? executionApi.getOperatorWorklist({ date, page: 0, size: 50 }).catch(() => ({ entries: [] }))
+          : Promise.resolve({ entries: [] }),
         isQc
           ? apiRequest<{ items?: QcSummaryItem[] }>('/api/v1/worklists/qc/summary').catch(() => ({ items: [] }))
           : Promise.resolve({ items: [] }),
@@ -97,17 +104,32 @@ export function MyWorkPage() {
                   <th className="px-4 py-3 text-left">SC</th>
                   <th className="px-4 py-3 text-left">Product</th>
                   <th className="px-4 py-3 text-left">Operation</th>
+                  <th className="px-4 py-3 text-left">Assigned</th>
                   <th className="px-4 py-3 text-right">Pending Qty</th>
                   <th className="px-4 py-3 text-left">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
-                {qcItems.map((q) => (
-                  <tr key={`${q.scProductId}-${q.snapshotStepId}`} className="hover:bg-slate-50">
+                {qcItems.map((q) => {
+                  const pendingQty = (q.qcPendingCount ?? q.pendingCount ?? 0) + (q.qcInProgressCount ?? 0);
+                  const assignedToMe = (q.assignedToMeCount ?? 0) > 0;
+                  return (
+                  <tr key={`${q.scProductId}-${q.snapshotStepId}`} className={assignedToMe ? 'bg-indigo-50/50 hover:bg-indigo-50' : 'hover:bg-slate-50'}>
                     <td className="px-4 py-2 font-mono">{q.scNumber}</td>
                     <td className="px-4 py-2">{q.productName}</td>
                     <td className="px-4 py-2">{q.operationName}</td>
-                    <td className="px-4 py-2 text-right font-semibold">{q.pendingCount}</td>
+                    <td className="px-4 py-2">
+                      {assignedToMe ? (
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-100 text-indigo-800">
+                          Assigned to me
+                        </span>
+                      ) : q.assignedUserName ? (
+                        <span className="text-xs text-slate-600">{q.assignedUserName}</span>
+                      ) : (
+                        <span className="text-xs text-slate-400">Section pool</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-2 text-right font-semibold">{pendingQty}</td>
                     <td className="px-4 py-2">
                       <button
                         onClick={() => navigate(`/quality/qc-queue/operation?scProductId=${q.scProductId}&snapshotStepId=${q.snapshotStepId}`)}
@@ -117,7 +139,8 @@ export function MyWorkPage() {
                       </button>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           )}

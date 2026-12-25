@@ -6,6 +6,7 @@ import com.velan.production.shared.security.AuthenticatedUser;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -104,6 +105,22 @@ public class QcExecutionController {
             @Valid @RequestBody SubmitQcPieceOperationsRequest request,
             @AuthenticationPrincipal AuthenticatedUser actor) {
         return service.submit(request, idempotencyKey, actor);
+    }
+
+    @GetMapping("/eligible-users")
+    @PreAuthorize("@permissions.has('PLANNING_MANAGE')")
+    @Operation(summary = "List active QC users assigned to a section")
+    public Map<String, Object> eligibleUsers(@RequestParam("sectionId") UUID sectionId) {
+        return Map.of("users", service.listEligibleQcUsers(sectionId));
+    }
+
+    @PutMapping("/assign")
+    @PreAuthorize("@permissions.has('PLANNING_MANAGE')")
+    @Operation(summary = "Assign or clear QC-pending in-house/QC piece operations to a QC user (does not restrict section QC)")
+    public Map<String, Object> assign(
+            @Valid @RequestBody AssignQcPieceOperationsRequest request,
+            @AuthenticationPrincipal AuthenticatedUser actor) {
+        return service.assign(request, actor);
     }
 
     @PostMapping("/release")

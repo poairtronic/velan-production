@@ -125,6 +125,7 @@ public class AutoStartProductionService {
                        sp.rm_issued_qty,
                        sp.rm_requested_qty,
                        sp.rm_deleted_at IS NOT NULL AS rm_deleted,
+                       sp.set_half,
                        pm.status AS mat_status,
                        pm.source AS mat_source
                 FROM sc_products sp
@@ -143,6 +144,7 @@ public class AutoStartProductionService {
                         rs.getBigDecimal("rm_issued_qty"),
                         rs.getBigDecimal("rm_requested_qty"),
                         rs.getBoolean("rm_deleted"),
+                        rs.getString("set_half"),
                         rs.getString("mat_status"),
                         rs.getString("mat_source")));
 
@@ -217,7 +219,15 @@ public class AutoStartProductionService {
         if (isManualIssued) {
             targetPieces = p.quantity();
         } else if (isNonBlank(p.rmItemId())) {
-            targetPieces = computeIssuedPieces(p.quantity(), p.rmIssuedQty(), p.rmRequestedQty());
+            if ("HM".equalsIgnoreCase(p.setHalf()) || "LM".equalsIgnoreCase(p.setHalf())) {
+                int totalSetPieces = p.quantity() * 2;
+                int releasedTotal = computeIssuedPieces(totalSetPieces, p.rmIssuedQty(), p.rmRequestedQty());
+                targetPieces = "HM".equalsIgnoreCase(p.setHalf())
+                        ? (releasedTotal + 1) / 2
+                        : releasedTotal / 2;
+            } else {
+                targetPieces = computeIssuedPieces(p.quantity(), p.rmIssuedQty(), p.rmRequestedQty());
+            }
         } else {
             targetPieces = mainProductEligibleAsIssued ? p.quantity() : 0;
         }
@@ -387,6 +397,7 @@ public class AutoStartProductionService {
             BigDecimal rmIssuedQty,
             BigDecimal rmRequestedQty,
             boolean rmDeleted,
+            String setHalf,
             String matStatus,
             String matSource) {
     }

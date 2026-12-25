@@ -272,7 +272,7 @@ export function RmIntakeAttentionPage(): React.JSX.Element {
                 >
                   <div className="text-xs space-y-0.5">
                     <div className="font-bold text-sm text-on-surface">
-                      {String(item.scNumber ?? item.rmScId ?? id)} — {String(item.reason ?? item.attentionType ?? 'Attention')}
+                      {String(item.scNumber ?? item.rmScId ?? id)} — {String(item.reasonCode ?? item.reason ?? item.attentionType ?? 'Attention')}
                     </div>
                     {Boolean(item.message) && <div className="text-on-surface-variant">{String(item.message)}</div>}
                   </div>

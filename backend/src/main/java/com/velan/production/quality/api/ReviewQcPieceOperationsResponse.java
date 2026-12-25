@@ -27,7 +27,18 @@ public record ReviewQcPieceOperationsResponse(
             String serialNumber,
             long version,
             String predictedOutcome,
-            List<MissingParameterItem> missingRequiredParameters) {
+            List<MissingParameterItem> missingRequiredParameters,
+            String reason) {
+
+        public IncompletePieceItem(
+                UUID pieceOperationId,
+                UUID pieceId,
+                String serialNumber,
+                long version,
+                String predictedOutcome,
+                List<MissingParameterItem> missingRequiredParameters) {
+            this(pieceOperationId, pieceId, serialNumber, version, predictedOutcome, missingRequiredParameters, null);
+        }
     }
 
     public record MissingParameterItem(

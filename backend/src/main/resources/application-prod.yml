@@ -18,6 +18,8 @@ spring:
     password: ${FLYWAY_PASSWORD:}
 
 app:
+  notifications:
+    enabled: ${NOTIFICATIONS_ENABLED:true}
   database:
     url: ${DATABASE_URL:}
     direct-url: ${DATABASE_DIRECT_URL:}

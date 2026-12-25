@@ -1150,11 +1150,16 @@ public class OperatorExecutionService {
                     findMissingRequiredParameters(specsByParamId, rowValues);
 
             if (!missing.isEmpty()) {
-                String missingNames = missing.stream()
-                        .map(item -> item.name())
-                        .collect(Collectors.joining(", "));
-                throw new BusinessRuleException(
-                        "Cannot submit piece " + op.serialNumber() + ": blank field(s): " + missingNames);
+                if (orderedOpIds.size() == 1) {
+                    String missingNames = missing.stream()
+                            .map(item -> item.name())
+                            .collect(Collectors.joining(", "));
+                    throw new BusinessRuleException(
+                            "Cannot submit piece " + op.serialNumber() + ": blank field(s): " + missingNames);
+                }
+                incomplete.add(new ReviewPieceOperationsResponse.IncompletePieceItem(
+                        op.id(), op.pieceId(), op.serialNumber(), op.version(), missing));
+                continue;
             }
 
             completeIds.add(id);
@@ -1356,9 +1361,10 @@ public class OperatorExecutionService {
                 throw new BusinessRuleException(
                         "Piece operation " + id + " is already SUBMITTED and cannot be edited");
             }
-            if (!PieceOperationStatus.OPENED.name().equals(row.status())) {
+            if (!PieceOperationStatus.OPENED.name().equals(row.status())
+                    && !"IN_PROGRESS".equals(row.status())) {
                 throw new BusinessRuleException(
-                        "Piece operation " + id + " is not OPENED (status: " + row.status() + ")");
+                        "Piece operation " + id + " is not OPENED or IN_PROGRESS (status: " + row.status() + ")");
             }
             Long expectedVersion = expectedVersions.get(id);
             if (expectedVersion != null && row.version() != expectedVersion) {

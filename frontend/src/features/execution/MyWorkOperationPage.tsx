@@ -132,10 +132,22 @@ const formatOrdinal = (n: number): string => {
 
 interface CellVal {
   stepParameterId: string;
+  status?: string;
   valNumeric?: number;
   valBool?: boolean;
   valText?: string;
   toleranceFlag?: string;
+}
+
+function hasSavedOperatorDraft(row: OpRow): boolean {
+  if (SAVED_LOCKED_STATUSES.has(row.status)) return false;
+  return (row.cells || []).some(
+    (c) =>
+      c.status === 'DRAFT' &&
+      (c.valNumeric !== null && c.valNumeric !== undefined ||
+        c.valBool !== null && c.valBool !== undefined ||
+        (c.valText !== null && c.valText !== undefined && c.valText !== '')),
+  );
 }
 
 interface OpRow {
@@ -172,7 +184,10 @@ export function MyWorkOperationPage() {
   const [drawingsError, setDrawingsError] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, Record<string, unknown>>>({});
   const [confirmPiece, setConfirmPiece] = useState<OpRow | null>(null);
+  const [confirmSaveAll, setConfirmSaveAll] = useState(false);
   const [savingPieceId, setSavingPieceId] = useState<string | null>(null);
+  const [savingAll, setSavingAll] = useState(false);
+  const [skippedList, setSkippedList] = useState<Array<{ serialNumber: string; reason: string }>>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -260,9 +275,10 @@ export function MyWorkOperationPage() {
     if (!entryId) return;
     setError(null);
     setMessage(null);
+    setSkippedList([]);
     try {
       const payloadRows = rows
-        .filter((r) => drafts[r.pieceOperationId])
+        .filter((r) => !SAVED_LOCKED_STATUSES.has(r.status) && drafts[r.pieceOperationId])
         .map((r) => ({
           pieceOperationId: r.pieceOperationId,
           version: r.version,
@@ -272,15 +288,51 @@ export function MyWorkOperationPage() {
           })),
         }));
       if (payloadRows.length === 0) {
-        setMessage('No unsaved changes.');
+        setMessage('No unsaved draft changes.');
         return;
       }
       const res = await executionApi.saveOperatorGrid(entryId, payloadRows);
-      setMessage(`Saved ${res.savedRowCount} row(s), ${res.savedCellCount} cell(s).`);
+      setMessage(`Saved drafts for ${res.savedRowCount} piece(s), ${res.savedCellCount} cell(s). Still editable.`);
       setDrafts({});
       await loadGrid();
     } catch (err) {
+      setError(err instanceof Error ? err.message : 'Save all drafts failed');
+    }
+  };
+
+  const handleSaveDraftPiece = async (row: OpRow) => {
+    if (!entryId) return;
+    setError(null);
+    setMessage(null);
+    setSkippedList([]);
+    const pieceDraft = drafts[row.pieceOperationId];
+    if (!pieceDraft || Object.keys(pieceDraft).length === 0) {
+      setMessage(`No unsaved changes for ${row.serialNumber}.`);
+      return;
+    }
+    setSavingPieceId(row.pieceOperationId);
+    try {
+      await executionApi.saveOperatorGrid(entryId, [
+        {
+          pieceOperationId: row.pieceOperationId,
+          version: row.version,
+          cells: Object.entries(pieceDraft).map(([stepParameterId, value]) => ({
+            stepParameterId,
+            value,
+          })),
+        },
+      ]);
+      setDrafts((prev) => {
+        const next = { ...prev };
+        delete next[row.pieceOperationId];
+        return next;
+      });
+      setMessage(`Draft saved for ${row.serialNumber}. Stage unchanged and still editable.`);
+      await loadGrid();
+    } catch (err) {
       setError(err instanceof Error ? err.message : 'Save draft failed');
+    } finally {
+      setSavingPieceId(null);
     }
   };
 
@@ -289,11 +341,12 @@ export function MyWorkOperationPage() {
     setConfirmPiece(null);
     setError(null);
     setMessage(null);
+    setSkippedList([]);
     const blanks = parameters
       .filter((p) => isBlankValue(getCellValue(row, p), p))
       .map((p) => getParamLabel(p));
     if (blanks.length > 0) {
-      setError(`Cannot save piece ${row.serialNumber}: blank field(s): ${blanks.join(', ')}`);
+      setError(`Cannot submit piece ${row.serialNumber}: blank field(s): ${blanks.join(', ')}`);
       return;
     }
     setSavingPieceId(row.pieceOperationId);
@@ -325,12 +378,79 @@ export function MyWorkOperationPage() {
         [{ pieceOperationId: row.pieceOperationId, version: freshVersion }],
         crypto.randomUUID(),
       );
-      setMessage(`Saved ${row.serialNumber}. Saved data is now locked and cannot be edited.`);
+      setMessage(`Submitted ${row.serialNumber} to QC Pending. Now locked.`);
       await loadGrid();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Save failed');
+      setError(err instanceof Error ? err.message : 'Submit failed');
     } finally {
       setSavingPieceId(null);
+    }
+  };
+
+  const unlockedRows = useMemo(
+    () => rows.filter((r) => !SAVED_LOCKED_STATUSES.has(r.status)),
+    [rows],
+  );
+
+  const handleConfirmSaveAll = async () => {
+    if (!entryId || unlockedRows.length === 0) return;
+    setConfirmSaveAll(false);
+    setError(null);
+    setMessage(null);
+    setSkippedList([]);
+    setSavingAll(true);
+    try {
+      const draftPayload = unlockedRows
+        .filter((r) => Object.keys(drafts[r.pieceOperationId] || {}).length > 0)
+        .map((r) => ({
+          pieceOperationId: r.pieceOperationId,
+          version: r.version,
+          cells: Object.entries(drafts[r.pieceOperationId] || {}).map(([stepParameterId, value]) => ({
+            stepParameterId,
+            value,
+          })),
+        }));
+      if (draftPayload.length > 0) {
+        await executionApi.saveOperatorGrid(entryId, draftPayload);
+        setDrafts({});
+      }
+      const freshGrid = await executionApi.getOperatorGrid(entryId);
+      const submitItems = unlockedRows.map((r) => {
+        const freshRow = (freshGrid.rows || []).find((fr) => fr.pieceOperationId === r.pieceOperationId);
+        return { pieceOperationId: r.pieceOperationId, version: freshRow ? freshRow.version : r.version };
+      });
+      // For single-piece Submit All, still skip cleanly if blank instead of throwing
+      if (submitItems.length === 1) {
+        const onlyRow = unlockedRows[0]!;
+        const freshRow = (freshGrid.rows || []).find((fr) => fr.pieceOperationId === onlyRow.pieceOperationId);
+        const blanks = parameters
+          .filter((p) => {
+            const c = freshRow?.cells?.find((cc) => cc.stepParameterId === p.parameterId);
+            if (!c) return true;
+            if (p.dataType === 'BOOLEAN' || p.dataType === 'YES_NO') return c.valBool !== true && c.valBool !== false;
+            return c.valNumeric == null && (c.valText == null || c.valText.trim() === '');
+          })
+          .map((p) => getParamLabel(p));
+        if (blanks.length > 0) {
+          setMessage('Submitted 0 piece(s). Skipped: 1.');
+          setSkippedList([{ serialNumber: onlyRow.serialNumber, reason: `Blank field(s): ${blanks.join(', ')}` }]);
+          await loadGrid();
+          return;
+        }
+      }
+      const res = await executionApi.submitOperatorOperations(entryId, submitItems, crypto.randomUUID());
+      setMessage(`Submitted ${res.submittedCount} piece(s) to QC Pending. Skipped: ${res.incompleteCount}.`);
+      setSkippedList(
+        (res.incompletePieces || []).map((inc) => ({
+          serialNumber: inc.serialNumber,
+          reason: `Blank field(s): ${inc.missingRequiredParameters.map((m) => m.name || m.code).join(', ')}`,
+        })),
+      );
+      await loadGrid();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Submit All failed');
+    } finally {
+      setSavingAll(false);
     }
   };
 
@@ -353,8 +473,21 @@ export function MyWorkOperationPage() {
           </p>
         </div>
         <div className="flex gap-2">
-          <button onClick={() => void handleSaveDraft()} className="px-4 py-2 rounded bg-slate-800 text-white text-sm">
-            Save Draft
+          <button
+            type="button"
+            disabled={unlockedRows.length === 0 || savingAll || savingPieceId !== null}
+            onClick={() => void handleSaveDraft()}
+            className="px-4 py-2 rounded bg-slate-800 text-white text-sm font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            Save All Drafts
+          </button>
+          <button
+            type="button"
+            disabled={unlockedRows.length === 0 || savingAll || savingPieceId !== null}
+            onClick={() => setConfirmSaveAll(true)}
+            className="px-4 py-2 rounded bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {savingAll ? 'Submitting...' : `Submit All (${unlockedRows.length})`}
           </button>
         </div>
       </div>
@@ -362,6 +495,18 @@ export function MyWorkOperationPage() {
       {!entryId && <div className="p-3 rounded bg-amber-50 border border-amber-200 text-amber-800 text-sm">Open a job from My Work to load its grid.</div>}
       {error && <div className="p-3 rounded bg-red-50 border border-red-200 text-red-700 text-sm">{error}</div>}
       {message && <div className="p-3 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm">{message}</div>}
+      {skippedList.length > 0 && (
+        <div className="p-3 rounded bg-amber-50 border border-amber-300 text-amber-900 text-xs space-y-1">
+          <div className="font-semibold">Skipped piece(s) ({skippedList.length}):</div>
+          <ul className="list-disc pl-5 space-y-0.5">
+            {skippedList.map((s) => (
+              <li key={s.serialNumber}>
+                <span className="font-mono font-semibold">{s.serialNumber}</span> — {s.reason}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
         <div className="bg-white rounded border border-slate-200 p-4 space-y-3">
@@ -424,13 +569,20 @@ export function MyWorkOperationPage() {
                       <div className="text-base font-semibold text-slate-900">{qtyLabel}</div>
                       <div className="text-xs font-mono text-slate-500 mt-0.5">{row.serialNumber}</div>
                     </div>
-                    {locked ? (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded bg-amber-100 text-amber-800 border border-amber-300">
-                        <span aria-hidden="true">⚠</span> Saved — Cannot be edited
-                      </span>
-                    ) : (
-                      <span className="px-2.5 py-1 text-xs font-medium rounded bg-slate-100 text-slate-700">{row.status}</span>
-                    )}
+                    <div className="flex items-center gap-2">
+                      {hasSavedOperatorDraft(row) && (
+                        <span className="px-2.5 py-1 text-xs font-semibold rounded bg-sky-100 text-sky-800 border border-sky-300">
+                          Draft saved
+                        </span>
+                      )}
+                      {locked ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded bg-amber-100 text-amber-800 border border-amber-300">
+                          <span aria-hidden="true">⚠</span> Saved — Cannot be edited
+                        </span>
+                      ) : (
+                        <span className="px-2.5 py-1 text-xs font-medium rounded bg-slate-100 text-slate-700">{row.status}</span>
+                      )}
+                    </div>
                   </div>
 
                   {checklistParams.length > 0 && (
@@ -555,14 +707,22 @@ export function MyWorkOperationPage() {
                     </div>
                   )}
 
-                  <div className="flex items-center justify-end pt-2 border-t">
+                  <div className="flex items-center justify-end gap-2 pt-2 border-t">
                     <button
                       type="button"
-                      disabled={locked || isSaving}
+                      disabled={locked || isSaving || savingAll}
+                      onClick={() => void handleSaveDraftPiece(row)}
+                      className="px-4 py-2 rounded-md border border-slate-300 bg-white text-slate-800 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      Save Draft
+                    </button>
+                    <button
+                      type="button"
+                      disabled={locked || isSaving || savingAll}
                       onClick={() => setConfirmPiece(row)}
                       className="px-5 py-2 rounded-md bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed"
                     >
-                      {locked ? 'Saved' : isSaving ? 'Saving...' : 'Save'}
+                      {locked ? 'Submitted' : isSaving ? 'Submitting...' : 'Submit'}
                     </button>
                   </div>
                 </div>
@@ -575,9 +735,9 @@ export function MyWorkOperationPage() {
       {confirmPiece && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="bg-white rounded-lg shadow-xl max-w-md w-full p-6 space-y-4">
-            <h2 className="text-lg font-semibold text-slate-900">Confirm Save</h2>
+            <h2 className="text-lg font-semibold text-slate-900">Confirm Submit</h2>
             <p className="text-sm text-slate-600">
-              Once saved, <strong>{confirmPiece.serialNumber}</strong> cannot be edited. Continue?
+              Once submitted to QC Pending, <strong>{confirmPiece.serialNumber}</strong> cannot be edited. Continue?
             </p>
             <div className="flex justify-end gap-2">
               <button onClick={() => setConfirmPiece(null)} className="px-4 py-2 rounded border text-sm">
@@ -587,7 +747,28 @@ export function MyWorkOperationPage() {
                 onClick={() => void handleConfirmSavePiece(confirmPiece)}
                 className="px-4 py-2 rounded bg-emerald-600 text-white text-sm font-semibold"
               >
-                Save &amp; Lock
+                Submit &amp; Lock
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {confirmSaveAll && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="bg-white rounded-lg shadow-xl max-w-md w-full p-6 space-y-4">
+            <h2 className="text-lg font-semibold text-slate-900">Confirm Submit All</h2>
+            <p className="text-sm text-slate-600">
+              All complete piece(s) among <strong>{unlockedRows.length}</strong> unlocked piece(s) will be submitted to QC Pending and locked. Incomplete pieces will be skipped and listed. Continue?
+            </p>
+            <div className="flex justify-end gap-2">
+              <button onClick={() => setConfirmSaveAll(false)} className="px-4 py-2 rounded border text-sm">
+                Cancel
+              </button>
+              <button
+                onClick={() => void handleConfirmSaveAll()}
+                className="px-4 py-2 rounded bg-emerald-600 text-white text-sm font-semibold"
+              >
+                OK, Submit All
               </button>
             </div>
           </div>

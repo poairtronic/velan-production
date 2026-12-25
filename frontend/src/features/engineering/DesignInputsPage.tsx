@@ -50,6 +50,7 @@ interface ImportPreviewProduct {
     minValue?: number | string;
     maxValue?: number | string;
     targetValue?: number | string;
+    changeType?: string;
   }>;
   errors: ImportPreviewError[];
 }
@@ -941,7 +942,17 @@ export function DesignInputsPage(): React.JSX.Element {
                                 {v.minValue} / {v.maxValue} / {v.targetValue}
                               </td>
                               <td className="py-2 px-3">
-                                <span className="text-secondary font-semibold">Valid</span>
+                                <span className={
+                                  v.changeType === 'REMOVED'
+                                    ? 'text-error font-semibold'
+                                    : v.changeType === 'BLOCKED'
+                                      ? 'text-error font-bold'
+                                      : v.changeType === 'UPDATED'
+                                        ? 'text-warning font-semibold'
+                                        : 'text-secondary font-semibold'
+                                }>
+                                  {v.changeType ?? 'ADDED'}
+                                </span>
                               </td>
                             </tr>
                           )),
@@ -972,7 +983,12 @@ export function DesignInputsPage(): React.JSX.Element {
                 </button>
                 <button
                   type="button"
-                  disabled={!tolPreview || tolPreview.summary.validProducts === 0 || tolCommitting}
+                  disabled={
+                    !tolPreview ||
+                    tolPreview.summary.validProducts === 0 ||
+                    tolPreview.products.some((p) => p.values.some((v) => v.changeType === 'BLOCKED')) ||
+                    tolCommitting
+                  }
                   onClick={() => void handleCommitImport()}
                   className="px-4 py-2 rounded-lg bg-secondary text-on-secondary font-bold disabled:opacity-50"
                 >

@@ -157,7 +157,7 @@ export function AppRoutes(): React.JSX.Element {
         <Route path="/vendor/dc-tracking" element={<VendorDcTrackingPage />} />
         <Route path="/vendor/returns" element={<VendorReturnsPage />} />
         <Route path="/execution/job-board" element={<RoleGuard roles={['ADMIN', 'PM', 'OPERATOR', 'QC']}><JobBoardPage /></RoleGuard>} />
-        <Route path="/execution/my-work" element={<RoleGuard roles={['ADMIN', 'PM', 'OPERATOR']}><MyWorkPage /></RoleGuard>} />
+        <Route path="/execution/my-work" element={<RoleGuard roles={['ADMIN', 'PM', 'OPERATOR', 'QC']}><MyWorkPage /></RoleGuard>} />
         <Route path="/execution/my-work/operation" element={<RoleGuard roles={['ADMIN', 'PM', 'OPERATOR']}><MyWorkOperationPage /></RoleGuard>} />
         <Route path="/execution/operator-checksheet" element={<OperatorChecksheetPage />} />
         <Route path="/quality/qc-queue" element={<QcQueuePage />} />

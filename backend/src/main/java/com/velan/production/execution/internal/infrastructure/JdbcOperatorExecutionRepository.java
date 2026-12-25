@@ -409,7 +409,7 @@ public class JdbcOperatorExecutionRepository implements OperatorExecutionReposit
                 FROM piece_operations po
                 JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
                 WHERE po.daily_priority_entry_id = ?
-                  AND po.status IN ('OPENED', 'QC_PENDING', 'QC_IN_PROGRESS', 'PASSED', 'FAILED', 'CONCESSION_ACCEPTED', 'BYPASSED')
+                  AND po.status IN ('OPENED', 'IN_PROGRESS', 'QC_PENDING', 'QC_IN_PROGRESS', 'PASSED', 'FAILED', 'CONCESSION_ACCEPTED', 'BYPASSED')
                 ORDER BY pc.serial_number ASC, po.id ASC
                 """,
                 (rs, rowNum) -> {
@@ -557,6 +557,7 @@ public class JdbcOperatorExecutionRepository implements OperatorExecutionReposit
                        ON dv.snapshot_step_id = p.snapshot_step_id
                       AND dv.step_parameter_id = p.id
                 WHERE p.snapshot_step_id = ?
+                  AND NOT (p.kind = 'DYNAMIC' AND p.source_parameter_id IS NOT NULL)
                 ORDER BY p.param_order ASC, p.id ASC
                 """,
                 (rs, rowNum) -> new StepParameterSpecRow(

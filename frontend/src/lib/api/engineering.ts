@@ -578,10 +578,10 @@ export const engineeringApi = {
         apiRequest<void>(`/api/v1/process-templates/${templateId}/steps/${stepId}?version=${version}`, {
           method: 'DELETE',
         }),
-      reorder: (templateId: string, stepIds: string[]): Promise<ProcessTemplateStepDto[]> =>
+      reorder: (templateId: string, stepIds: string[], version: number): Promise<ProcessTemplateStepDto[]> =>
         apiRequest<ProcessTemplateStepDto[]>(`/api/v1/process-templates/${templateId}/steps/reorder`, {
           method: 'PUT',
-          body: { stepIds },
+          body: { version, stepIds },
         }),
     },
   },

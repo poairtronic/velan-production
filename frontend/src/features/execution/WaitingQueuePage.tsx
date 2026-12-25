@@ -146,14 +146,37 @@ export function WaitingQueuePage() {
     setLoading(true);
     setError(null);
     try {
-      const data = await executionApi.listWaitingQueue({
-        page: targetPage,
-        size: 50,
-      });
-      setItems(data.items || []);
-      setPage(data.page);
-      setTotalPages(data.totalPages);
-      setTotalElements(data.totalElements);
+      const hasActiveFilter =
+        searchQuery.trim().length > 0 ||
+        selectedFamilyIds.length > 0 ||
+        selectedOperationIds.length > 0;
+      if (hasActiveFilter) {
+        const first = await executionApi.listWaitingQueue({ page: 0, size: 100 });
+        let allItems = [...(first.items || [])];
+        if (first.totalPages > 1) {
+          const rest = await Promise.all(
+            Array.from({ length: Math.min(first.totalPages - 1, 19) }, (_, i) =>
+              executionApi.listWaitingQueue({ page: i + 1, size: 100 }),
+            ),
+          );
+          for (const r of rest) {
+            allItems = allItems.concat(r.items || []);
+          }
+        }
+        setItems(allItems);
+        setPage(0);
+        setTotalPages(1);
+        setTotalElements(first.totalElements);
+      } else {
+        const data = await executionApi.listWaitingQueue({
+          page: targetPage,
+          size: 50,
+        });
+        setItems(data.items || []);
+        setPage(data.page);
+        setTotalPages(data.totalPages);
+        setTotalElements(data.totalElements);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load waiting queue');
     } finally {

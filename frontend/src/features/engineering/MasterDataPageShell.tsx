@@ -66,6 +66,26 @@ export function MasterDataPageShell<T extends { id: string; active: boolean }>({
   const { user } = useAuth();
   const canManage = user?.role === 'ADMIN' || user?.role === 'PM';
   const [confirmRow, setConfirmRow] = useState<T | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+
+  const allVisibleSelected =
+    rows.length > 0 && rows.every((r) => selectedIds.includes(r.id));
+  const selectedActiveRows = rows.filter((r) => selectedIds.includes(r.id) && r.active);
+
+  const toggleSelectAll = () => {
+    if (allVisibleSelected) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(rows.map((r) => r.id));
+    }
+  };
+
+  const toggleSelectOne = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+  };
 
   return (
     <div className="w-full p-6 space-y-5 text-xs">
@@ -78,13 +98,25 @@ export function MasterDataPageShell<T extends { id: string; active: boolean }>({
           {subtitle && <p className="text-on-surface-variant mt-0.5">{subtitle}</p>}
         </div>
         {canManage && (
-          <button
-            type="button"
-            onClick={onNewClick}
-            className="px-4 py-2 rounded-lg bg-primary-container text-on-primary font-bold hover:opacity-90"
-          >
-            + {newButtonLabel}
-          </button>
+          <div className="flex items-center gap-2">
+            {selectedIds.length > 0 && (
+              <button
+                type="button"
+                disabled={selectedActiveRows.length === 0}
+                onClick={() => setConfirmBulkDelete(true)}
+                className="px-4 py-2 rounded-lg bg-error text-on-error font-bold hover:opacity-90 disabled:opacity-50"
+              >
+                Delete Selected ({selectedActiveRows.length})
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onNewClick}
+              className="px-4 py-2 rounded-lg bg-primary-container text-on-primary font-bold hover:opacity-90"
+            >
+              + {newButtonLabel}
+            </button>
+          </div>
         )}
       </div>
 
@@ -129,6 +161,17 @@ export function MasterDataPageShell<T extends { id: string; active: boolean }>({
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-surface-container-low text-on-surface-variant border-b border-outline-variant/30">
+                {canManage && (
+                  <th className="py-2.5 px-4 w-10">
+                    <input
+                      type="checkbox"
+                      aria-label="Select all"
+                      checked={allVisibleSelected}
+                      onChange={toggleSelectAll}
+                      className="rounded border-outline-variant"
+                    />
+                  </th>
+                )}
                 {columns.map((col) => (
                   <th
                     key={col.key}
@@ -143,19 +186,30 @@ export function MasterDataPageShell<T extends { id: string; active: boolean }>({
             <tbody className="divide-y divide-outline-variant/20">
               {isLoading ? (
                 <tr>
-                  <td colSpan={columns.length + (canManage ? 1 : 0)} className="py-8 text-center text-on-surface-variant">
+                  <td colSpan={columns.length + (canManage ? 2 : 0)} className="py-8 text-center text-on-surface-variant">
                     Loading...
                   </td>
                 </tr>
               ) : rows.length === 0 ? (
                 <tr>
-                  <td colSpan={columns.length + (canManage ? 1 : 0)} className="py-8 text-center text-on-surface-variant">
+                  <td colSpan={columns.length + (canManage ? 2 : 0)} className="py-8 text-center text-on-surface-variant">
                     {emptyMessage}
                   </td>
                 </tr>
               ) : (
                 rows.map((row) => (
                   <tr key={row.id} className="hover:bg-surface-container-low/50">
+                    {canManage && (
+                      <td className="py-3 px-4 w-10">
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${row.id}`}
+                          checked={selectedIds.includes(row.id)}
+                          onChange={() => toggleSelectOne(row.id)}
+                          className="rounded border-outline-variant"
+                        />
+                      </td>
+                    )}
                     {columns.map((col) => (
                       <td
                         key={col.key}
@@ -189,7 +243,7 @@ export function MasterDataPageShell<T extends { id: string; active: boolean }>({
                               : 'bg-secondary-container text-on-secondary-container hover:opacity-90'
                           }`}
                         >
-                          {row.active ? 'Deactivate' : 'Activate'}
+                          {row.active ? 'Delete' : 'Activate'}
                         </button>
                       </td>
                     )}
@@ -250,9 +304,9 @@ export function MasterDataPageShell<T extends { id: string; active: boolean }>({
       {confirmRow && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-primary/30 backdrop-blur-[1px] p-4">
           <div className="w-full max-w-sm bg-surface-container-lowest rounded-2xl border border-outline-variant/40 shadow-2xl p-6 space-y-4">
-            <h3 className="text-base font-bold">Confirm Deactivation</h3>
+            <h3 className="text-base font-bold">Confirm Delete</h3>
             <p className="text-on-surface-variant">
-              Deactivating this record hides it from new pickers. Existing records that already reference it will keep their values.
+              Deleting (deactivating) this record hides it from new pickers. Existing records that already reference it will keep their values.
             </p>
             <div className="flex justify-end gap-2">
               <button
@@ -271,7 +325,42 @@ export function MasterDataPageShell<T extends { id: string; active: boolean }>({
                 }}
                 className="px-4 py-2 rounded-lg bg-error text-on-error font-bold"
               >
-                Deactivate
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Bulk Delete Warning Modal */}
+      {confirmBulkDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-primary/30 backdrop-blur-[1px] p-4">
+          <div className="w-full max-w-sm bg-surface-container-lowest rounded-2xl border border-outline-variant/40 shadow-2xl p-6 space-y-4">
+            <h3 className="text-base font-bold">Confirm Bulk Delete</h3>
+            <p className="text-on-surface-variant">
+              Delete (deactivate) <strong>{selectedActiveRows.length}</strong> selected active record(s)? Existing records that reference them will keep their values.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmBulkDelete(false)}
+                className="px-4 py-2 rounded-lg bg-surface-container-high font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const targets = [...selectedActiveRows];
+                  setConfirmBulkDelete(false);
+                  setSelectedIds([]);
+                  for (const r of targets) {
+                    onToggleStatus(r);
+                  }
+                }}
+                className="px-4 py-2 rounded-lg bg-error text-on-error font-bold"
+              >
+                Delete ({selectedActiveRows.length})
               </button>
             </div>
           </div>

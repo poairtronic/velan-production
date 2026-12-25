@@ -17,6 +17,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -466,6 +467,58 @@ public class JdbcImportBatchRepository implements ImportBatchRepository {
                             rs.getString("kind"),
                             rs.getString("data_type"));
                 });
+    }
+
+    @Override
+    public Set<UUID> findStepParameterIdsWithOperatorValues(Collection<UUID> stepParameterIds) {
+        if (stepParameterIds == null || stepParameterIds.isEmpty()) {
+            return Set.of();
+        }
+        UUID[] ids = stepParameterIds.toArray(UUID[]::new);
+        List<UUID> found = jdbcTemplate.query(
+                con -> {
+                    Array sqlArr = con.createArrayOf("uuid", ids);
+                    var ps = con.prepareStatement("""
+                            SELECT DISTINCT step_parameter_id
+                            FROM operator_values
+                            WHERE step_parameter_id = ANY(?)
+                            """);
+                    ps.setArray(1, sqlArr);
+                    return ps;
+                },
+                (rs, rowNum) -> UUID.fromString(rs.getString("step_parameter_id")));
+        return new HashSet<>(found);
+    }
+
+    @Override
+    public void deleteScOnlyDynamicValuesAndParameters(Collection<UUID> stepParameterIds) {
+        if (stepParameterIds == null || stepParameterIds.isEmpty()) {
+            return;
+        }
+        UUID[] ids = stepParameterIds.toArray(UUID[]::new);
+        jdbcTemplate.update(con -> {
+            Array sqlArr = con.createArrayOf("uuid", ids);
+            var ps = con.prepareStatement("""
+                    DELETE FROM sc_product_dynamic_values
+                    WHERE step_parameter_id = ANY(?)
+                      AND step_parameter_id IN (
+                          SELECT id FROM sc_product_step_parameters
+                          WHERE id = ANY(?) AND source_parameter_id IS NULL
+                      )
+                    """);
+            ps.setArray(1, sqlArr);
+            ps.setArray(2, sqlArr);
+            return ps;
+        });
+        jdbcTemplate.update(con -> {
+            Array sqlArr = con.createArrayOf("uuid", ids);
+            var ps = con.prepareStatement("""
+                    DELETE FROM sc_product_step_parameters
+                    WHERE id = ANY(?) AND source_parameter_id IS NULL
+                    """);
+            ps.setArray(1, sqlArr);
+            return ps;
+        });
     }
 
     @Override

@@ -331,6 +331,9 @@ public class DynamicValuesImportCommitService {
                     }
                     for (ImportBatchRepository.OperationParamSnapshotSource src :
                             sourcesByOp.getOrDefault(step.operationId(), List.of())) {
+                        if ("DYNAMIC".equals(src.kind())) {
+                            continue; // Dynamic parameters come ONLY from the tolerance sheet
+                        }
                         UUID newStepParamId = UUID.randomUUID();
                         stepParamInserts.add(new ImportBatchRepository.StepParameterInsert(
                                 newStepParamId,
@@ -403,6 +406,46 @@ public class DynamicValuesImportCommitService {
 
         // 4. Batch upsert sc_product_dynamic_values
         List<ImportBatchRepository.DynamicValueUpsert> upserts = new ArrayList<>(survivingItems.size());
+        Set<String> incomingStepParamKeys = new HashSet<>();
+        for (DynamicValuesImportPreviewService.ValidatedValueItem item : survivingItems) {
+            String pNameKey = ((item.parameterName() == null || item.parameterName().isBlank())
+                    ? "Tolerance"
+                    : item.parameterName().trim()).toLowerCase(java.util.Locale.ROOT);
+            incomingStepParamKeys.add(item.snapshotStepId() + "|" + pNameKey);
+        }
+        List<ImportBatchRepository.ScProductStepParamRow> removedScOnlyParams = new ArrayList<>();
+        for (ImportBatchRepository.ScProductStepParamRow existing : existingStepParams) {
+            if (existing.sourceParameterId() != null) {
+                continue;
+            }
+            if (!"DYNAMIC".equals(existing.kind())) {
+                continue;
+            }
+            if (!survivingScProductIds.contains(existing.scProductId())) {
+                continue;
+            }
+            String existingNameKey = (existing.name() == null ? "" : existing.name().trim()).toLowerCase(java.util.Locale.ROOT);
+            if (!incomingStepParamKeys.contains(existing.snapshotStepId() + "|" + existingNameKey)) {
+                removedScOnlyParams.add(existing);
+            }
+        }
+        if (!removedScOnlyParams.isEmpty()) {
+            List<UUID> removedIds = removedScOnlyParams.stream().map(ImportBatchRepository.ScProductStepParamRow::id).toList();
+            Set<UUID> blockedIds = repository.findStepParameterIdsWithOperatorValues(removedIds);
+            if (!blockedIds.isEmpty()) {
+                List<String> blockedDetails = new ArrayList<>();
+                for (ImportBatchRepository.ScProductStepParamRow r : removedScOnlyParams) {
+                    if (blockedIds.contains(r.id())) {
+                        ImportBatchRepository.LockedScProductDetailRow lp = lockedProductById.get(r.scProductId());
+                        String prodLabel = lp != null ? lp.productName() : r.scProductId().toString();
+                        blockedDetails.add(prodLabel + " / " + r.name());
+                    }
+                }
+                throw com.velan.production.shared.error.MasterDataErrors.businessRule(
+                        "Cannot remove parameter(s) with saved operator values: " + String.join(", ", blockedDetails));
+            }
+            repository.deleteScOnlyDynamicValuesAndParameters(removedIds);
+        }
         for (DynamicValuesImportPreviewService.ValidatedValueItem item : survivingItems) {
             UUID stepParamId;
             if (item.parameterId() != null) {

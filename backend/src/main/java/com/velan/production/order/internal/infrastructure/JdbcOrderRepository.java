@@ -830,6 +830,7 @@ public class JdbcOrderRepository implements OrderRepository {
                   AND s.sc_product_id = ?
                   AND s.node_type = 'OPERATION'
                   AND s.operation_id IS NOT NULL
+                  AND p.kind <> 'DYNAMIC'
                   AND NOT EXISTS (
                       SELECT 1 FROM sc_product_step_parameters existing
                       WHERE existing.snapshot_step_id = s.id

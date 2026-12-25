@@ -1,28 +1,123 @@
-import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { QcGridRow, QcParameterSpec, qualityApi } from '@/lib/api/types/quality';
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  QcGridRow,
+  QcOperatorCellValue,
+  QcParameterSpec,
+  qualityApi,
+} from '@/lib/api/types/quality';
+
+const LOCKED_STATUSES = new Set(['PASSED', 'FAILED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'CANCELLED']);
+
+const getParamLabel = (p: QcParameterSpec): string =>
+  p.name || p.parameterName || p.code || p.parameterCode || 'Parameter';
+
+const getParamMin = (p: QcParameterSpec): number | null | undefined => p.min ?? p.minValue;
+const getParamMax = (p: QcParameterSpec): number | null | undefined => p.max ?? p.maxValue;
+const getParamTarget = (p: QcParameterSpec): number | null | undefined => p.target ?? p.targetValue;
+
+function formatOperatorValue(p: QcParameterSpec, ov?: QcOperatorCellValue | null): string {
+  if (!ov) return 'No operator entry';
+  if (ov.valNumeric !== null && ov.valNumeric !== undefined) return String(ov.valNumeric);
+  if (ov.valBool === true) return 'Yes';
+  if (ov.valBool === false) return 'No';
+  if (ov.valOptionLabel) return ov.valOptionLabel;
+  if (ov.valOptionCode) return ov.valOptionCode;
+  if (ov.valText) return ov.valText;
+  if (ov.valFileId) return 'File uploaded';
+  if (p.dataType === 'YES_NO' || p.dataType === 'BOOLEAN') return 'No operator entry';
+  return 'No operator entry';
+}
+
+function hasSavedDraft(row: QcGridRow): boolean {
+  if (LOCKED_STATUSES.has(row.status) || Boolean(row.qcDecidedAt)) return false;
+  if (row.qcRemark && row.qcRemark.trim() !== '') return true;
+  return (row.cells || []).some(
+    (c) =>
+      c.qcValue?.status === 'DRAFT' &&
+      (c.qcValue.valNumeric !== null && c.qcValue.valNumeric !== undefined ||
+        c.qcValue.valBool !== null && c.qcValue.valBool !== undefined ||
+        (c.qcValue.valText !== null && c.qcValue.valText !== undefined && c.qcValue.valText !== '') ||
+        c.qcValue.valOptionCode !== null && c.qcValue.valOptionCode !== undefined),
+  );
+}
 
 export function QcOperationPage() {
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const scProductId = searchParams.get('scProductId') || '';
   const snapshotStepId = searchParams.get('snapshotStepId') || '';
+
+  const [operationKind, setOperationKind] = useState<string>('IN_HOUSE');
   const [parameters, setParameters] = useState<QcParameterSpec[]>([]);
   const [rows, setRows] = useState<QcGridRow[]>([]);
-  const [drafts, setDrafts] = useState<Record<string, Record<string, unknown>>>({});
+  // Keep raw strings so blank stays blank (never coerced to 0)
+  const [qcInputs, setQcInputs] = useState<Record<string, Record<string, string>>>({});
+  const [remarks, setRemarks] = useState<Record<string, string>>({});
+  const [dirtyRows, setDirtyRows] = useState<Record<string, boolean>>({});
+  const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
+  const [savingId, setSavingId] = useState<string | null>(null);
+  const [busyAll, setBusyAll] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [skippedList, setSkippedList] = useState<Array<{ serialNumber: string; reason: string }>>([]);
 
-  const loadGrid = async () => {
+  const loadGrid = async (resetInputsForIds?: Set<string>) => {
     if (!scProductId || !snapshotStepId) return;
     setLoading(true);
     setError(null);
     try {
       const res = await qualityApi.getQcGrid(scProductId, snapshotStepId);
-      setParameters(res.parameters || []);
-      setRows(res.rows || []);
+      setOperationKind(res.operationKind || 'IN_HOUSE');
+      const loadedParams = res.parameters || [];
+      const loadedRows = res.rows || [];
+      setParameters(loadedParams);
+      setRows(loadedRows);
+
+      setQcInputs((prev) => {
+        const next: Record<string, Record<string, string>> = {};
+        for (const r of loadedRows) {
+          const forceReset = resetInputsForIds?.has(r.pieceOperationId);
+          const locked = LOCKED_STATUSES.has(r.status) || Boolean(r.qcDecidedAt);
+          const existingMap: Record<string, string> =
+            forceReset || locked ? {} : { ...(prev[r.pieceOperationId] || {}) };
+          for (const c of r.cells || []) {
+            if (existingMap[c.stepParameterId] === undefined && c.qcValue) {
+              if (c.qcValue.valNumeric !== null && c.qcValue.valNumeric !== undefined) {
+                existingMap[c.stepParameterId] = String(c.qcValue.valNumeric);
+              } else if (c.qcValue.valText) {
+                existingMap[c.stepParameterId] = c.qcValue.valText;
+              }
+            }
+          }
+          next[r.pieceOperationId] = existingMap;
+        }
+        return next;
+      });
+      setRemarks((prev) => {
+        const next: Record<string, string> = {};
+        for (const r of loadedRows) {
+          const forceReset = resetInputsForIds?.has(r.pieceOperationId);
+          const locked = LOCKED_STATUSES.has(r.status) || Boolean(r.qcDecidedAt);
+          if (!forceReset && !locked && prev[r.pieceOperationId] !== undefined) {
+            next[r.pieceOperationId] = prev[r.pieceOperationId] || '';
+          } else {
+            next[r.pieceOperationId] = r.qcRemark || '';
+          }
+        }
+        return next;
+      });
+      if (resetInputsForIds && resetInputsForIds.size > 0) {
+        setDirtyRows((prev) => {
+          const copy = { ...prev };
+          for (const id of resetInputsForIds) delete copy[id];
+          return copy;
+        });
+      }
+      window.dispatchEvent(new Event('velan:qc-queue-updated'));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load blind QC grid');
+      setError(err instanceof Error ? err.message : 'Failed to load QC inspection grid');
     } finally {
       setLoading(false);
     }
@@ -32,122 +127,605 @@ export function QcOperationPage() {
     void loadGrid();
   }, [scProductId, snapshotStepId]);
 
-  const setCellDraft = (pieceOperationId: string, paramId: string, value: unknown) => {
-    setDrafts((prev) => ({
+  const toleranceParams = useMemo(
+    () => parameters.filter((p) => p.kind === 'DYNAMIC' && p.dataType === 'NUMERIC'),
+    [parameters],
+  );
+  const viewOnlyParams = useMemo(
+    () => parameters.filter((p) => !(p.kind === 'DYNAMIC' && p.dataType === 'NUMERIC')),
+    [parameters],
+  );
+  const unlockedRows = useMemo(
+    () => rows.filter((r) => !LOCKED_STATUSES.has(r.status) && !r.qcDecidedAt),
+    [rows],
+  );
+
+  const isVendor = operationKind === 'VENDOR';
+
+  const setInput = (pieceOperationId: string, paramId: string, value: string) => {
+    setQcInputs((prev) => ({
       ...prev,
       [pieceOperationId]: { ...(prev[pieceOperationId] || {}), [paramId]: value },
     }));
+    setDirtyRows((prev) => ({ ...prev, [pieceOperationId]: true }));
+    setRowErrors((prev) => {
+      if (!prev[pieceOperationId]) return prev;
+      const copy = { ...prev };
+      delete copy[pieceOperationId];
+      return copy;
+    });
   };
 
-  const handleSave = async () => {
+  const setRemark = (pieceOperationId: string, value: string) => {
+    setRemarks((prev) => ({ ...prev, [pieceOperationId]: value }));
+    setDirtyRows((prev) => ({ ...prev, [pieceOperationId]: true }));
+    setRowErrors((prev) => {
+      if (!prev[pieceOperationId]) return prev;
+      const copy = { ...prev };
+      delete copy[pieceOperationId];
+      return copy;
+    });
+  };
+
+  const buildDraftPayloadForRow = (
+    row: QcGridRow,
+  ): { pieceOperationId: string; version: number; cells: Array<{ stepParameterId: string; value: number | null }>; remark: string } | string => {
+    const inputs = qcInputs[row.pieceOperationId] || {};
+    const cells: Array<{ stepParameterId: string; value: number | null }> = [];
+    for (const p of toleranceParams) {
+      const raw = (inputs[p.parameterId] ?? '').trim();
+      if (raw === '') {
+        cells.push({ stepParameterId: p.parameterId, value: null });
+        continue;
+      }
+      const num = Number(raw);
+      if (Number.isNaN(num)) {
+        return `Invalid number for ${getParamLabel(p)}.`;
+      }
+      cells.push({ stepParameterId: p.parameterId, value: num });
+    }
+    return {
+      pieceOperationId: row.pieceOperationId,
+      version: row.version,
+      cells,
+      remark: (remarks[row.pieceOperationId] || '').trim(),
+    };
+  };
+
+  const buildSubmitCellsForRow = (
+    row: QcGridRow,
+  ): Array<{ stepParameterId: string; value: number }> | string => {
+    const inputs = qcInputs[row.pieceOperationId] || {};
+    const cells: Array<{ stepParameterId: string; value: number }> = [];
+    for (const p of toleranceParams) {
+      const raw = (inputs[p.parameterId] ?? '').trim();
+      if (raw === '') continue;
+      const num = Number(raw);
+      if (Number.isNaN(num)) {
+        return `Invalid number for ${getParamLabel(p)}.`;
+      }
+      cells.push({ stepParameterId: p.parameterId, value: num });
+    }
+    return cells;
+  };
+
+  const handleSaveDraftPiece = async (row: QcGridRow) => {
     if (!scProductId || !snapshotStepId) return;
     setError(null);
     setMessage(null);
+    setSkippedList([]);
+    const built = buildDraftPayloadForRow(row);
+    if (typeof built === 'string') {
+      setRowErrors((prev) => ({ ...prev, [row.pieceOperationId]: built }));
+      return;
+    }
+    setSavingId(row.pieceOperationId);
     try {
-      const payloadRows = rows
-        .filter((r) => drafts[r.pieceOperationId])
-        .map((r) => ({
-          pieceOperationId: r.pieceOperationId,
-          version: r.version,
-          cells: Object.entries(drafts[r.pieceOperationId] || {}).map(([stepParameterId, value]) => ({
-            stepParameterId,
-            value,
-          })),
-        }));
-      const res = await qualityApi.saveQcGrid(scProductId, snapshotStepId, payloadRows);
-      setMessage(`Saved ${res.savedRowCount} row(s), ${res.savedCellCount} cell(s).`);
-      await loadGrid();
+      await qualityApi.saveQcGrid(scProductId, snapshotStepId, [built]);
+      setMessage(`Draft saved for ${row.serialNumber}. Stage unchanged and still editable.`);
+      await loadGrid(new Set([row.pieceOperationId]));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Save failed');
+      const msg = err instanceof Error ? err.message : 'Failed to save draft';
+      setRowErrors((prev) => ({ ...prev, [row.pieceOperationId]: msg }));
+    } finally {
+      setSavingId(null);
     }
   };
 
-  const handleSubmit = async () => {
-    if (!scProductId || !snapshotStepId || rows.length === 0) return;
+  const handleSaveAllDrafts = async () => {
+    if (!scProductId || !snapshotStepId || unlockedRows.length === 0) return;
     setError(null);
     setMessage(null);
+    setSkippedList([]);
+    const targetRows = unlockedRows.filter((r) => dirtyRows[r.pieceOperationId]);
+    if (targetRows.length === 0) {
+      setMessage('No unsaved draft changes.');
+      return;
+    }
+    const payloadRows = [];
+    for (const r of targetRows) {
+      const built = buildDraftPayloadForRow(r);
+      if (typeof built === 'string') {
+        setRowErrors((prev) => ({ ...prev, [r.pieceOperationId]: built }));
+        setError(`Fix invalid input in ${r.serialNumber}: ${built}`);
+        return;
+      }
+      payloadRows.push(built);
+    }
+    setBusyAll(true);
+    try {
+      const res = await qualityApi.saveQcGrid(scProductId, snapshotStepId, payloadRows);
+      setMessage(`Saved drafts for ${res.savedRowCount} piece(s). Stages unchanged.`);
+      await loadGrid(new Set(targetRows.map((r) => r.pieceOperationId)));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Save all drafts failed');
+    } finally {
+      setBusyAll(false);
+    }
+  };
+
+  const handleSubmitPiece = async (row: QcGridRow, mode: 'AUTO' | 'REJECT') => {
+    if (!scProductId || !snapshotStepId) return;
+    setError(null);
+    setMessage(null);
+    setSkippedList([]);
+    setRowErrors((prev) => {
+      const copy = { ...prev };
+      delete copy[row.pieceOperationId];
+      return copy;
+    });
+
+    const remark = (remarks[row.pieceOperationId] || '').trim();
+    const cellsOrErr = buildSubmitCellsForRow(row);
+    if (typeof cellsOrErr === 'string') {
+      setRowErrors((prev) => ({ ...prev, [row.pieceOperationId]: cellsOrErr }));
+      return;
+    }
+
+    if (mode === 'REJECT') {
+      if (remark === '') {
+        setRowErrors((prev) => ({
+          ...prev,
+          [row.pieceOperationId]: 'Description is required to Reject a piece.',
+        }));
+        return;
+      }
+    } else {
+      const inputs = qcInputs[row.pieceOperationId] || {};
+      const missing: string[] = [];
+      let anyOutOfRange = false;
+      for (const p of toleranceParams) {
+        const raw = (inputs[p.parameterId] ?? '').trim();
+        if (raw === '') {
+          missing.push(getParamLabel(p));
+          continue;
+        }
+        const num = Number(raw);
+        const minVal = getParamMin(p);
+        const maxVal = getParamMax(p);
+        if ((minVal != null && num < minVal) || (maxVal != null && num > maxVal)) {
+          anyOutOfRange = true;
+        }
+      }
+      if (missing.length > 0) {
+        setRowErrors((prev) => ({
+          ...prev,
+          [row.pieceOperationId]: `Blank tolerance field(s): ${missing.join(', ')}`,
+        }));
+        return;
+      }
+      if (anyOutOfRange && remark === '') {
+        setRowErrors((prev) => ({
+          ...prev,
+          [row.pieceOperationId]: 'Fail description is required because a value is outside Min/Max.',
+        }));
+        return;
+      }
+    }
+
+    setSavingId(row.pieceOperationId);
     try {
       const res = await qualityApi.submitQcOperations(
         scProductId,
         snapshotStepId,
-        rows.map((r) => ({ pieceOperationId: r.pieceOperationId, version: r.version })),
+        [
+          {
+            pieceOperationId: row.pieceOperationId,
+            version: row.version,
+            ...(mode === 'REJECT' ? { decision: 'REJECT' as const } : {}),
+            ...(remark ? { remark } : {}),
+            ...(cellsOrErr.length > 0 ? { cells: cellsOrErr } : {}),
+          },
+        ],
         crypto.randomUUID(),
       );
-      setMessage(`QC submitted for ${res.submittedCount} piece(s).`);
-      await loadGrid();
+      const item = res.submittedPieces?.[0];
+      const verdict = item?.status ?? (mode === 'REJECT' ? 'FAILED' : 'SUBMITTED');
+      setMessage(`${row.serialNumber} submitted — Verdict: ${verdict} (locked).`);
+      await loadGrid(new Set([row.pieceOperationId]));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'QC submit failed');
+      const msg = err instanceof Error ? err.message : 'Submit failed';
+      setRowErrors((prev) => ({ ...prev, [row.pieceOperationId]: msg }));
+    } finally {
+      setSavingId(null);
     }
   };
 
+  const handleSubmitAll = async () => {
+    if (!scProductId || !snapshotStepId || unlockedRows.length === 0) return;
+    setError(null);
+    setMessage(null);
+    setSkippedList([]);
+
+    const payload = [];
+    for (const r of unlockedRows) {
+      const cellsOrErr = buildSubmitCellsForRow(r);
+      if (typeof cellsOrErr === 'string') {
+        setRowErrors((prev) => ({ ...prev, [r.pieceOperationId]: cellsOrErr }));
+        setError(`Fix invalid input in ${r.serialNumber}: ${cellsOrErr}`);
+        return;
+      }
+      const remark = (remarks[r.pieceOperationId] || '').trim();
+      payload.push({
+        pieceOperationId: r.pieceOperationId,
+        version: r.version,
+        ...(remark ? { remark } : {}),
+        ...(cellsOrErr.length > 0 ? { cells: cellsOrErr } : {}),
+      });
+    }
+
+    setBusyAll(true);
+    try {
+      const res = await qualityApi.submitQcOperations(
+        scProductId,
+        snapshotStepId,
+        payload,
+        crypto.randomUUID(),
+      );
+      const submittedSummary = (res.submittedPieces || [])
+        .map((s) => `${s.serialNumber}: ${s.status}`)
+        .join(', ');
+      setMessage(
+        `Submitted ${res.submittedCount} piece(s)${submittedSummary ? ` (${submittedSummary})` : ''}. Skipped: ${res.incompleteCount}.`,
+      );
+      const skipped = (res.incompletePieces || []).map((inc) => ({
+        serialNumber: inc.serialNumber,
+        reason:
+          inc.reason ||
+          (inc.missingRequiredParameters?.length
+            ? `Blank field(s): ${inc.missingRequiredParameters.map((m) => m.name || m.code).join(', ')}`
+            : inc.predictedOutcome),
+      }));
+      setSkippedList(skipped);
+      const resetIds = new Set((res.submittedPieces || []).map((s) => s.pieceOperationId));
+      await loadGrid(resetIds);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Submit All failed');
+    } finally {
+      setBusyAll(false);
+    }
+  };
+
+  if (isVendor) {
+    return (
+      <div className="p-6 space-y-6">
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-2xl font-semibold text-slate-900">Vendor QC Inspection Grid</h1>
+            <p className="text-sm text-slate-500">Vendor/DC QC flow is unchanged.</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate('/quality/qc-queue')}
+            className="px-4 py-2 rounded border border-slate-300 text-sm text-slate-700 hover:bg-slate-50"
+          >
+            Back to QC Queue
+          </button>
+        </div>
+        {error && <div className="p-3 rounded bg-red-50 border border-red-200 text-red-700 text-sm">{error}</div>}
+        <div className="p-6 bg-white rounded border text-sm text-slate-500">
+          {rows.length === 0 ? 'No claimed vendor QC pieces in this step.' : `${rows.length} vendor piece(s) loaded.`}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="p-6 space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-slate-900">Blind QC Inspection Grid</h1>
-          <p className="text-sm text-slate-500">Operator numbers are hidden. Dynamic out-of-range values quarantine the piece.</p>
+          <h1 className="text-2xl font-semibold text-slate-900">QC Inspection</h1>
+          <p className="text-sm text-slate-500">
+            Enter tolerance values and Submit. Verdict is derived automatically (within Min/Max → PASS; outside → FAIL with mandatory description). Use Reject for in-range/no-tolerance failures.
+          </p>
         </div>
-        <div className="flex gap-2">
-          <button onClick={() => void handleSave()} className="px-4 py-2 rounded bg-slate-800 text-white text-sm">
-            Save Draft
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => navigate('/quality/qc-queue')}
+            className="px-3 py-2 rounded border border-slate-300 text-sm text-slate-700 hover:bg-slate-50"
+          >
+            Back to QC Queue
           </button>
-          <button onClick={() => void handleSubmit()} className="px-4 py-2 rounded bg-emerald-600 text-white text-sm">
-            Submit QC
+          <button
+            type="button"
+            disabled={unlockedRows.length === 0 || busyAll || savingId !== null}
+            onClick={() => void handleSaveAllDrafts()}
+            className="px-4 py-2 rounded bg-slate-800 text-white text-sm font-semibold hover:bg-slate-700 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            Save All Drafts
+          </button>
+          <button
+            type="button"
+            disabled={unlockedRows.length === 0 || busyAll || savingId !== null}
+            onClick={() => void handleSubmitAll()}
+            className="px-4 py-2 rounded bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {busyAll ? 'Working...' : `Submit All (${unlockedRows.length})`}
+          </button>
+          <button
+            type="button"
+            onClick={() => void loadGrid()}
+            className="px-3 py-2 rounded border border-slate-300 text-sm text-slate-700 hover:bg-slate-50"
+          >
+            Refresh
           </button>
         </div>
       </div>
 
       {(!scProductId || !snapshotStepId) && (
         <div className="p-3 rounded bg-amber-50 border border-amber-200 text-amber-800 text-sm">
-          Select an operation from QC Queue to inspect.
+          Select an operation from QC Queue or My Work to inspect.
         </div>
       )}
       {error && <div className="p-3 rounded bg-red-50 border border-red-200 text-red-700 text-sm">{error}</div>}
       {message && <div className="p-3 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm">{message}</div>}
+      {skippedList.length > 0 && (
+        <div className="p-3 rounded bg-amber-50 border border-amber-300 text-amber-900 text-xs space-y-1">
+          <div className="font-semibold">Skipped piece(s) ({skippedList.length}):</div>
+          <ul className="list-disc pl-5 space-y-0.5">
+            {skippedList.map((s) => (
+              <li key={s.serialNumber}>
+                <span className="font-mono font-semibold">{s.serialNumber}</span> — {s.reason}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
-      <div className="bg-white rounded border border-slate-200 overflow-x-auto">
-        {loading ? (
-          <div className="p-6 text-sm text-slate-500">Loading blind QC grid...</div>
-        ) : rows.length === 0 ? (
-          <div className="p-6 text-sm text-slate-500">No claimed QC pieces in this step.</div>
-        ) : (
-          <table className="min-w-full divide-y divide-slate-200 text-sm">
-            <thead className="bg-slate-50">
-              <tr>
-                <th className="px-4 py-3 text-left">Serial</th>
-                <th className="px-4 py-3 text-left">Status</th>
-                {parameters.map((p) => (
-                  <th key={p.parameterId} className="px-4 py-3 text-left">
-                    {p.parameterName} ({p.kind})
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200">
-              {rows.map((row) => (
-                <tr key={row.pieceOperationId}>
-                  <td className="px-4 py-2 font-mono">{row.serialNumber}</td>
-                  <td className="px-4 py-2">{row.status}</td>
-                  {parameters.map((p) => {
-                    const existing = row.cells.find((c) => c.stepParameterId === p.parameterId)?.qcValue;
-                    const defaultVal = existing?.valNumeric ?? existing?.valText ?? (existing?.valBool !== undefined ? String(existing.valBool) : '');
-                    return (
-                      <td key={p.parameterId} className="px-4 py-2">
-                        <input
-                          defaultValue={String(defaultVal)}
-                          disabled={row.status !== 'QC_IN_PROGRESS'}
-                          onChange={(e) => setCellDraft(row.pieceOperationId, p.parameterId, p.dataType === 'NUMERIC' ? Number(e.target.value) : e.target.value)}
-                          className="border rounded px-2 py-1 text-sm w-28"
-                        />
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
+      {loading && rows.length === 0 ? (
+        <div className="p-6 bg-white rounded border border-slate-200 text-sm text-slate-500">Loading QC inspection...</div>
+      ) : rows.length === 0 ? (
+        <div className="p-6 bg-white rounded border border-slate-200 text-sm text-slate-500">
+          No QC pieces found for this operation.
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {rows.map((row) => {
+            const locked = LOCKED_STATUSES.has(row.status) || Boolean(row.qcDecidedAt);
+            const draftSaved = hasSavedDraft(row);
+            const isSaving = savingId === row.pieceOperationId;
+            const inputs = qcInputs[row.pieceOperationId] || {};
+            const remark = remarks[row.pieceOperationId] || '';
+            const cellByParam = new Map((row.cells || []).map((c) => [c.stepParameterId, c]));
+
+            const anyQcOutOfRange = toleranceParams.some((p) => {
+              const raw = (inputs[p.parameterId] ?? '').trim();
+              if (raw === '') return false;
+              const num = Number(raw);
+              if (Number.isNaN(num)) return false;
+              const minVal = getParamMin(p);
+              const maxVal = getParamMax(p);
+              return (minVal != null && num < minVal) || (maxVal != null && num > maxVal);
+            });
+
+            return (
+              <div
+                key={row.pieceOperationId}
+                className={`rounded-lg border p-5 space-y-4 ${
+                  locked ? 'bg-slate-50 border-slate-300' : 'bg-white border-slate-200'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
+                  <div>
+                    <div className="font-mono text-base font-semibold text-slate-900">{row.serialNumber}</div>
+                    {row.qcAssignedToName && (
+                      <div className="text-xs text-indigo-700 mt-0.5">Assigned to: {row.qcAssignedToName}</div>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {draftSaved && (
+                      <span className="px-2.5 py-1 rounded text-xs font-semibold bg-sky-100 text-sky-800 border border-sky-300">
+                        Draft saved
+                      </span>
+                    )}
+                    {locked ? (
+                      <span
+                        className={`px-2.5 py-1 rounded text-xs font-bold ${
+                          row.status === 'PASSED'
+                            ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                            : 'bg-rose-100 text-rose-800 border border-rose-300'
+                        }`}
+                      >
+                        {row.status} — Locked
+                      </span>
+                    ) : (
+                      <span className="px-2.5 py-1 rounded text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-300">
+                        {row.status}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {viewOnlyParams.length > 0 && (
+                  <div>
+                    <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-2">
+                      Operator Static Values &amp; Checklists (View-Only)
+                    </h3>
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
+                      {viewOnlyParams.map((p) => {
+                        const cell = cellByParam.get(p.parameterId);
+                        const opText = formatOperatorValue(p, cell?.operatorValue);
+                        return (
+                          <div
+                            key={p.parameterId}
+                            className="rounded border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                          >
+                            <div className="font-semibold text-slate-700">
+                              {getParamLabel(p)}
+                              {p.unit ? ` (${p.unit})` : ''}
+                            </div>
+                            <div className="text-slate-600 mt-0.5">{opText}</div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {toleranceParams.length === 0 ? (
+                  <div className="rounded border border-dashed border-slate-300 bg-slate-50 px-4 py-3 text-xs text-slate-600">
+                    No tolerance fields configured — click <strong>Submit</strong> to PASS, or <strong>Reject</strong> with a description to FAIL.
+                  </div>
+                ) : (
+                  <div>
+                    <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-2">
+                      Tolerance Inspection
+                    </h3>
+                    <div className="overflow-x-auto">
+                      <table className="min-w-full divide-y divide-slate-200 text-sm border rounded">
+                        <thead className="bg-slate-50 text-xs">
+                          <tr>
+                            <th className="px-3 py-2 text-left">Parameter</th>
+                            <th className="px-3 py-2 text-left">Min / Max / Target</th>
+                            <th className="px-3 py-2 text-left">Operator Value (Read-Only)</th>
+                            <th className="px-3 py-2 text-left">QC Value *</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200">
+                          {toleranceParams.map((p) => {
+                            const cell = cellByParam.get(p.parameterId);
+                            const opVal = cell?.operatorValue;
+                            const opOutOfRange = opVal?.result === 'FAIL' || opVal?.toleranceFlag === 'OUT_OF_TOLERANCE';
+                            const rawVal = inputs[p.parameterId] ?? '';
+                            const numVal = rawVal.trim() !== '' ? Number(rawVal) : NaN;
+                            const minVal = getParamMin(p);
+                            const maxVal = getParamMax(p);
+                            const targetVal = getParamTarget(p);
+                            const qcOutOfRange =
+                              !Number.isNaN(numVal) &&
+                              ((minVal != null && numVal < minVal) || (maxVal != null && numVal > maxVal));
+
+                            return (
+                              <tr key={p.parameterId}>
+                                <td className="px-3 py-2 font-medium text-slate-800">
+                                  {getParamLabel(p)}
+                                  {p.unit ? <span className="text-xs text-slate-500"> ({p.unit})</span> : null}
+                                </td>
+                                <td className="px-3 py-2 font-mono text-xs text-slate-700">
+                                  Min: {minVal ?? '-'} | Max: {maxVal ?? '-'} | Target: {targetVal ?? '-'}
+                                </td>
+                                <td className="px-3 py-2">
+                                  <div className="flex items-center gap-2">
+                                    <span className="font-mono text-xs text-slate-800">
+                                      {formatOperatorValue(p, opVal)}
+                                    </span>
+                                    {opOutOfRange && (
+                                      <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-semibold">
+                                        Out of range
+                                      </span>
+                                    )}
+                                  </div>
+                                </td>
+                                <td className="px-3 py-2">
+                                  <div className="flex items-center gap-2">
+                                    <input
+                                      type="number"
+                                      step="any"
+                                      disabled={locked || isSaving || busyAll}
+                                      value={rawVal}
+                                      placeholder="Enter value"
+                                      onChange={(e) => setInput(row.pieceOperationId, p.parameterId, e.target.value)}
+                                      className={`border rounded px-2.5 py-1.5 text-sm w-32 bg-white disabled:bg-slate-100 disabled:text-slate-500 ${
+                                        qcOutOfRange ? 'border-rose-500 ring-1 ring-rose-400' : 'border-slate-300'
+                                      }`}
+                                    />
+                                    {qcOutOfRange && (
+                                      <span className="text-[11px] font-medium text-rose-700">
+                                        Outside Min/Max → auto-FAIL (description required)
+                                      </span>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Description / Fail Reason
+                    {anyQcOutOfRange && !locked && (
+                      <span className="ml-2 text-rose-700 font-medium">
+                        (Required — value outside Min/Max will auto-FAIL)
+                      </span>
+                    )}
+                  </label>
+                  <textarea
+                    rows={2}
+                    disabled={locked || isSaving || busyAll}
+                    value={remark}
+                    placeholder="Optional for in-range PASS. Required for auto-FAIL or Reject."
+                    onChange={(e) => setRemark(row.pieceOperationId, e.target.value)}
+                    className="w-full border border-slate-300 rounded px-3 py-2 text-sm bg-white disabled:bg-slate-100 disabled:text-slate-600"
+                  />
+                </div>
+
+                {rowErrors[row.pieceOperationId] && (
+                  <div className="p-2.5 rounded bg-red-50 border border-red-200 text-red-700 text-xs">
+                    {rowErrors[row.pieceOperationId]}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t">
+                  <button
+                    type="button"
+                    disabled={locked || isSaving || busyAll}
+                    onClick={() => void handleSaveDraftPiece(row)}
+                    className="px-4 py-2 rounded border border-slate-300 bg-white text-slate-800 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    Save Draft
+                  </button>
+                  <button
+                    type="button"
+                    disabled={locked || isSaving || busyAll}
+                    onClick={() => void handleSubmitPiece(row, 'REJECT')}
+                    className="px-4 py-2 rounded bg-rose-600 text-white text-sm font-semibold hover:bg-rose-500 disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    Reject
+                  </button>
+                  <button
+                    type="button"
+                    disabled={locked || isSaving || busyAll}
+                    onClick={() => void handleSubmitPiece(row, 'AUTO')}
+                    className={`px-4 py-2 rounded text-white text-sm font-semibold disabled:opacity-50 disabled:cursor-not-allowed ${
+                      anyQcOutOfRange
+                        ? 'bg-rose-700 hover:bg-rose-600'
+                        : 'bg-emerald-600 hover:bg-emerald-500'
+                    }`}
+                  >
+                    {isSaving ? 'Submitting...' : anyQcOutOfRange ? 'Submit (Auto-FAIL)' : 'Submit'}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

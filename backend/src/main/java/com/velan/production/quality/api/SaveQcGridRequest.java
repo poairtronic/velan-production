@@ -23,7 +23,12 @@ public record SaveQcGridRequest(
             @NotNull(message = "version is required")
             Long version,
             @NotNull(message = "cells must not be null")
-            List<@NotNull @Valid CellInput> cells) {
+            List<@NotNull @Valid CellInput> cells,
+            String remark) {
+
+        public RowInput(UUID pieceOperationId, Long version, List<CellInput> cells) {
+            this(pieceOperationId, version, cells, null);
+        }
     }
 
     public record CellInput(

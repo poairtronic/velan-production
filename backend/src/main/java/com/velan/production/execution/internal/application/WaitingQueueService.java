@@ -83,8 +83,9 @@ public class WaitingQueueService {
                       FROM piece_operations po_prev
                       JOIN sc_product_template_steps s_prev ON s_prev.id = po_prev.snapshot_step_id
                       WHERE po_prev.piece_id = po.piece_id
+                        AND po_prev.status <> 'SUPERSEDED'
                         AND s_prev.step_order < s.step_order
-                        AND po_prev.status <> 'COMPLETED'
+                        AND po_prev.status NOT IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'RESOLVED_BY_EXTRA', 'COMPLETED')
                   )
                   AND (CAST(:operationFamilyId AS uuid) IS NULL OR o.operation_family_id = CAST(:operationFamilyId AS uuid))
                   AND (CAST(:operationId AS uuid) IS NULL OR o.id = CAST(:operationId AS uuid))
@@ -133,7 +134,7 @@ public class WaitingQueueService {
                                 JOIN sc_product_template_steps s_prev ON s_prev.id = po_prev.snapshot_step_id
                                 WHERE po_prev.piece_id = po.piece_id
                                   AND s_prev.step_order < s.step_order
-                                  AND po_prev.status = 'COMPLETED'),
+                                  AND po_prev.status IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'RESOLVED_BY_EXTRA', 'COMPLETED')),
                                sh.created_at
                            )) AS queue_entered_at,
                            ARRAY_AGG(po.id::text || '|' || p.id::text || '|' || p.serial_number || '|' || po.status ORDER BY p.serial_no ASC) AS piece_refs
@@ -164,7 +165,7 @@ public class WaitingQueueService {
                            FROM piece_operations po_done
                            JOIN sc_product_template_steps s_done ON s_done.id = po_done.snapshot_step_id
                            WHERE s_done.sc_product_id = g.sc_product_id
-                             AND po_done.status = 'COMPLETED'
+                             AND po_done.status IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'RESOLVED_BY_EXTRA', 'COMPLETED')
                        ), 0) AS steps_completed,
                        (
                            SELECT o_last.name
@@ -172,7 +173,7 @@ public class WaitingQueueService {
                            JOIN sc_product_template_steps s_last ON s_last.id = po_last.snapshot_step_id
                            JOIN operations o_last ON o_last.id = s_last.operation_id
                            WHERE s_last.sc_product_id = g.sc_product_id
-                             AND po_last.status = 'COMPLETED'
+                             AND po_last.status IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'RESOLVED_BY_EXTRA', 'COMPLETED')
                            ORDER BY s_last.step_order DESC
                            LIMIT 1
                        ) AS last_completed_operation

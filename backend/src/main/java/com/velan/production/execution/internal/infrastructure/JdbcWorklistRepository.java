@@ -400,7 +400,10 @@ public class JdbcWorklistRepository implements WorklistRepository {
                            ELSE NULL
                        END AS qc_route,
                        qcu.name AS qc_started_by_name,
-                       COALESCE(po.status = 'QC_IN_PROGRESS' AND qcu.active = FALSE, FALSE) AS qc_started_by_inactive
+                       COALESCE(po.status = 'QC_IN_PROGRESS' AND qcu.active = FALSE, FALSE) AS qc_started_by_inactive,
+                       po.qc_assigned_to,
+                       qca.name AS qc_assigned_to_name,
+                       po.qc_assigned_at
                   FROM piece_operations po
                   JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
                   JOIN sc_headers sh ON sh.id = po.sc_id
@@ -412,6 +415,7 @@ public class JdbcWorklistRepository implements WorklistRepository {
                   LEFT JOIN vendor_dc_trackers vdt ON vdt.id = po.vendor_dc_tracker_id AND vdt.sc_id = po.sc_id
                   LEFT JOIN vendors v ON v.id = vdt.vendor_id
                   LEFT JOIN users qcu ON qcu.id = po.qc_started_by
+                  LEFT JOIN users qca ON qca.id = po.qc_assigned_to
                 """).append(QC_WORKLIST_WHERE_CLAUSE);
         List<Object> params = new ArrayList<>();
         appendQcFilters(sql, params, date, scId, scProductId, snapshotStepId, status, restrictedSectionIds);
@@ -425,6 +429,7 @@ public class JdbcWorklistRepository implements WorklistRepository {
                     Timestamp ts = rs.getTimestamp("sc_created_at");
                     Timestamp submittedTs = rs.getTimestamp("submitted_at");
                     Timestamp qcStartedTs = rs.getTimestamp("qc_started_at");
+                    Timestamp qcAssignedTs = rs.getTimestamp("qc_assigned_at");
                     return new QcWorklistResponse.QcWorklistItem(
                             MasterDataQuerySupport.readUuid(rs, "piece_operation_id"),
                             MasterDataQuerySupport.readUuid(rs, "piece_id"),
@@ -454,7 +459,10 @@ public class JdbcWorklistRepository implements WorklistRepository {
                             rs.getString("vendor_name"),
                             rs.getString("qc_route"),
                             rs.getString("qc_started_by_name"),
-                            rs.getBoolean("qc_started_by_inactive"));
+                            rs.getBoolean("qc_started_by_inactive"),
+                            MasterDataQuerySupport.readUuid(rs, "qc_assigned_to"),
+                            rs.getString("qc_assigned_to_name"),
+                            qcAssignedTs != null ? qcAssignedTs.toInstant() : null);
                 },
                 params.toArray());
     }
@@ -482,7 +490,15 @@ public class JdbcWorklistRepository implements WorklistRepository {
                        SUM(CASE WHEN po.status = 'QC_IN_PROGRESS' THEN 1 ELSE 0 END) AS qc_in_progress_count,
                        SUM(CASE WHEN po.status = 'QC_IN_PROGRESS' AND po.qc_started_by = ? THEN 1 ELSE 0 END) AS claimed_by_me_count,
                        op.kind AS operation_kind,
-                       SUM(CASE WHEN po.status = 'QC_IN_PROGRESS' AND qcu.active = FALSE THEN 1 ELSE 0 END) AS inactive_claim_count
+                       SUM(CASE WHEN po.status = 'QC_IN_PROGRESS' AND qcu.active = FALSE THEN 1 ELSE 0 END) AS inactive_claim_count,
+                       SUM(CASE WHEN po.qc_assigned_to = ? THEN 1 ELSE 0 END) AS assigned_to_me_count,
+                       SUM(CASE WHEN po.qc_assigned_to IS NOT NULL THEN 1 ELSE 0 END) AS assigned_piece_count,
+                       CASE WHEN COUNT(DISTINCT po.qc_assigned_to) = 1 THEN MIN(po.qc_assigned_to::text) ELSE NULL END AS assigned_user_id,
+                       CASE
+                           WHEN COUNT(DISTINCT po.qc_assigned_to) = 1 THEN MIN(qca.name)
+                           WHEN COUNT(DISTINCT po.qc_assigned_to) > 1 THEN 'Multiple'
+                           ELSE NULL
+                       END AS assigned_user_name
                   FROM piece_operations po
                   JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
                   JOIN sc_headers sh ON sh.id = po.sc_id
@@ -492,15 +508,19 @@ public class JdbcWorklistRepository implements WorklistRepository {
                   JOIN operations op ON op.id = spts.operation_id
                   JOIN sections sec ON sec.id = op.section_id
                   LEFT JOIN users qcu ON qcu.id = po.qc_started_by
+                  LEFT JOIN users qca ON qca.id = po.qc_assigned_to
                 """).append(QC_WORKLIST_WHERE_CLAUSE);
         List<Object> params = new ArrayList<>();
+        params.add(actorUserId);
         params.add(actorUserId);
         appendQcFilters(sql, params, date, null, null, null, null, restrictedSectionIds);
         sql.append("""
                  GROUP BY sh.id, sh.sc_number, sh.created_at, sp.id, p.name,
                           spts.id, spts.step_order, op.id, op.code, op.name, op.kind, sec.id, sec.code
-                 ORDER BY sh.created_at ASC, sp.id ASC, spts.step_order ASC
+                 ORDER BY (SUM(CASE WHEN po.qc_assigned_to = ? THEN 1 ELSE 0 END) > 0) DESC,
+                          sh.created_at ASC, sp.id ASC, spts.step_order ASC
                 """);
+        params.add(actorUserId);
         return requireJdbc().query(
                 sql.toString(),
                 (rs, rn) -> new QcWorklistSummaryResponse.QcSummaryItem(
@@ -519,7 +539,11 @@ public class JdbcWorklistRepository implements WorklistRepository {
                         rs.getLong("qc_in_progress_count"),
                         rs.getLong("claimed_by_me_count"),
                         rs.getString("operation_kind"),
-                        rs.getLong("inactive_claim_count")),
+                        rs.getLong("inactive_claim_count"),
+                        rs.getLong("assigned_to_me_count"),
+                        rs.getLong("assigned_piece_count"),
+                        MasterDataQuerySupport.readUuid(rs, "assigned_user_id"),
+                        rs.getString("assigned_user_name")),
                 params.toArray());
     }
 

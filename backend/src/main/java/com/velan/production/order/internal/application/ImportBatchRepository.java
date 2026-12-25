@@ -316,6 +316,10 @@ public interface ImportBatchRepository {
 
     List<ScProductStepParamRow> findStepParametersForSteps(Collection<UUID> snapshotStepIds);
 
+    Set<UUID> findStepParameterIdsWithOperatorValues(Collection<UUID> stepParameterIds);
+
+    void deleteScOnlyDynamicValuesAndParameters(Collection<UUID> stepParameterIds);
+
     List<OperationParamSnapshotSource> findOperationParamSnapshotSources(Collection<UUID> operationIds);
 
     void batchInsertStepParameters(List<StepParameterInsert> inserts);

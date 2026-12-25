@@ -73,6 +73,15 @@ public interface QcExceptionRepository {
             UUID raisedBy,
             Instant raisedAt);
 
+    default List<UUID> createExceptionsForFailedPieceOperationsWithReasons(
+            List<FailedPieceOpContext> contexts,
+            java.util.Map<UUID, String> reasonsByPieceOpId,
+            String defaultReason,
+            UUID raisedBy,
+            Instant raisedAt) {
+        return createExceptionsForFailedPieceOperations(contexts, defaultReason, raisedBy, raisedAt);
+    }
+
     int insertAttentionItemsForExceptions(
             List<UUID> exceptionIds,
             List<FailedPieceOpContext> contexts,

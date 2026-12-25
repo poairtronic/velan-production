@@ -51,32 +51,68 @@ export interface QcSummaryItem {
   qcInProgressCount: number;
   claimedByMeCount: number;
   operationKind: string;
+  assignedToMeCount?: number;
+  assignedPieceCount?: number;
+  assignedUserId?: string | null;
+  assignedUserName?: string | null;
+}
+
+export interface EligibleQcUser {
+  id: string;
+  name: string;
+  employeeId?: string;
 }
 
 export interface QcParameterSpec {
   parameterId: string;
-  parameterCode: string;
-  parameterName: string;
+  code?: string;
+  name?: string;
+  parameterCode?: string;
+  parameterName?: string;
   kind: 'STATIC' | 'DYNAMIC' | string;
-  dataType: 'NUMERIC' | 'BOOLEAN' | 'TEXT' | 'DROPDOWN' | 'IMAGE' | 'SIGNATURE' | string;
-  required?: boolean;
+  dataType: 'NUMERIC' | 'YES_NO' | 'BOOLEAN' | 'TEXT' | 'SINGLE_SELECT' | 'DROPDOWN' | 'IMAGE' | 'SIGNATURE' | string;
   unit?: string;
-  minValue?: number;
-  maxValue?: number;
-  targetValue?: number;
+  min?: number | null;
+  max?: number | null;
+  target?: number | null;
+  minValue?: number | null;
+  maxValue?: number | null;
+  targetValue?: number | null;
+  staticValue?: number | null;
+  staticText?: string | null;
+  expectedBool?: boolean | null;
+  expectedOptionCode?: string | null;
+  expectedOptionLabel?: string | null;
+  missing?: boolean;
+  isOptional?: boolean;
+}
+
+export interface QcOperatorCellValue {
+  valNumeric?: number | null;
+  valBool?: boolean | null;
+  valText?: string | null;
+  valOptionCode?: string | null;
+  valOptionLabel?: string | null;
+  valFileId?: string | null;
+  result?: string | null;
+  toleranceFlag?: string | null;
+  submittedAt?: string | null;
+  submittedBy?: string | null;
 }
 
 export interface QcGridCell {
   stepParameterId: string;
+  operatorValue?: QcOperatorCellValue | null;
   qcValue?: {
     status?: string;
-    valNumeric?: number;
-    valBool?: boolean;
-    valText?: string;
-    valOptionCode?: string;
-    valFileId?: string;
-    result?: string;
-    toleranceFlag?: string;
+    valNumeric?: number | null;
+    valBool?: boolean | null;
+    valText?: string | null;
+    valOptionCode?: string | null;
+    valOptionLabel?: string | null;
+    valFileId?: string | null;
+    result?: string | null;
+    toleranceFlag?: string | null;
   } | null;
 }
 
@@ -85,11 +121,16 @@ export interface QcGridRow {
   pieceId: string;
   serialNumber: string;
   status: string;
-  qcStartedAt?: string;
-  qcStartedBy?: string;
+  qcStartedAt?: string | null;
+  qcStartedBy?: string | null;
   version: number;
-  dcNumber?: string;
-  vendorName?: string;
+  dcNumber?: string | null;
+  vendorName?: string | null;
+  qcAssignedTo?: string | null;
+  qcAssignedToName?: string | null;
+  qcDecidedAt?: string | null;
+  qcDecidedBy?: string | null;
+  qcRemark?: string | null;
   cells: QcGridCell[];
 }
 
@@ -135,12 +176,20 @@ export const qualityApi = {
   saveQcGrid: (
     scProductId: string,
     snapshotStepId: string,
-    rows: Array<{ pieceOperationId: string; version: number; cells: Array<{ stepParameterId: string; value: unknown }> }>,
+    rows: Array<{
+      pieceOperationId: string;
+      version: number;
+      cells: Array<{ stepParameterId: string; value: unknown }>;
+      remark?: string;
+    }>,
   ) =>
-    apiRequest<{ savedRowCount: number; savedCellCount: number }>('/api/v1/qc/piece-operations/grid', {
-      method: 'PUT',
-      body: { scProductId, snapshotStepId, rows },
-    }),
+    apiRequest<{ savedRowCount: number; savedCellCount: number; rows: Array<{ pieceOperationId: string; version: number }> }>(
+      '/api/v1/qc/piece-operations/grid',
+      {
+        method: 'PUT',
+        body: { scProductId, snapshotStepId, rows },
+      },
+    ),
 
   reviewQcOperations: (scProductId: string, snapshotStepId: string, pieceOperationIds: string[]) =>
     apiRequest<{
@@ -156,13 +205,44 @@ export const qualityApi = {
   submitQcOperations: (
     scProductId: string,
     snapshotStepId: string,
-    pieceOperations: Array<{ pieceOperationId: string; version: number }>,
+    pieceOperations: Array<{
+      pieceOperationId: string;
+      version: number;
+      decision?: 'AUTO' | 'REJECT';
+      remark?: string;
+      cells?: Array<{ stepParameterId: string; value: unknown }>;
+    }>,
     idempotencyKey: string,
   ) =>
-    apiRequest<{ submittedCount: number; incompleteCount: number }>('/api/v1/qc/piece-operations/submit', {
+    apiRequest<{
+      submittedCount: number;
+      incompleteCount: number;
+      submittedPieces: Array<{ pieceOperationId: string; serialNumber: string; status: string }>;
+      incompletePieces: Array<{
+        pieceOperationId: string;
+        serialNumber: string;
+        predictedOutcome: string;
+        reason?: string;
+        missingRequiredParameters?: Array<{ name: string; code: string }>;
+      }>;
+    }>('/api/v1/qc/piece-operations/submit', {
       method: 'POST',
       headers: { 'Idempotency-Key': idempotencyKey },
       body: { scProductId, snapshotStepId, pieceOperations },
+    }),
+
+  getEligibleQcUsers: (sectionId: string) =>
+    apiRequest<{ users: EligibleQcUser[] }>(`/api/v1/qc/piece-operations/eligible-users?sectionId=${sectionId}`),
+
+  assignQcOperations: (payload: {
+    scProductId: string;
+    snapshotStepId: string;
+    assigneeUserId: string | null;
+    pieceOperationIds?: string[];
+  }) =>
+    apiRequest<{ assignedCount: number; assigneeUserId: string | null }>('/api/v1/qc/piece-operations/assign', {
+      method: 'PUT',
+      body: payload,
     }),
 
   releaseQcOperations: (

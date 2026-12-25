@@ -385,6 +385,7 @@ export const executionApi = {
         version: number;
         cells: Array<{
           stepParameterId: string;
+          status?: string;
           valNumeric?: number;
           valBool?: boolean;
           valText?: string;
@@ -431,7 +432,16 @@ export const executionApi = {
     pieceOperations: Array<{ pieceOperationId: string; version: number }>,
     idempotencyKey: string,
   ) =>
-    apiRequest<{ submittedCount: number; incompleteCount: number }>('/api/v1/piece-operations/submit', {
+    apiRequest<{
+      submittedCount: number;
+      incompleteCount: number;
+      submittedPieces?: Array<{ pieceOperationId: string; serialNumber: string; status: string }>;
+      incompletePieces?: Array<{
+        pieceOperationId: string;
+        serialNumber: string;
+        missingRequiredParameters: Array<{ name: string; code: string }>;
+      }>;
+    }>('/api/v1/piece-operations/submit', {
       method: 'POST',
       headers: { 'Idempotency-Key': idempotencyKey },
       body: { entryId, pieceOperations },

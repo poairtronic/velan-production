@@ -119,6 +119,59 @@ public class JdbcQcExceptionRepository implements QcExceptionRepository {
     }
 
     @Override
+    public List<UUID> createExceptionsForFailedPieceOperationsWithReasons(
+            List<FailedPieceOpContext> contexts,
+            java.util.Map<UUID, String> reasonsByPieceOpId,
+            String defaultReason,
+            UUID raisedBy,
+            Instant raisedAt) {
+        if (contexts == null || contexts.isEmpty()) {
+            return List.of();
+        }
+        int n = contexts.size();
+        UUID[] opIds = new UUID[n];
+        String[] reasons = new String[n];
+        for (int i = 0; i < n; i++) {
+            UUID opId = contexts.get(i).pieceOperationId();
+            opIds[i] = opId;
+            String custom = reasonsByPieceOpId != null ? reasonsByPieceOpId.get(opId) : null;
+            reasons[i] = (custom != null && !custom.isBlank()) ? custom.trim() : defaultReason;
+        }
+        String sql = """
+                INSERT INTO qc_exceptions (
+                    id, sc_id, piece_id, piece_operation_id, attempt_no,
+                    exception_type, reason, status, ecr_status, raised_by, raised_at, version
+                )
+                SELECT gen_random_uuid(),
+                       p.sc_id,
+                       po.piece_id,
+                       po.id,
+                       GREATEST(
+                               po.attempt_no,
+                               COALESCE((SELECT MAX(prev.attempt_no) FROM qc_exceptions prev WHERE prev.piece_id = po.piece_id), 0) + 1),
+                       'QC_FAIL',
+                       u.reason,
+                       'OPEN',
+                       NULL,
+                       ?,
+                       ?,
+                       1
+                FROM UNNEST(?::uuid[], ?::text[]) AS u(piece_operation_id, reason)
+                JOIN piece_operations po ON po.id = u.piece_operation_id
+                JOIN pieces p ON p.id = po.piece_id
+                RETURNING id
+                """;
+        return jdbc().query(con -> {
+            var ps = con.prepareStatement(sql);
+            ps.setObject(1, raisedBy);
+            ps.setTimestamp(2, Timestamp.from(raisedAt));
+            ps.setArray(3, con.createArrayOf("uuid", opIds));
+            ps.setArray(4, con.createArrayOf("text", reasons));
+            return ps;
+        }, (rs, rowNum) -> rs.getObject("id", UUID.class));
+    }
+
+    @Override
     public int insertAttentionItemsForExceptions(
             List<UUID> exceptionIds,
             List<FailedPieceOpContext> contexts,
@@ -142,7 +195,7 @@ public class JdbcQcExceptionRepository implements QcExceptionRepository {
                            'serialNumber', p.serial_number,
                            'pieceOperationId', qe.piece_operation_id,
                            'raisedBy', ?::text,
-                           'message', 'Piece ' || p.serial_number || ' failed QC and is awaiting PM disposition'
+                           'message', 'Piece ' || p.serial_number || ' failed QC: ' || COALESCE(NULLIF(qe.reason, ''), 'awaiting PM disposition')
                        ),
                        encode(sha256(('QC_FAILED_PENDING_DISPOSITION:' || qe.id::text)::bytea), 'hex'),
                        'OPEN',

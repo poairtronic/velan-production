@@ -20,6 +20,7 @@ public final class NotificationModuleMap {
         MAP.put(NotificationEventType.REPLACEMENT_AWAITING_RELEASE, AppModule.QUALITY);
         MAP.put(NotificationEventType.DAILY_PRIORITY_ASSIGNED, AppModule.EXECUTION);
         MAP.put(NotificationEventType.DAILY_REPORT_READY, AppModule.REPORTS_DASHBOARD);
+        MAP.put(NotificationEventType.QC_PASSED_OPERATOR_OOT, AppModule.QUALITY);
     }
 
     private NotificationModuleMap() {

@@ -31,7 +31,9 @@ interface QcSummaryItem {
   productName: string;
   snapshotStepId: string;
   operationName: string;
-  pendingCount: number;
+  pendingCount?: number;
+  qcPendingCount?: number;
+  qcInProgressCount?: number;
 }
 
 interface ScStepDto {
@@ -74,6 +76,7 @@ export function JobBoardPage() {
   const [opEntries, setOpEntries] = useState<ActiveEntry[]>([]);
   const [qcItems, setQcItems] = useState<QcSummaryItem[]>([]);
   const [expandedScId, setExpandedScId] = useState<string | null>(null);
+  const [showWholeProcessByScId, setShowWholeProcessByScId] = useState<Record<string, boolean>>({});
   const [scStepsByScId, setScStepsByScId] = useState<Record<string, ScStepDto[]>>({});
   const [loadingStepsFor, setLoadingStepsFor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -149,9 +152,12 @@ export function JobBoardPage() {
       .filter((e) => (e.activePieceCount ?? 0) > 0)
       .map((e) => e.scId),
   );
+  const getQcCount = (q: QcSummaryItem): number =>
+    (q.qcPendingCount ?? q.pendingCount ?? 0) + (q.qcInProgressCount ?? 0);
+
   const qcScIds = new Set(
     qcItems
-      .filter((q) => (q.pendingCount ?? 0) > 0)
+      .filter((q) => getQcCount(q) > 0)
       .map((q) => q.scId),
   );
 
@@ -180,7 +186,7 @@ export function JobBoardPage() {
       opEntries.filter((x) => x.scId === scId && (x.activePieceCount ?? 0) > 0).map((e) => [e.snapshotStepId, e]),
     );
     const qcByStep = new Map(
-      qcItems.filter((x) => x.scId === scId && (x.pendingCount ?? 0) > 0).map((q) => [q.snapshotStepId, q]),
+      qcItems.filter((x) => x.scId === scId && getQcCount(x) > 0).map((q) => [q.snapshotStepId, q]),
     );
 
     if (allSteps.length > 0) {
@@ -209,7 +215,7 @@ export function JobBoardPage() {
             operationName: s.operationName,
             status: 'GREEN_QC' as const,
             scProductId: s.scProductId,
-            pendingCount: qc.pendingCount,
+            pendingCount: getQcCount(qc),
             completedPieces: s.completedPieces,
             totalPieces: s.totalPieces,
           };
@@ -245,9 +251,9 @@ export function JobBoardPage() {
         snapshotStepId: q.snapshotStepId,
         stepOrder: 999,
         operationName: `${q.operationName} (QC)`,
-        status: (q.pendingCount ?? 0) > 0 ? 'GREEN_QC' : 'COMPLETED',
+        status: getQcCount(q) > 0 ? 'GREEN_QC' : 'COMPLETED',
         scProductId: q.scProductId,
-        pendingCount: q.pendingCount,
+        pendingCount: getQcCount(q),
       });
     }
     steps.sort((a, b) => a.stepOrder - b.stepOrder);
@@ -342,16 +348,48 @@ export function JobBoardPage() {
 
                 {isExpanded && (
                   <div className="mt-3 pt-3 border-t border-slate-200 space-y-2">
+                    {isGreen && (
+                      <div className="flex items-center justify-end gap-1 pb-1">
+                        <button
+                          type="button"
+                          onClick={() => setShowWholeProcessByScId((prev) => ({ ...prev, [sc.id]: false }))}
+                          className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${
+                            !showWholeProcessByScId[sc.id]
+                              ? 'bg-emerald-600 text-white border-emerald-600'
+                              : 'bg-white text-slate-600 border-slate-300'
+                          }`}
+                        >
+                          My Operations
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowWholeProcessByScId((prev) => ({ ...prev, [sc.id]: true }))}
+                          className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${
+                            showWholeProcessByScId[sc.id]
+                              ? 'bg-slate-800 text-white border-slate-800'
+                              : 'bg-white text-slate-600 border-slate-300'
+                          }`}
+                        >
+                          Whole Process
+                        </button>
+                      </div>
+                    )}
                     {loadingStepsFor === sc.id ? (
                       <div className="text-xs text-slate-500">Loading operations...</div>
-                    ) : steps.length === 0 ? (
-                      <div className="text-xs text-slate-500">No operations found for this SC.</div>
-                    ) : (
-                      steps.map((step) => {
+                    ) : (() => {
+                      const visibleSteps = isGreen && !showWholeProcessByScId[sc.id]
+                        ? steps.filter((s) => s.status === 'GREEN_OP' || s.status === 'GREEN_QC')
+                        : steps;
+                      if (visibleSteps.length === 0) {
+                        return <div className="text-xs text-slate-500">No operations found for this SC.</div>;
+                      }
+                      return visibleSteps.map((step) => {
                         const clickable = (isOperator && step.status === 'GREEN_OP') || (isQc && step.status === 'GREEN_QC');
                         const badgeClass = clickable
                           ? 'bg-emerald-600 text-white hover:bg-emerald-500 cursor-pointer'
-                          : 'bg-slate-100 text-slate-600';
+                          : step.status === 'COMPLETED'
+                            ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                            : 'bg-slate-100 text-slate-600';
                         const label =
                           step.status === 'GREEN_OP'
                             ? 'Open Job'
@@ -398,8 +436,8 @@ export function JobBoardPage() {
                             )}
                           </div>
                         );
-                      })
-                    )}
+                      });
+                    })()}
                   </div>
                 )}
               </div>
