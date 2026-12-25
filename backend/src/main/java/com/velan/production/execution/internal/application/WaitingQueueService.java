@@ -25,6 +25,31 @@ public class WaitingQueueService {
 
     private static final ZoneId IST_ZONE = ZoneId.of("Asia/Kolkata");
 
+    /**
+     * Single shared availability rule used by both Waiting Hall display/count and Confirm Schedule
+     * (In-House and Vendor allocations) so what shows as available can always be locked & scheduled.
+     */
+    private static final String AVAILABLE_FOR_SCHEDULING_CONDITION = """
+              AND po.status IN ('WAITING', 'READY', 'PENDING')
+              AND po.daily_priority_entry_id IS NULL
+              AND po.vendor_mark_id IS NULL
+              AND COALESCE(po.route_type, o.kind) <> 'VENDOR'
+              AND sh.status = 'ACTIVE'
+              AND p.status IN ('IN_PRODUCTION', 'IN_PRODUCTION_REWORK', 'IN_PRODUCTION_EXTRA_PROCESS')
+              AND (s.scoped_piece_id IS NULL OR s.scoped_piece_id = po.piece_id)
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM piece_operations po_prev
+                  JOIN sc_product_template_steps s_prev ON s_prev.id = po_prev.snapshot_step_id
+                  WHERE po_prev.piece_id = po.piece_id
+                    AND po_prev.status <> 'SUPERSEDED'
+                    AND s_prev.is_extra_process = FALSE
+                    AND (s_prev.scoped_piece_id IS NULL OR s_prev.scoped_piece_id = po.piece_id)
+                    AND s_prev.step_order < s.step_order
+                    AND po_prev.status NOT IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'RESOLVED_BY_EXTRA', 'RESOLVED_BY_RETURN', 'COMPLETED')
+              )
+            """;
+
     private final NamedParameterJdbcTemplate jdbc;
     private final AuditService auditService;
 
@@ -73,20 +98,8 @@ public class WaitingQueueService {
                 .addValue("offset", offset);
 
         String whereClause = """
-                WHERE po.status IN ('WAITING', 'READY', 'PENDING')
-                  AND po.daily_priority_entry_id IS NULL
-                  AND po.vendor_mark_id IS NULL
-                  AND COALESCE(po.route_type, o.kind) <> 'VENDOR'
-                  AND sh.status = 'ACTIVE'
-                  AND NOT EXISTS (
-                      SELECT 1
-                      FROM piece_operations po_prev
-                      JOIN sc_product_template_steps s_prev ON s_prev.id = po_prev.snapshot_step_id
-                      WHERE po_prev.piece_id = po.piece_id
-                        AND po_prev.status <> 'SUPERSEDED'
-                        AND s_prev.step_order < s.step_order
-                        AND po_prev.status NOT IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'RESOLVED_BY_EXTRA', 'COMPLETED')
-                  )
+                WHERE 1=1
+                """ + AVAILABLE_FOR_SCHEDULING_CONDITION + """
                   AND (CAST(:operationFamilyId AS uuid) IS NULL OR o.operation_family_id = CAST(:operationFamilyId AS uuid))
                   AND (CAST(:operationId AS uuid) IS NULL OR o.id = CAST(:operationId AS uuid))
                   AND (CAST(:productId AS uuid) IS NULL OR pr.id = CAST(:productId AS uuid))
@@ -134,7 +147,7 @@ public class WaitingQueueService {
                                 JOIN sc_product_template_steps s_prev ON s_prev.id = po_prev.snapshot_step_id
                                 WHERE po_prev.piece_id = po.piece_id
                                   AND s_prev.step_order < s.step_order
-                                  AND po_prev.status IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'RESOLVED_BY_EXTRA', 'COMPLETED')),
+                                  AND po_prev.status IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'RESOLVED_BY_EXTRA', 'RESOLVED_BY_RETURN', 'COMPLETED')),
                                sh.created_at
                            )) AS queue_entered_at,
                            ARRAY_AGG(po.id::text || '|' || p.id::text || '|' || p.serial_number || '|' || po.status ORDER BY p.serial_no ASC) AS piece_refs
@@ -165,7 +178,7 @@ public class WaitingQueueService {
                            FROM piece_operations po_done
                            JOIN sc_product_template_steps s_done ON s_done.id = po_done.snapshot_step_id
                            WHERE s_done.sc_product_id = g.sc_product_id
-                             AND po_done.status IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'RESOLVED_BY_EXTRA', 'COMPLETED')
+                             AND po_done.status IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'RESOLVED_BY_EXTRA', 'RESOLVED_BY_RETURN', 'COMPLETED')
                        ), 0) AS steps_completed,
                        (
                            SELECT o_last.name
@@ -173,7 +186,7 @@ public class WaitingQueueService {
                            JOIN sc_product_template_steps s_last ON s_last.id = po_last.snapshot_step_id
                            JOIN operations o_last ON o_last.id = s_last.operation_id
                            WHERE s_last.sc_product_id = g.sc_product_id
-                             AND po_last.status IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'RESOLVED_BY_EXTRA', 'COMPLETED')
+                             AND po_last.status IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'RESOLVED_BY_EXTRA', 'RESOLVED_BY_RETURN', 'COMPLETED')
                            ORDER BY s_last.step_order DESC
                            LIMIT 1
                        ) AS last_completed_operation
@@ -333,15 +346,14 @@ public class WaitingQueueService {
                     SELECT po.id
                     FROM piece_operations po
                     JOIN pieces p ON p.id = po.piece_id
+                    JOIN sc_products sp ON sp.id = p.sc_product_id
+                    JOIN sc_headers sh ON sh.id = sp.sc_id
                     JOIN sc_product_template_steps s ON s.id = po.snapshot_step_id
                     JOIN operations o ON o.id = s.operation_id
                     WHERE po.sc_id = :scId
                       AND p.sc_product_id = :scProductId
                       AND po.snapshot_step_id = :snapshotStepId
-                      AND po.status IN ('WAITING', 'READY', 'PENDING')
-                      AND po.daily_priority_entry_id IS NULL
-                      AND po.vendor_mark_id IS NULL
-                      AND COALESCE(po.route_type, o.kind) <> 'VENDOR'
+                    """ + AVAILABLE_FOR_SCHEDULING_CONDITION + """
                     ORDER BY p.serial_no ASC
                     FOR UPDATE OF po
                     """, new MapSqlParameterSource()
@@ -572,7 +584,7 @@ public class WaitingQueueService {
                 FROM piece_operations
                 WHERE id = ANY(:ids)
                   AND daily_priority_entry_id IS NOT NULL
-                  AND status IN ('READY', 'PENDING', 'OPENED')
+                  AND status IN ('WAITING', 'READY', 'PENDING', 'OPENED')
                 """, new MapSqlParameterSource("ids", pieceOperationIds.toArray(new UUID[0])), UUID.class);
         int updated = jdbc.update("""
                 UPDATE piece_operations
@@ -584,7 +596,7 @@ public class WaitingQueueService {
                     scheduled_operator_id = NULL,
                     version = version + 1
                 WHERE id = ANY(:ids)
-                  AND status IN ('READY', 'PENDING', 'OPENED')
+                  AND status IN ('WAITING', 'READY', 'PENDING', 'OPENED')
                 """, new MapSqlParameterSource("ids", pieceOperationIds.toArray(new UUID[0])));
 
         if (updated > 0 && !sourceEntryIds.isEmpty()) {
@@ -713,8 +725,8 @@ public class WaitingQueueService {
             Instant now,
             boolean requireUnlinked) {
         String statusClause = requireUnlinked
-                ? "AND po.status IN ('READY', 'PENDING') AND po.daily_priority_entry_id IS NULL"
-                : "AND po.status IN ('READY', 'PENDING', 'OPENED', 'IN_PROGRESS')";
+                ? "AND po.status IN ('WAITING', 'READY', 'PENDING') AND po.daily_priority_entry_id IS NULL"
+                : "AND po.status IN ('WAITING', 'READY', 'PENDING', 'OPENED', 'IN_PROGRESS')";
         List<Map<String, Object>> rows = jdbc.queryForList("""
                 SELECT po.id AS piece_op_id,
                        po.sc_id,

@@ -75,7 +75,7 @@ public class OptionBCompletionService implements CompletionRecalculationPort {
                     WHEN NOT EXISTS (
                         SELECT 1 FROM piece_operations po
                         WHERE po.piece_id = p.id
-                          AND po.status NOT IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'RESOLVED_BY_EXTRA', 'SUPERSEDED', 'CANCELLED')
+                          AND po.status NOT IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'RESOLVED_BY_EXTRA', 'RESOLVED_BY_RETURN', 'SUPERSEDED', 'CANCELLED')
                     ) AND NOT EXISTS (
                         SELECT 1 FROM qc_exceptions qe
                         WHERE qe.piece_id = p.id AND qe.status IN ('OPEN', 'DECIDED')
@@ -87,12 +87,12 @@ public class OptionBCompletionService implements CompletionRecalculationPort {
                 FROM previous
                 WHERE p.id = previous.id
                   AND p.id = ANY (?)
-                  AND p.status IN ('IN_PRODUCTION', 'COMPLETED')
+                  AND p.status IN ('IN_PRODUCTION', 'IN_PRODUCTION_REWORK', 'IN_PRODUCTION_EXTRA_PROCESS', 'COMPLETED')
                   AND p.status IS DISTINCT FROM CASE
                       WHEN NOT EXISTS (
                           SELECT 1 FROM piece_operations po
                           WHERE po.piece_id = p.id
-                            AND po.status NOT IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'RESOLVED_BY_EXTRA', 'SUPERSEDED', 'CANCELLED')
+                            AND po.status NOT IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'RESOLVED_BY_EXTRA', 'RESOLVED_BY_RETURN', 'SUPERSEDED', 'CANCELLED')
                       ) AND NOT EXISTS (
                           SELECT 1 FROM qc_exceptions qe
                           WHERE qe.piece_id = p.id AND qe.status IN ('OPEN', 'DECIDED')
@@ -122,7 +122,7 @@ public class OptionBCompletionService implements CompletionRecalculationPort {
                     )
                     SELECT gen_random_uuid(), e.sc_id, e.piece_id, NULL,
                            CASE
-                               WHEN e.from_status = 'IN_PRODUCTION' AND e.to_status = 'COMPLETED'
+                               WHEN e.from_status IN ('IN_PRODUCTION', 'IN_PRODUCTION_REWORK', 'IN_PRODUCTION_EXTRA_PROCESS') AND e.to_status = 'COMPLETED'
                                    THEN 'PIECE_COMPLETED'
                                WHEN e.from_status = 'COMPLETED' AND e.to_status = 'IN_PRODUCTION'
                                    THEN 'PIECE_REOPENED'

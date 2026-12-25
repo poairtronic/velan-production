@@ -229,7 +229,7 @@ class JdbcRmIntakeRepository implements RmIntakeRepository {
 
     @Override
     public PageQuery.PageResult<AttentionListRow> listAttention(PageQuery pageQuery, AttentionFilter filter) {
-        StringBuilder where = new StringBuilder(" WHERE 1=1");
+        StringBuilder where = new StringBuilder(" WHERE a.reason_code <> 'QC_FAILED_PENDING_DISPOSITION'");
         List<Object> params = new ArrayList<>();
         if (filter != null) {
             if (filter.status() != null) {
@@ -552,6 +552,7 @@ class JdbcRmIntakeRepository implements RmIntakeRepository {
                         + "  SELECT rm_sc_id, COUNT(*) AS open_cnt "
                         + "  FROM rm_intake_attention "
                         + "  WHERE status = 'OPEN' AND rm_sc_id IS NOT NULL "
+                        + "    AND reason_code <> 'QC_FAILED_PENDING_DISPOSITION' "
                         + "  GROUP BY rm_sc_id"
                         + ") att ON att.rm_sc_id = r.rm_sc_id"
                         + where
@@ -592,7 +593,8 @@ class JdbcRmIntakeRepository implements RmIntakeRepository {
                         + "    AS baseline_available_count, "
                         + "  (SELECT COUNT(*) FROM rm_sc_registry WHERE imported_sc_id IS NOT NULL) "
                         + "    AS imported_count, "
-                        + "  (SELECT COUNT(*) FROM rm_intake_attention WHERE status = 'OPEN') "
+                        + "  (SELECT COUNT(*) FROM rm_intake_attention WHERE status = 'OPEN' "
+                        + "     AND reason_code <> 'QC_FAILED_PENDING_DISPOSITION') "
                         + "    AS open_attention_count",
                 (rs, rowNum) -> new IntakeStatusCounts(
                         rs.getLong("available_count"),

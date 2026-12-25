@@ -37,10 +37,13 @@ public class PieceEntryLinker {
         List<UUID> ids = jdbc.queryForList("""
                 SELECT po.id
                 FROM piece_operations po
+                JOIN pieces p ON p.id = po.piece_id
                 WHERE po.sc_id = :scId
                   AND po.snapshot_step_id = :snapshotStepId
                   AND po.daily_priority_entry_id IS NULL
-                  AND po.status IN ('READY', 'PENDING')
+                  AND po.vendor_mark_id IS NULL
+                  AND po.status IN ('WAITING', 'READY', 'PENDING')
+                  AND p.status IN ('IN_PRODUCTION', 'IN_PRODUCTION_REWORK', 'IN_PRODUCTION_EXTRA_PROCESS')
                 ORDER BY po.id ASC
                 LIMIT :limit
                 FOR UPDATE OF po SKIP LOCKED
@@ -100,11 +103,12 @@ public class PieceEntryLinker {
             throw new BusinessRuleException("No piece operations specified to link");
         }
         String unlinkedClause = requireUnlinked
-                ? "AND po.daily_priority_entry_id IS NULL AND po.status IN ('READY', 'PENDING')"
-                : "AND po.status IN ('READY', 'PENDING', 'OPENED', 'IN_PROGRESS')";
+                ? "AND po.daily_priority_entry_id IS NULL AND po.vendor_mark_id IS NULL AND po.status IN ('WAITING', 'READY', 'PENDING') AND p.status IN ('IN_PRODUCTION', 'IN_PRODUCTION_REWORK', 'IN_PRODUCTION_EXTRA_PROCESS')"
+                : "AND po.status IN ('WAITING', 'READY', 'PENDING', 'OPENED', 'IN_PROGRESS')";
         List<UUID> locked = jdbc.queryForList("""
                 SELECT po.id
                 FROM piece_operations po
+                JOIN pieces p ON p.id = po.piece_id
                 WHERE po.id IN (:ids)
                 """ + unlinkedClause + """
                 ORDER BY po.id ASC
@@ -120,6 +124,8 @@ public class PieceEntryLinker {
                 UPDATE piece_operations
                 SET daily_priority_entry_id = :entryId,
                     scheduled_operator_id = :operatorId,
+                    status = CASE WHEN status IN ('WAITING', 'PENDING') THEN 'READY' ELSE status END,
+                    scheduled_at = COALESCE(scheduled_at, NOW()),
                     version = version + 1
                 WHERE id IN (:ids)
                 """, new MapSqlParameterSource()
@@ -156,8 +162,10 @@ public class PieceEntryLinker {
         List<UUID> movable = jdbc.queryForList("""
                 SELECT po.id
                 FROM piece_operations po
+                JOIN pieces p ON p.id = po.piece_id
                 WHERE po.daily_priority_entry_id = :sourceEntryId
-                  AND po.status IN ('PENDING', 'READY', 'OPENED', 'IN_PROGRESS')
+                  AND po.status IN ('WAITING', 'PENDING', 'READY', 'OPENED', 'IN_PROGRESS')
+                  AND p.status IN ('IN_PRODUCTION', 'IN_PRODUCTION_REWORK', 'IN_PRODUCTION_EXTRA_PROCESS')
                 ORDER BY po.id ASC
                 FOR UPDATE OF po SKIP LOCKED
                 """, new MapSqlParameterSource("sourceEntryId", sourceEntryId), UUID.class);

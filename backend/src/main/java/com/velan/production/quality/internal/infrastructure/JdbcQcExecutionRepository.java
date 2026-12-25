@@ -1465,7 +1465,7 @@ public class JdbcQcExecutionRepository implements QcExecutionRepository {
                                         AND prev_spts.step_order < spts.step_order
                                         AND prev_po.status NOT IN (
                                             'PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'CANCELLED',
-                                            'SUPERSEDED', 'RESOLVED_BY_EXTRA')
+                                            'SUPERSEDED', 'RESOLVED_BY_EXTRA', 'RESOLVED_BY_RETURN')
                                   )
                               )
                             ORDER BY po.piece_id ASC, spts.step_order ASC, po.id ASC
@@ -1497,7 +1497,7 @@ public class JdbcQcExecutionRepository implements QcExecutionRepository {
                             FROM piece_operations po
                             WHERE po.piece_id = ANY(?)
                               AND NOT (po.id = ANY(?))
-                              AND po.status NOT IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'CANCELLED', 'SUPERSEDED', 'RESOLVED_BY_EXTRA')
+                              AND po.status NOT IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'CANCELLED', 'SUPERSEDED', 'RESOLVED_BY_EXTRA', 'RESOLVED_BY_RETURN')
                             """);
                     ps.setArray(1, con.createArrayOf("uuid", pieceIds.toArray(UUID[]::new)));
                     ps.setArray(2, con.createArrayOf("uuid", excludeArr));

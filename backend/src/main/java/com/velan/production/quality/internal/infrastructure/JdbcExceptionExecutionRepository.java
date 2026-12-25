@@ -3,12 +3,14 @@ package com.velan.production.quality.internal.infrastructure;
 import com.velan.production.order.api.ReplacementSerialFormatter;
 import com.velan.production.quality.api.AwaitingAssignmentItemResponse;
 import com.velan.production.quality.api.AwaitingReplacementReleaseItemResponse;
+import com.velan.production.quality.api.CustomToleranceRowInput;
 import com.velan.production.quality.api.DynamicLimitInput;
 import com.velan.production.quality.api.ExceptionExecutionCommand;
 import com.velan.production.quality.api.ExceptionExecutionResult;
 import com.velan.production.quality.api.domain.AwaitingAssignmentReasonCode;
 import com.velan.production.quality.api.domain.ExecutionType;
 import com.velan.production.quality.api.domain.QcExceptionStatus;
+import com.velan.production.quality.api.domain.ReturnMode;
 import com.velan.production.quality.internal.domain.ExceptionExecutionRepository;
 import com.velan.production.shared.error.ConflictException;
 import com.velan.production.shared.persistence.PageQuery;
@@ -369,22 +371,41 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
         }
 
         // 4. Load master operation parameters once
+        List<CustomToleranceRowInput> customRows = commands.get(0).customToleranceRows();
+        boolean useCustomRows = customRows != null && !customRows.isEmpty();
         List<Map<String, Object>> opParams = jdbc.queryForList(
-                """
-                SELECT p.id AS source_parameter_id, p.code, p.name, p.kind, p.data_type, p.unit,
-                       (SELECT jsonb_agg(jsonb_build_object('code', po.code, 'label', po.label, 'position', po.position) ORDER BY po.position ASC)::text
-                        FROM parameter_options po
-                        WHERE po.parameter_id = p.id AND po.active = TRUE) AS options_json,
-                       p.expected_numeric, p.expected_bool,
-                       exp_opt.code AS expected_option_code, exp_opt.label AS expected_option_label,
-                       op.position AS param_order,
-                       p.is_optional
-                FROM operation_parameters op
-                JOIN parameters p ON p.id = op.parameter_id
-                LEFT JOIN parameter_options exp_opt ON exp_opt.id = p.expected_option_id
-                WHERE op.operation_id = ?
-                ORDER BY op.position ASC
-                """,
+                useCustomRows
+                        ? """
+                          SELECT p.id AS source_parameter_id, p.code, p.name, p.kind, p.data_type, p.unit,
+                                 (SELECT jsonb_agg(jsonb_build_object('code', po.code, 'label', po.label, 'position', po.position) ORDER BY po.position ASC)::text
+                                  FROM parameter_options po
+                                  WHERE po.parameter_id = p.id AND po.active = TRUE) AS options_json,
+                                 p.expected_numeric, p.expected_bool,
+                                 exp_opt.code AS expected_option_code, exp_opt.label AS expected_option_label,
+                                 op.position AS param_order,
+                                 p.is_optional
+                          FROM operation_parameters op
+                          JOIN parameters p ON p.id = op.parameter_id
+                          LEFT JOIN parameter_options exp_opt ON exp_opt.id = p.expected_option_id
+                          WHERE op.operation_id = ?
+                            AND p.kind = 'STATIC'
+                          ORDER BY op.position ASC
+                          """
+                        : """
+                          SELECT p.id AS source_parameter_id, p.code, p.name, p.kind, p.data_type, p.unit,
+                                 (SELECT jsonb_agg(jsonb_build_object('code', po.code, 'label', po.label, 'position', po.position) ORDER BY po.position ASC)::text
+                                  FROM parameter_options po
+                                  WHERE po.parameter_id = p.id AND po.active = TRUE) AS options_json,
+                                 p.expected_numeric, p.expected_bool,
+                                 exp_opt.code AS expected_option_code, exp_opt.label AS expected_option_label,
+                                 op.position AS param_order,
+                                 p.is_optional
+                          FROM operation_parameters op
+                          JOIN parameters p ON p.id = op.parameter_id
+                          LEFT JOIN parameter_options exp_opt ON exp_opt.id = p.expected_option_id
+                          WHERE op.operation_id = ?
+                          ORDER BY op.position ASC
+                          """,
                 extraOperationId);
 
         // 5. Multi-row INSERT piece-scoped extra steps
@@ -414,14 +435,49 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
         UUID[] extraStepIds = planned.stream().map(p -> p.extraStepId()).toArray(UUID[]::new);
         UUID[] extraScIds = planned.stream().map(p -> p.scId()).toArray(UUID[]::new);
         UUID[] extraProdIds = planned.stream().map(p -> p.scProductId()).toArray(UUID[]::new);
-        List<StepParameterCopySupport.DynamicLimitSpec> dynLimits = commands.get(0).dynamicLimits().stream()
-                .map(l -> new StepParameterCopySupport.DynamicLimitSpec(
-                        l.parameterId(), l.minValue(), l.maxValue(), l.targetValue()))
-                .toList();
+        List<StepParameterCopySupport.DynamicLimitSpec> dynLimits = useCustomRows
+                ? List.of()
+                : commands.get(0).dynamicLimits().stream()
+                        .map(l -> new StepParameterCopySupport.DynamicLimitSpec(
+                                l.parameterId(), l.minValue(), l.maxValue(), l.targetValue()))
+                        .toList();
         StepParameterCopySupport.copyStepParametersAndDynamicValues(
                 jdbc, opParams, extraStepIds, extraScIds, extraProdIds, dynLimits, actorId, executedAt);
 
-        // 7. Multi-row INSERT READY piece_operations
+        if (useCustomRows && customRows != null) {
+            int baseOrder = opParams.stream()
+                    .mapToInt(r -> ((Number) r.get("param_order")).intValue())
+                    .max().orElse(0);
+            for (PlannedExtra p : planned) {
+                for (int i = 0; i < customRows.size(); i++) {
+                    CustomToleranceRowInput row = customRows.get(i);
+                    UUID stepParamId = UUID.randomUUID();
+                    String code = "EXTRA_" + (i + 1);
+                    jdbc.update(
+                            """
+                            INSERT INTO sc_product_step_parameters (
+                                id, sc_id, sc_product_id, snapshot_step_id, source_parameter_id,
+                                code, name, kind, data_type, unit, options_json,
+                                expected_numeric, expected_bool, expected_option_code, expected_option_label,
+                                param_order, is_optional
+                            ) VALUES (?, ?, ?, ?, NULL, ?, ?, 'DYNAMIC', 'NUMERIC', NULL, NULL, NULL, NULL, NULL, NULL, ?, FALSE)
+                            """,
+                            stepParamId, p.scId(), p.scProductId(), p.extraStepId(),
+                            code, row.parameterName().trim(), baseOrder + i + 1);
+                    jdbc.update(
+                            """
+                            INSERT INTO sc_product_dynamic_values (
+                                id, sc_id, sc_product_id, snapshot_step_id, step_parameter_id,
+                                min_value, max_value, target_value, updated_by, updated_at
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            """,
+                            UUID.randomUUID(), p.scId(), p.scProductId(), p.extraStepId(), stepParamId,
+                            row.minValue(), row.maxValue(), row.targetValue(), actorId, executedTs);
+                }
+            }
+        }
+
+        // 7. Multi-row INSERT WAITING piece_operations (immediately visible in Waiting Hall)
         StringBuilder opsSql = new StringBuilder(
                 "INSERT INTO piece_operations (id, sc_id, piece_id, snapshot_step_id, attempt_no, status) VALUES ");
         Object[] opArgs = new Object[planned.size() * 4];
@@ -429,7 +485,7 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
             if (i > 0) {
                 opsSql.append(", ");
             }
-            opsSql.append("(?, ?, ?, ?, 1, 'READY')");
+            opsSql.append("(?, ?, ?, ?, 1, 'WAITING')");
             PlannedExtra p = planned.get(i);
             int base = i * 4;
             opArgs[base] = p.createdPieceOpId();
@@ -640,6 +696,7 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
                 JOIN qc_exceptions qe
                   ON qe.id = prl.qc_exception_id AND qe.sc_id = prl.sc_id
                 JOIN sc_headers sh ON sh.id = rep.sc_id
+                LEFT JOIN purchase_orders pur ON pur.id = sh.po_id
                 JOIN sc_products sp ON sp.id = rep.sc_product_id AND sp.sc_id = rep.sc_id
                 JOIN products pr ON pr.id = sp.product_id
                 WHERE rep.status = 'AWAITING_REPLACEMENT_RELEASE'
@@ -671,6 +728,7 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
                 SELECT qe.id AS exception_id,
                        rep.sc_id,
                        sh.sc_number,
+                       COALESCE(pur.po_number, '') AS po_number,
                        rep.sc_product_id,
                        pr.name AS product_name,
                        rej.id AS rejected_piece_id,
@@ -687,6 +745,7 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
                             rs.getObject("exception_id", UUID.class),
                             rs.getObject("sc_id", UUID.class),
                             rs.getString("sc_number"),
+                            rs.getString("po_number"),
                             rs.getObject("sc_product_id", UUID.class),
                             rs.getString("product_name"),
                             rs.getObject("rejected_piece_id", UUID.class),
@@ -710,6 +769,9 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
         JdbcTemplate jdbc = requireJdbc();
         UUID[] exIds = commands.stream().map(cmd -> Objects.requireNonNull(cmd).exceptionId()).toArray(UUID[]::new);
         UUID targetStepId = commands.get(0).targetSnapshotStepId();
+        ReturnMode returnMode = commands.get(0).returnMode() != null
+                ? commands.get(0).returnMode()
+                : ReturnMode.RANGE;
 
         // 1. Load exceptions + pieces + failed steps
         List<Map<String, Object>> rows = jdbc.queryForList(
@@ -786,58 +848,119 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
         if (targetOrder > minFailedOrder) {
             throw new ConflictException("Target step cannot be after the failed step");
         }
-
-        // 3. Check for VENDOR step in rewind range
-        Boolean hasVendor = jdbc.queryForObject(
-                """
-                SELECT EXISTS(
-                    SELECT 1 FROM sc_product_template_steps spts
-                    JOIN operations o ON o.id = spts.operation_id
-                    WHERE spts.sc_product_id = ?
-                      AND spts.scoped_piece_id IS NULL
-                      AND spts.is_extra_process = FALSE
-                      AND spts.step_order BETWEEN ? AND ?
-                      AND o.kind = 'VENDOR'
-                )
-                """,
-                Boolean.class,
-                sharedProductId,
-                targetOrder,
-                maxFailedOrder);
-        if (Boolean.TRUE.equals(hasVendor)) {
-            throw new ConflictException("RETURN_VENDOR_IN_PATH: VENDOR operation in rewind range");
+        if ((returnMode == ReturnMode.SINGLE_SKIP || returnMode == ReturnMode.SINGLE_PLUS_FAILED)
+                && targetOrder >= minFailedOrder) {
+            throw new ConflictException(
+                    "Target step must be earlier than the failed step for return mode " + returnMode);
         }
 
-        // 4. Supersede latest normal piece_operations in rewind range & insert attempt_no + 1
-        jdbc.update(
-                """
-                WITH target_ops AS (
-                    SELECT po.id, po.sc_id, po.piece_id, po.snapshot_step_id, po.attempt_no,
-                           spts.step_order
-                    FROM piece_operations po
-                    JOIN qc_exceptions qe ON qe.piece_id = po.piece_id AND qe.sc_id = po.sc_id
-                    JOIN sc_product_template_steps spts ON spts.id = po.snapshot_step_id AND spts.sc_id = po.sc_id
-                    WHERE qe.id = ANY(?)
-                      AND po.status <> 'SUPERSEDED'
-                      AND spts.is_extra_process = FALSE
-                      AND spts.step_order BETWEEN ? AND ?
-                ),
-                superseded AS (
-                    UPDATE piece_operations po
-                    SET status = 'SUPERSEDED', version = po.version + 1
-                    FROM target_ops t
-                    WHERE po.id = t.id
-                    RETURNING t.sc_id, t.piece_id, t.snapshot_step_id, t.attempt_no
-                )
-                INSERT INTO piece_operations (id, sc_id, piece_id, snapshot_step_id, attempt_no, status)
-                SELECT gen_random_uuid(), s.sc_id, s.piece_id, s.snapshot_step_id, s.attempt_no + 1,
-                       CASE WHEN s.snapshot_step_id = ? THEN 'READY' ELSE 'PENDING' END
-                FROM superseded s
-                """,
-                (Object) exIds,
-                targetOrder,
-                maxFailedOrder,
-                targetStepId);
+        // 3. Check for VENDOR step in rewind range (only for RANGE mode — SINGLE_SKIP/SINGLE_PLUS_FAILED never touch intermediate ops)
+        if (returnMode == ReturnMode.RANGE) {
+            Boolean hasVendor = jdbc.queryForObject(
+                    """
+                    SELECT EXISTS(
+                        SELECT 1 FROM sc_product_template_steps spts
+                        JOIN operations o ON o.id = spts.operation_id
+                        WHERE spts.sc_product_id = ?
+                          AND spts.scoped_piece_id IS NULL
+                          AND spts.is_extra_process = FALSE
+                          AND spts.step_order BETWEEN ? AND ?
+                          AND o.kind = 'VENDOR'
+                    )
+                    """,
+                    Boolean.class,
+                    sharedProductId,
+                    targetOrder,
+                    maxFailedOrder);
+            if (Boolean.TRUE.equals(hasVendor)) {
+                throw new ConflictException("RETURN_VENDOR_IN_PATH: VENDOR operation in rewind range");
+            }
+        }
+
+        // 4. Supersede old piece_operations (kept as history) & insert attempt_no + 1 as WAITING / PENDING
+        // Never touch already PASSED intermediate operations in SINGLE_SKIP (b) or SINGLE_PLUS_FAILED (c)!
+        if (returnMode == ReturnMode.SINGLE_SKIP) {
+            jdbc.update(
+                    """
+                    WITH target_ops AS (
+                        SELECT po.id, po.sc_id, po.piece_id, po.snapshot_step_id, po.attempt_no
+                        FROM piece_operations po
+                        JOIN qc_exceptions qe ON qe.piece_id = po.piece_id AND qe.sc_id = po.sc_id
+                        WHERE qe.id = ANY(?)
+                          AND po.status <> 'SUPERSEDED'
+                          AND po.snapshot_step_id = ?
+                    ),
+                    superseded AS (
+                        UPDATE piece_operations po
+                        SET status = 'SUPERSEDED', version = po.version + 1
+                        FROM target_ops t
+                        WHERE po.id = t.id
+                        RETURNING t.sc_id, t.piece_id, t.snapshot_step_id, t.attempt_no
+                    )
+                    INSERT INTO piece_operations (id, sc_id, piece_id, snapshot_step_id, attempt_no, status)
+                    SELECT gen_random_uuid(), s.sc_id, s.piece_id, s.snapshot_step_id, s.attempt_no + 1, 'WAITING'
+                    FROM superseded s
+                    """,
+                    (Object) exIds,
+                    targetStepId);
+        } else if (returnMode == ReturnMode.SINGLE_PLUS_FAILED) {
+            jdbc.update(
+                    """
+                    WITH target_ops AS (
+                        SELECT po.id, po.sc_id, po.piece_id, po.snapshot_step_id, po.attempt_no
+                        FROM piece_operations po
+                        JOIN qc_exceptions qe ON qe.piece_id = po.piece_id AND qe.sc_id = po.sc_id
+                        JOIN piece_operations failed_po ON failed_po.id = qe.piece_operation_id AND failed_po.sc_id = qe.sc_id
+                        WHERE qe.id = ANY(?)
+                          AND po.status <> 'SUPERSEDED'
+                          AND (po.snapshot_step_id = ? OR po.snapshot_step_id = failed_po.snapshot_step_id)
+                    ),
+                    superseded AS (
+                        UPDATE piece_operations po
+                        SET status = 'SUPERSEDED', version = po.version + 1
+                        FROM target_ops t
+                        WHERE po.id = t.id
+                        RETURNING t.sc_id, t.piece_id, t.snapshot_step_id, t.attempt_no
+                    )
+                    INSERT INTO piece_operations (id, sc_id, piece_id, snapshot_step_id, attempt_no, status)
+                    SELECT gen_random_uuid(), s.sc_id, s.piece_id, s.snapshot_step_id, s.attempt_no + 1,
+                           CASE WHEN s.snapshot_step_id = ? THEN 'WAITING' ELSE 'PENDING' END
+                    FROM superseded s
+                    """,
+                    (Object) exIds,
+                    targetStepId,
+                    targetStepId);
+        } else {
+            jdbc.update(
+                    """
+                    WITH target_ops AS (
+                        SELECT po.id, po.sc_id, po.piece_id, po.snapshot_step_id, po.attempt_no,
+                               spts.step_order
+                        FROM piece_operations po
+                        JOIN qc_exceptions qe ON qe.piece_id = po.piece_id AND qe.sc_id = po.sc_id
+                        JOIN sc_product_template_steps spts ON spts.id = po.snapshot_step_id AND spts.sc_id = po.sc_id
+                        WHERE qe.id = ANY(?)
+                          AND po.status <> 'SUPERSEDED'
+                          AND spts.is_extra_process = FALSE
+                          AND spts.step_order BETWEEN ? AND ?
+                    ),
+                    superseded AS (
+                        UPDATE piece_operations po
+                        SET status = 'SUPERSEDED', version = po.version + 1
+                        FROM target_ops t
+                        WHERE po.id = t.id
+                        RETURNING t.sc_id, t.piece_id, t.snapshot_step_id, t.attempt_no
+                    )
+                    INSERT INTO piece_operations (id, sc_id, piece_id, snapshot_step_id, attempt_no, status)
+                    SELECT gen_random_uuid(), s.sc_id, s.piece_id, s.snapshot_step_id, s.attempt_no + 1,
+                           CASE WHEN s.snapshot_step_id = ? THEN 'WAITING' ELSE 'PENDING' END
+                    FROM superseded s
+                    """,
+                    (Object) exIds,
+                    targetOrder,
+                    maxFailedOrder,
+                    targetStepId);
+        }
 
         // 5. Transition pieces -> IN_PRODUCTION_REWORK
         jdbc.update(
@@ -850,7 +973,7 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
                 Timestamp.from(executedAt),
                 (Object) exIds);
 
-        // 6. Transition qc_exceptions -> EXECUTED
+        // 6. Transition qc_exceptions -> EXECUTED (store return_mode)
         jdbc.update(
                 """
                 UPDATE qc_exceptions
@@ -858,12 +981,14 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
                     executed_at = ?,
                     executed_by = ?,
                     target_snapshot_step_id = ?,
+                    return_mode = ?,
                     version = version + 1
                 WHERE id = ANY(?) AND status = 'DECIDED'
                 """,
                 Timestamp.from(executedAt),
                 actorId,
                 targetStepId,
+                returnMode.name(),
                 (Object) exIds);
 
         // 7. Insert piece_events
@@ -985,6 +1110,35 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
         }
         JdbcTemplate jdbc = requireJdbc();
         UUID[] opIds = passedPieceOperationIds.toArray(UUID[]::new);
+        // A4 mode b (SINGLE_SKIP): when target passes QC, mark the failed op RESOLVED_BY_RETURN (keep failed values!) and resolve exception.
+        List<UUID> singleSkipPieceIds = jdbc.query(con -> {
+            PreparedStatement ps = con.prepareStatement(
+                    """
+                    WITH resolved_skip AS (
+                        UPDATE qc_exceptions qe
+                        SET status = 'RESOLVED', version = qe.version + 1
+                        FROM piece_operations passed_po
+                        WHERE passed_po.id = ANY(?)
+                          AND qe.piece_id = passed_po.piece_id
+                          AND qe.sc_id = passed_po.sc_id
+                          AND qe.status = 'EXECUTED'
+                          AND qe.return_mode = 'SINGLE_SKIP'
+                          AND qe.target_snapshot_step_id = passed_po.snapshot_step_id
+                        RETURNING qe.piece_id, qe.piece_operation_id
+                    ),
+                    mark_failed AS (
+                        UPDATE piece_operations failed_po
+                        SET status = 'RESOLVED_BY_RETURN', version = failed_po.version + 1
+                        FROM resolved_skip rs
+                        WHERE failed_po.id = rs.piece_operation_id
+                          AND failed_po.status = 'FAILED'
+                    )
+                    SELECT piece_id FROM resolved_skip
+                    """);
+            ps.setArray(1, con.createArrayOf("uuid", opIds));
+            return ps;
+        }, (rs, rowNum) -> rs.getObject("piece_id", UUID.class));
+
         List<UUID> resolvedPieceIds = jdbc.query(con -> {
             PreparedStatement ps = con.prepareStatement(
                     """
@@ -998,6 +1152,7 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
                       AND qe.piece_id = passed_po.piece_id
                       AND qe.sc_id = passed_po.sc_id
                       AND qe.status = 'EXECUTED'
+                      AND COALESCE(qe.return_mode, 'RANGE') <> 'SINGLE_SKIP'
                       AND qe.target_snapshot_step_id IS NOT NULL
                       AND qe.piece_operation_id = failed_po.id
                       AND failed_po.snapshot_step_id = passed_po.snapshot_step_id
@@ -1010,7 +1165,9 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
             ps.setArray(1, con.createArrayOf("uuid", opIds));
             return ps;
         }, (rs, rowNum) -> rs.getObject("piece_id", UUID.class));
-        return new LinkedHashSet<>(resolvedPieceIds);
+        Set<UUID> allResolved = new LinkedHashSet<>(singleSkipPieceIds);
+        allResolved.addAll(resolvedPieceIds);
+        return allResolved;
     }
 
     @Override

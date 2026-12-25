@@ -430,7 +430,7 @@ public class DynamicValuesImportCommitService {
             }
         }
         if (!removedScOnlyParams.isEmpty()) {
-            List<UUID> removedIds = removedScOnlyParams.stream().map(ImportBatchRepository.ScProductStepParamRow::id).toList();
+            List<UUID> removedIds = removedScOnlyParams.stream().map(r -> r.id()).toList();
             Set<UUID> blockedIds = repository.findStepParameterIdsWithOperatorValues(removedIds);
             if (!blockedIds.isEmpty()) {
                 List<String> blockedDetails = new ArrayList<>();

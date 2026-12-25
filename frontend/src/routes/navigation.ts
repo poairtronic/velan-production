@@ -194,6 +194,20 @@ export const NAV_ITEMS: readonly NavItem[] = [
     roles: ['ADMIN', 'PM', 'QC'],
   },
   {
+    label: 'Attention',
+    path: '/quality/attention',
+    icon: 'report_problem',
+    group: '5. Quality & Vendor',
+    roles: ['ADMIN', 'PM'],
+  },
+  {
+    label: 'RM for Rejection',
+    path: '/quality/rm-for-rejection',
+    icon: 'inventory_2',
+    group: '5. Quality & Vendor',
+    roles: ['ADMIN', 'PM'],
+  },
+  {
     label: 'Vendor DCs & Attention',
     path: '/vendor/dc-tracking',
     icon: 'local_shipping',
@@ -456,6 +470,16 @@ export const ROUTE_META: Record<string, RouteMeta> = {
     section: '5. Quality & Vendor',
     title: 'Bulk QC Grid',
     navPath: '/quality/qc-queue',
+  },
+  '/quality/attention': {
+    section: '5. Quality & Vendor',
+    title: 'Attention',
+    navPath: '/quality/attention',
+  },
+  '/quality/rm-for-rejection': {
+    section: '5. Quality & Vendor',
+    title: 'RM for Rejection',
+    navPath: '/quality/rm-for-rejection',
   },
   '/vendor/dc-tracking': {
     section: '5. Quality & Vendor',

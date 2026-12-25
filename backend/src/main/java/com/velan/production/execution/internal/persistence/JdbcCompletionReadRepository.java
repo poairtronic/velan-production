@@ -141,7 +141,7 @@ public class JdbcCompletionReadRepository implements CompletionReadRepository {
                        p.status,
                        p.is_replacement,
                        (SELECT COUNT(*) FROM piece_operations po WHERE po.piece_id = p.id AND po.status <> 'CANCELLED') AS total_required_ops,
-                       (SELECT COUNT(*) FROM piece_operations po WHERE po.piece_id = p.id AND po.status IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED')) AS accepted_terminal_ops,
+                       (SELECT COUNT(*) FROM piece_operations po WHERE po.piece_id = p.id AND po.status IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'RESOLVED_BY_EXTRA', 'RESOLVED_BY_RETURN')) AS accepted_terminal_ops,
                        (SELECT COUNT(*) FROM qc_exceptions qe WHERE qe.piece_id = p.id AND qe.status IN ('OPEN', 'DECIDED')) AS open_qc_exceptions,
                        (SELECT COUNT(*) FROM vendor_dc_trackers v WHERE v.sc_product_id = p.sc_product_id AND ((v.source = 'MANUAL' AND v.status IN ('NOT_RECEIVED', 'OPEN', 'PARTIAL')) OR (v.source = 'RM' AND (v.rm_return_status IS NULL OR v.rm_return_status <> 'RECEIVED')))) AS open_vendor_trackers
                 FROM pieces p

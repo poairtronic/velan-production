@@ -54,7 +54,7 @@ public class JdbcDashboardScProgressRepository implements DashboardScProgressRep
                 LEFT JOIN sc_completion_summaries scs ON scs.sc_id = sh.id
                 LEFT JOIN (
                     SELECT p.sc_id,
-                           COUNT(*) FILTER (WHERE po.status IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'RESOLVED_BY_EXTRA')) AS resolved_ops,
+                           COUNT(*) FILTER (WHERE po.status IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'RESOLVED_BY_EXTRA', 'RESOLVED_BY_RETURN')) AS resolved_ops,
                            COUNT(*) FILTER (WHERE po.status NOT IN ('SUPERSEDED', 'CANCELLED')) AS total_ops
                     FROM piece_operations po
                     JOIN pieces p ON p.id = po.piece_id AND p.sc_id = po.sc_id
@@ -70,7 +70,7 @@ public class JdbcDashboardScProgressRepository implements DashboardScProgressRep
                     LEFT JOIN (
                         SELECT piece_id, COUNT(*) AS cnt
                         FROM piece_operations
-                        WHERE status NOT IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'SUPERSEDED', 'RESOLVED_BY_EXTRA', 'CANCELLED')
+                        WHERE status NOT IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'SUPERSEDED', 'RESOLVED_BY_EXTRA', 'RESOLVED_BY_RETURN', 'CANCELLED')
                         GROUP BY piece_id
                     ) unres ON unres.piece_id = p.id
                     WHERE p.status NOT IN ('SCRAPPED', 'REJECTED', 'CANCELLED')
@@ -116,7 +116,7 @@ public class JdbcDashboardScProgressRepository implements DashboardScProgressRep
                 JOIN products pr ON pr.id = sp.product_id
                 LEFT JOIN (
                     SELECT p.sc_product_id,
-                           COUNT(*) FILTER (WHERE po.status IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'RESOLVED_BY_EXTRA')) AS resolved_ops,
+                           COUNT(*) FILTER (WHERE po.status IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'RESOLVED_BY_EXTRA', 'RESOLVED_BY_RETURN')) AS resolved_ops,
                            COUNT(*) FILTER (WHERE po.status NOT IN ('SUPERSEDED', 'CANCELLED')) AS total_ops
                     FROM piece_operations po
                     JOIN pieces p ON p.id = po.piece_id AND p.sc_id = po.sc_id

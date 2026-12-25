@@ -148,7 +148,7 @@ public class JdbcReplacementReleaseRepository implements ReplacementReleasePort 
                                 ORDER BY po.piece_id ASC, s.step_order ASC, po.attempt_no DESC
                             )
                             UPDATE piece_operations po
-                            SET status = 'READY',
+                            SET status = 'WAITING',
                                 version = po.version + 1
                             FROM first_ops f
                             WHERE po.id = f.id

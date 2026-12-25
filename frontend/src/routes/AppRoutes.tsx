@@ -23,6 +23,8 @@ import { JobBoardPage } from '@/features/execution/JobBoardPage';
 import { OperatorChecksheetPage } from '@/features/execution/OperatorChecksheetPage';
 import { QcQueuePage } from '@/features/quality/QcQueuePage';
 import { QcOperationPage } from '@/features/quality/QcOperationPage';
+import { AttentionPage } from '@/features/quality/AttentionPage';
+import { RmForRejectionPage } from '@/features/quality/RmForRejectionPage';
 import { ExceptionsNcrPage } from '@/features/qcexception/ExceptionsNcrPage';
 import { SizeCardTimelinePage } from '@/features/completion/SizeCardTimelinePage';
 import { ManagementAnalyticsPage } from '@/features/dashboard/ManagementAnalyticsPage';
@@ -162,6 +164,8 @@ export function AppRoutes(): React.JSX.Element {
         <Route path="/execution/operator-checksheet" element={<OperatorChecksheetPage />} />
         <Route path="/quality/qc-queue" element={<QcQueuePage />} />
         <Route path="/quality/qc-queue/operation" element={<QcOperationPage />} />
+        <Route path="/quality/attention" element={<RoleGuard roles={['ADMIN', 'PM']}><AttentionPage /></RoleGuard>} />
+        <Route path="/quality/rm-for-rejection" element={<RoleGuard roles={['ADMIN', 'PM']}><RmForRejectionPage /></RoleGuard>} />
         <Route path="/quality/exceptions" element={<ExceptionsNcrPage />} />
         <Route path="/orders/size-cards/timeline" element={<SizeCardTimelinePage />} />
         <Route path="/" element={<HomeLanding />} />

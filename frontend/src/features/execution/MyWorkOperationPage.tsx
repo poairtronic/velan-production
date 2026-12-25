@@ -99,6 +99,11 @@ interface DrawingItem {
   download_url: string;
 }
 
+interface ParamOption {
+  code: string;
+  label: string;
+}
+
 interface ParamDef {
   parameterId: string;
   code?: string;
@@ -107,6 +112,7 @@ interface ParamDef {
   description?: string;
   kind: string;
   dataType: string;
+  options?: Array<string | { code?: string; label?: string }>;
   unit?: string;
   min?: number;
   max?: number;
@@ -116,6 +122,48 @@ interface ParamDef {
   targetValue?: number;
   isOptional?: boolean;
 }
+
+const getParamOptions = (p: ParamDef): ParamOption[] => {
+  if (!Array.isArray(p.options)) return [];
+  const out: ParamOption[] = [];
+  for (const item of p.options) {
+    if (typeof item === 'string') {
+      const code = item.trim();
+      if (code) out.push({ code, label: code });
+    } else if (item && typeof item === 'object') {
+      const code = (item.code ?? '').trim();
+      if (code) out.push({ code, label: (item.label ?? '').trim() || code });
+    }
+  }
+  return out;
+};
+
+const getParamTypeLabel = (dataType: string): string => {
+  switch ((dataType || '').toUpperCase()) {
+    case 'TEXT':
+      return 'Text';
+    case 'NUMERIC':
+    case 'NUMBER':
+      return 'Number';
+    case 'YES_NO':
+    case 'BOOLEAN':
+      return 'Yes / No';
+    case 'SINGLE_SELECT':
+      return 'Select';
+    case 'IMAGE':
+      return 'Image';
+    case 'SIGNATURE':
+      return 'Signature';
+    default:
+      return dataType || 'Text';
+  }
+};
+
+const isBoolType = (dataType: string): boolean =>
+  dataType === 'BOOLEAN' || dataType === 'YES_NO';
+
+const isNumericType = (dataType: string): boolean =>
+  dataType === 'NUMERIC' || dataType === 'NUMBER';
 
 const getParamLabel = (p: ParamDef): string =>
   p.name || p.parameterName || p.code || 'Parameter';
@@ -136,6 +184,8 @@ interface CellVal {
   valNumeric?: number;
   valBool?: boolean;
   valText?: string;
+  valOptionCode?: string;
+  valOptionLabel?: string;
   toleranceFlag?: string;
 }
 
@@ -146,6 +196,7 @@ function hasSavedOperatorDraft(row: OpRow): boolean {
       c.status === 'DRAFT' &&
       (c.valNumeric !== null && c.valNumeric !== undefined ||
         c.valBool !== null && c.valBool !== undefined ||
+        (c.valOptionCode !== null && c.valOptionCode !== undefined && c.valOptionCode !== '') ||
         (c.valText !== null && c.valText !== undefined && c.valText !== '')),
   );
 }
@@ -256,18 +307,19 @@ export function MyWorkOperationPage() {
   const getCellValue = (row: OpRow, param: ParamDef): string | boolean | undefined => {
     const draft = drafts[row.pieceOperationId]?.[param.parameterId];
     if (draft !== undefined) {
-      if (param.dataType === 'BOOLEAN') return draft === '' || draft === null ? undefined : Boolean(draft);
+      if (isBoolType(param.dataType)) return draft === '' || draft === null ? undefined : Boolean(draft);
       return String(draft);
     }
     const existing = row.cells.find((c) => c.stepParameterId === param.parameterId);
-    if (!existing) return param.dataType === 'BOOLEAN' ? undefined : '';
-    if (param.dataType === 'BOOLEAN') return existing.valBool === true || existing.valBool === false ? existing.valBool : undefined;
+    if (!existing) return isBoolType(param.dataType) ? undefined : '';
+    if (isBoolType(param.dataType)) return existing.valBool === true || existing.valBool === false ? existing.valBool : undefined;
+    if (param.dataType === 'SINGLE_SELECT') return existing.valOptionCode ?? '';
     if (existing.valNumeric != null) return String(existing.valNumeric);
     return existing.valText ?? '';
   };
 
   const isBlankValue = (val: string | boolean | undefined, param: ParamDef): boolean => {
-    if (param.dataType === 'BOOLEAN') return val !== true && val !== false;
+    if (isBoolType(param.dataType)) return val !== true && val !== false;
     return val === undefined || String(val).trim() === '';
   };
 
@@ -428,6 +480,7 @@ export function MyWorkOperationPage() {
             const c = freshRow?.cells?.find((cc) => cc.stepParameterId === p.parameterId);
             if (!c) return true;
             if (p.dataType === 'BOOLEAN' || p.dataType === 'YES_NO') return c.valBool !== true && c.valBool !== false;
+            if (p.dataType === 'SINGLE_SELECT') return !c.valOptionCode || c.valOptionCode.trim() === '';
             return c.valNumeric == null && (c.valText == null || c.valText.trim() === '');
           })
           .map((p) => getParamLabel(p));
@@ -595,7 +648,12 @@ export function MyWorkOperationPage() {
                             <div key={p.parameterId} className="border rounded-lg p-3 space-y-2 bg-slate-50/40">
                               <div className="flex items-center justify-between gap-2">
                                 <div>
-                                  <div className="text-sm font-semibold text-slate-800">{getParamLabel(p)}</div>
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="text-sm font-semibold text-slate-800">{getParamLabel(p)}</span>
+                                    <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                      {getParamTypeLabel(p.dataType)}
+                                    </span>
+                                  </div>
                                   {p.description && <div className="text-xs text-slate-500 mt-0.5">{p.description}</div>}
                                 </div>
                                 <div className="flex items-center gap-4 shrink-0">
@@ -680,29 +738,55 @@ export function MyWorkOperationPage() {
                     <div>
                       <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-2">Static Values (Parameters)</h3>
                       <div className="space-y-3">
-                        {otherParams.map((p) => (
-                          <div key={p.parameterId} className="border rounded-lg p-3 space-y-2 bg-slate-50/40">
-                            <div>
-                              <div className="text-sm font-semibold text-slate-800">
-                                {getParamLabel(p)}
-                                {p.unit ? ` (${p.unit})` : ''}
+                        {otherParams.map((p) => {
+                          const isSelect = p.dataType === 'SINGLE_SELECT';
+                          const selectOptions = isSelect ? getParamOptions(p) : [];
+                          const isNum = isNumericType(p.dataType);
+                          const currentVal = String(getCellValue(row, p) ?? '');
+                          return (
+                            <div key={p.parameterId} className="border rounded-lg p-3 space-y-2 bg-slate-50/40">
+                              <div>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-sm font-semibold text-slate-800">
+                                    {getParamLabel(p)}
+                                    {p.unit ? ` (${p.unit})` : ''}
+                                  </span>
+                                  <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                    {getParamTypeLabel(p.dataType)}
+                                  </span>
+                                </div>
+                                {p.description && <div className="text-xs text-slate-500 mt-0.5">{p.description}</div>}
                               </div>
-                              {p.description && <div className="text-xs text-slate-500 mt-0.5">{p.description}</div>}
+                              {isSelect ? (
+                                <select
+                                  disabled={locked}
+                                  value={currentVal}
+                                  onChange={(e) => setCellDraft(row.pieceOperationId, p.parameterId, e.target.value)}
+                                  className="w-full border border-slate-300 rounded-md px-3 py-2.5 text-base bg-white disabled:bg-slate-100 disabled:text-slate-500"
+                                >
+                                  <option value="">-- Select option --</option>
+                                  {selectOptions.map((opt) => (
+                                    <option key={opt.code} value={opt.code}>
+                                      {opt.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              ) : (
+                                <input
+                                  type={isNum ? 'number' : 'text'}
+                                  step={isNum ? 'any' : undefined}
+                                  disabled={locked}
+                                  value={currentVal}
+                                  onChange={(e) => {
+                                    const raw = e.target.value;
+                                    setCellDraft(row.pieceOperationId, p.parameterId, isNum && raw !== '' ? Number(raw) : raw);
+                                  }}
+                                  className="w-full border border-slate-300 rounded-md px-3 py-2.5 text-base bg-white disabled:bg-slate-100 disabled:text-slate-500"
+                                />
+                              )}
                             </div>
-                            <input
-                              type={p.dataType === 'NUMERIC' || p.dataType === 'NUMBER' ? 'number' : 'text'}
-                              step={p.dataType === 'NUMERIC' || p.dataType === 'NUMBER' ? 'any' : undefined}
-                              disabled={locked}
-                              value={String(getCellValue(row, p) ?? '')}
-                              onChange={(e) => {
-                                const raw = e.target.value;
-                                const isNum = p.dataType === 'NUMERIC' || p.dataType === 'NUMBER';
-                                setCellDraft(row.pieceOperationId, p.parameterId, isNum && raw !== '' ? Number(raw) : raw);
-                              }}
-                              className="w-full border border-slate-300 rounded-md px-3 py-2.5 text-base bg-white disabled:bg-slate-100 disabled:text-slate-500"
-                            />
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     </div>
                   )}

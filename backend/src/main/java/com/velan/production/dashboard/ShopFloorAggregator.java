@@ -27,7 +27,7 @@ public class ShopFloorAggregator {
             "OPENED", "QC_PENDING", "QC_IN_PROGRESS");
 
     private static final Set<String> RESOLVED_OP_STATUSES = Set.of(
-            "PASSED", "CONCESSION_ACCEPTED", "BYPASSED", "SUPERSEDED", "RESOLVED_BY_EXTRA", "CANCELLED");
+            "PASSED", "CONCESSION_ACCEPTED", "BYPASSED", "SUPERSEDED", "RESOLVED_BY_EXTRA", "RESOLVED_BY_RETURN", "CANCELLED");
 
     private static final Set<String> QC_ONLY_OP_STATUSES = Set.of("QC_PENDING", "QC_IN_PROGRESS");
 

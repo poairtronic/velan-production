@@ -822,7 +822,7 @@ public class JdbcOperatorExecutionRepository implements OperatorExecutionReposit
                       AND po.snapshot_step_id = ?
                       AND po.status <> 'SUPERSEDED'
                       AND pc.status NOT IN ('REJECTED', 'CANCELLED')
-                      AND po.status NOT IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'RESOLVED_BY_EXTRA')
+                      AND po.status NOT IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'RESOLVED_BY_EXTRA', 'RESOLVED_BY_RETURN')
                 )
                 """,
                 Boolean.class,
@@ -899,7 +899,7 @@ public class JdbcOperatorExecutionRepository implements OperatorExecutionReposit
                             AND po.snapshot_step_id = p.snapshot_step_id
                             AND po.status <> 'SUPERSEDED'
                             AND pc.status NOT IN ('REJECTED', 'CANCELLED')
-                            AND po.status NOT IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'RESOLVED_BY_EXTRA')
+                            AND po.status NOT IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'RESOLVED_BY_EXTRA', 'RESOLVED_BY_RETURN')
                       )
                     """);
             ps.setObject(1, actorId);

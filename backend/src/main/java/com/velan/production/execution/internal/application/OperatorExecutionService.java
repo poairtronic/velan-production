@@ -95,7 +95,9 @@ public class OperatorExecutionService {
             PieceOperationStatus.PASSED.name(),
             PieceOperationStatus.FAILED.name(),
             PieceOperationStatus.CONCESSION_ACCEPTED.name(),
-            PieceOperationStatus.BYPASSED.name());
+            PieceOperationStatus.BYPASSED.name(),
+            PieceOperationStatus.RESOLVED_BY_EXTRA.name(),
+            PieceOperationStatus.RESOLVED_BY_RETURN.name());
     private static final Set<String> COPYABLE_DATA_TYPES = Set.of(
             "NUMERIC", "YES_NO", "SINGLE_SELECT", "TEXT");
     private static final Set<String> ALLOWED_IMAGE_EXTENSIONS = Set.of("png", "jpg", "jpeg");

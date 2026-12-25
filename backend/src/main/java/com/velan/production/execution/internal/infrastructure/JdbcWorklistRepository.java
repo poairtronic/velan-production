@@ -254,6 +254,7 @@ public class JdbcWorklistRepository implements WorklistRepository {
                 """
                 SELECT spts.id AS snapshot_step_id,
                        spts.step_order,
+                       spts.is_extra_process,
                        sp.id AS sc_product_id,
                        p.name AS product_name,
                        op.id AS operation_id,
@@ -261,7 +262,7 @@ public class JdbcWorklistRepository implements WorklistRepository {
                        op.kind AS operation_kind,
                        COUNT(po.id) AS total_pieces,
                        COUNT(po.id) FILTER (WHERE po.status IN ('PENDING', 'WAITING', 'READY', 'OPENED', 'IN_PROGRESS')) AS unfinished_pieces,
-                       COUNT(po.id) FILTER (WHERE po.status IN ('QC_PENDING', 'QC_IN_PROGRESS', 'PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'RESOLVED_BY_EXTRA')) AS completed_pieces
+                       COUNT(po.id) FILTER (WHERE po.status IN ('QC_PENDING', 'QC_IN_PROGRESS', 'PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'RESOLVED_BY_EXTRA', 'RESOLVED_BY_RETURN')) AS completed_pieces
                   FROM sc_product_template_steps spts
                   JOIN sc_products sp ON sp.id = spts.sc_product_id AND sp.sc_id = spts.sc_id
                   JOIN products p ON p.id = sp.product_id
@@ -269,9 +270,9 @@ public class JdbcWorklistRepository implements WorklistRepository {
                   LEFT JOIN piece_operations po ON po.snapshot_step_id = spts.id AND po.sc_id = spts.sc_id AND po.status <> 'SUPERSEDED'
                  WHERE spts.sc_id = ?
                    AND spts.node_type = 'OPERATION'
-                   AND spts.scoped_piece_id IS NULL
-                 GROUP BY spts.id, spts.step_order, sp.id, p.name, op.id, op.name, op.kind
-                 ORDER BY p.name ASC, spts.step_order ASC
+                   AND (spts.scoped_piece_id IS NULL OR spts.is_extra_process = TRUE)
+                 GROUP BY spts.id, spts.step_order, spts.is_extra_process, sp.id, p.name, op.id, op.name, op.kind
+                 ORDER BY p.name ASC, spts.step_order ASC, spts.is_extra_process ASC
                 """,
                 (rs, rn) -> {
                     java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
@@ -279,6 +280,7 @@ public class JdbcWorklistRepository implements WorklistRepository {
                     long unfinished = rs.getLong("unfinished_pieces");
                     m.put("snapshotStepId", MasterDataQuerySupport.readUuid(rs, "snapshot_step_id"));
                     m.put("stepOrder", rs.getInt("step_order"));
+                    m.put("isExtraProcess", rs.getBoolean("is_extra_process"));
                     m.put("scProductId", MasterDataQuerySupport.readUuid(rs, "sc_product_id"));
                     m.put("productName", rs.getString("product_name"));
                     m.put("operationId", MasterDataQuerySupport.readUuid(rs, "operation_id"));
@@ -323,7 +325,7 @@ public class JdbcWorklistRepository implements WorklistRepository {
                                       OR (prev_spts.step_order = spts.step_order AND prev_po.id < po.id))
                                ORDER BY prev_spts.step_order DESC, prev_po.id DESC
                                LIMIT 1
-                           ), 'PASSED') IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'RESOLVED_BY_EXTRA')
+                           ), 'PASSED') IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'RESOLVED_BY_EXTRA', 'RESOLVED_BY_RETURN')
                        )
                    ))
                )
@@ -591,7 +593,7 @@ public class JdbcWorklistRepository implements WorklistRepository {
                        COUNT(DISTINCT po.id) AS assigned,
                        COUNT(DISTINCT CASE WHEN po.status IN ('PENDING','WAITING','READY','OPENED') THEN po.id END) AS pending,
                        COUNT(DISTINCT CASE WHEN po.status IN ('QC_PENDING','QC_IN_PROGRESS') THEN po.id END) AS at_qc,
-                       COUNT(DISTINCT CASE WHEN po.status IN ('PASSED','CONCESSION_ACCEPTED','BYPASSED','RESOLVED_BY_EXTRA') THEN po.id END) AS completed,
+                       COUNT(DISTINCT CASE WHEN po.status IN ('PASSED','CONCESSION_ACCEPTED','BYPASSED','RESOLVED_BY_EXTRA','RESOLVED_BY_RETURN') THEN po.id END) AS completed,
                        COUNT(DISTINCT CASE WHEN po.status = 'FAILED' THEN po.id END) AS failed
                 FROM piece_operations po
                 JOIN daily_priority_entries d ON d.id = po.daily_priority_entry_id

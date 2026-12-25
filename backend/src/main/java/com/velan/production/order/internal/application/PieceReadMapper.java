@@ -32,6 +32,7 @@ public final class PieceReadMapper {
 
     public static final List<String> ALL_OPERATION_STATUSES = List.of(
             "PENDING",
+            "WAITING",
             "READY",
             "OPENED",
             "QC_PENDING",
@@ -40,6 +41,8 @@ public final class PieceReadMapper {
             "FAILED",
             "CONCESSION_ACCEPTED",
             "BYPASSED",
+            "RESOLVED_BY_EXTRA",
+            "RESOLVED_BY_RETURN",
             "CANCELLED");
 
     private static final Set<String> VALID_PIECE_STATUSES = Set.copyOf(ALL_PIECE_STATUSES);
@@ -48,12 +51,16 @@ public final class PieceReadMapper {
             "PASSED",
             "CONCESSION_ACCEPTED",
             "BYPASSED",
+            "RESOLVED_BY_EXTRA",
+            "RESOLVED_BY_RETURN",
             "CANCELLED");
 
     private static final Set<String> COMPLETED_OP_STATUSES = Set.of(
             "PASSED",
             "CONCESSION_ACCEPTED",
-            "BYPASSED");
+            "BYPASSED",
+            "RESOLVED_BY_EXTRA",
+            "RESOLVED_BY_RETURN");
 
     private PieceReadMapper() {
     }

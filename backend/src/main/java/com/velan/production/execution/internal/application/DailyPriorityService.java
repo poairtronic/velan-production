@@ -365,7 +365,7 @@ public class DailyPriorityService {
                     SELECT COUNT(*) FROM piece_operation_values pov
                     JOIN piece_operations po ON po.id = pov.piece_operation_id
                     WHERE po.daily_priority_entry_id = :entryId
-                      AND po.status IN ('READY', 'PENDING', 'OPENED', 'IN_PROGRESS')
+                      AND po.status IN ('WAITING', 'READY', 'PENDING', 'OPENED', 'IN_PROGRESS')
                     """, new org.springframework.jdbc.core.namedparam.MapSqlParameterSource("entryId", entryId), Integer.class);
             if (valueCount != null && valueCount > 0) {
                 throw new ConflictException(
@@ -393,7 +393,7 @@ public class DailyPriorityService {
                         scheduled_machine_id = NULL,
                         version = version + 1
                     WHERE daily_priority_entry_id = :entryId
-                      AND status IN ('READY', 'PENDING', 'OPENED')
+                      AND status IN ('WAITING', 'READY', 'PENDING', 'OPENED')
                     """, new org.springframework.jdbc.core.namedparam.MapSqlParameterSource("entryId", entryId));
         }
 
@@ -529,7 +529,7 @@ public class DailyPriorityService {
             List<UUID> unfinishedIds = jdbc.queryForList("""
                     SELECT id FROM piece_operations
                     WHERE daily_priority_entry_id = :entryId
-                      AND status IN ('PENDING', 'READY', 'OPENED', 'IN_PROGRESS')
+                      AND status IN ('WAITING', 'PENDING', 'READY', 'OPENED', 'IN_PROGRESS')
                     ORDER BY id ASC
                     FOR UPDATE
                     """, new org.springframework.jdbc.core.namedparam.MapSqlParameterSource("entryId", entryId), UUID.class);

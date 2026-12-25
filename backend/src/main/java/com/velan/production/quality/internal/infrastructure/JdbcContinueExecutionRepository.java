@@ -32,8 +32,6 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class JdbcContinueExecutionRepository implements ContinueExecutionPort {
 
-    private static final int MIN_REASON_LENGTH_EXCLUSIVE = 10;
-
     private record LockedContinueRow(
             UUID exceptionId,
             UUID scId,
@@ -175,9 +173,8 @@ public class JdbcContinueExecutionRepository implements ContinueExecutionPort {
                 throw new BusinessRuleException(
                         "QC exception disposition must be CONTINUE, was " + row.disposition());
             }
-            if (row.dispositionReason() == null || row.dispositionReason().trim().length() <= MIN_REASON_LENGTH_EXCLUSIVE) {
-                throw new BusinessRuleException(
-                        "Concession reason is required and must be over " + MIN_REASON_LENGTH_EXCLUSIVE + " characters");
+            if (row.dispositionReason() == null || row.dispositionReason().trim().isEmpty()) {
+                throw new BusinessRuleException("Reason is required for Accept as is (CONTINUE)");
             }
         }
 

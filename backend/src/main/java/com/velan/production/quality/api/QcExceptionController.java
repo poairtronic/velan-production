@@ -4,6 +4,7 @@ import com.velan.production.integration.api.EcrAttentionQueryPort;
 import com.velan.production.quality.api.domain.PmDispositionType;
 import com.velan.production.quality.api.domain.QcExceptionStatus;
 import com.velan.production.quality.internal.application.QcExceptionService;
+import com.velan.production.quality.internal.application.S6AttentionWorkflowService;
 import com.velan.production.quality.internal.domain.QcExceptionRepository;
 import com.velan.production.shared.persistence.PageQuery;
 import com.velan.production.shared.security.AuthenticatedUser;
@@ -34,6 +35,8 @@ public class QcExceptionController {
 
     private final QcExceptionService service;
     private final EcrAttentionQueryPort ecrAttentionQueryPort;
+    @Autowired(required = false)
+    private S6AttentionWorkflowService attentionWorkflow;
 
     @Autowired
     public QcExceptionController(
@@ -87,6 +90,35 @@ public class QcExceptionController {
     @Operation(summary = "Get QC exception detail with current disposition")
     public QcExceptionRecord detail(@PathVariable UUID exceptionId) {
         return service.getDetail(exceptionId);
+    }
+
+    @GetMapping("/attention")
+    @PreAuthorize("@permissions.has('QC_DISPOSITION_DECIDE') or @permissions.has('PLANNING_MANAGE')")
+    @Operation(summary = "List OPEN failed QC Attention items with operator/QC values and fail description")
+    public List<AttentionItemResponse> attentionList(
+            @RequestParam(value = "status", required = false) QcExceptionStatus status,
+            @RequestParam(value = "page", defaultValue = "0") int page,
+            @RequestParam(value = "size", defaultValue = "100") int size) {
+        return attentionWorkflow.listAttention(status, page, size);
+    }
+
+    @GetMapping("/attention-options")
+    @PreAuthorize("@permissions.has('QC_DISPOSITION_DECIDE') or @permissions.has('PLANNING_MANAGE')")
+    @Operation(summary = "List earlier operations (for Return) and active operations (for Extra Operation)")
+    public java.util.Map<String, Object> attentionOptions(
+            @RequestParam(value = "scProductId", required = false) UUID scProductId,
+            @RequestParam(value = "snapshotStepId", required = false) UUID snapshotStepId) {
+        return attentionWorkflow.getAttentionOptions(scProductId, snapshotStepId);
+    }
+
+    @PostMapping("/decide-and-execute")
+    @PreAuthorize("@permissions.has('QC_DISPOSITION_DECIDE')")
+    @Operation(summary = "One-click bulk decide and execute for selected Attention items of one SC + product + operation")
+    public java.util.Map<String, Object> decideAndExecute(
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @Valid @RequestBody DecideAndExecuteRequest request,
+            @AuthenticationPrincipal AuthenticatedUser actor) {
+        return attentionWorkflow.decideAndExecuteBulk(request, idempotencyKey, actor);
     }
 
     @PostMapping("/{exceptionId}/disposition")

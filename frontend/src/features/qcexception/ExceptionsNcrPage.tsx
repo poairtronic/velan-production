@@ -42,7 +42,16 @@ export function ExceptionsNcrPage() {
         qualityApi.listAwaitingReplacementRelease(),
       ]);
       setExceptions(excRes.items || []);
-      setReplacements(repRes || []);
+      const repItems = Array.isArray(repRes)
+        ? repRes
+        : ((repRes.items || repRes.content || []).map((r) => ({
+            pieceId: r.replacementPieceId,
+            serialNumber: r.replacementSerialNumber,
+            scNumber: r.scNumber,
+            productName: r.productName,
+            status: 'AWAITING_REPLACEMENT_RELEASE',
+          })));
+      setReplacements(repItems);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load exceptions');
     } finally {

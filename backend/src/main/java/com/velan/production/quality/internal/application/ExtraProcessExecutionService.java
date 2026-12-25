@@ -1,5 +1,6 @@
 package com.velan.production.quality.internal.application;
 
+import com.velan.production.quality.api.CustomToleranceRowInput;
 import com.velan.production.quality.api.DynamicLimitInput;
 import com.velan.production.quality.api.ExceptionExecutionCommand;
 import com.velan.production.quality.api.ExceptionExecutionResult;
@@ -189,11 +190,17 @@ public class ExtraProcessExecutionService {
             if (!"IN_HOUSE".equals(op.kind()) && !"QC".equals(op.kind())) {
                 throw new ValidationException("Extra operation must be IN_HOUSE or QC kind");
             }
-            List<MasterParameterInfo> params = operationLookup.findOperationParameters(op.id());
-            if (params.isEmpty()) {
-                throw new ValidationException("Extra operation must have at least one parameter");
+            if (!command.customToleranceRows().isEmpty()) {
+                validateCustomToleranceRows(command.customToleranceRows());
+            } else {
+                List<MasterParameterInfo> params = operationLookup.findOperationParameters(op.id());
+                if (params.isEmpty()) {
+                    throw new ValidationException("Extra operation must have at least one parameter");
+                }
+                validateDynamicLimits(params, command.dynamicLimits());
             }
-            validateDynamicLimits(params, command.dynamicLimits());
+        } else if (!command.customToleranceRows().isEmpty()) {
+            validateCustomToleranceRows(command.customToleranceRows());
         }
 
         Instant now = Instant.now(clock);
@@ -241,6 +248,7 @@ public class ExtraProcessExecutionService {
 
         UUID sharedOperationId = commands.get(0).extraOperationId();
         List<DynamicLimitInput> sharedLimits = commands.get(0).dynamicLimits();
+        List<CustomToleranceRowInput> sharedCustomRows = commands.get(0).customToleranceRows();
         Set<UUID> seenIds = new HashSet<>(commands.size());
         StringBuilder hashInput = new StringBuilder();
         for (ExceptionExecutionCommand cmd : commands) {
@@ -259,9 +267,12 @@ public class ExtraProcessExecutionService {
             if (!Objects.equals(sharedLimits, cmd.dynamicLimits())) {
                 throw new ValidationException("All exceptions in a bulk EXTRA_PROCESS must share dynamicLimits");
             }
+            if (!Objects.equals(sharedCustomRows, cmd.customToleranceRows())) {
+                throw new ValidationException("All exceptions in a bulk EXTRA_PROCESS must share customToleranceRows");
+            }
             hashInput.append(cmd.exceptionId()).append(':').append(cmd.expectedVersion()).append(';');
         }
-        hashInput.append(sharedOperationId).append(':').append(sharedLimits.size());
+        hashInput.append(sharedOperationId).append(':').append(sharedLimits.size()).append(':').append(sharedCustomRows.size());
 
         String scopedKey = QcExecutionSupport.sha256Hex(actor.userId() + ":QC_EXEC_EXTRA_BULK:" + trimmedKey);
         String requestHash = QcExecutionSupport.sha256Hex(hashInput.toString());
@@ -282,11 +293,17 @@ public class ExtraProcessExecutionService {
             if (!"IN_HOUSE".equals(op.kind()) && !"QC".equals(op.kind())) {
                 throw new ValidationException("Extra operation must be IN_HOUSE or QC kind");
             }
-            List<MasterParameterInfo> params = operationLookup.findOperationParameters(op.id());
-            if (params.isEmpty()) {
-                throw new ValidationException("Extra operation must have at least one parameter");
+            if (!sharedCustomRows.isEmpty()) {
+                validateCustomToleranceRows(sharedCustomRows);
+            } else {
+                List<MasterParameterInfo> params = operationLookup.findOperationParameters(op.id());
+                if (params.isEmpty()) {
+                    throw new ValidationException("Extra operation must have at least one parameter");
+                }
+                validateDynamicLimits(params, sharedLimits);
             }
-            validateDynamicLimits(params, sharedLimits);
+        } else if (!sharedCustomRows.isEmpty()) {
+            validateCustomToleranceRows(sharedCustomRows);
         }
 
         Instant now = Instant.now(clock);
@@ -332,6 +349,35 @@ public class ExtraProcessExecutionService {
             });
         } else {
             eventPublisher.publishEvent(event);
+        }
+    }
+
+    public static void validateCustomToleranceRows(List<CustomToleranceRowInput> rows) {
+        if (rows == null || rows.isEmpty()) {
+            throw new ValidationException("At least one tolerance row is required for extra operation");
+        }
+        Set<String> seenNames = new HashSet<>();
+        for (int i = 0; i < rows.size(); i++) {
+            CustomToleranceRowInput r = rows.get(i);
+            int idx = i + 1;
+            if (r == null) {
+                throw new ValidationException("Tolerance row #" + idx + " must not be null");
+            }
+            String name = r.parameterName() == null ? "" : r.parameterName().trim();
+            if (name.isEmpty()) {
+                throw new ValidationException("Parameter name is required on tolerance row #" + idx);
+            }
+            if (!seenNames.add(name.toLowerCase(java.util.Locale.ROOT))) {
+                throw new ValidationException("Duplicate parameter name '" + name + "' in extra operation tolerance rows");
+            }
+            if (r.minValue() == null || r.maxValue() == null || r.targetValue() == null) {
+                throw new ValidationException("Min, Max, and Target are all required for '" + name + "'");
+            }
+            if (r.minValue().compareTo(r.targetValue()) > 0 || r.targetValue().compareTo(r.maxValue()) > 0) {
+                throw new ValidationException(
+                        "Tolerance row '" + name + "' must satisfy Min <= Target <= Max (got "
+                                + r.minValue() + " / " + r.targetValue() + " / " + r.maxValue() + ")");
+            }
         }
     }
 

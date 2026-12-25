@@ -208,7 +208,6 @@ export const qualityApi = {
     pieceOperations: Array<{
       pieceOperationId: string;
       version: number;
-      decision?: 'AUTO' | 'REJECT';
       remark?: string;
       cells?: Array<{ stepParameterId: string; value: unknown }>;
     }>,
@@ -324,8 +323,37 @@ export const qualityApi = {
     }),
 
   listAwaitingReplacementRelease: () =>
-    apiRequest<Array<{ pieceId: string; serialNumber: string; scNumber: string; productName: string; status: string }>>(
-      '/api/v1/qc/exceptions/awaiting-replacement-release',
+    apiRequest<{
+      items?: Array<{
+        exceptionId: string;
+        scId: string;
+        scNumber: string;
+        poNumber?: string;
+        scProductId: string;
+        productName: string;
+        rejectedPieceId: string;
+        rejectedSerialNumber: string;
+        replacementPieceId: string;
+        replacementSerialNumber: string;
+        lineageDepth: number;
+        executedAt?: string;
+      }>;
+      content?: Array<{
+        exceptionId: string;
+        scId: string;
+        scNumber: string;
+        poNumber?: string;
+        scProductId: string;
+        productName: string;
+        rejectedPieceId: string;
+        rejectedSerialNumber: string;
+        replacementPieceId: string;
+        replacementSerialNumber: string;
+        lineageDepth: number;
+        executedAt?: string;
+      }>;
+    } | Array<{ pieceId: string; serialNumber: string; scNumber: string; productName: string; status: string }>>(
+      '/api/v1/qc/exceptions/awaiting-replacement-release?page=0&size=200',
     ),
 
   releaseReplacement: (pieceId: string, idempotencyKey: string) =>
@@ -333,4 +361,159 @@ export const qualityApi = {
       method: 'POST',
       headers: { 'Idempotency-Key': idempotencyKey },
     }),
+
+  // S6: Attention & RM for Rejection
+  listAttention: (status?: string) => {
+    const qs = new URLSearchParams();
+    if (status) qs.set('status', status);
+    qs.set('size', '200');
+    return apiRequest<AttentionItem[]>(`/api/v1/qc/exceptions/attention?${qs.toString()}`);
+  },
+
+  getAttentionOptions: (scProductId: string, snapshotStepId: string) =>
+    apiRequest<{
+      earlierOperations: Array<{
+        snapshot_step_id: string;
+        step_order: number;
+        operation_id: string;
+        operation_code: string;
+        operation_name: string;
+        operation_kind: string;
+      }>;
+      extraOperations: Array<{
+        operation_id: string;
+        operation_code: string;
+        operation_name: string;
+        operation_kind: string;
+      }>;
+    }>(`/api/v1/qc/exceptions/attention-options?scProductId=${scProductId}&snapshotStepId=${snapshotStepId}`),
+
+  decideAndExecute: (
+    payload: {
+      exceptions: Array<{ exceptionId: string; expectedVersion: number }>;
+      action: 'CONTINUE' | 'EXTRA_PROCESS' | 'RETURN' | 'REJECT_AND_RESTART';
+      reason?: string;
+      extraOperationId?: string;
+      customToleranceRows?: Array<{
+        parameterName: string;
+        minValue: number;
+        maxValue: number;
+        targetValue: number;
+      }>;
+      targetSnapshotStepId?: string;
+      returnMode?: 'RANGE' | 'SINGLE_SKIP' | 'SINGLE_PLUS_FAILED';
+    },
+    idempotencyKey: string,
+  ) =>
+    apiRequest<{ action: string; processedCount: number }>('/api/v1/qc/exceptions/decide-and-execute', {
+      method: 'POST',
+      headers: { 'Idempotency-Key': idempotencyKey },
+      body: payload,
+    }),
+
+  previewReplacementTolerance: async (pieceIds: string[], file: File) => {
+    const form = new FormData();
+    pieceIds.forEach((id) => form.append('pieceIds', id));
+    form.append('file', file);
+    const { buildApiUrl, getAccessToken } = await import('@/lib/api/client');
+    const token = getAccessToken();
+    const res = await fetch(buildApiUrl('/api/v1/qc/replacements/tolerance-preview'), {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: form,
+    });
+    if (!res.ok) {
+      const txt = await res.text();
+      throw new Error(txt || `HTTP ${res.status}`);
+    }
+    return (await res.json()) as {
+      valid: boolean;
+      rowCount: number;
+      errorCount: number;
+      rows: Array<{
+        rowNumber: number;
+        productCode: string;
+        operationCode: string;
+        parameterName: string;
+        minValue: number | null;
+        maxValue: number | null;
+        targetValue: number | null;
+        matched: boolean;
+        errors: string[];
+      }>;
+      operationsWithoutTolerance?: Array<{
+        stepOrder: number;
+        operationCode: string;
+        operationName: string;
+      }>;
+    };
+  },
+
+  releaseReplacementsWithTolerance: async (
+    pieceIds: string[],
+    mode: 'SAME' | 'UPLOAD_NEW',
+    note: string,
+    file: File | null,
+    idempotencyKey: string,
+  ) => {
+    const form = new FormData();
+    pieceIds.forEach((id) => form.append('pieceIds', id));
+    form.append('mode', mode);
+    if (note.trim()) form.append('note', note.trim());
+    if (mode === 'UPLOAD_NEW' && file) form.append('file', file);
+    const { buildApiUrl, getAccessToken } = await import('@/lib/api/client');
+    const token = getAccessToken();
+    const res = await fetch(buildApiUrl('/api/v1/qc/replacements/release-with-tolerance'), {
+      method: 'POST',
+      headers: {
+        'Idempotency-Key': idempotencyKey,
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: form,
+    });
+    if (!res.ok) {
+      const txt = await res.text();
+      throw new Error(txt || `HTTP ${res.status}`);
+    }
+    return (await res.json()) as { mode: string; releasedCount: number };
+  },
 };
+
+export interface AttentionFailedValue {
+  stepParameterId: string;
+  parameterName: string;
+  kind: string;
+  dataType: string;
+  unit?: string | null;
+  minValue?: number | null;
+  maxValue?: number | null;
+  targetValue?: number | null;
+  operatorValue?: string | null;
+  qcValue?: string | null;
+  operatorResult?: string | null;
+  qcResult?: string | null;
+}
+
+export interface AttentionItem {
+  exceptionId: string;
+  scId: string;
+  scNumber: string;
+  scProductId: string;
+  productName: string;
+  snapshotStepId: string;
+  stepOrder: number;
+  operationId: string;
+  operationName: string;
+  pieceId: string;
+  serialNumber: string;
+  pieceOperationId: string;
+  attemptNo: number;
+  status: string;
+  currentDisposition?: string | null;
+  failDescription?: string | null;
+  raisedBy?: string | null;
+  raisedByName?: string | null;
+  raisedAt?: string | null;
+  version: number;
+  values: AttentionFailedValue[];
+}

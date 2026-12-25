@@ -1367,8 +1367,7 @@ public class QcExecutionService {
         StringBuilder hashInput = new StringBuilder(request.scProductId().toString())
                 .append(':').append(request.snapshotStepId());
         for (SubmitQcPieceOperationsRequest.SubmitRowRef ref : request.pieceOperations()) {
-            hashInput.append(':').append(ref.pieceOperationId()).append('@').append(ref.version())
-                    .append(':').append(Objects.toString(ref.decision(), ""));
+            hashInput.append(':').append(ref.pieceOperationId()).append('@').append(ref.version());
         }
         String requestHash = sha256Hex(hashInput.toString());
 
@@ -1440,13 +1439,11 @@ public class QcExecutionService {
         Instant now = Instant.now(clock);
 
         if (!isVendorKind) {
-            // S5 C1-C4, C6, C7: auto-derived verdict on Submit; explicit Reject with mandatory description; Submit All skips incomplete.
+            // Backend alone derives verdict on Submit: within Min/Max (or no tolerance fields) = PASS; outside = FAIL with mandatory description.
             boolean singlePieceRequest = orderedOpIds.size() == 1;
             for (UUID id : orderedOpIds) {
                 QcExecutionRepository.QcPieceOperationRow op = lockedById.get(id);
                 SubmitQcPieceOperationsRequest.SubmitRowRef ref = refByOpId.get(id);
-                String rawDecision = ref.decision() == null ? "" : ref.decision().trim().toUpperCase(Locale.ROOT);
-                boolean isRejectAction = "REJECT".equals(rawDecision) || "REJECTED".equals(rawDecision);
                 String trimmedRemark = ref.remark() == null ? "" : ref.remark().trim();
 
                 Map<UUID, QcExecutionRepository.MeasurementValueRow> rowValues =
@@ -1516,70 +1513,55 @@ public class QcExecutionService {
                     }
                 }
 
-                String verdict;
-                if (isRejectAction) {
-                    // C4: Separate Reject action fails an in-range or no-tolerance piece with mandatory description
-                    if (trimmedRemark.isEmpty()) {
-                        if (singlePieceRequest) {
-                            throw new ValidationException("Description is required to Reject " + label(op));
-                        }
-                        incomplete.add(new ReviewQcPieceOperationsResponse.IncompletePieceItem(
-                                op.id(), op.pieceId(), op.serialNumber(), op.version(),
-                                "REJECT_REASON_REQUIRED", List.of(),
-                                "Description is required to Reject"));
+                // Require every DYNAMIC numeric tolerance field; backend alone derives verdict.
+                List<ReviewQcPieceOperationsResponse.MissingParameterItem> missingDynamic = new ArrayList<>();
+                boolean hasDynamicOutOfRange = false;
+                for (QcExecutionRepository.QcStepParameterSpecRow spec : specsByParamId.values()) {
+                    if (!"DYNAMIC".equals(spec.kind()) || !"NUMERIC".equals(spec.dataType())) {
                         continue;
                     }
-                    verdict = STATUS_FAILED;
-                } else {
-                    // C1-C3: Require every DYNAMIC numeric tolerance field; backend derives verdict.
-                    List<ReviewQcPieceOperationsResponse.MissingParameterItem> missingDynamic = new ArrayList<>();
-                    boolean hasDynamicOutOfRange = false;
-                    for (QcExecutionRepository.QcStepParameterSpecRow spec : specsByParamId.values()) {
-                        if (!"DYNAMIC".equals(spec.kind()) || !"NUMERIC".equals(spec.dataType())) {
-                            continue;
-                        }
-                        QcExecutionRepository.MeasurementValueRow v = rowValues.get(spec.stepParameterId());
-                        if (v == null || v.valNumeric() == null) {
-                            missingDynamic.add(new ReviewQcPieceOperationsResponse.MissingParameterItem(
-                                    spec.stepParameterId(), spec.code(), spec.name(), spec.dataType()));
-                            continue;
-                        }
-                        String res = evaluateResult(spec, v.valNumeric(), null, null, null, null);
-                        if ("FAIL".equals(res)) {
-                            hasDynamicOutOfRange = true;
-                        }
+                    QcExecutionRepository.MeasurementValueRow v = rowValues.get(spec.stepParameterId());
+                    if (v == null || v.valNumeric() == null) {
+                        missingDynamic.add(new ReviewQcPieceOperationsResponse.MissingParameterItem(
+                                spec.stepParameterId(), spec.code(), spec.name(), spec.dataType()));
+                        continue;
                     }
-                    if (!missingDynamic.isEmpty()) {
-                        String names = missingDynamic.stream()
-                                .map(m -> m.name() != null && !m.name().isBlank() ? m.name() : m.code())
-                                .collect(Collectors.joining(", "));
-                        String reason = "Blank tolerance field(s): " + names;
+                    String res = evaluateResult(spec, v.valNumeric(), null, null, null, null);
+                    if ("FAIL".equals(res)) {
+                        hasDynamicOutOfRange = true;
+                    }
+                }
+                if (!missingDynamic.isEmpty()) {
+                    String names = missingDynamic.stream()
+                            .map(m -> m.name() != null && !m.name().isBlank() ? m.name() : m.code())
+                            .collect(Collectors.joining(", "));
+                    String reason = "Blank tolerance field(s): " + names;
+                    if (singlePieceRequest) {
+                        throw new ValidationException(reason + " for " + label(op));
+                    }
+                    incomplete.add(new ReviewQcPieceOperationsResponse.IncompletePieceItem(
+                            op.id(), op.pieceId(), op.serialNumber(), op.version(),
+                            "INCOMPLETE", List.copyOf(missingDynamic), reason));
+                    continue;
+                }
+
+                String verdict;
+                // Any value outside Min/Max -> FAIL with mandatory description.
+                if (hasDynamicOutOfRange) {
+                    if (trimmedRemark.isEmpty()) {
+                        String reason = "Fail description is required (value outside Min/Max)";
                         if (singlePieceRequest) {
                             throw new ValidationException(reason + " for " + label(op));
                         }
                         incomplete.add(new ReviewQcPieceOperationsResponse.IncompletePieceItem(
                                 op.id(), op.pieceId(), op.serialNumber(), op.version(),
-                                "INCOMPLETE", List.copyOf(missingDynamic), reason));
+                                "FAIL_REASON_REQUIRED", List.of(), reason));
                         continue;
                     }
-
-                    // C3: Any value outside Min/Max -> FAIL with mandatory description. Passing is never possible.
-                    if (hasDynamicOutOfRange) {
-                        if (trimmedRemark.isEmpty()) {
-                            String reason = "Fail description is required (value outside Min/Max)";
-                            if (singlePieceRequest) {
-                                throw new ValidationException(reason + " for " + label(op));
-                            }
-                            incomplete.add(new ReviewQcPieceOperationsResponse.IncompletePieceItem(
-                                    op.id(), op.pieceId(), op.serialNumber(), op.version(),
-                                    "FAIL_REASON_REQUIRED", List.of(), reason));
-                            continue;
-                        }
-                        verdict = STATUS_FAILED;
-                    } else {
-                        // C2: All values within Min/Max (or no tolerance fields) -> PASS, no description needed.
-                        verdict = STATUS_PASSED;
-                    }
+                    verdict = STATUS_FAILED;
+                } else {
+                    // All values within Min/Max (or no tolerance fields) -> PASS, no description needed.
+                    verdict = STATUS_PASSED;
                 }
 
                 // Ensure qc_inspections row exists (idempotent when already SCHEDULED or CLAIMED_IN_PROGRESS)
@@ -2081,7 +2063,7 @@ public class QcExecutionService {
             if (row.vendorDcTrackerId() == null
                     && !isResolvedPreviousOperationStatus(row.previousOperationStatus())) {
                 ruleFailures.add(label(row) + ": previous operation status is " + row.previousOperationStatus()
-                        + " (must be PASSED, CONCESSION_ACCEPTED, BYPASSED, or RESOLVED_BY_EXTRA for MANUAL vendor route)");
+                        + " (must be PASSED, CONCESSION_ACCEPTED, BYPASSED, RESOLVED_BY_EXTRA, or RESOLVED_BY_RETURN for MANUAL vendor route)");
                 return false;
             }
             return true;
@@ -2107,7 +2089,7 @@ public class QcExecutionService {
             }
             if (!isResolvedPreviousOperationStatus(row.previousOperationStatus())) {
                 ruleFailures.add(label(row) + ": previous operation status is " + row.previousOperationStatus()
-                        + " (must be PASSED, CONCESSION_ACCEPTED, BYPASSED, or RESOLVED_BY_EXTRA for MANUAL vendor route)");
+                        + " (must be PASSED, CONCESSION_ACCEPTED, BYPASSED, RESOLVED_BY_EXTRA, or RESOLVED_BY_RETURN for MANUAL vendor route)");
                 return false;
             }
             return true;
@@ -2124,21 +2106,8 @@ public class QcExecutionService {
         return STATUS_PASSED.equals(previousStatus)
                 || "CONCESSION_ACCEPTED".equals(previousStatus)
                 || "BYPASSED".equals(previousStatus)
-                || "RESOLVED_BY_EXTRA".equals(previousStatus);
-    }
-
-    private static String normalizeExplicitDecision(String rawDecision, String opLabel) {
-        if (rawDecision == null || rawDecision.isBlank()) {
-            throw new ValidationException("decision (PASSED or FAILED) is required for " + opLabel);
-        }
-        String upper = rawDecision.trim().toUpperCase(Locale.ROOT);
-        if ("PASSED".equals(upper) || "PASS".equals(upper)) {
-            return STATUS_PASSED;
-        }
-        if ("FAILED".equals(upper) || "FAIL".equals(upper)) {
-            return STATUS_FAILED;
-        }
-        throw new ValidationException("Invalid decision '" + rawDecision + "' for " + opLabel + " (expected PASSED or FAILED)");
+                || "RESOLVED_BY_EXTRA".equals(previousStatus)
+                || "RESOLVED_BY_RETURN".equals(previousStatus);
     }
 
     private Map<UUID, QcExecutionRepository.QcPieceOperationRow> validateDirectSubmitPieceOperations(
@@ -2249,7 +2218,7 @@ public class QcExecutionService {
                     throw new BusinessRuleException(
                             "MANUAL VENDOR piece operation " + id + " previous operation status is "
                                     + row.previousOperationStatus()
-                                    + " (must be PASSED, CONCESSION_ACCEPTED, BYPASSED, or RESOLVED_BY_EXTRA)");
+                                    + " (must be PASSED, CONCESSION_ACCEPTED, BYPASSED, RESOLVED_BY_EXTRA, or RESOLVED_BY_RETURN)");
                 }
             }
             Long expectedVersion = expectedVersions.get(id);

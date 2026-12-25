@@ -39,6 +39,7 @@ interface QcSummaryItem {
 interface ScStepDto {
   snapshotStepId: string;
   stepOrder: number;
+  isExtraProcess?: boolean;
   scProductId: string;
   productName: string;
   operationId: string;
@@ -53,6 +54,7 @@ interface ScStepDto {
 interface StepInfo {
   snapshotStepId: string;
   stepOrder: number;
+  isExtraProcess?: boolean;
   productName?: string;
   operationName: string;
   priorityDate?: string;
@@ -193,10 +195,12 @@ export function JobBoardPage() {
       return allSteps.map((s) => {
         const op = opByStep.get(s.snapshotStepId);
         const qc = qcByStep.get(s.snapshotStepId);
+        const isExtra = Boolean(s.isExtraProcess);
         if (isOperator && op) {
           return {
             snapshotStepId: s.snapshotStepId,
             stepOrder: s.stepOrder,
+            isExtraProcess: isExtra,
             productName: s.productName,
             operationName: s.operationName,
             priorityDate: op.priorityDate,
@@ -211,6 +215,7 @@ export function JobBoardPage() {
           return {
             snapshotStepId: s.snapshotStepId,
             stepOrder: s.stepOrder,
+            isExtraProcess: isExtra,
             productName: s.productName,
             operationName: s.operationName,
             status: 'GREEN_QC' as const,
@@ -223,6 +228,7 @@ export function JobBoardPage() {
         return {
           snapshotStepId: s.snapshotStepId,
           stepOrder: s.stepOrder,
+          isExtraProcess: isExtra,
           productName: s.productName,
           operationName: s.operationName,
           status: s.allFinished ? ('COMPLETED' as const) : ('UPCOMING' as const),
@@ -384,12 +390,22 @@ export function JobBoardPage() {
                         return <div className="text-xs text-slate-500">No operations found for this SC.</div>;
                       }
                       return visibleSteps.map((step) => {
+                        const isExtra = Boolean(step.isExtraProcess);
                         const clickable = (isOperator && step.status === 'GREEN_OP') || (isQc && step.status === 'GREEN_QC');
+                        const rowClass = isExtra
+                          ? 'bg-yellow-50 border-yellow-400'
+                          : 'bg-white/80 border-slate-200';
                         const badgeClass = clickable
-                          ? 'bg-emerald-600 text-white hover:bg-emerald-500 cursor-pointer'
+                          ? isExtra
+                            ? 'bg-amber-500 text-white hover:bg-amber-600 cursor-pointer'
+                            : 'bg-emerald-600 text-white hover:bg-emerald-500 cursor-pointer'
                           : step.status === 'COMPLETED'
-                            ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                            : 'bg-slate-100 text-slate-600';
+                            ? isExtra
+                              ? 'bg-yellow-200 text-yellow-900 border border-yellow-400'
+                              : 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                            : isExtra
+                              ? 'bg-yellow-100 text-yellow-900 border border-yellow-300'
+                              : 'bg-slate-100 text-slate-600';
                         const label =
                           step.status === 'GREEN_OP'
                             ? 'Open Job'
@@ -401,15 +417,20 @@ export function JobBoardPage() {
                         return (
                           <div
                             key={`${step.entryId ?? step.scProductId ?? step.snapshotStepId}-${step.snapshotStepId}-${step.status}`}
-                            className="flex items-center justify-between gap-2 text-xs bg-white/80 rounded border border-slate-200 px-2.5 py-2"
+                            className={`flex items-center justify-between gap-2 text-xs rounded border px-2.5 py-2 ${rowClass}`}
                           >
                             <span className="font-medium text-slate-800">
                               {step.productName && (
                                 <span className="text-slate-500 mr-1">{step.productName} ·</span>
                               )}
                               {step.operationName}
+                              {isExtra && (
+                                <span className="ml-2 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-yellow-200 text-yellow-900 border border-yellow-400">
+                                  Extra Process
+                                </span>
+                              )}
                               {step.status === 'GREEN_OP' && step.priorityDate && (
-                                <span className="ml-2 text-[11px] font-normal text-emerald-700">({step.priorityDate})</span>
+                                <span className={`ml-2 text-[11px] font-normal ${isExtra ? 'text-amber-800' : 'text-emerald-700'}`}>({step.priorityDate})</span>
                               )}
                               {typeof step.totalPieces === 'number' && step.totalPieces > 0 && (
                                 <div className="text-[11px] font-normal text-slate-600 mt-0.5">

@@ -159,7 +159,7 @@ public class QcExceptionService {
                         contexts, DEFAULT_QC_FAIL_REASON, actorId, occurredAt)
                 : repository.createExceptionsForFailedPieceOperationsWithReasons(
                         contexts, reasonsByPieceOpId, DEFAULT_QC_FAIL_REASON, actorId, occurredAt);
-        repository.insertAttentionItemsForExceptions(createdIds, contexts, actorId, occurredAt);
+        // S6: QC fail items belong in Attention (/quality/attention), not RM Intake & Attention.
         if (eventPublisher != null && !createdIds.isEmpty()) {
             UUID submitId = UUID.randomUUID();
             Map<List<UUID>, Long> countsByScAndProduct = contexts.stream()
@@ -191,8 +191,9 @@ public class QcExceptionService {
             throw new ValidationException("exceptionId and disposition are required");
         }
         String trimmedReason = command.reason() == null ? "" : command.reason().trim();
-        if (trimmedReason.length() <= MIN_REASON_LENGTH_EXCLUSIVE) {
-            throw new ValidationException("Disposition reason is required and must be over 10 characters");
+        if (command.disposition() == com.velan.production.quality.api.domain.PmDispositionType.CONTINUE
+                && trimmedReason.isEmpty()) {
+            throw new ValidationException("Reason is required for Accept as is (CONTINUE)");
         }
 
         String scopedKey = QcExecutionSupport.sha256Hex(actor.userId() + ":QC_DISPOSITION:" + trimmedKey);

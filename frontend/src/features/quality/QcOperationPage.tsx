@@ -16,6 +16,27 @@ const getParamMin = (p: QcParameterSpec): number | null | undefined => p.min ?? 
 const getParamMax = (p: QcParameterSpec): number | null | undefined => p.max ?? p.maxValue;
 const getParamTarget = (p: QcParameterSpec): number | null | undefined => p.target ?? p.targetValue;
 
+const getParamTypeLabel = (dataType: string): string => {
+  switch ((dataType || '').toUpperCase()) {
+    case 'TEXT':
+      return 'Text';
+    case 'NUMERIC':
+    case 'NUMBER':
+      return 'Number';
+    case 'YES_NO':
+    case 'BOOLEAN':
+      return 'Yes / No';
+    case 'SINGLE_SELECT':
+      return 'Select';
+    case 'IMAGE':
+      return 'Image';
+    case 'SIGNATURE':
+      return 'Signature';
+    default:
+      return dataType || 'Text';
+  }
+};
+
 function formatOperatorValue(p: QcParameterSpec, ov?: QcOperatorCellValue | null): string {
   if (!ov) return 'No operator entry';
   if (ov.valNumeric !== null && ov.valNumeric !== undefined) return String(ov.valNumeric);
@@ -264,7 +285,7 @@ export function QcOperationPage() {
     }
   };
 
-  const handleSubmitPiece = async (row: QcGridRow, mode: 'AUTO' | 'REJECT') => {
+  const handleSubmitPiece = async (row: QcGridRow) => {
     if (!scProductId || !snapshotStepId) return;
     setError(null);
     setMessage(null);
@@ -282,45 +303,35 @@ export function QcOperationPage() {
       return;
     }
 
-    if (mode === 'REJECT') {
-      if (remark === '') {
-        setRowErrors((prev) => ({
-          ...prev,
-          [row.pieceOperationId]: 'Description is required to Reject a piece.',
-        }));
-        return;
+    const inputs = qcInputs[row.pieceOperationId] || {};
+    const missing: string[] = [];
+    let anyOutOfRange = false;
+    for (const p of toleranceParams) {
+      const raw = (inputs[p.parameterId] ?? '').trim();
+      if (raw === '') {
+        missing.push(getParamLabel(p));
+        continue;
       }
-    } else {
-      const inputs = qcInputs[row.pieceOperationId] || {};
-      const missing: string[] = [];
-      let anyOutOfRange = false;
-      for (const p of toleranceParams) {
-        const raw = (inputs[p.parameterId] ?? '').trim();
-        if (raw === '') {
-          missing.push(getParamLabel(p));
-          continue;
-        }
-        const num = Number(raw);
-        const minVal = getParamMin(p);
-        const maxVal = getParamMax(p);
-        if ((minVal != null && num < minVal) || (maxVal != null && num > maxVal)) {
-          anyOutOfRange = true;
-        }
+      const num = Number(raw);
+      const minVal = getParamMin(p);
+      const maxVal = getParamMax(p);
+      if ((minVal != null && num < minVal) || (maxVal != null && num > maxVal)) {
+        anyOutOfRange = true;
       }
-      if (missing.length > 0) {
-        setRowErrors((prev) => ({
-          ...prev,
-          [row.pieceOperationId]: `Blank tolerance field(s): ${missing.join(', ')}`,
-        }));
-        return;
-      }
-      if (anyOutOfRange && remark === '') {
-        setRowErrors((prev) => ({
-          ...prev,
-          [row.pieceOperationId]: 'Fail description is required because a value is outside Min/Max.',
-        }));
-        return;
-      }
+    }
+    if (missing.length > 0) {
+      setRowErrors((prev) => ({
+        ...prev,
+        [row.pieceOperationId]: `Blank tolerance field(s): ${missing.join(', ')}`,
+      }));
+      return;
+    }
+    if (anyOutOfRange && remark === '') {
+      setRowErrors((prev) => ({
+        ...prev,
+        [row.pieceOperationId]: 'Fail description is required because a value is outside Min/Max.',
+      }));
+      return;
     }
 
     setSavingId(row.pieceOperationId);
@@ -332,7 +343,6 @@ export function QcOperationPage() {
           {
             pieceOperationId: row.pieceOperationId,
             version: row.version,
-            ...(mode === 'REJECT' ? { decision: 'REJECT' as const } : {}),
             ...(remark ? { remark } : {}),
             ...(cellsOrErr.length > 0 ? { cells: cellsOrErr } : {}),
           },
@@ -340,7 +350,7 @@ export function QcOperationPage() {
         crypto.randomUUID(),
       );
       const item = res.submittedPieces?.[0];
-      const verdict = item?.status ?? (mode === 'REJECT' ? 'FAILED' : 'SUBMITTED');
+      const verdict = item?.status ?? 'SUBMITTED';
       setMessage(`${row.serialNumber} submitted — Verdict: ${verdict} (locked).`);
       await loadGrid(new Set([row.pieceOperationId]));
     } catch (err) {
@@ -436,7 +446,7 @@ export function QcOperationPage() {
         <div>
           <h1 className="text-2xl font-semibold text-slate-900">QC Inspection</h1>
           <p className="text-sm text-slate-500">
-            Enter tolerance values and Submit. Verdict is derived automatically (within Min/Max → PASS; outside → FAIL with mandatory description). Use Reject for in-range/no-tolerance failures.
+            Enter tolerance values and Submit. Verdict is derived automatically (within Min/Max or no tolerance fields → PASS; outside Min/Max → FAIL with mandatory description).
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -571,9 +581,14 @@ export function QcOperationPage() {
                             key={p.parameterId}
                             className="rounded border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
                           >
-                            <div className="font-semibold text-slate-700">
-                              {getParamLabel(p)}
-                              {p.unit ? ` (${p.unit})` : ''}
+                            <div className="flex flex-wrap items-center gap-1.5 font-semibold text-slate-700">
+                              <span>
+                                {getParamLabel(p)}
+                                {p.unit ? ` (${p.unit})` : ''}
+                              </span>
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                {getParamTypeLabel(p.dataType)}
+                              </span>
                             </div>
                             <div className="text-slate-600 mt-0.5">{opText}</div>
                           </div>
@@ -585,7 +600,7 @@ export function QcOperationPage() {
 
                 {toleranceParams.length === 0 ? (
                   <div className="rounded border border-dashed border-slate-300 bg-slate-50 px-4 py-3 text-xs text-slate-600">
-                    No tolerance fields configured — click <strong>Submit</strong> to PASS, or <strong>Reject</strong> with a description to FAIL.
+                    No tolerance fields configured — click <strong>Submit</strong> to complete inspection (PASS).
                   </div>
                 ) : (
                   <div>
@@ -679,7 +694,7 @@ export function QcOperationPage() {
                     rows={2}
                     disabled={locked || isSaving || busyAll}
                     value={remark}
-                    placeholder="Optional for in-range PASS. Required for auto-FAIL or Reject."
+                    placeholder="Optional for in-range PASS. Required if any value is outside Min/Max."
                     onChange={(e) => setRemark(row.pieceOperationId, e.target.value)}
                     className="w-full border border-slate-300 rounded px-3 py-2 text-sm bg-white disabled:bg-slate-100 disabled:text-slate-600"
                   />
@@ -703,22 +718,10 @@ export function QcOperationPage() {
                   <button
                     type="button"
                     disabled={locked || isSaving || busyAll}
-                    onClick={() => void handleSubmitPiece(row, 'REJECT')}
-                    className="px-4 py-2 rounded bg-rose-600 text-white text-sm font-semibold hover:bg-rose-500 disabled:opacity-50 disabled:cursor-not-allowed"
+                    onClick={() => void handleSubmitPiece(row)}
+                    className="px-4 py-2 rounded bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
-                    Reject
-                  </button>
-                  <button
-                    type="button"
-                    disabled={locked || isSaving || busyAll}
-                    onClick={() => void handleSubmitPiece(row, 'AUTO')}
-                    className={`px-4 py-2 rounded text-white text-sm font-semibold disabled:opacity-50 disabled:cursor-not-allowed ${
-                      anyQcOutOfRange
-                        ? 'bg-rose-700 hover:bg-rose-600'
-                        : 'bg-emerald-600 hover:bg-emerald-500'
-                    }`}
-                  >
-                    {isSaving ? 'Submitting...' : anyQcOutOfRange ? 'Submit (Auto-FAIL)' : 'Submit'}
+                    {isSaving ? 'Submitting...' : 'Submit'}
                   </button>
                 </div>
               </div>

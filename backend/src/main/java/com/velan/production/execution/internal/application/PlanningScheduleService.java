@@ -41,7 +41,7 @@ public class PlanningScheduleService {
                 SELECT d.priority_date AS planned_date,
                        COUNT(DISTINCT d.sc_product_id) AS product_count,
                        COUNT(DISTINCT po.id) AS scheduled_pieces,
-                       COUNT(DISTINCT CASE WHEN po.status IN ('PASSED','CONCESSION_ACCEPTED','BYPASSED','RESOLVED_BY_EXTRA') THEN po.id END) AS completed_pieces,
+                       COUNT(DISTINCT CASE WHEN po.status IN ('PASSED','CONCESSION_ACCEPTED','BYPASSED','RESOLVED_BY_EXTRA','RESOLVED_BY_RETURN') THEN po.id END) AS completed_pieces,
                        COUNT(DISTINCT CASE WHEN po.status IN ('PENDING','WAITING','READY','OPENED') THEN po.id END) AS pending_pieces
                 FROM daily_priority_entries d
                 JOIN piece_operations po ON po.daily_priority_entry_id = d.id

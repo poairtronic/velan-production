@@ -372,6 +372,7 @@ export const executionApi = {
         parameterName: string;
         kind: string;
         dataType: string;
+        options?: Array<string | { code?: string; label?: string }>;
         required?: boolean;
         unit?: string;
         minValue?: number;

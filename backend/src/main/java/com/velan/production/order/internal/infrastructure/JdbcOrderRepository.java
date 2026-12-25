@@ -1828,7 +1828,7 @@ public class JdbcOrderRepository implements OrderRepository {
                         + "WHERE po.piece_id = p.id "
                         + "  AND p.sc_id = ? "
                         + "  AND p.status NOT IN ('COMPLETED', 'SCRAPPED', 'REJECTED', 'CANCELLED') "
-                        + "  AND po.status NOT IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'FAILED', 'CANCELLED', 'SUPERSEDED', 'RESOLVED_BY_EXTRA')",
+                        + "  AND po.status NOT IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'FAILED', 'CANCELLED', 'SUPERSEDED', 'RESOLVED_BY_EXTRA', 'RESOLVED_BY_RETURN')",
                 scId);
         // (a) Cancel non-terminal pieces
         jdbcTemplate.update(

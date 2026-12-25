@@ -13,5 +13,6 @@ public enum PieceOperationStatus {
     BYPASSED,
     CANCELLED,
     SUPERSEDED,
-    RESOLVED_BY_EXTRA
+    RESOLVED_BY_EXTRA,
+    RESOLVED_BY_RETURN
 }

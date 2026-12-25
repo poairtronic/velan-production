@@ -249,7 +249,7 @@ public class DynamicValuesImportPreviewService {
             Map<String, Set<String>> seenDescByOpNorm = new HashMap<>();
             List<UUID> eligibleStepIds = eligibleTargets.stream()
                     .flatMap(sp -> stepsByScProduct.getOrDefault(sp.scProductId(), List.of()).stream())
-                    .map(ImportBatchRepository.FrozenOperationStepRow::snapshotStepId)
+                    .map(st -> st.snapshotStepId())
                     .toList();
             List<ImportBatchRepository.ScProductStepParamRow> existingStepParams = eligibleStepIds.isEmpty()
                     ? List.of()
@@ -364,7 +364,7 @@ public class DynamicValuesImportPreviewService {
                     .toList();
             if (!droppedParams.isEmpty()) {
                 Set<UUID> blockedIds = repository.findStepParameterIdsWithOperatorValues(
-                        droppedParams.stream().map(ImportBatchRepository.ScProductStepParamRow::id).toList());
+                        droppedParams.stream().map(r -> r.id()).toList());
                 for (ImportBatchRepository.ScProductStepParamRow dropped : droppedParams) {
                     ImportBatchRepository.FrozenOperationStepRow st = stepById.get(dropped.snapshotStepId());
                     String opCode = st != null ? st.operationCode() : "OP";
