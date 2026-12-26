@@ -539,18 +539,30 @@ public class QcExecutionService {
                 d3VendorQcEnabled
                         ? vendorReturnQcBridgePort.lookupVendorOpInfoForStep(scProductId, snapshotStepId)
                         : Map.of();
+        boolean hasDualVendorOp = d3VendorInfoByOpId.values().stream()
+                .anyMatch(v -> "DUAL".equals(v.verificationMode()));
 
         List<QcExecutionRepository.QcPieceOperationRow> claimedRows;
-        if (isVendorKind && !d3VendorQcEnabled) {
+        if (isVendorKind && !hasDualVendorOp) {
             claimedRows = repository.findQcInProgressPieceOperations(scProductId, snapshotStepId, actor.userId());
         } else if (isVendorKind) {
             claimedRows = repository.findQcPieceOperationsForStep(
                     scProductId, snapshotStepId, Set.of(STATUS_QC_PENDING, STATUS_QC_IN_PROGRESS, STATUS_PASSED, STATUS_FAILED));
         } else {
             Set<String> visibleStatuses = isQcKind
-                    ? Set.of(STATUS_READY, STATUS_QC_IN_PROGRESS, STATUS_PASSED, STATUS_FAILED)
+                    ? (!hasDualVendorOp
+                            ? Set.of(STATUS_READY, STATUS_QC_IN_PROGRESS, STATUS_PASSED, STATUS_FAILED)
+                            : Set.of(STATUS_READY, STATUS_QC_PENDING, STATUS_QC_IN_PROGRESS, STATUS_PASSED, STATUS_FAILED))
                     : Set.of(STATUS_QC_PENDING, STATUS_QC_IN_PROGRESS, STATUS_PASSED, STATUS_FAILED);
             claimedRows = repository.findQcPieceOperationsForStep(scProductId, snapshotStepId, visibleStatuses);
+        }
+        if (!d3VendorInfoByOpId.isEmpty()) {
+            claimedRows = claimedRows.stream()
+                    .filter(row -> {
+                        var vInfo = d3VendorInfoByOpId.get(row.id());
+                        return vInfo == null || !"SINGLE".equals(vInfo.verificationMode());
+                    })
+                    .toList();
         }
         List<UUID> openedIds = new ArrayList<>(claimedRows.size());
         for (QcExecutionRepository.QcPieceOperationRow op : claimedRows) {
@@ -1416,9 +1428,19 @@ public class QcExecutionService {
                 d3VendorQcEnabled
                         ? vendorReturnQcBridgePort.lookupVendorOpInfo(orderedOpIds)
                         : Map.of();
-        boolean useD3DirectVendor = d3VendorQcEnabled && !d3VendorInfoByOpId.isEmpty();
+        boolean useD3DirectVendor = d3VendorQcEnabled
+                && d3VendorInfoByOpId.values().stream().anyMatch(v -> "DUAL".equals(v.verificationMode()));
+        for (UUID id : orderedOpIds) {
+            var vInfo = d3VendorInfoByOpId.get(id);
+            if (vInfo != null && "SINGLE".equals(vInfo.verificationMode())) {
+                throw new ValidationException(
+                        "QC for Single verification vendor requests is performed in RM only.");
+            }
+        }
         Set<String> allowedFromStatuses = isQcKind
-                ? Set.of(STATUS_READY, STATUS_QC_IN_PROGRESS)
+                ? (useD3DirectVendor
+                        ? Set.of(STATUS_READY, STATUS_QC_PENDING, STATUS_QC_IN_PROGRESS)
+                        : Set.of(STATUS_READY, STATUS_QC_IN_PROGRESS))
                 : Set.of(STATUS_QC_PENDING, STATUS_QC_IN_PROGRESS);
 
         Map<UUID, QcExecutionRepository.QcPieceOperationRow> lockedById = (isVendorKind && !useD3DirectVendor)

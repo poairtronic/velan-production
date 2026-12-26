@@ -328,6 +328,16 @@ public class JdbcWorklistRepository implements WorklistRepository {
                            ), 'PASSED') IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'RESOLVED_BY_EXTRA', 'RESOLVED_BY_RETURN')
                        )
                    ))
+                   OR (
+                       po.vendor_mark_id IS NOT NULL
+                       AND po.status IN ('QC_PENDING', 'QC_IN_PROGRESS')
+                   )
+               )
+               AND NOT EXISTS (
+                   SELECT 1 FROM vendor_marks vm_single
+                   WHERE vm_single.id = po.vendor_mark_id
+                     AND vm_single.request_id IS NOT NULL
+                     AND vm_single.verification_mode = 'SINGLE'
                )
             """;
 
@@ -394,9 +404,10 @@ public class JdbcWorklistRepository implements WorklistRepository {
                        po.qc_started_at,
                        op.kind AS operation_kind,
                        po.vendor_dc_tracker_id,
-                       vdt.dc_number,
-                       v.name AS vendor_name,
+                       COALESCE(NULLIF(vm.dc_number, ''), vdt.dc_number) AS dc_number,
+                       COALESCE(vmv.name, v.name) AS vendor_name,
                        CASE
+                           WHEN vm.request_id IS NOT NULL THEN 'RM'
                            WHEN op.kind = 'VENDOR' AND po.vendor_dc_tracker_id IS NOT NULL THEN 'RM'
                            WHEN op.kind = 'VENDOR' THEN 'MANUAL'
                            ELSE NULL
@@ -416,6 +427,8 @@ public class JdbcWorklistRepository implements WorklistRepository {
                   JOIN sections sec ON sec.id = op.section_id
                   LEFT JOIN vendor_dc_trackers vdt ON vdt.id = po.vendor_dc_tracker_id AND vdt.sc_id = po.sc_id
                   LEFT JOIN vendors v ON v.id = vdt.vendor_id
+                  LEFT JOIN vendor_marks vm ON vm.id = po.vendor_mark_id
+                  LEFT JOIN vendors vmv ON vmv.id = vm.vendor_id
                   LEFT JOIN users qcu ON qcu.id = po.qc_started_by
                   LEFT JOIN users qca ON qca.id = po.qc_assigned_to
                 """).append(QC_WORKLIST_WHERE_CLAUSE);

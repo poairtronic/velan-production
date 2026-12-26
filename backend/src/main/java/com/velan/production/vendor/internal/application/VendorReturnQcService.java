@@ -8,6 +8,7 @@ import com.velan.production.integration.api.RmVendorRequestDtos.VendorQcVerdictR
 import com.velan.production.integration.api.RmVendorRequestPort;
 import com.velan.production.quality.api.VendorQcFinalizerPort;
 import com.velan.production.quality.api.VendorQcFinalizerPort.FinalizedPieceVerdict;
+import com.velan.production.shared.audit.AuditService;
 import com.velan.production.shared.error.ConflictException;
 import com.velan.production.shared.error.ErrorCode;
 import com.velan.production.shared.error.NotFoundException;
@@ -37,7 +38,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-@Service
+@Service("vendorRequestReturnQcService")
 public class VendorReturnQcService implements VendorReturnQcBridgePort {
 
     private static final Logger log = LoggerFactory.getLogger(VendorReturnQcService.class);
@@ -150,51 +151,8 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
             String remark,
             UUID actorId,
             Instant now) {
-        UUID verdictId = UUID.randomUUID();
-        boolean isPass = "PASS".equalsIgnoreCase(verdict);
-        UUID tripId = findTripIdForPieceOp(pieceOperationId);
-
-        jdbc.update("""
-                INSERT INTO vendor_qc_verdicts (
-                    id, piece_operation_id, piece_id, vendor_mark_id, request_id, trip_id,
-                    verification_mode, verdict, remark, rm_verdict_id,
-                    apply_status, differs_from_rm, submitted_by, submitted_at, applied_at
-                ) VALUES (
-                    :id, :poId, :pieceId, :markId, :reqId, :tripId,
-                    'SINGLE', :verdict, :remark, :rmVerdictId,
-                    'APPLIED', FALSE, :actorId, :now, :now
-                )
-                """, new MapSqlParameterSource()
-                .addValue("id", UUID.randomUUID())
-                .addValue("poId", pieceOperationId)
-                .addValue("pieceId", pieceId)
-                .addValue("markId", vendorMarkId)
-                .addValue("reqId", requestId)
-                .addValue("tripId", tripId)
-                .addValue("verdict", isPass ? "PASS" : "FAIL")
-                .addValue("remark", blankToNull(remark))
-                .addValue("rmVerdictId", verdictId)
-                .addValue("actorId", actorId)
-                .addValue("now", Timestamp.from(now)));
-
-        if (rmPort != null) {
-            rmPort.enqueueQcVerdict(
-                    new VendorQcVerdictPayload(
-                            verdictId,
-                            requestId,
-                            isPass ? 1 : 0,
-                            isPass ? 0 : 1,
-                            blankToNull(remark)),
-                    scId,
-                    vendorMarkId);
-            jdbc.update("""
-                    UPDATE vendor_marks
-                    SET verdict_send_status = 'PENDING',
-                        verdict_send_error = NULL,
-                        version = version + 1
-                    WHERE id = :markId
-                    """, new MapSqlParameterSource("markId", vendorMarkId));
-        }
+        // B2: SINGLE verification QC happens only in RM; Production never submits or sends a verdict to RM.
+        throw new ValidationException("QC for Single verification vendor requests is performed in RM only.");
     }
 
     @Override
@@ -396,10 +354,10 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                     jdbc.update("""
                             INSERT INTO piece_events (
                                 id, sc_id, piece_id, piece_operation_id, event_type,
-                                from_status, to_status, occurred_at, note
+                                from_status, to_status, actor_id, occurred_at, note
                             ) VALUES (
                                 :id, :scId, :pieceId, :poId, 'VENDOR_RETURNED',
-                                :fromStatus, 'QC_PENDING', :now, :note
+                                :fromStatus, 'QC_PENDING', :actorId, :now, :note
                             )
                             """, new MapSqlParameterSource()
                             .addValue("id", UUID.randomUUID())
@@ -407,6 +365,7 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                             .addValue("pieceId", pieceId)
                             .addValue("poId", poId)
                             .addValue("fromStatus", fromOpStatus)
+                            .addValue("actorId", AuditService.SYSTEM_ACTOR_ID)
                             .addValue("now", Timestamp.from(now))
                             .addValue("note", note));
                 }
@@ -431,13 +390,14 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                         .addValue("pass", rmPassed)
                         .addValue("rej", rmRejected));
             } else {
-                // Keep RM QC counters refreshed even when no new return delta
+                // Keep RM QC counters refreshed even when no new return delta.
+                // Do not clear return_anomaly for SINGLE here; evaluateSingleRmVerdicts manages it.
                 jdbc.update("""
                         UPDATE vendor_marks
                         SET rm_qc_pending_qty = COALESCE(:pend, rm_qc_pending_qty),
                             rm_qc_passed_qty = COALESCE(:pass, rm_qc_passed_qty),
                             rm_qc_rejected_qty = COALESCE(:rej, rm_qc_rejected_qty),
-                            return_anomaly = NULL,
+                            return_anomaly = CASE WHEN verification_mode = 'SINGLE' THEN return_anomaly ELSE NULL END,
                             version = version + 1
                         WHERE id = :id
                         """, new MapSqlParameterSource()
@@ -448,14 +408,159 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
             }
         }
 
-        // DUAL mode comparison (only when RM qcPendingQty == 0 and all returned unsettled pieces have Production verdicts)
-        if ("DUAL".equals(verificationMode)
+        if ("SINGLE".equals(verificationMode) && rmPassed != null && rmRejected != null) {
+            evaluateSingleRmVerdicts(markId, requestId, rmPassed, rmRejected,
+                    ((Number) m.get("settled_rm_passed_qty")).intValue(),
+                    ((Number) m.get("settled_rm_rejected_qty")).intValue());
+        } else if ("DUAL".equals(verificationMode)
                 && rmPending != null && rmPending == 0
                 && rmPassed != null && rmRejected != null) {
             evaluateDualMatch(markId, requestId, rmPassed, rmRejected,
                     ((Number) m.get("settled_rm_passed_qty")).intValue(),
                     ((Number) m.get("settled_rm_rejected_qty")).intValue());
         }
+    }
+
+    /**
+     * B2 SINGLE mode: RM is the sole QC authority.
+     * Applies all-pass or all-reject deltas automatically to lowest serial_no unsettled returned pieces.
+     * If one delta contains both pass and reject, holds the batch for Admin to select failed serial(s).
+     * Never sends a verdict back to RM.
+     */
+    private void evaluateSingleRmVerdicts(
+            UUID markId,
+            UUID requestId,
+            int rmPassedTotal,
+            int rmRejectedTotal,
+            int settledRmPassed,
+            int settledRmRejected) {
+        int rmPassedDelta = rmPassedTotal - settledRmPassed;
+        int rmRejectedDelta = rmRejectedTotal - settledRmRejected;
+
+        if (rmPassedDelta == 0 && rmRejectedDelta == 0) {
+            return;
+        }
+        if (rmPassedDelta < 0 || rmRejectedDelta < 0) {
+            String msg = "RM QC counters decreased (passed " + settledRmPassed + " -> " + rmPassedTotal
+                    + ", rejected " + settledRmRejected + " -> " + rmRejectedTotal
+                    + "). No pieces moved back; Admin review required.";
+            jdbc.update("""
+                    UPDATE vendor_marks
+                    SET return_anomaly = :msg,
+                        version = version + 1
+                    WHERE id = :id
+                    """, new MapSqlParameterSource("id", markId).addValue("msg", msg));
+            return;
+        }
+
+        int totalDelta = rmPassedDelta + rmRejectedDelta;
+        List<Map<String, Object>> candidates = jdbc.queryForList("""
+                SELECT po.id AS piece_operation_id, po.piece_id, po.sc_id,
+                       p.sc_product_id, po.snapshot_step_id, p.serial_number,
+                       po.status AS op_status, p.status AS piece_status,
+                       tp.trip_id
+                FROM vendor_return_trip_pieces tp
+                JOIN vendor_return_trips t ON t.id = tp.trip_id
+                JOIN piece_operations po ON po.id = tp.piece_operation_id
+                JOIN pieces p ON p.id = tp.piece_id
+                WHERE t.vendor_mark_id = :markId
+                  AND po.status = 'QC_PENDING'
+                  AND NOT EXISTS (
+                      SELECT 1 FROM vendor_qc_verdicts v
+                      WHERE v.piece_operation_id = po.id
+                        AND v.apply_status <> 'CLEARED'
+                  )
+                ORDER BY p.serial_no ASC
+                FOR UPDATE OF po
+                """, new MapSqlParameterSource("markId", markId));
+
+        if (candidates.size() < totalDelta) {
+            String msg = "RM reported " + rmPassedDelta + " pass / " + rmRejectedDelta
+                    + " reject delta, but only " + candidates.size()
+                    + " unsettled returned piece(s) are pending in Production. Admin review required.";
+            jdbc.update("""
+                    UPDATE vendor_marks
+                    SET return_anomaly = :msg,
+                        version = version + 1
+                    WHERE id = :id
+                    """, new MapSqlParameterSource("id", markId).addValue("msg", msg));
+            return;
+        }
+
+        if (rmPassedDelta > 0 && rmRejectedDelta > 0) {
+            String msg = "Mixed RM QC batch held (" + rmPassedDelta + " pass / " + rmRejectedDelta
+                    + " reject). Select which serial(s) failed in SINGLE Mixed RM QC Batches.";
+            jdbc.update("""
+                    UPDATE vendor_marks
+                    SET return_anomaly = :msg,
+                        version = version + 1
+                    WHERE id = :id
+                    """, new MapSqlParameterSource("id", markId).addValue("msg", msg));
+            return;
+        }
+
+        boolean isAllPass = rmPassedDelta > 0;
+        String verdict = isAllPass ? "PASS" : "FAIL";
+        String remark = isAllPass ? null : "Rejected in RM QC";
+        List<Map<String, Object>> batch = candidates.subList(0, totalDelta);
+
+        VendorQcFinalizerPort finalizer = finalizerProvider.getIfAvailable();
+        if (finalizer == null) {
+            throw new IllegalStateException("VendorQcFinalizerPort is not available");
+        }
+        Instant now = Instant.now();
+        List<FinalizedPieceVerdict> toFinalize = batch.stream()
+                .map(w -> new FinalizedPieceVerdict(
+                        (UUID) w.get("piece_operation_id"),
+                        (UUID) w.get("piece_id"),
+                        (UUID) w.get("sc_id"),
+                        (UUID) w.get("sc_product_id"),
+                        (UUID) w.get("snapshot_step_id"),
+                        String.valueOf(w.get("serial_number")),
+                        String.valueOf(w.get("op_status")),
+                        String.valueOf(w.get("piece_status")),
+                        verdict,
+                        remark))
+                .toList();
+        finalizer.finalizeApprovedPieceVerdicts(toFinalize, AuditService.SYSTEM_ACTOR_ID, now);
+
+        for (Map<String, Object> w : batch) {
+            jdbc.update("""
+                    INSERT INTO vendor_qc_verdicts (
+                        id, piece_operation_id, piece_id, vendor_mark_id, request_id, trip_id,
+                        verification_mode, verdict, remark, rm_verdict_id,
+                        apply_status, differs_from_rm, submitted_by, submitted_at, applied_at
+                    ) VALUES (
+                        :id, :poId, :pieceId, :markId, :reqId, :tripId,
+                        'SINGLE', :verdict, :remark, NULL,
+                        'APPLIED', FALSE, :actorId, :now, :now
+                    )
+                    """, new MapSqlParameterSource()
+                    .addValue("id", UUID.randomUUID())
+                    .addValue("poId", w.get("piece_operation_id"))
+                    .addValue("pieceId", w.get("piece_id"))
+                    .addValue("markId", markId)
+                    .addValue("reqId", requestId)
+                    .addValue("tripId", w.get("trip_id"))
+                    .addValue("verdict", verdict)
+                    .addValue("remark", remark)
+                    .addValue("actorId", AuditService.SYSTEM_ACTOR_ID)
+                    .addValue("now", Timestamp.from(now)));
+        }
+
+        jdbc.update("""
+                UPDATE vendor_marks
+                SET settled_rm_passed_qty = :rp,
+                    settled_rm_rejected_qty = :rr,
+                    return_anomaly = NULL,
+                    verdict_send_status = NULL,
+                    verdict_send_error = NULL,
+                    version = version + 1
+                WHERE id = :markId
+                """, new MapSqlParameterSource()
+                .addValue("markId", markId)
+                .addValue("rp", rmPassedTotal)
+                .addValue("rr", rmRejectedTotal));
     }
 
     private void evaluateDualMatch(
@@ -600,56 +705,8 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
      * On 409 CONFLICT (e.g. RM already inspected), stops retrying and surfaces conflict to Admin.
      */
     public int dispatchVerdictOutboxBatch() {
-        if (!isReturnQcEnabled() || txTemplate == null) {
-            return 0;
-        }
-        Instant now = Instant.now();
-        Instant staleBefore = now.minus(STALE_IN_FLIGHT_AFTER);
-        txTemplate.executeWithoutResult(s -> jdbc.update("""
-                UPDATE outbox_events
-                SET status = 'RETRY_SCHEDULED',
-                    last_error = 'Recovered stale IN_FLIGHT for idempotent retry'
-                WHERE event_type = :eventType
-                  AND status = 'IN_FLIGHT'
-                  AND attempt_started_at IS NOT NULL
-                  AND attempt_started_at < :staleBefore
-                """, new MapSqlParameterSource()
-                .addValue("eventType", VERDICT_EVENT_TYPE)
-                .addValue("staleBefore", Timestamp.from(staleBefore))));
-
-        List<OutboxRow> claimed = txTemplate.execute(s -> jdbc.query("""
-                WITH claimed AS (
-                    SELECT id
-                    FROM outbox_events
-                    WHERE event_type = :eventType
-                      AND status IN ('PENDING', 'RETRY_SCHEDULED')
-                      AND next_retry_at <= :now
-                    ORDER BY created_at ASC
-                    LIMIT 10
-                    FOR UPDATE SKIP LOCKED
-                )
-                UPDATE outbox_events o
-                SET status = 'IN_FLIGHT',
-                    attempt_started_at = :now
-                FROM claimed
-                WHERE o.id = claimed.id
-                RETURNING o.id, o.aggregate_id, o.payload::text AS payload_text, o.attempts
-                """,
-                new MapSqlParameterSource()
-                        .addValue("eventType", VERDICT_EVENT_TYPE)
-                        .addValue("now", Timestamp.from(now)),
-                (rs, i) -> new OutboxRow(
-                        rs.getObject("id", UUID.class),
-                        rs.getString("aggregate_id"),
-                        rs.getString("payload_text"),
-                        rs.getInt("attempts"))));
-        if (claimed == null || claimed.isEmpty()) {
-            return 0;
-        }
-        for (OutboxRow row : claimed) {
-            processVerdictOutboxRow(row);
-        }
-        return claimed.size();
+        // B2: SINGLE verification QC happens only in RM; Production never sends verdicts to RM.
+        return 0;
     }
 
     private void processVerdictOutboxRow(OutboxRow row) {
@@ -744,6 +801,255 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                 }
             }
         });
+    }
+
+    @Transactional(readOnly = true)
+    public List<SingleMixedBatchItem> listSingleMixedBatches() {
+        List<Map<String, Object>> marks = jdbc.queryForList("""
+                SELECT vm.id, vm.request_id, sh.sc_number, pr.name AS product_name,
+                       o.name AS operation_name, v.name AS vendor_name, vm.dc_number,
+                       vm.rm_qc_passed_qty - vm.settled_rm_passed_qty AS rm_passed_delta,
+                       vm.rm_qc_rejected_qty - vm.settled_rm_rejected_qty AS rm_rejected_delta
+                FROM vendor_marks vm
+                JOIN sc_headers sh ON sh.id = vm.sc_id
+                JOIN sc_products sp ON sp.id = vm.sc_product_id
+                JOIN products pr ON pr.id = sp.product_id
+                JOIN operations o ON o.id = vm.operation_id
+                JOIN vendors v ON v.id = vm.vendor_id
+                WHERE vm.verification_mode = 'SINGLE'
+                  AND vm.status <> 'CANCELLED'
+                  AND (vm.rm_qc_passed_qty - vm.settled_rm_passed_qty) > 0
+                  AND (vm.rm_qc_rejected_qty - vm.settled_rm_rejected_qty) > 0
+                ORDER BY vm.created_at ASC
+                LIMIT 100
+                """, new MapSqlParameterSource());
+        List<SingleMixedBatchItem> result = new ArrayList<>();
+        for (Map<String, Object> m : marks) {
+            UUID markId = (UUID) m.get("id");
+            int passDelta = ((Number) m.get("rm_passed_delta")).intValue();
+            int rejDelta = ((Number) m.get("rm_rejected_delta")).intValue();
+            int totalDelta = passDelta + rejDelta;
+            List<SingleMixedBatchPiece> pieces = jdbc.query("""
+                    SELECT po.id AS piece_operation_id, po.piece_id, p.serial_number, p.serial_no
+                    FROM vendor_return_trip_pieces tp
+                    JOIN vendor_return_trips t ON t.id = tp.trip_id
+                    JOIN piece_operations po ON po.id = tp.piece_operation_id
+                    JOIN pieces p ON p.id = tp.piece_id
+                    WHERE t.vendor_mark_id = :markId
+                      AND po.status = 'QC_PENDING'
+                      AND NOT EXISTS (
+                          SELECT 1 FROM vendor_qc_verdicts v
+                          WHERE v.piece_operation_id = po.id
+                            AND v.apply_status <> 'CLEARED'
+                      )
+                    ORDER BY p.serial_no ASC
+                    LIMIT :totalDelta
+                    """, new MapSqlParameterSource("markId", markId).addValue("totalDelta", totalDelta),
+                    (rs, i) -> new SingleMixedBatchPiece(
+                            rs.getObject("piece_operation_id", UUID.class),
+                            rs.getObject("piece_id", UUID.class),
+                            rs.getString("serial_number"),
+                            rs.getInt("serial_no")));
+            result.add(new SingleMixedBatchItem(
+                    markId,
+                    (UUID) m.get("request_id"),
+                    (String) m.get("sc_number"),
+                    (String) m.get("product_name"),
+                    (String) m.get("operation_name"),
+                    (String) m.get("vendor_name"),
+                    (String) m.get("dc_number"),
+                    passDelta,
+                    rejDelta,
+                    pieces));
+        }
+        return result;
+    }
+
+    @Transactional
+    public SingleMixedBatchResolveResponse resolveSingleMixedBatch(
+            UUID markId,
+            List<UUID> failedPieceOperationIds,
+            String reason,
+            UUID actorId) {
+        if (markId == null) {
+            throw new ValidationException("vendorMarkId is required");
+        }
+        List<Map<String, Object>> markRows = jdbc.queryForList("""
+                SELECT id, request_id, verification_mode, status,
+                       rm_qc_passed_qty, rm_qc_rejected_qty,
+                       settled_rm_passed_qty, settled_rm_rejected_qty
+                FROM vendor_marks
+                WHERE id = :id
+                FOR UPDATE
+                """, new MapSqlParameterSource("id", markId));
+        if (markRows.isEmpty()) {
+            throw new NotFoundException("Vendor mark not found: " + markId);
+        }
+        Map<String, Object> m = markRows.getFirst();
+        if (!"SINGLE".equals(m.get("verification_mode"))) {
+            throw new ValidationException("Vendor mark is not in SINGLE verification mode");
+        }
+        int rmPassedTotal = ((Number) m.get("rm_qc_passed_qty")).intValue();
+        int rmRejectedTotal = ((Number) m.get("rm_qc_rejected_qty")).intValue();
+        int settledRmPassed = ((Number) m.get("settled_rm_passed_qty")).intValue();
+        int settledRmRejected = ((Number) m.get("settled_rm_rejected_qty")).intValue();
+        int passDelta = rmPassedTotal - settledRmPassed;
+        int rejDelta = rmRejectedTotal - settledRmRejected;
+        if (passDelta <= 0 || rejDelta <= 0) {
+            throw new ConflictException(ErrorCode.ERR_CONFLICT, "No open mixed RM QC batch found for this mark");
+        }
+        int totalDelta = passDelta + rejDelta;
+
+        java.util.Set<UUID> failedSet = new java.util.LinkedHashSet<>();
+        if (failedPieceOperationIds != null) {
+            failedSet.addAll(failedPieceOperationIds);
+        }
+        if (failedSet.size() != rejDelta) {
+            throw new ValidationException("Select exactly " + rejDelta + " failed serial(s) (got " + failedSet.size() + ")");
+        }
+
+        List<Map<String, Object>> candidates = jdbc.queryForList("""
+                SELECT po.id AS piece_operation_id, po.piece_id, po.sc_id,
+                       p.sc_product_id, po.snapshot_step_id, p.serial_number,
+                       po.status AS op_status, p.status AS piece_status,
+                       tp.trip_id
+                FROM vendor_return_trip_pieces tp
+                JOIN vendor_return_trips t ON t.id = tp.trip_id
+                JOIN piece_operations po ON po.id = tp.piece_operation_id
+                JOIN pieces p ON p.id = tp.piece_id
+                WHERE t.vendor_mark_id = :markId
+                  AND po.status = 'QC_PENDING'
+                  AND NOT EXISTS (
+                      SELECT 1 FROM vendor_qc_verdicts v
+                      WHERE v.piece_operation_id = po.id
+                        AND v.apply_status <> 'CLEARED'
+                  )
+                ORDER BY p.serial_no ASC
+                LIMIT :totalDelta
+                FOR UPDATE OF po
+                """, new MapSqlParameterSource("markId", markId).addValue("totalDelta", totalDelta));
+        if (candidates.size() < totalDelta) {
+            throw new ConflictException(ErrorCode.ERR_CONFLICT,
+                    "Expected " + totalDelta + " unsettled returned piece(s), found " + candidates.size());
+        }
+
+        java.util.Set<UUID> candidateIds = new java.util.HashSet<>();
+        for (Map<String, Object> c : candidates) {
+            candidateIds.add((UUID) c.get("piece_operation_id"));
+        }
+        for (UUID fid : failedSet) {
+            if (!candidateIds.contains(fid)) {
+                throw new ValidationException("Selected pieceOperationId is not in this held batch: " + fid);
+            }
+        }
+
+        VendorQcFinalizerPort finalizer = finalizerProvider.getIfAvailable();
+        if (finalizer == null) {
+            throw new IllegalStateException("VendorQcFinalizerPort is not available");
+        }
+        Instant now = Instant.now();
+        String trimmedReason = blankToNull(reason);
+        UUID requestId = (UUID) m.get("request_id");
+        UUID resolvedBy = actorId != null ? actorId : AuditService.SYSTEM_ACTOR_ID;
+
+        List<FinalizedPieceVerdict> toFinalize = new ArrayList<>(candidates.size());
+        for (Map<String, Object> w : candidates) {
+            UUID poId = (UUID) w.get("piece_operation_id");
+            boolean isFail = failedSet.contains(poId);
+            String verdict = isFail ? "FAIL" : "PASS";
+            String remark = isFail
+                    ? (trimmedReason != null ? trimmedReason : "Rejected in RM QC")
+                    : trimmedReason;
+            toFinalize.add(new FinalizedPieceVerdict(
+                    poId,
+                    (UUID) w.get("piece_id"),
+                    (UUID) w.get("sc_id"),
+                    (UUID) w.get("sc_product_id"),
+                    (UUID) w.get("snapshot_step_id"),
+                    String.valueOf(w.get("serial_number")),
+                    String.valueOf(w.get("op_status")),
+                    String.valueOf(w.get("piece_status")),
+                    verdict,
+                    remark));
+        }
+        finalizer.finalizeApprovedPieceVerdicts(toFinalize, resolvedBy, now);
+
+        for (Map<String, Object> w : candidates) {
+            UUID poId = (UUID) w.get("piece_operation_id");
+            boolean isFail = failedSet.contains(poId);
+            String verdict = isFail ? "FAIL" : "PASS";
+            String remark = isFail
+                    ? (trimmedReason != null ? trimmedReason : "Rejected in RM QC")
+                    : trimmedReason;
+            jdbc.update("""
+                    INSERT INTO vendor_qc_verdicts (
+                        id, piece_operation_id, piece_id, vendor_mark_id, request_id, trip_id,
+                        verification_mode, verdict, remark, rm_verdict_id,
+                        apply_status, differs_from_rm, submitted_by, submitted_at, applied_at,
+                        resolved_by, resolved_at, resolution_reason
+                    ) VALUES (
+                        :id, :poId, :pieceId, :markId, :reqId, :tripId,
+                        'SINGLE', :verdict, :remark, NULL,
+                        'APPLIED', FALSE, :sysActorId, :now, :now,
+                        :resolvedBy, :now, :reason
+                    )
+                    """, new MapSqlParameterSource()
+                    .addValue("id", UUID.randomUUID())
+                    .addValue("poId", poId)
+                    .addValue("pieceId", w.get("piece_id"))
+                    .addValue("markId", markId)
+                    .addValue("reqId", requestId)
+                    .addValue("tripId", w.get("trip_id"))
+                    .addValue("verdict", verdict)
+                    .addValue("remark", remark)
+                    .addValue("sysActorId", AuditService.SYSTEM_ACTOR_ID)
+                    .addValue("resolvedBy", resolvedBy)
+                    .addValue("now", Timestamp.from(now))
+                    .addValue("reason", trimmedReason));
+        }
+
+        jdbc.update("""
+                UPDATE vendor_marks
+                SET settled_rm_passed_qty = :rp,
+                    settled_rm_rejected_qty = :rr,
+                    return_anomaly = NULL,
+                    verdict_send_status = NULL,
+                    verdict_send_error = NULL,
+                    version = version + 1
+                WHERE id = :markId
+                """, new MapSqlParameterSource()
+                .addValue("markId", markId)
+                .addValue("rp", rmPassedTotal)
+                .addValue("rr", rmRejectedTotal));
+
+        return new SingleMixedBatchResolveResponse(markId, passDelta, rejDelta, "RESOLVED");
+    }
+
+    public record SingleMixedBatchPiece(
+            UUID pieceOperationId,
+            UUID pieceId,
+            String serialNumber,
+            int serialNo) {
+    }
+
+    public record SingleMixedBatchItem(
+            UUID vendorMarkId,
+            UUID requestId,
+            String scNumber,
+            String productName,
+            String operationName,
+            String vendorName,
+            String dcNumber,
+            int rmPassedDelta,
+            int rmRejectedDelta,
+            List<SingleMixedBatchPiece> pieces) {
+    }
+
+    public record SingleMixedBatchResolveResponse(
+            UUID vendorMarkId,
+            int passedApplied,
+            int rejectedApplied,
+            String status) {
     }
 
     @Transactional(readOnly = true)

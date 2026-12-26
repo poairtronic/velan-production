@@ -106,6 +106,10 @@ public class VendorMarkController {
                        vm.verification_mode,
                        vm.send_status,
                        vm.last_error,
+                       vm.settled_prod_passed_qty,
+                       vm.settled_prod_rejected_qty,
+                       vm.settled_rm_passed_qty,
+                       vm.settled_rm_rejected_qty,
                        COALESCE(
                            NULLIF(vm.dc_number, ''),
                            (
@@ -137,6 +141,31 @@ public class VendorMarkController {
             int dcLinked = rs.getInt("dc_linked_quantity");
             int returned = rs.getInt("returned_quantity");
             int cancelled = rs.getInt("cancelled_quantity");
+            String markStatus = rs.getString("status");
+            String verificationMode = rs.getString("verification_mode");
+            int settledProdPassed = rs.getInt("settled_prod_passed_qty");
+            int settledProdRejected = rs.getInt("settled_prod_rejected_qty");
+            int settledRmPassed = rs.getInt("settled_rm_passed_qty");
+            int settledRmRejected = rs.getInt("settled_rm_rejected_qty");
+            int effectiveQty = Math.max(0, qty - cancelled);
+            int settledPassed;
+            int settledRejected;
+            boolean closed;
+            if ("SINGLE".equals(verificationMode)) {
+                settledPassed = settledRmPassed;
+                settledRejected = settledRmRejected;
+                closed = effectiveQty > 0 && "RETURNED".equals(markStatus) && (settledRmPassed + settledRmRejected >= effectiveQty);
+            } else if ("DUAL".equals(verificationMode)) {
+                settledPassed = settledProdPassed;
+                settledRejected = settledProdRejected;
+                closed = effectiveQty > 0 && "RETURNED".equals(markStatus)
+                        && (settledProdPassed + settledProdRejected >= effectiveQty)
+                        && (settledRmPassed + settledRmRejected >= effectiveQty);
+            } else {
+                settledPassed = 0;
+                settledRejected = 0;
+                closed = false;
+            }
             Timestamp createdTs = rs.getTimestamp("created_at");
             Instant createdAt = createdTs != null ? createdTs.toInstant() : now;
             long daysSince = Math.max(0, ChronoUnit.DAYS.between(createdAt, now));
@@ -163,16 +192,19 @@ public class VendorMarkController {
                     Math.max(0, dcLinked - returned),
                     returned,
                     cancelled,
-                    rs.getString("status"),
+                    markStatus,
                     rs.getString("dc_numbers"),
                     createdAt.toString(),
                     daysSince,
                     serials,
                     rs.getObject("request_id", UUID.class),
                     rs.getString("rm_vendor_id"),
-                    rs.getString("verification_mode"),
+                    verificationMode,
                     rs.getString("send_status"),
-                    rs.getString("last_error"));
+                    rs.getString("last_error"),
+                    settledPassed,
+                    settledRejected,
+                    closed);
         });
 
         return new VendorMarkPageResponse(items, safePage, safeSize, totalElements, totalPages);
@@ -209,7 +241,10 @@ public class VendorMarkController {
             String rmVendorId,
             String verificationMode,
             String sendStatus,
-            String lastError) {}
+            String lastError,
+            int settledPassedQty,
+            int settledRejectedQty,
+            boolean closed) {}
 
     public record VendorMarkPageResponse(
             List<VendorMarkItem> items,

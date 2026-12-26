@@ -126,6 +126,30 @@ public class VendorRequestController {
         return Map.of("markId", markId, "verdictSendStatus", "PENDING");
     }
 
+    @GetMapping("/single-mixed-batches")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "List SINGLE mode mixed pass+reject RM QC batches held for Admin serial selection")
+    public List<VendorReturnQcService.SingleMixedBatchItem> listSingleMixedBatches() {
+        return returnQcService.listSingleMixedBatches();
+    }
+
+    @PostMapping("/{markId}/resolve-single-batch")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Resolve a held SINGLE mode mixed RM QC batch by selecting failed serial(s)")
+    public VendorReturnQcService.SingleMixedBatchResolveResponse resolveSingleMixedBatch(
+            @PathVariable UUID markId,
+            @RequestBody ResolveSingleBatchRequest request,
+            @AuthenticationPrincipal AuthenticatedUser actor) {
+        if (request == null || request.failedPieceOperationIds() == null) {
+            throw new ValidationException("failedPieceOperationIds is required");
+        }
+        return returnQcService.resolveSingleMixedBatch(
+                markId,
+                request.failedPieceOperationIds(),
+                request.reason(),
+                actor != null ? actor.userId() : null);
+    }
+
     public record VendorRequestConfigResponse(
             boolean enabled,
             boolean singleVerification,
@@ -137,5 +161,8 @@ public class VendorRequestController {
     }
 
     public record ResolveMismatchRequest(String action, String reason) {
+    }
+
+    public record ResolveSingleBatchRequest(List<UUID> failedPieceOperationIds, String reason) {
     }
 }

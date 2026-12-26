@@ -21,6 +21,9 @@ interface VendorMarkItem {
   verificationMode?: string | null;
   sendStatus?: string | null;
   lastError?: string | null;
+  settledPassedQty?: number;
+  settledRejectedQty?: number;
+  closed?: boolean;
 }
 
 interface VendorRequestConfig {
@@ -63,7 +66,30 @@ interface VendorAnomalyItem {
   verdictSendError?: string | null;
 }
 
-function formatMarkStatus(status: string): string {
+interface SingleMixedBatchPiece {
+  pieceOperationId: string;
+  pieceId: string;
+  serialNumber: string;
+  serialNo: number;
+}
+
+interface SingleMixedBatchItem {
+  vendorMarkId: string;
+  requestId: string;
+  scNumber: string;
+  productName: string;
+  operationName: string;
+  vendorName: string;
+  dcNumber?: string | null;
+  rmPassedDelta: number;
+  rmRejectedDelta: number;
+  pieces: SingleMixedBatchPiece[];
+}
+
+function formatMarkStatus(status: string, closed?: boolean): string {
+  if (closed) {
+    return 'Closed';
+  }
   switch (status) {
     case 'AT_VENDOR':
       return 'At vendor';
@@ -94,6 +120,10 @@ export function VendorDcTrackingPage() {
   const [configError, setConfigError] = useState<string | null>(null);
   const [mismatches, setMismatches] = useState<DualMismatchItem[]>([]);
   const [anomalies, setAnomalies] = useState<VendorAnomalyItem[]>([]);
+  const [singleMixedBatches, setSingleMixedBatches] = useState<SingleMixedBatchItem[]>([]);
+  const [selectedFailedOps, setSelectedFailedOps] = useState<Record<string, string[]>>({});
+  const [singleBatchReasons, setSingleBatchReasons] = useState<Record<string, string>>({});
+  const [resolvingSingleMarkId, setResolvingSingleMarkId] = useState<string | null>(null);
   const [mismatchReasons, setMismatchReasons] = useState<Record<string, string>>({});
   const [resolvingId, setResolvingId] = useState<string | null>(null);
   const [savingToggle, setSavingToggle] = useState(false);
@@ -128,15 +158,18 @@ export function VendorDcTrackingPage() {
         setConfigLoaded(true);
         setConfigError(null);
         if (cfgRes.canEditSettings) {
-          const [mmRes, anRes] = await Promise.all([
+          const [mmRes, anRes, smbRes] = await Promise.all([
             apiRequest<DualMismatchItem[]>('/api/v1/vendor-requests/mismatches').catch(() => []),
             apiRequest<VendorAnomalyItem[]>('/api/v1/vendor-requests/anomalies').catch(() => []),
+            apiRequest<SingleMixedBatchItem[]>('/api/v1/vendor-requests/single-mixed-batches').catch(() => []),
           ]);
           setMismatches(Array.isArray(mmRes) ? mmRes : []);
           setAnomalies(Array.isArray(anRes) ? anRes : []);
+          setSingleMixedBatches(Array.isArray(smbRes) ? smbRes : []);
         } else {
           setMismatches([]);
           setAnomalies([]);
+          setSingleMixedBatches([]);
         }
       } catch (cfgErr) {
         const msg = cfgErr instanceof Error ? cfgErr.message : 'Failed to load vendor request configuration';
@@ -144,6 +177,7 @@ export function VendorDcTrackingPage() {
         setConfigError(msg);
         setMismatches([]);
         setAnomalies([]);
+        setSingleMixedBatches([]);
       }
     } catch (err) {
       if (!silent) {
@@ -179,7 +213,11 @@ export function VendorDcTrackingPage() {
         body: { singleVerification: next },
       });
       setConfig((prev) => ({ ...prev, singleVerification: res.singleVerification }));
-      setMessage(`Single verification turned ${res.singleVerification ? 'ON (SINGLE)' : 'OFF (DUAL)'} for new requests.`);
+      setMessage(
+        res.singleVerification
+          ? 'Single verification turned ON (SINGLE) for new requests: QC happens only in RM; passed pieces go to Waiting Hall and rejected go to Attention.'
+          : 'Single verification turned OFF (DUAL) for new requests: both RM QC and Production QC Queue are required before pieces move.',
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to update verification setting');
     } finally {
@@ -228,6 +266,54 @@ export function VendorDcTrackingPage() {
       setError(err instanceof Error ? err.message : 'Failed to resolve mismatch');
     } finally {
       setResolvingId(null);
+    }
+  };
+
+  const handleToggleFailedSerial = (markId: string, pieceOperationId: string, checked: boolean) => {
+    setSelectedFailedOps((prev) => {
+      const current = prev[markId] || [];
+      if (checked) {
+        return current.includes(pieceOperationId) ? prev : { ...prev, [markId]: [...current, pieceOperationId] };
+      }
+      return { ...prev, [markId]: current.filter((id) => id !== pieceOperationId) };
+    });
+  };
+
+  const handleResolveSingleBatch = async (batch: SingleMixedBatchItem) => {
+    const failedIds = selectedFailedOps[batch.vendorMarkId] || [];
+    if (failedIds.length !== batch.rmRejectedDelta) {
+      setError(`Select exactly ${batch.rmRejectedDelta} failed serial(s) (currently ${failedIds.length} selected).`);
+      return;
+    }
+    setResolvingSingleMarkId(batch.vendorMarkId);
+    setError(null);
+    setMessage(null);
+    try {
+      await apiRequest(`/api/v1/vendor-requests/${batch.vendorMarkId}/resolve-single-batch`, {
+        method: 'POST',
+        body: {
+          failedPieceOperationIds: failedIds,
+          reason: (singleBatchReasons[batch.vendorMarkId] || '').trim() || undefined,
+        },
+      });
+      setMessage(
+        `Applied SINGLE RM QC batch: ${batch.rmPassedDelta} passed to Waiting Hall, ${batch.rmRejectedDelta} rejected to Attention.`,
+      );
+      setSelectedFailedOps((prev) => {
+        const copy = { ...prev };
+        delete copy[batch.vendorMarkId];
+        return copy;
+      });
+      setSingleBatchReasons((prev) => {
+        const copy = { ...prev };
+        delete copy[batch.vendorMarkId];
+        return copy;
+      });
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to resolve SINGLE mixed batch');
+    } finally {
+      setResolvingSingleMarkId(null);
     }
   };
 
@@ -305,21 +391,30 @@ export function VendorDcTrackingPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-2 px-3 py-2 rounded border border-slate-200 bg-white text-sm">
-            <label className="flex items-center gap-2 font-medium text-slate-700 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={config.singleVerification}
-                disabled={!configLoaded || !config.canEditSettings || savingToggle}
-                onChange={(e) => void handleToggleSingleVerification(e.target.checked)}
-              />
-              Single verification
-            </label>
-            <span className="px-2 py-0.5 rounded text-xs font-semibold bg-slate-100 text-slate-700">
-              {configLoaded ? (config.singleVerification ? 'SINGLE' : 'DUAL') : 'UNKNOWN'}
-            </span>
-            {configLoaded && !config.canEditSettings && (
-              <span className="text-[11px] text-slate-400">(Admin only)</span>
+          <div className="flex flex-col items-end gap-1">
+            <div className="flex items-center gap-2 px-3 py-2 rounded border border-slate-200 bg-white text-sm">
+              <label className="flex items-center gap-2 font-medium text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={config.singleVerification}
+                  disabled={!configLoaded || !config.canEditSettings || savingToggle}
+                  onChange={(e) => void handleToggleSingleVerification(e.target.checked)}
+                />
+                Single verification
+              </label>
+              <span className="px-2 py-0.5 rounded text-xs font-semibold bg-slate-100 text-slate-700">
+                {configLoaded ? (config.singleVerification ? 'SINGLE' : 'DUAL') : 'UNKNOWN'}
+              </span>
+              {configLoaded && !config.canEditSettings && (
+                <span className="text-[11px] text-slate-400">(Admin only)</span>
+              )}
+            </div>
+            {configLoaded && (
+              <p className="text-[11px] text-slate-500 max-w-md text-right">
+                {config.singleVerification
+                  ? 'ON (SINGLE): QC happens only in RM. Passed pieces move to Waiting Hall; rejected go to Attention. Mixed pass+reject batches wait for Admin serial selection.'
+                  : 'OFF (DUAL): Both RM QC and Production QC Queue must finish. Matching counts move pieces; mismatches are held for Admin.'}
+              </p>
             )}
           </div>
           <button onClick={() => void load()} className="px-4 py-2 rounded bg-slate-800 text-white text-sm">
@@ -401,7 +496,17 @@ export function VendorDcTrackingPage() {
                       '-'
                     )}
                   </td>
-                  <td className="px-3 py-2">{formatMarkStatus(m.status)}</td>
+                  <td className="px-3 py-2">
+                    <span
+                      className={
+                        m.closed
+                          ? 'inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-100 text-emerald-800'
+                          : undefined
+                      }
+                    >
+                      {formatMarkStatus(m.status, m.closed)}
+                    </span>
+                  </td>
                   <td className="px-3 py-2 font-mono">{m.dcNumbers || '-'}</td>
                   <td className="px-3 py-2 font-mono text-[11px] text-slate-500" title={m.requestId || undefined}>
                     {m.requestId ? `${m.requestId.slice(0, 8)}...` : '-'}
@@ -435,6 +540,83 @@ export function VendorDcTrackingPage() {
 
       {error && <div className="p-3 rounded bg-red-50 border border-red-200 text-red-700 text-sm">{error}</div>}
       {message && <div className="p-3 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm">{message}</div>}
+
+      {config.canEditSettings && singleMixedBatches.length > 0 && (
+        <div className="bg-orange-50 border border-orange-200 rounded p-4 space-y-3">
+          <h2 className="font-semibold text-orange-900 text-sm">
+            SINGLE Mixed RM QC Batches ({singleMixedBatches.length} held)
+          </h2>
+          <p className="text-xs text-orange-800">
+            RM recorded both passed and rejected pieces in one batch. Select the exact serial(s) that failed; the remaining pieces in the batch will move to Waiting Hall.
+          </p>
+          <div className="space-y-2">
+            {singleMixedBatches.map((batch) => {
+              const selected = selectedFailedOps[batch.vendorMarkId] || [];
+              return (
+                <div key={batch.vendorMarkId} className="bg-white border border-orange-100 rounded p-3 text-xs space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span className="font-mono font-semibold">{batch.scNumber}</span>
+                      <span className="mx-1.5">•</span>
+                      <span>{batch.productName}</span>
+                      <span className="mx-1.5">•</span>
+                      <span>{batch.operationName}</span>
+                      <span className="mx-1.5">•</span>
+                      <span>{batch.vendorName}</span>
+                      {batch.dcNumber && <span className="ml-2 font-mono text-slate-600">(DC {batch.dcNumber})</span>}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 font-semibold">
+                        {batch.rmPassedDelta} Pass
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-rose-50 text-rose-800 font-semibold">
+                        {batch.rmRejectedDelta} Reject (select {batch.rmRejectedDelta})
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {batch.pieces.map((p) => {
+                      const checked = selected.includes(p.pieceOperationId);
+                      return (
+                        <label
+                          key={p.pieceOperationId}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded border cursor-pointer font-mono ${
+                            checked ? 'bg-rose-50 border-rose-400 text-rose-800' : 'bg-slate-50 border-slate-200 text-slate-700'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) => handleToggleFailedSerial(batch.vendorMarkId, p.pieceOperationId, e.target.checked)}
+                          />
+                          {p.serialNumber}
+                        </label>
+                      );
+                    })}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      value={singleBatchReasons[batch.vendorMarkId] || ''}
+                      onChange={(e) => setSingleBatchReasons((prev) => ({ ...prev, [batch.vendorMarkId]: e.target.value }))}
+                      placeholder="Optional rejection/resolution note..."
+                      className="flex-1 min-w-[240px] border border-slate-300 rounded px-2.5 py-1.5 text-xs"
+                    />
+                    <button
+                      type="button"
+                      disabled={resolvingSingleMarkId === batch.vendorMarkId || selected.length !== batch.rmRejectedDelta}
+                      onClick={() => void handleResolveSingleBatch(batch)}
+                      className="px-3 py-1.5 rounded bg-orange-600 text-white font-semibold hover:bg-orange-500 disabled:opacity-50"
+                    >
+                      Confirm Failed Serial(s)
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {config.canEditSettings && mismatches.length > 0 && (
         <div className="bg-rose-50 border border-rose-200 rounded p-4 space-y-3">

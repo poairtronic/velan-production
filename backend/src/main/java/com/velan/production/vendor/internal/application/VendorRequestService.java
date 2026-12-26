@@ -423,6 +423,12 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
                 WHERE request_id IS NOT NULL
                   AND status IN ('WAITING_FOR_DC', 'AT_VENDOR', 'PARTIALLY_RETURNED', 'RETURNED')
                   AND (status IN ('WAITING_FOR_DC', 'AT_VENDOR') OR :returnQcEnabled = TRUE)
+                  AND NOT (
+                      verification_mode = 'SINGLE'
+                      AND status = 'RETURNED'
+                      AND return_anomaly IS NULL
+                      AND settled_rm_passed_qty + settled_rm_rejected_qty >= GREATEST(0, quantity - cancelled_quantity)
+                  )
                 ORDER BY created_at ASC
                 LIMIT 200
                 """,
@@ -437,23 +443,28 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
         }
         int updated = 0;
         for (PollTarget target : targets) {
-            RemoteCallResult<VendorDcRequestRemoteResponse> res = rmPort.getRequest(target.requestId());
-            if (!res.isOk() || res.data() == null) {
-                if (res.outcome() != RemoteCallOutcome.NOT_FOUND_REQUEST) {
-                    log.warn("Poll for vendor DC request {} failed: {} {}",
-                            target.requestId(), res.errorCode(), res.message());
+            try {
+                RemoteCallResult<VendorDcRequestRemoteResponse> res = rmPort.getRequest(target.requestId());
+                if (!res.isOk() || res.data() == null) {
+                    if (res.outcome() != RemoteCallOutcome.NOT_FOUND_REQUEST) {
+                        log.warn("Poll for vendor DC request {} failed: {} {}",
+                                target.requestId(), res.errorCode(), res.message());
+                    }
+                    continue;
                 }
-                continue;
-            }
-            Boolean changed = txTemplate.execute(status -> {
-                boolean linkChanged = applyRemoteStatus(target.markId(), res.data());
-                if (vendorReturnQcService != null && vendorReturnQcService.isReturnQcEnabled()) {
-                    vendorReturnQcService.processPolledReturnAndDualMatch(target.markId(), res.data());
+                Boolean changed = txTemplate.execute(status -> {
+                    boolean linkChanged = applyRemoteStatus(target.markId(), res.data());
+                    if (vendorReturnQcService != null && vendorReturnQcService.isReturnQcEnabled()) {
+                        vendorReturnQcService.processPolledReturnAndDualMatch(target.markId(), res.data());
+                    }
+                    return linkChanged;
+                });
+                if (Boolean.TRUE.equals(changed)) {
+                    updated++;
                 }
-                return linkChanged;
-            });
-            if (Boolean.TRUE.equals(changed)) {
-                updated++;
+            } catch (Exception ex) {
+                log.error("Poll/process failed for vendor DC request {} (mark {}); continuing with remaining marks",
+                        target.requestId(), target.markId(), ex);
             }
         }
         return updated;
