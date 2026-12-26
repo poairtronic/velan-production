@@ -208,6 +208,13 @@ export const NAV_ITEMS: readonly NavItem[] = [
     roles: ['ADMIN', 'PM'],
   },
   {
+    label: 'RM Vendor DCs',
+    path: '/vendor/rm-dcs',
+    icon: 'local_shipping',
+    group: '5. Quality & Vendor',
+    roles: ['ADMIN', 'PM', 'QC'],
+  },
+  {
     label: 'Vendor DCs & Attention',
     path: '/vendor/dc-tracking',
     icon: 'local_shipping',
@@ -480,6 +487,11 @@ export const ROUTE_META: Record<string, RouteMeta> = {
     section: '5. Quality & Vendor',
     title: 'RM for Rejection',
     navPath: '/quality/rm-for-rejection',
+  },
+  '/vendor/rm-dcs': {
+    section: '5. Quality & Vendor',
+    title: 'RM Vendor DCs',
+    navPath: '/vendor/rm-dcs',
   },
   '/vendor/dc-tracking': {
     section: '5. Quality & Vendor',

@@ -5,6 +5,8 @@ import tools.jackson.databind.ObjectMapper;
 import com.velan.production.integration.api.EcrReplacementIssueNotice;
 import com.velan.production.integration.api.IntegrationResult;
 import com.velan.production.integration.api.MaterialIssueNotice;
+import com.velan.production.integration.api.RmDcDto;
+import com.velan.production.integration.api.RmVendorDto;
 import com.velan.production.integration.api.SizeCardIntakeNotice;
 import com.velan.production.integration.api.VendorReturnNotice;
 import com.velan.production.integration.api.RmScContractDtos.RmContractParseResult;
@@ -16,6 +18,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
 import com.velan.production.shared.error.CorrelationIdFilter;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
@@ -277,6 +280,50 @@ class RmHttpClient {
         return IntegrationResult.available(result);
     }
 
+    IntegrationResult<List<RmVendorDto>> fetchVendorsV1() {
+        if (properties.contract() != RmContractVersion.V1) {
+            return IntegrationResult.disabled();
+        }
+        List<RmVendorDto> result = new ArrayList<>();
+        String cursor = null;
+        int pageGuard = 0;
+        do {
+            String path = cursor == null
+                    ? "/api/integration/vendors"
+                    : "/api/integration/vendors?cursor=" + URLEncoder.encode(cursor, StandardCharsets.UTF_8);
+            IntegrationResult<JsonNode> raw = getJsonWithRetry(path);
+            if (!raw.isAvailable()) {
+                return IntegrationResult.failed(sanitizeMessage(raw.message()));
+            }
+            RmVendorDcV1Mapper.PageOutcome<RmVendorDto> page = RmVendorDcV1Mapper.parseVendorsPage(raw.data());
+            result.addAll(page.items());
+            cursor = page.hasMore() ? page.nextCursor() : null;
+        } while (cursor != null && !cursor.isBlank() && ++pageGuard < 50);
+        return IntegrationResult.available(List.copyOf(result));
+    }
+
+    IntegrationResult<List<RmDcDto>> fetchType1DcsV1() {
+        if (properties.contract() != RmContractVersion.V1) {
+            return IntegrationResult.disabled();
+        }
+        List<RmDcDto> result = new ArrayList<>();
+        String cursor = null;
+        int pageGuard = 0;
+        do {
+            String path = cursor == null
+                    ? "/api/integration/dcs"
+                    : "/api/integration/dcs?cursor=" + URLEncoder.encode(cursor, StandardCharsets.UTF_8);
+            IntegrationResult<JsonNode> raw = getJsonWithRetry(path);
+            if (!raw.isAvailable()) {
+                return IntegrationResult.failed(sanitizeMessage(raw.message()));
+            }
+            RmVendorDcV1Mapper.PageOutcome<RmDcDto> page = RmVendorDcV1Mapper.parseType1DcsPage(raw.data());
+            result.addAll(page.items());
+            cursor = page.hasMore() ? page.nextCursor() : null;
+        } while (cursor != null && !cursor.isBlank() && ++pageGuard < 50);
+        return IntegrationResult.available(List.copyOf(result));
+    }
+
     IntegrationResult<List<RmMappedItem<VendorReturnNotice>>> fetchVendorReturns() {
         IntegrationResult<JsonNode> raw = getJsonWithRetry("/api/delivery-challans?type=PRODUCTION_PROCESS_OUTWARD");
         if (!raw.isAvailable()) {
@@ -329,7 +376,7 @@ class RmHttpClient {
                         JsonNode body = executeGet(path, freshToken);
                         return IntegrationResult.available(body);
                     } catch (Exception retryEx) {
-                        lastError = safeErrorMessage("RM authentication/retry failed", retryEx);
+                lastError = sanitizeMessage(safeErrorMessage("RM authentication/retry failed", retryEx));
                         log.warn("RM GET {} failed after 401 re-login: {}", path, lastError);
                         return IntegrationResult.failed(lastError);
                     }
@@ -338,7 +385,7 @@ class RmHttpClient {
                 log.warn("RM GET {} failed with non-retryable client error: {}", path, lastError);
                 return IntegrationResult.failed(lastError);
             } catch (RestClientException ex) {
-                lastError = safeErrorMessage("RM GET " + path + " failed", ex);
+                lastError = sanitizeMessage(safeErrorMessage("RM GET " + path + " failed", ex));
                 if (attempt < maxAttempts) {
                     long delayMs = computeBackoffMs(attempt);
                     log.warn("RM GET {} attempt {}/{} failed ({}); retrying in {} ms",
@@ -348,7 +395,7 @@ class RmHttpClient {
                     log.error("RM GET {} exhausted {} attempts: {}", path, maxAttempts, lastError);
                 }
             } catch (Exception ex) {
-                lastError = safeErrorMessage("RM GET " + path + " failed", ex);
+                lastError = sanitizeMessage(safeErrorMessage("RM GET " + path + " failed", ex));
                 log.error("RM GET {} failed unexpectedly: {}", path, lastError);
                 return IntegrationResult.failed(lastError);
             }
@@ -464,6 +511,17 @@ class RmHttpClient {
         }
         String trimmed = baseUrl.trim();
         return trimmed.endsWith("/") ? trimmed.substring(0, trimmed.length() - 1) : trimmed;
+    }
+
+    private String sanitizeMessage(String message) {
+        if (message == null || message.isBlank()) {
+            return "RM request failed";
+        }
+        String key = properties.integrationKey();
+        if (key != null && !key.isBlank() && message.contains(key)) {
+            return message.replace(key, "[REDACTED]");
+        }
+        return message;
     }
 
     private static String safeErrorMessage(String prefix, Exception ex) {

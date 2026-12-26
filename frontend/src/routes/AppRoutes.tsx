@@ -16,6 +16,7 @@ import { DailyPrioritiesPage } from '@/features/execution/DailyPrioritiesPage';
 import { PmSectionBoardPage } from '@/features/execution/PmSectionBoardPage';
 import { PmOpControlsPage } from '@/features/execution/PmOpControlsPage';
 import { VendorDcTrackingPage } from '@/features/vendor/VendorDcTrackingPage';
+import { RmVendorDcsPage } from '@/features/vendor/RmVendorDcsPage';
 import { VendorReturnsPage } from '@/features/vendor/VendorReturnsPage';
 import { MyWorkPage } from '@/features/execution/MyWorkPage';
 import { MyWorkOperationPage } from '@/features/execution/MyWorkOperationPage';
@@ -156,6 +157,7 @@ export function AppRoutes(): React.JSX.Element {
         <Route path="/planning/priorities" element={<DailyPrioritiesPage />} />
         <Route path="/execution/pm-board" element={<PmSectionBoardPage />} />
         <Route path="/execution/pm-board/controls" element={<PmOpControlsPage />} />
+        <Route path="/vendor/rm-dcs" element={<RoleGuard roles={['ADMIN', 'PM', 'QC']}><RmVendorDcsPage /></RoleGuard>} />
         <Route path="/vendor/dc-tracking" element={<VendorDcTrackingPage />} />
         <Route path="/vendor/returns" element={<VendorReturnsPage />} />
         <Route path="/execution/job-board" element={<RoleGuard roles={['ADMIN', 'PM', 'OPERATOR', 'QC']}><JobBoardPage /></RoleGuard>} />
@@ -183,7 +185,7 @@ export function AppRoutes(): React.JSX.Element {
         <Route path="/engineering/units" element={<UnitsPage />} />
         <Route path="/engineering/sections" element={<SectionsPage />} />
         <Route path="/engineering/machines" element={<MachinesPage />} />
-        <Route path="/engineering/vendors" element={<VendorsPage />} />
+        <Route path="/engineering/vendors" element={<RoleGuard roles={['ADMIN', 'PM']}><VendorsPage /></RoleGuard>} />
         <Route path="/engineering/parameters" element={<ParametersPage />} />
         <Route path="/engineering/checklists" element={<ChecklistsPage />} />
         <Route path="/engineering/operations" element={<OperationsPage />} />
