@@ -9,6 +9,7 @@ import { UnifiedPoScCreatePage } from '@/features/orders/UnifiedPoScCreatePage';
 import { SizeCardsListPage } from '@/features/orders/SizeCardsListPage';
 import { PurchaseOrdersListPage } from '@/features/orders/PurchaseOrdersListPage';
 import { SizeCardDetailPage } from '@/features/orders/SizeCardDetailPage';
+import { ScStagePage } from '@/features/orders/ScStagePage';
 import { RmIntakeAttentionPage } from '@/features/orders/RmIntakeAttentionPage';
 import { WaitingQueuePage } from '@/features/execution/WaitingQueuePage';
 import { RouteDecisionPage } from '@/features/execution/RouteDecisionPage';
@@ -151,6 +152,7 @@ export function AppRoutes(): React.JSX.Element {
         <Route path="/orders/purchase-orders/edit" element={<UnifiedPoScCreatePage />} />
         <Route path="/orders/size-cards" element={<SizeCardsListPage />} />
         <Route path="/orders/size-cards/details" element={<SizeCardDetailPage />} />
+        <Route path="/orders/sc-stage" element={<ScStagePage />} />
         <Route path="/orders/rm-intake" element={<RmIntakeAttentionPage />} />
         <Route path="/execution/waiting-queue" element={<WaitingQueuePage />} />
         <Route path="/execution/route-decision" element={<RouteDecisionPage />} />

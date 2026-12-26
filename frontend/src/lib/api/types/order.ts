@@ -192,4 +192,115 @@ export const orderApi = {
       completedOperations: number;
       totalOperations: number;
     }>>(`/api/v1/completion/read/sc/${scId}/pieces`),
+
+  listScStages: (
+    params: {
+      q?: string;
+      stageStatus?: string;
+      scStatus?: string;
+      stage?: string;
+      page?: number;
+      size?: number;
+    } = {},
+  ) => {
+    const qs = new URLSearchParams();
+    qs.set('page', String(params.page ?? 0));
+    qs.set('size', String(params.size ?? 50));
+    if (params.q && params.q.trim()) qs.set('q', params.q.trim());
+    if (params.stageStatus && params.stageStatus !== 'ALL') qs.set('stageStatus', params.stageStatus);
+    if (params.scStatus && params.scStatus !== 'ALL') qs.set('scStatus', params.scStatus);
+    if (params.stage && params.stage.trim()) qs.set('stage', params.stage.trim());
+    return apiRequest<ScStagePageResponse>(`/api/v1/sc-stages?${qs.toString()}`);
+  },
+
+  getScProductStageHistory: (scProductId: string) =>
+    apiRequest<ScProductStageHistoryDto>(`/api/v1/sc-stages/${scProductId}/history`),
 };
+
+export interface ScStagePieceDto {
+  pieceId: string;
+  serialNumber: string;
+  pieceStatus: string;
+  isReplacement: boolean;
+  movedAt: string | null;
+}
+
+export interface ScStageRowDto {
+  rowKey: string;
+  scId: string;
+  scNumber: string;
+  scStatus: string;
+  scProductId: string;
+  productId: string;
+  productName: string;
+  stageQty: number;
+  productTotalQty: number;
+  previousStage: string;
+  currentStage: string;
+  stageStatus:
+    | 'COMPLETED'
+    | 'WAITING_HALL'
+    | 'QC_PENDING'
+    | 'QC_IN_PROGRESS'
+    | 'IN_PROGRESS'
+    | 'SCHEDULED'
+    | 'QC_FAILED'
+    | 'AT_VENDOR'
+    | 'WAITING_MATERIAL'
+    | 'DRAFT_INTAKE'
+    | string;
+  inWaitingHall: boolean;
+  isCompleted: boolean;
+  stepsCompleted: number;
+  stepsTotal: number;
+  movedAt: string | null;
+  earliestMovedAt: string | null;
+  hasReplacements: boolean;
+  pieces: ScStagePieceDto[];
+}
+
+export interface ScStageSummaryDto {
+  totalLineItems: number;
+  totalPieces: number;
+  completedPieces: number;
+  waitingHallPieces: number;
+  atQcPieces: number;
+  inProgressPieces: number;
+  scheduledPieces: number;
+  qcFailedPieces: number;
+  atVendorPieces: number;
+  draftOrMaterialPieces: number;
+}
+
+export interface ScStagePageResponse {
+  items: ScStageRowDto[];
+  summary: ScStageSummaryDto;
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+}
+
+export interface ScStageHistoryStepDto {
+  stepOrder: number;
+  stageName: string;
+  stageType: 'OPERATION' | 'QC' | string;
+  operationKind: string;
+  isExtraProcess: boolean;
+  waitingHallQty: number;
+  scheduledQty: number;
+  inProgressQty: number;
+  atQcQty: number;
+  completedQty: number;
+  failedQty: number;
+  lastMovedAt: string | null;
+}
+
+export interface ScProductStageHistoryDto {
+  scId: string;
+  scNumber: string;
+  scProductId: string;
+  productName: string;
+  productTotalQty: number;
+  steps: ScStageHistoryStepDto[];
+}

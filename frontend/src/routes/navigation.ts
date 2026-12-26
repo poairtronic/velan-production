@@ -62,6 +62,13 @@ export const NAV_ITEMS: readonly NavItem[] = [
     roles: ['ADMIN', 'PM', 'DESIGNER', 'MANAGEMENT'],
   },
   {
+    label: 'SC Stage',
+    path: '/orders/sc-stage',
+    icon: 'timeline',
+    group: '2. Intake & Orders',
+    roles: ['ADMIN', 'PM', 'DESIGNER', 'MANAGEMENT'],
+  },
+  {
     label: 'RM Intake & Attention',
     path: '/orders/rm-intake',
     icon: 'inbox',
@@ -337,6 +344,11 @@ export const ROUTE_META: Record<string, RouteMeta> = {
     section: '2. Intake & Orders',
     title: 'Component Timeline & Tracking',
     navPath: '/orders/size-cards',
+  },
+  '/orders/sc-stage': {
+    section: '2. Intake & Orders',
+    title: 'SC Stage',
+    navPath: '/orders/sc-stage',
   },
   '/orders/rm-intake': {
     section: '2. Intake & Orders',
