@@ -90,6 +90,8 @@ export function VendorDcTrackingPage() {
     canEditSettings: false,
     returnQcEnabled: false,
   });
+  const [configLoaded, setConfigLoaded] = useState(false);
+  const [configError, setConfigError] = useState<string | null>(null);
   const [mismatches, setMismatches] = useState<DualMismatchItem[]>([]);
   const [anomalies, setAnomalies] = useState<VendorAnomalyItem[]>([]);
   const [mismatchReasons, setMismatchReasons] = useState<Record<string, string>>({});
@@ -111,29 +113,35 @@ export function VendorDcTrackingPage() {
       setError(null);
     }
     try {
-      const [dcRes, attRes, marksRes, cfgRes] = await Promise.all([
+      const [dcRes, attRes, marksRes] = await Promise.all([
         vendorApi.listDcs({ page: 0, size: 50 }),
         vendorApi.getAttention(),
         apiRequest<{ items: VendorMarkItem[] }>('/api/v1/vendor-marks?page=0&size=50').catch(() => ({ items: [] })),
-        apiRequest<VendorRequestConfig>('/api/v1/vendor-requests/config').catch(() => ({
-          enabled: false,
-          singleVerification: true,
-          canEditSettings: false,
-          returnQcEnabled: false,
-        })),
       ]);
       setDcs(dcRes.content || []);
       setAttention(attRes || []);
       setMarks(marksRes.items || []);
-      setConfig(cfgRes);
-      if (cfgRes.canEditSettings) {
-        const [mmRes, anRes] = await Promise.all([
-          apiRequest<DualMismatchItem[]>('/api/v1/vendor-requests/mismatches').catch(() => []),
-          apiRequest<VendorAnomalyItem[]>('/api/v1/vendor-requests/anomalies').catch(() => []),
-        ]);
-        setMismatches(Array.isArray(mmRes) ? mmRes : []);
-        setAnomalies(Array.isArray(anRes) ? anRes : []);
-      } else {
+
+      try {
+        const cfgRes = await apiRequest<VendorRequestConfig>('/api/v1/vendor-requests/config');
+        setConfig(cfgRes);
+        setConfigLoaded(true);
+        setConfigError(null);
+        if (cfgRes.canEditSettings) {
+          const [mmRes, anRes] = await Promise.all([
+            apiRequest<DualMismatchItem[]>('/api/v1/vendor-requests/mismatches').catch(() => []),
+            apiRequest<VendorAnomalyItem[]>('/api/v1/vendor-requests/anomalies').catch(() => []),
+          ]);
+          setMismatches(Array.isArray(mmRes) ? mmRes : []);
+          setAnomalies(Array.isArray(anRes) ? anRes : []);
+        } else {
+          setMismatches([]);
+          setAnomalies([]);
+        }
+      } catch (cfgErr) {
+        const msg = cfgErr instanceof Error ? cfgErr.message : 'Failed to load vendor request configuration';
+        setConfigLoaded(false);
+        setConfigError(msg);
         setMismatches([]);
         setAnomalies([]);
       }
@@ -289,9 +297,11 @@ export function VendorDcTrackingPage() {
         <div>
           <h1 className="text-2xl font-semibold text-slate-900">Vendor DC Tracking</h1>
           <p className="text-sm text-slate-500">
-            {config.enabled
+            {configLoaded && config.enabled
               ? 'RM Vendor DC Requests are enabled. DCs are raised in RM Vendor DC Info and linked back by requestId.'
-              : 'Create manual vendor DCs with quantity blocking and track RM attention items.'}
+              : configError
+                ? 'Vendor request configuration could not be loaded. Manual DC creation is hidden until configuration loads.'
+                : 'Create manual vendor DCs with quantity blocking and track RM attention items.'}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
@@ -300,15 +310,15 @@ export function VendorDcTrackingPage() {
               <input
                 type="checkbox"
                 checked={config.singleVerification}
-                disabled={!config.canEditSettings || savingToggle}
+                disabled={!configLoaded || !config.canEditSettings || savingToggle}
                 onChange={(e) => void handleToggleSingleVerification(e.target.checked)}
               />
               Single verification
             </label>
             <span className="px-2 py-0.5 rounded text-xs font-semibold bg-slate-100 text-slate-700">
-              {config.singleVerification ? 'SINGLE' : 'DUAL'}
+              {configLoaded ? (config.singleVerification ? 'SINGLE' : 'DUAL') : 'UNKNOWN'}
             </span>
-            {!config.canEditSettings && (
+            {configLoaded && !config.canEditSettings && (
               <span className="text-[11px] text-slate-400">(Admin only)</span>
             )}
           </div>
@@ -317,6 +327,12 @@ export function VendorDcTrackingPage() {
           </button>
         </div>
       </div>
+
+      {configError && (
+        <div className="p-3 rounded bg-red-50 border border-red-300 text-red-800 text-sm">
+          <strong>Configuration error:</strong> Failed to load <code>/api/v1/vendor-requests/config</code> ({configError}). Restart the backend with the latest build and <code>.env</code> loaded. Manual DC creation is hidden until config loads.
+        </div>
+      )}
 
       <div className="bg-white rounded border border-slate-200 overflow-x-auto">
         <div className="px-4 py-3 border-b bg-slate-50 font-semibold text-sm text-slate-800">
@@ -530,7 +546,7 @@ export function VendorDcTrackingPage() {
         </div>
       )}
 
-      {!config.enabled && (
+      {configLoaded && !config.enabled && (
         <form onSubmit={(e) => void handleCreateDc(e)} className="grid grid-cols-1 md:grid-cols-3 gap-3 bg-white p-4 rounded border border-slate-200">
           <input value={scId} onChange={(e) => setScId(e.target.value)} placeholder="SC UUID" className="border rounded px-3 py-2 text-sm" required />
           <input value={scProductId} onChange={(e) => setScProductId(e.target.value)} placeholder="SC Product UUID" className="border rounded px-3 py-2 text-sm" required />
