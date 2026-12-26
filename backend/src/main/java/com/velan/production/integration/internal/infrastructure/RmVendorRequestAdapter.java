@@ -1,0 +1,151 @@
+package com.velan.production.integration.internal.infrastructure;
+
+import com.velan.production.integration.api.IntegrationResult;
+import com.velan.production.integration.api.RmVendorDto;
+import com.velan.production.integration.api.RmVendorRequestDtos.CreateVendorDcRequestPayload;
+import com.velan.production.integration.api.RmVendorRequestDtos.RemoteCallResult;
+import com.velan.production.integration.api.RmVendorRequestDtos.VendorDcRequestRemoteResponse;
+import com.velan.production.integration.api.RmVendorRequestPort;
+import com.velan.production.integration.internal.application.OutboxService;
+import com.velan.production.integration.internal.domain.OutboxEventType;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClient;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+
+@Component
+class RmVendorRequestAdapter implements RmVendorRequestPort {
+
+    private final boolean enabled;
+    private final IntegrationProperties properties;
+    private final OutboxService outboxService;
+    private final RmHttpClient sharedClient;
+    private final ObjectProvider<RestClient.Builder> restClientBuilderProvider;
+    private final ObjectProvider<ObjectMapper> objectMapperProvider;
+    private volatile RmHttpClient fallbackClient;
+
+    RmVendorRequestAdapter(
+            @Value("${app.integration.rm.vendor-request-enabled:false}") boolean enabled,
+            IntegrationProperties properties,
+            OutboxService outboxService,
+            ObjectProvider<RmHttpClient> sharedClientProvider,
+            ObjectProvider<RestClient.Builder> restClientBuilderProvider,
+            ObjectProvider<ObjectMapper> objectMapperProvider) {
+        this.enabled = enabled;
+        this.properties = Objects.requireNonNull(properties, "properties must not be null");
+        this.outboxService = Objects.requireNonNull(outboxService, "outboxService must not be null");
+        this.sharedClient = sharedClientProvider.getIfAvailable();
+        this.restClientBuilderProvider = restClientBuilderProvider;
+        this.objectMapperProvider = objectMapperProvider;
+    }
+
+    @Override
+    public boolean isEnabled() {
+        return enabled;
+    }
+
+    @Override
+    public IntegrationResult<List<RmVendorDto>> listVendors() {
+        if (!enabled) {
+            return IntegrationResult.disabled();
+        }
+        RmHttpClient client = resolveClient();
+        if (client == null) {
+            return IntegrationResult.failed("RM_API_BASE_URL is not configured");
+        }
+        return client.fetchVendorsWithKeyDirect();
+    }
+
+    @Override
+    public UUID enqueueCreateRequest(CreateVendorDcRequestPayload payload, UUID scId, UUID markId) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("requestId", payload.requestId().toString());
+        map.put("markId", markId.toString());
+        map.put("vendorId", payload.vendorId());
+        if (payload.rmScId() != null && !payload.rmScId().isBlank()) {
+            map.put("rmScId", payload.rmScId());
+        }
+        map.put("scNumber", payload.scNumber());
+        if (payload.poNumber() != null && !payload.poNumber().isBlank()) {
+            map.put("poNumber", payload.poNumber());
+        }
+        map.put("productName", payload.productName());
+        map.put("operationName", payload.operationName());
+        map.put("quantity", payload.quantity());
+        map.put("verificationMode", payload.verificationMode());
+        if (payload.notes() != null && !payload.notes().isBlank()) {
+            map.put("notes", payload.notes());
+        }
+        return outboxService.enqueue(
+                OutboxEventType.RM_VENDOR_DC_REQUEST_CREATE,
+                "VENDOR_MARK",
+                markId.toString(),
+                scId,
+                map);
+    }
+
+    @Override
+    public RemoteCallResult<VendorDcRequestRemoteResponse> createRequest(CreateVendorDcRequestPayload payload) {
+        if (!enabled) {
+            return RemoteCallResult.featureDisabled(null, "VENDOR_REQUEST_ENABLED is false");
+        }
+        RmHttpClient client = resolveClient();
+        if (client == null) {
+            return RemoteCallResult.failed(null, "MISSING_BASE_URL", "RM_API_BASE_URL is not configured");
+        }
+        return client.postVendorDcRequest(payload);
+    }
+
+    @Override
+    public RemoteCallResult<VendorDcRequestRemoteResponse> getRequest(UUID requestId) {
+        if (!enabled) {
+            return RemoteCallResult.featureDisabled(null, "VENDOR_REQUEST_ENABLED is false");
+        }
+        RmHttpClient client = resolveClient();
+        if (client == null) {
+            return RemoteCallResult.failed(null, "MISSING_BASE_URL", "RM_API_BASE_URL is not configured");
+        }
+        return client.getVendorDcRequest(requestId);
+    }
+
+    @Override
+    public RemoteCallResult<VendorDcRequestRemoteResponse> cancelRequest(UUID requestId) {
+        if (!enabled) {
+            return RemoteCallResult.featureDisabled(null, "VENDOR_REQUEST_ENABLED is false");
+        }
+        RmHttpClient client = resolveClient();
+        if (client == null) {
+            return RemoteCallResult.failed(null, "MISSING_BASE_URL", "RM_API_BASE_URL is not configured");
+        }
+        return client.cancelVendorDcRequest(requestId);
+    }
+
+    private RmHttpClient resolveClient() {
+        if (sharedClient != null) {
+            return sharedClient;
+        }
+        String baseUrl = properties.rm().baseUrl();
+        if (baseUrl == null || baseUrl.isBlank()) {
+            return null;
+        }
+        RmHttpClient existing = fallbackClient;
+        if (existing != null) {
+            return existing;
+        }
+        synchronized (this) {
+            if (fallbackClient == null) {
+                RestClient.Builder builder = restClientBuilderProvider.getIfAvailable(RestClient::builder);
+                ObjectMapper mapper = objectMapperProvider.getIfAvailable(() -> JsonMapper.builder().build());
+                fallbackClient = new RmHttpClient(builder, properties.rm(), mapper);
+            }
+            return fallbackClient;
+        }
+    }
+}

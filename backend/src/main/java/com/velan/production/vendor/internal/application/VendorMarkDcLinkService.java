@@ -29,6 +29,7 @@ public class VendorMarkDcLinkService {
                 WHERE sc_product_id = :scProductId
                   AND snapshot_step_id = :snapshotStepId
                   AND vendor_id = :vendorId
+                  AND request_id IS NULL
                   AND (quantity - dc_linked_quantity - cancelled_quantity) > 0
                 ORDER BY created_at ASC
                 FOR UPDATE

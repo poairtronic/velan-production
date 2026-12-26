@@ -1,8 +1,7 @@
 package com.velan.production.vendor.api;
 
-import com.velan.production.shared.error.NotFoundException;
-import com.velan.production.shared.error.ValidationException;
 import com.velan.production.shared.security.AuthenticatedUser;
+import com.velan.production.vendor.internal.application.VendorRequestService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -31,9 +30,13 @@ import java.util.UUID;
 public class VendorMarkController {
 
     private final NamedParameterJdbcTemplate jdbc;
+    private final VendorRequestService vendorRequestService;
 
-    public VendorMarkController(NamedParameterJdbcTemplate jdbc) {
+    public VendorMarkController(
+            NamedParameterJdbcTemplate jdbc,
+            VendorRequestService vendorRequestService) {
         this.jdbc = jdbc;
+        this.vendorRequestService = vendorRequestService;
     }
 
     @GetMapping
@@ -98,12 +101,21 @@ public class VendorMarkController {
                        vm.cancelled_quantity,
                        vm.status,
                        vm.created_at,
-                       COALESCE((
-                           SELECT STRING_AGG(dt.dc_number, ', ' ORDER BY dt.created_at ASC)
-                           FROM vendor_mark_dc_links l
-                           JOIN vendor_dc_trackers dt ON dt.id = l.vendor_dc_tracker_id
-                           WHERE l.vendor_mark_id = vm.id
-                       ), '') AS dc_numbers,
+                       vm.request_id,
+                       vm.rm_vendor_id,
+                       vm.verification_mode,
+                       vm.send_status,
+                       vm.last_error,
+                       COALESCE(
+                           NULLIF(vm.dc_number, ''),
+                           (
+                               SELECT STRING_AGG(dt.dc_number, ', ' ORDER BY dt.created_at ASC)
+                               FROM vendor_mark_dc_links l
+                               JOIN vendor_dc_trackers dt ON dt.id = l.vendor_dc_tracker_id
+                               WHERE l.vendor_mark_id = vm.id
+                           ),
+                           ''
+                       ) AS dc_numbers,
                        (
                            SELECT ARRAY_AGG(p.serial_number || '|' || po.status ORDER BY p.serial_no ASC)
                            FROM piece_operations po
@@ -155,7 +167,12 @@ public class VendorMarkController {
                     rs.getString("dc_numbers"),
                     createdAt.toString(),
                     daysSince,
-                    serials);
+                    serials,
+                    rs.getObject("request_id", UUID.class),
+                    rs.getString("rm_vendor_id"),
+                    rs.getString("verification_mode"),
+                    rs.getString("send_status"),
+                    rs.getString("last_error"));
         });
 
         return new VendorMarkPageResponse(items, safePage, safeSize, totalElements, totalPages);
@@ -164,63 +181,10 @@ public class VendorMarkController {
     @PostMapping("/{markId}/cancel")
     @PreAuthorize("@permissions.has('OPERATION_CONTROL_MANAGE')")
     @Operation(summary = "Cancel remaining unlinked quantity on a vendor mark and return pieces to Waiting Queue")
-    @Transactional
     public Map<String, Object> cancelMark(
             @PathVariable UUID markId,
             @AuthenticationPrincipal AuthenticatedUser actor) {
-        Map<String, Object> row = jdbc.queryForMap("""
-                SELECT id, quantity, dc_linked_quantity, cancelled_quantity
-                FROM vendor_marks
-                WHERE id = :id
-                FOR UPDATE
-                """, new MapSqlParameterSource("id", markId));
-        if (row.isEmpty()) {
-            throw new NotFoundException("Vendor mark not found");
-        }
-        int qty = ((Number) row.get("quantity")).intValue();
-        int dcLinked = ((Number) row.get("dc_linked_quantity")).intValue();
-        int cancelled = ((Number) row.get("cancelled_quantity")).intValue();
-        int unlinked = qty - dcLinked - cancelled;
-        if (unlinked <= 0) {
-            throw new ValidationException("No unlinked quantity remaining to cancel");
-        }
-
-        String nextStatus = dcLinked == 0 ? "CANCELLED" : "AT_VENDOR";
-        jdbc.update("""
-                UPDATE vendor_marks
-                SET cancelled_quantity = cancelled_quantity + :unlinked,
-                    status = :status,
-                    cancelled_by = :actorId,
-                    cancelled_at = NOW(),
-                    version = version + 1
-                WHERE id = :id
-                """, new MapSqlParameterSource()
-                .addValue("id", markId)
-                .addValue("unlinked", unlinked)
-                .addValue("status", nextStatus)
-                .addValue("actorId", actor != null ? actor.userId() : null));
-
-        jdbc.update("""
-                UPDATE piece_operations
-                SET route_type = NULL,
-                    routed_by = NULL,
-                    routed_at = NULL,
-                    vendor_mark_id = NULL,
-                    version = version + 1
-                WHERE id IN (
-                    SELECT po.id
-                    FROM piece_operations po
-                    JOIN pieces p ON p.id = po.piece_id
-                    WHERE po.vendor_mark_id = :markId
-                      AND po.status IN ('WAITING', 'READY')
-                    ORDER BY p.serial_no DESC
-                    LIMIT :unlinked
-                )
-                """, new MapSqlParameterSource()
-                .addValue("markId", markId)
-                .addValue("unlinked", unlinked));
-
-        return Map.of("markId", markId, "cancelledQuantity", unlinked, "status", nextStatus);
+        return vendorRequestService.cancelMarkWithRm(markId, actor != null ? actor.userId() : null);
     }
 
     public record VendorMarkItem(
@@ -240,7 +204,12 @@ public class VendorMarkController {
             String dcNumbers,
             String createdAt,
             long daysSince,
-            List<String> pieceSerials) {}
+            List<String> pieceSerials,
+            UUID requestId,
+            String rmVendorId,
+            String verificationMode,
+            String sendStatus,
+            String lastError) {}
 
     public record VendorMarkPageResponse(
             List<VendorMarkItem> items,

@@ -50,6 +50,9 @@ public class VendorDcService {
     @Autowired(required = false)
     private VendorMarkDcLinkService vendorMarkDcLinkService;
 
+    @Value("${app.integration.rm.vendor-request-enabled:false}")
+    private boolean vendorRequestEnabled;
+
     @Autowired
     public VendorDcService(
             VendorDcRepository repository,
@@ -123,6 +126,11 @@ public class VendorDcService {
         Objects.requireNonNull(actor, "actor must not be null");
         if (permissionService != null && !permissionService.has(PERMISSION_VENDOR_DC_MANAGE)) {
             throw new AccessDeniedException("Missing permission: " + PERMISSION_VENDOR_DC_MANAGE);
+        }
+        if (vendorRequestEnabled) {
+            throw new ConflictException(
+                    ErrorCode.ERR_CONFLICT,
+                    "Manual vendor DC creation is disabled while VENDOR_REQUEST_ENABLED is ON");
         }
         if (vendorDcLive) {
             throw new ConflictException(

@@ -144,6 +144,9 @@ export const executionApi = {
     userId?: string | null;
     date?: string | null;
     vendorId?: string | null;
+    rmVendorId?: string | null;
+    rmVendorCode?: string | null;
+    rmVendorName?: string | null;
   }>) =>
     apiRequest<{
       totalScheduled: number;

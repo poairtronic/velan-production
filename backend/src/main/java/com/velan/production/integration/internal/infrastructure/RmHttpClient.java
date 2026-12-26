@@ -7,6 +7,9 @@ import com.velan.production.integration.api.IntegrationResult;
 import com.velan.production.integration.api.MaterialIssueNotice;
 import com.velan.production.integration.api.RmDcDto;
 import com.velan.production.integration.api.RmVendorDto;
+import com.velan.production.integration.api.RmVendorRequestDtos.CreateVendorDcRequestPayload;
+import com.velan.production.integration.api.RmVendorRequestDtos.RemoteCallResult;
+import com.velan.production.integration.api.RmVendorRequestDtos.VendorDcRequestRemoteResponse;
 import com.velan.production.integration.api.SizeCardIntakeNotice;
 import com.velan.production.integration.api.VendorReturnNotice;
 import com.velan.production.integration.api.RmScContractDtos.RmContractParseResult;
@@ -284,6 +287,13 @@ class RmHttpClient {
         if (properties.contract() != RmContractVersion.V1) {
             return IntegrationResult.disabled();
         }
+        return fetchVendorsWithKeyDirect();
+    }
+
+    IntegrationResult<List<RmVendorDto>> fetchVendorsWithKeyDirect() {
+        if (properties.integrationKey() == null || properties.integrationKey().isBlank()) {
+            return IntegrationResult.failed("RM_INTEGRATION_KEY is not configured");
+        }
         List<RmVendorDto> result = new ArrayList<>();
         String cursor = null;
         int pageGuard = 0;
@@ -291,7 +301,7 @@ class RmHttpClient {
             String path = cursor == null
                     ? "/api/integration/vendors"
                     : "/api/integration/vendors?cursor=" + URLEncoder.encode(cursor, StandardCharsets.UTF_8);
-            IntegrationResult<JsonNode> raw = getJsonWithRetry(path);
+            IntegrationResult<JsonNode> raw = getJsonWithKeyDirect(path);
             if (!raw.isAvailable()) {
                 return IntegrationResult.failed(sanitizeMessage(raw.message()));
             }
@@ -300,6 +310,184 @@ class RmHttpClient {
             cursor = page.hasMore() ? page.nextCursor() : null;
         } while (cursor != null && !cursor.isBlank() && ++pageGuard < 50);
         return IntegrationResult.available(List.copyOf(result));
+    }
+
+    RemoteCallResult<VendorDcRequestRemoteResponse> postVendorDcRequest(CreateVendorDcRequestPayload payload) {
+        if (properties.integrationKey() == null || properties.integrationKey().isBlank()) {
+            return RemoteCallResult.failed(null, "MISSING_API_KEY", "RM_INTEGRATION_KEY is not configured");
+        }
+        try {
+            Map<String, Object> body = new java.util.LinkedHashMap<>();
+            body.put("requestId", payload.requestId().toString());
+            body.put("vendorId", payload.vendorId());
+            if (payload.rmScId() != null && !payload.rmScId().isBlank()) {
+                body.put("rmScId", payload.rmScId());
+            }
+            body.put("scNumber", payload.scNumber());
+            if (payload.poNumber() != null && !payload.poNumber().isBlank()) {
+                body.put("poNumber", payload.poNumber());
+            }
+            body.put("productName", payload.productName());
+            body.put("operationName", payload.operationName());
+            body.put("quantity", payload.quantity());
+            body.put("verificationMode", payload.verificationMode());
+            if (payload.notes() != null && !payload.notes().isBlank()) {
+                body.put("notes", payload.notes());
+            }
+
+            RestClient.RequestBodySpec spec = restClient.post()
+                    .uri("/api/integration/vendor-dc-requests")
+                    .header("x-integration-key", properties.integrationKey())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .accept(MediaType.APPLICATION_JSON);
+            String correlationId = MDC.get(CorrelationIdFilter.MDC_KEY);
+            if (correlationId != null && !correlationId.isBlank()) {
+                spec = spec.header("X-Correlation-Id", correlationId);
+            }
+            JsonNode response = spec.body(body).retrieve().body(JsonNode.class);
+            if (response == null) {
+                return RemoteCallResult.failed(200, "EMPTY_RESPONSE", "RM returned empty response");
+            }
+            return RemoteCallResult.ok(mapVendorDcRequestResponse(response), 200);
+        } catch (HttpClientErrorException ex) {
+            return mapClientError(ex);
+        } catch (Exception ex) {
+            return RemoteCallResult.failed(null, "NETWORK_ERROR", sanitizeMessage(safeErrorMessage("RM POST vendor-dc-requests failed", ex)));
+        }
+    }
+
+    RemoteCallResult<VendorDcRequestRemoteResponse> getVendorDcRequest(java.util.UUID requestId) {
+        if (properties.integrationKey() == null || properties.integrationKey().isBlank()) {
+            return RemoteCallResult.failed(null, "MISSING_API_KEY", "RM_INTEGRATION_KEY is not configured");
+        }
+        try {
+            JsonNode response = executeGetWithKey(
+                    "/api/integration/vendor-dc-requests/" + requestId,
+                    properties.integrationKey());
+            if (response == null) {
+                return RemoteCallResult.failed(200, "EMPTY_RESPONSE", "RM returned empty response");
+            }
+            return RemoteCallResult.ok(mapVendorDcRequestResponse(response), 200);
+        } catch (HttpClientErrorException ex) {
+            return mapClientError(ex);
+        } catch (Exception ex) {
+            return RemoteCallResult.failed(null, "NETWORK_ERROR", sanitizeMessage(safeErrorMessage("RM GET vendor-dc-request failed", ex)));
+        }
+    }
+
+    RemoteCallResult<VendorDcRequestRemoteResponse> cancelVendorDcRequest(java.util.UUID requestId) {
+        if (properties.integrationKey() == null || properties.integrationKey().isBlank()) {
+            return RemoteCallResult.failed(null, "MISSING_API_KEY", "RM_INTEGRATION_KEY is not configured");
+        }
+        try {
+            RestClient.RequestBodySpec spec = restClient.post()
+                    .uri("/api/integration/vendor-dc-requests/" + requestId + "/cancel")
+                    .header("x-integration-key", properties.integrationKey())
+                    .accept(MediaType.APPLICATION_JSON);
+            String correlationId = MDC.get(CorrelationIdFilter.MDC_KEY);
+            if (correlationId != null && !correlationId.isBlank()) {
+                spec = spec.header("X-Correlation-Id", correlationId);
+            }
+            JsonNode response = spec.retrieve().body(JsonNode.class);
+            if (response == null) {
+                return RemoteCallResult.failed(200, "EMPTY_RESPONSE", "RM returned empty response");
+            }
+            return RemoteCallResult.ok(mapVendorDcRequestResponse(response), 200);
+        } catch (HttpClientErrorException ex) {
+            return mapClientError(ex);
+        } catch (Exception ex) {
+            return RemoteCallResult.failed(null, "NETWORK_ERROR", sanitizeMessage(safeErrorMessage("RM POST cancel vendor-dc-request failed", ex)));
+        }
+    }
+
+    private IntegrationResult<JsonNode> getJsonWithKeyDirect(String path) {
+        int maxAttempts = Math.max(1, properties.retryAttempts() + 1);
+        String lastError = "RM request failed";
+        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+            try {
+                JsonNode body = executeGetWithKey(path, properties.integrationKey());
+                return IntegrationResult.available(body);
+            } catch (HttpClientErrorException ex) {
+                lastError = "RM returned HTTP " + ex.getStatusCode().value() + " for GET " + path;
+                log.warn("RM GET {} failed with client error: {}", path, lastError);
+                return IntegrationResult.failed(lastError);
+            } catch (RestClientException ex) {
+                lastError = sanitizeMessage(safeErrorMessage("RM GET " + path + " failed", ex));
+                if (attempt < maxAttempts) {
+                    backoffSleeper.accept(computeBackoffMs(attempt));
+                }
+            } catch (Exception ex) {
+                lastError = sanitizeMessage(safeErrorMessage("RM GET " + path + " failed", ex));
+                return IntegrationResult.failed(lastError);
+            }
+        }
+        return IntegrationResult.failed(lastError);
+    }
+
+    private RemoteCallResult<VendorDcRequestRemoteResponse> mapClientError(HttpClientErrorException ex) {
+        int status = ex.getStatusCode().value();
+        String code = null;
+        String message = "RM returned HTTP " + status;
+        try {
+            String rawBody = ex.getResponseBodyAsString();
+            if (rawBody != null && !rawBody.isBlank()) {
+                JsonNode node = objectMapper.readTree(rawBody);
+                if (node.hasNonNull("code")) {
+                    code = node.get("code").asString();
+                }
+                if (node.hasNonNull("message")) {
+                    JsonNode msgNode = node.get("message");
+                    message = msgNode.isArray() ? msgNode.toString() : msgNode.asString();
+                }
+            }
+        } catch (Exception ignored) {
+            // Keep default message; never treat unparseable 404 as REQUEST_NOT_FOUND
+        }
+        message = sanitizeMessage(message);
+        if (status == 404 && "REQUEST_NOT_FOUND".equals(code)) {
+            return RemoteCallResult.notFoundRequest(status, message);
+        }
+        if (status == 404 && "FEATURE_DISABLED".equals(code)) {
+            return RemoteCallResult.featureDisabled(status, message);
+        }
+        if (status == 409) {
+            return RemoteCallResult.conflict(status, code != null ? code : "CONFLICT", message);
+        }
+        return RemoteCallResult.failed(status, code != null ? code : ("HTTP_" + status), message);
+    }
+
+    private static VendorDcRequestRemoteResponse mapVendorDcRequestResponse(JsonNode node) {
+        String rawReqId = textOrNull(node, "requestId");
+        java.util.UUID reqId = rawReqId != null ? java.util.UUID.fromString(rawReqId) : null;
+        BigDecimal qty = node.hasNonNull("quantity") ? node.get("quantity").decimalValue() : null;
+        return new VendorDcRequestRemoteResponse(
+                reqId,
+                textOrNull(node, "status"),
+                textOrNull(node, "verificationMode"),
+                textOrNull(node, "vendorId"),
+                textOrNull(node, "vendorName"),
+                textOrNull(node, "rmScId"),
+                textOrNull(node, "scNumber"),
+                textOrNull(node, "poNumber"),
+                textOrNull(node, "productName"),
+                textOrNull(node, "operationName"),
+                qty,
+                textOrNull(node, "notes"),
+                textOrNull(node, "dcId"),
+                textOrNull(node, "dcNumber"),
+                textOrNull(node, "dcItemId"),
+                textOrNull(node, "dcStatus"),
+                textOrNull(node, "createdAt"),
+                textOrNull(node, "dcRaisedAt"),
+                textOrNull(node, "cancelledAt"));
+    }
+
+    private static String textOrNull(JsonNode node, String field) {
+        if (node == null || !node.hasNonNull(field)) {
+            return null;
+        }
+        String val = node.get(field).asString();
+        return (val == null || val.isBlank()) ? null : val;
     }
 
     IntegrationResult<List<RmDcDto>> fetchType1DcsV1() {

@@ -137,6 +137,8 @@ export function WaitingQueuePage() {
   const [allocationsByLine, setAllocationsByLine] = useState<Record<string, SplitRow[]>>({});
   const [eligibleBySectionKey, setEligibleBySectionKey] = useState<Record<string, SelectOption[]>>({});
   const [vendorOptions, setVendorOptions] = useState<SelectOption[]>([]);
+  const [vendorRequestEnabled, setVendorRequestEnabled] = useState(false);
+  const [rmVendorById, setRmVendorById] = useState<Record<string, { id: string; code: string; name: string }>>({});
   const [applyAllUserId, setApplyAllUserId] = useState('');
   const [applyAllDate, setApplyAllDate] = useState(getTomorrowIso);
   const [submitting, setSubmitting] = useState(false);
@@ -274,12 +276,40 @@ export function WaitingQueuePage() {
           loaded[key] = [];
         }
       }),
-      apiRequest<{ items?: Array<{ id: string; name: string }>; content?: Array<{ id: string; name: string }> }>('/api/v1/vendors?page=0&size=100')
-        .then((res) => {
-          const list = Array.isArray(res) ? res : (res.items || res.content || []);
-          setVendorOptions(list.map((v) => ({ value: v.id, label: v.name })));
+      apiRequest<{ enabled: boolean }>('/api/v1/vendor-requests/config')
+        .then(async (cfg) => {
+          const rmMode = Boolean(cfg?.enabled);
+          setVendorRequestEnabled(rmMode);
+          if (rmMode) {
+            try {
+              const rmVendors = await apiRequest<Array<{ id: string; code: string; name: string; active: boolean }>>('/api/v1/vendor-requests/rm-vendors');
+              const activeVendors = (rmVendors || []).filter((v) => v.active !== false);
+              const byId: Record<string, { id: string; code: string; name: string }> = {};
+              activeVendors.forEach((v) => {
+                byId[v.id] = { id: v.id, code: v.code, name: v.name };
+              });
+              setRmVendorById(byId);
+              setVendorOptions(activeVendors.map((v) => ({ value: v.id, label: `${v.name} (${v.code})` })));
+            } catch (err) {
+              setRmVendorById({});
+              setVendorOptions([]);
+              setModalError(err instanceof Error ? err.message : 'Failed to load RM vendors');
+            }
+          } else {
+            const res = await apiRequest<{ items?: Array<{ id: string; name: string }>; content?: Array<{ id: string; name: string }> }>('/api/v1/vendors?page=0&size=100');
+            const list = Array.isArray(res) ? res : (res.items || res.content || []);
+            setVendorOptions(list.map((v) => ({ value: v.id, label: v.name })));
+          }
         })
-        .catch(() => {}),
+        .catch(() => {
+          setVendorRequestEnabled(false);
+          apiRequest<{ items?: Array<{ id: string; name: string }>; content?: Array<{ id: string; name: string }> }>('/api/v1/vendors?page=0&size=100')
+            .then((res) => {
+              const list = Array.isArray(res) ? res : (res.items || res.content || []);
+              setVendorOptions(list.map((v) => ({ value: v.id, label: v.name })));
+            })
+            .catch(() => {});
+        }),
     ]);
     setEligibleBySectionKey((prev) => ({ ...prev, ...loaded }));
   };
@@ -373,7 +403,10 @@ export function WaitingQueuePage() {
           quantity: r.quantity,
           userId: r.type === 'IN_HOUSE' ? r.userId : null,
           date: r.type === 'IN_HOUSE' ? r.date : null,
-          vendorId: r.type === 'VENDOR' ? r.vendorId : null,
+          vendorId: r.type === 'VENDOR' && !vendorRequestEnabled ? r.vendorId : null,
+          rmVendorId: r.type === 'VENDOR' && vendorRequestEnabled ? r.vendorId : null,
+          rmVendorCode: r.type === 'VENDOR' && vendorRequestEnabled ? (rmVendorById[r.vendorId]?.code ?? null) : null,
+          rmVendorName: r.type === 'VENDOR' && vendorRequestEnabled ? (rmVendorById[r.vendorId]?.name ?? null) : null,
         })),
       );
       const res = await executionApi.scheduleAllocations(payload);

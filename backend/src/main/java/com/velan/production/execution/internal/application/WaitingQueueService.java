@@ -4,6 +4,7 @@ import com.velan.production.shared.audit.AuditAction;
 import com.velan.production.shared.audit.AuditEvent;
 import com.velan.production.shared.audit.AuditService;
 import com.velan.production.shared.error.ValidationException;
+import com.velan.production.vendor.api.VendorMarkRmAssignmentPort;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -55,6 +56,9 @@ public class WaitingQueueService {
 
     @Autowired(required = false)
     private PieceEntryLinker pieceEntryLinker;
+
+    @Autowired(required = false)
+    private VendorMarkRmAssignmentPort vendorMarkRmAssignmentPort;
 
     public WaitingQueueService(NamedParameterJdbcTemplate jdbc, AuditService auditService) {
         this.jdbc = jdbc;
@@ -270,7 +274,10 @@ public class WaitingQueueService {
             int quantity,
             UUID userId,
             LocalDate date,
-            UUID vendorId) {}
+            UUID vendorId,
+            String rmVendorId,
+            String rmVendorCode,
+            String rmVendorName) {}
 
     public record UserAllocationSummary(UUID userId, String userName, int scheduledCount) {}
 
@@ -314,6 +321,8 @@ public class WaitingQueueService {
         if (actorId == null) {
             throw new ValidationException("actorId is required");
         }
+        boolean vendorRequestMode = vendorMarkRmAssignmentPort != null
+                && vendorMarkRmAssignmentPort.isVendorRequestEnabled();
         Map<String, List<AllocationItem>> byLine = new java.util.LinkedHashMap<>();
         for (AllocationItem a : allocations) {
             if (a.quantity() < 1) {
@@ -324,7 +333,11 @@ public class WaitingQueueService {
                     throw new ValidationException("userId and date are required for IN_HOUSE allocation");
                 }
             } else if ("VENDOR".equalsIgnoreCase(a.type())) {
-                if (a.vendorId() == null) {
+                if (vendorRequestMode) {
+                    if (a.rmVendorId() == null || a.rmVendorId().isBlank()) {
+                        throw new ValidationException("rmVendorId is required for VENDOR allocation when VENDOR_REQUEST_ENABLED is ON");
+                    }
+                } else if (a.vendorId() == null) {
                     throw new ValidationException("vendorId is required for VENDOR allocation");
                 }
             } else {
@@ -385,13 +398,32 @@ public class WaitingQueueService {
 
                 if ("VENDOR".equalsIgnoreCase(alloc.type())) {
                     UUID markId = UUID.randomUUID();
+                    UUID localVendorId;
+                    UUID requestId = null;
+                    String rmVendorId = null;
+                    String verificationMode = null;
+                    String sendStatus = null;
+
+                    if (vendorRequestMode) {
+                        rmVendorId = alloc.rmVendorId().trim();
+                        localVendorId = vendorMarkRmAssignmentPort.upsertRmVendor(
+                                rmVendorId, alloc.rmVendorCode(), alloc.rmVendorName(), true);
+                        requestId = UUID.randomUUID();
+                        verificationMode = vendorMarkRmAssignmentPort.getCurrentVerificationMode();
+                        sendStatus = "PENDING";
+                    } else {
+                        localVendorId = alloc.vendorId();
+                    }
+
                     jdbc.update("""
                             INSERT INTO vendor_marks (
                                 id, sc_id, sc_product_id, snapshot_step_id, operation_id,
-                                vendor_id, quantity, status, created_by
+                                vendor_id, quantity, status, created_by,
+                                request_id, rm_vendor_id, verification_mode, send_status
                             ) VALUES (
                                 :id, :scId, :scProductId, :snapshotStepId, :operationId,
-                                :vendorId, :quantity, 'WAITING_FOR_DC', :createdBy
+                                :vendorId, :quantity, 'WAITING_FOR_DC', :createdBy,
+                                :requestId, :rmVendorId, :verificationMode, :sendStatus
                             )
                             """, new MapSqlParameterSource()
                             .addValue("id", markId)
@@ -399,9 +431,42 @@ public class WaitingQueueService {
                             .addValue("scProductId", alloc.scProductId())
                             .addValue("snapshotStepId", alloc.snapshotStepId())
                             .addValue("operationId", alloc.operationId())
-                            .addValue("vendorId", alloc.vendorId())
+                            .addValue("vendorId", localVendorId)
                             .addValue("quantity", alloc.quantity())
-                            .addValue("createdBy", actorId));
+                            .addValue("createdBy", actorId)
+                            .addValue("requestId", requestId)
+                            .addValue("rmVendorId", rmVendorId)
+                            .addValue("verificationMode", verificationMode)
+                            .addValue("sendStatus", sendStatus));
+
+                    if (vendorRequestMode) {
+                        Map<String, Object> meta = jdbc.queryForMap("""
+                                SELECT sh.sc_number,
+                                       COALESCE(pur.po_number, '') AS po_number,
+                                       pr.name AS product_name,
+                                       o.name AS operation_name
+                                FROM sc_headers sh
+                                LEFT JOIN purchase_orders pur ON pur.id = sh.po_id
+                                JOIN sc_products sp ON sp.id = :scProductId AND sp.sc_id = sh.id
+                                JOIN products pr ON pr.id = sp.product_id
+                                JOIN operations o ON o.id = :operationId
+                                WHERE sh.id = :scId
+                                """, new MapSqlParameterSource()
+                                .addValue("scId", alloc.scId())
+                                .addValue("scProductId", alloc.scProductId())
+                                .addValue("operationId", alloc.operationId()));
+                        vendorMarkRmAssignmentPort.enqueueVendorDcRequest(
+                                markId,
+                                alloc.scId(),
+                                rmVendorId,
+                                String.valueOf(meta.get("sc_number")),
+                                String.valueOf(meta.get("po_number")),
+                                String.valueOf(meta.get("product_name")),
+                                String.valueOf(meta.get("operation_name")),
+                                alloc.quantity(),
+                                verificationMode,
+                                requestId);
+                    }
 
                     jdbc.update("""
                             UPDATE piece_operations
@@ -416,7 +481,7 @@ public class WaitingQueueService {
                             .addValue("markId", markId)
                             .addValue("ids", slice));
 
-                    vendorTotals.merge(alloc.vendorId(), alloc.quantity(), (a, b) -> a + b);
+                    vendorTotals.merge(localVendorId, alloc.quantity(), (a, b) -> a + b);
                     totalScheduled += alloc.quantity();
                 } else {
                     Integer maxRank = jdbc.queryForObject("""

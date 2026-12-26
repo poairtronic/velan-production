@@ -51,7 +51,7 @@ These come from the decision log and approved designs. Never break them, never "
 1. **Six roles only:** Admin, PM, Designer, Operator, QC, Management. No Stores, Packing, Dispatch, Vendor or Department Head roles. Packing/dispatch-type actions, if kept, are permissions.
 2. **Individual login** per employee. No shared accounts.
 3. **RBAC:** Admin individual override first, then role grants; an explicit deny wins; no grant means deny. Enforced in the backend on every endpoint.
-4. **Production never writes to RM.** RM is read-only through a service account. Production never creates or receives vendor DCs. Production writes to ECR only to send exceptions.
+4. **Production writes to RM only through the `/api/integration` vendor DC request endpoints** (`x-integration-key` header, behind feature flags). Production never writes to any other RM endpoint and never creates or receives vendor DCs directly. Production writes to ECR only to send exceptions.
 5. **ECR:** each exception is sent once through the database outbox; never auto-resend after an ambiguous timeout; store the returned report number; costing and responsibility never return to Production; Production never waits for ECR.
 6. **Piece-level tracking.** Every piece has a unique serial and is in exactly one status at a time. Counts are derived from piece records, never typed in. A replacement piece gets a new linked serial; serials are never reused.
 7. **Material gate:** pieces of a product cannot start or take data entry until the material-issued flag is set (RM sync, or PM/Admin manually).
@@ -222,7 +222,7 @@ For every change add or update:
 ## 10. Integration rules (RM and ECR)
 
 - All external calls live in `integration` adapters. External field names stay inside the adapter and are translated into Production objects (anti-corruption layer).
-- RM: read-only service account, polling plus "refresh now", idempotent upserts by RM ids, a sync log, revision handling by diff. Never write to RM.
+- RM: polling plus "refresh now", idempotent upserts by RM ids, a sync log, revision handling by diff. Production may write to RM **only** through the `/api/integration/vendor-dc-requests` endpoints using `x-integration-key` (never to any other RM endpoint).
 - ECR: outbox states PENDING → SENDING → SENT (or failed states), no auto-resend after an ambiguous timeout, Production exception id carried in the description, store the returned report number.
 - Match RM DC lines by SC and product name (RM DC lines do not carry the requisition line id; the part number is overwritten with the SC code).
 - Anything not confirmed against the real systems is marked **VERIFY** in code comments and docs. Do not guess a field, path or status value.
@@ -292,7 +292,7 @@ git status: <only the intended files changed? yes/no>
 - Copying operator values into QC fields.
 - Advancing a flagged, failed or material-blocked piece.
 - Typing quantities or statuses by hand where they must be derived.
-- Writing to RM; creating DCs; sending anything to ECR twice; auto-resending after an ambiguous timeout.
+- Writing to RM outside the `/api/integration/vendor-dc-requests` endpoints; creating DCs directly; sending anything to ECR twice; auto-resending after an ambiguous timeout.
 - Adding Redis, RabbitMQ, Kafka, microservices, QR scanning or AI without an approved scope change.
 - Calling external systems inside a database transaction.
 - Committing secrets, `.env` files, build output or generated credentials.
