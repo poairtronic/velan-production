@@ -131,6 +131,11 @@ export interface QcGridRow {
   qcDecidedAt?: string | null;
   qcDecidedBy?: string | null;
   qcRemark?: string | null;
+  vendorRouted?: boolean;
+  verificationMode?: string | null;
+  vendorVerdictStatus?: string | null;
+  vendorVerdict?: string | null;
+  differsFromRm?: boolean;
   cells: QcGridCell[];
 }
 
@@ -210,6 +215,7 @@ export const qualityApi = {
       version: number;
       remark?: string;
       cells?: Array<{ stepParameterId: string; value: unknown }>;
+      verdict?: 'PASS' | 'FAIL';
     }>,
     idempotencyKey: string,
   ) =>

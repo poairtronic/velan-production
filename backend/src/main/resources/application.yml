@@ -107,6 +107,7 @@ app:
       poll-interval: ${RM_POLL_INTERVAL:PT5M}
       vendor-dc-live: ${RM_VENDOR_DC_LIVE:false}
       vendor-request-enabled: ${VENDOR_REQUEST_ENABLED:false}
+      vendor-return-qc-enabled: ${VENDOR_RETURN_QC_ENABLED:false}
       vendor-request-poll-interval: ${VENDOR_REQUEST_POLL_INTERVAL:PT60S}
       connect-timeout: ${RM_CONNECT_TIMEOUT:PT5S}
       read-timeout: ${RM_READ_TIMEOUT:PT15S}

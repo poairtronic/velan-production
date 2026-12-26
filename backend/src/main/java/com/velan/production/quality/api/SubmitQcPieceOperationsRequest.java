@@ -16,10 +16,15 @@ public record SubmitQcPieceOperationsRequest(
             @NotNull UUID pieceOperationId,
             @NotNull Long version,
             String remark,
-            List<CellInput> cells) {
+            List<CellInput> cells,
+            String verdict) {
+
+        public SubmitRowRef(UUID pieceOperationId, Long version, String remark, List<CellInput> cells) {
+            this(pieceOperationId, version, remark, cells, null);
+        }
 
         public SubmitRowRef(UUID pieceOperationId, Long version) {
-            this(pieceOperationId, version, null, null);
+            this(pieceOperationId, version, null, null, null);
         }
     }
 

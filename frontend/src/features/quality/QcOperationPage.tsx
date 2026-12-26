@@ -6,6 +6,7 @@ import {
   QcParameterSpec,
   qualityApi,
 } from '@/lib/api/types/quality';
+import { apiRequest } from '@/lib/api/client';
 
 const LOCKED_STATUSES = new Set(['PASSED', 'FAILED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'CANCELLED']);
 
@@ -75,6 +76,8 @@ export function QcOperationPage() {
   // Keep raw strings so blank stays blank (never coerced to 0)
   const [qcInputs, setQcInputs] = useState<Record<string, Record<string, string>>>({});
   const [remarks, setRemarks] = useState<Record<string, string>>({});
+  const [manualVerdicts, setManualVerdicts] = useState<Record<string, 'PASS' | 'FAIL'>>({});
+  const [vendorReturnQcEnabled, setVendorReturnQcEnabled] = useState(false);
   const [dirtyRows, setDirtyRows] = useState<Record<string, boolean>>({});
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
   const [savingId, setSavingId] = useState<string | null>(null);
@@ -146,6 +149,9 @@ export function QcOperationPage() {
 
   useEffect(() => {
     void loadGrid();
+    void apiRequest<{ returnQcEnabled?: boolean }>('/api/v1/vendor-requests/config')
+      .then((cfg) => setVendorReturnQcEnabled(Boolean(cfg?.returnQcEnabled)))
+      .catch(() => setVendorReturnQcEnabled(false));
   }, [scProductId, snapshotStepId]);
 
   const toleranceParams = useMemo(
@@ -156,12 +162,19 @@ export function QcOperationPage() {
     () => parameters.filter((p) => !(p.kind === 'DYNAMIC' && p.dataType === 'NUMERIC')),
     [parameters],
   );
+  const isRowLocked = (r: QcGridRow) =>
+    LOCKED_STATUSES.has(r.status) ||
+    Boolean(r.qcDecidedAt) ||
+    (Boolean(r.vendorRouted) && Boolean(r.vendorVerdictStatus) && r.vendorVerdictStatus !== 'CLEARED');
+
   const unlockedRows = useMemo(
-    () => rows.filter((r) => !LOCKED_STATUSES.has(r.status) && !r.qcDecidedAt),
+    () => rows.filter((r) => !isRowLocked(r)),
     [rows],
   );
 
   const isVendor = operationKind === 'VENDOR';
+  const hasAnyVendorRouted = useMemo(() => rows.some((r) => r.vendorRouted), [rows]);
+  const isBlindVendorScreen = (isVendor && vendorReturnQcEnabled) || (hasAnyVendorRouted && vendorReturnQcEnabled);
 
   const setInput = (pieceOperationId: string, paramId: string, value: string) => {
     setQcInputs((prev) => ({
@@ -303,6 +316,25 @@ export function QcOperationPage() {
       return;
     }
 
+    const isNoTolVendor = Boolean(row.vendorRouted && vendorReturnQcEnabled && toleranceParams.length === 0);
+    const chosenVerdict = manualVerdicts[row.pieceOperationId];
+    if (isNoTolVendor) {
+      if (!chosenVerdict) {
+        setRowErrors((prev) => ({
+          ...prev,
+          [row.pieceOperationId]: 'Select Pass or Fail before submitting.',
+        }));
+        return;
+      }
+      if (chosenVerdict === 'FAIL' && remark === '') {
+        setRowErrors((prev) => ({
+          ...prev,
+          [row.pieceOperationId]: 'Fail description is required.',
+        }));
+        return;
+      }
+    }
+
     const inputs = qcInputs[row.pieceOperationId] || {};
     const missing: string[] = [];
     let anyOutOfRange = false;
@@ -319,14 +351,14 @@ export function QcOperationPage() {
         anyOutOfRange = true;
       }
     }
-    if (missing.length > 0) {
+    if (!isNoTolVendor && missing.length > 0) {
       setRowErrors((prev) => ({
         ...prev,
         [row.pieceOperationId]: `Blank tolerance field(s): ${missing.join(', ')}`,
       }));
       return;
     }
-    if (anyOutOfRange && remark === '') {
+    if (!isNoTolVendor && anyOutOfRange && remark === '') {
       setRowErrors((prev) => ({
         ...prev,
         [row.pieceOperationId]: 'Fail description is required because a value is outside Min/Max.',
@@ -345,6 +377,7 @@ export function QcOperationPage() {
             version: row.version,
             ...(remark ? { remark } : {}),
             ...(cellsOrErr.length > 0 ? { cells: cellsOrErr } : {}),
+            ...(isNoTolVendor && chosenVerdict ? { verdict: chosenVerdict } : {}),
           },
         ],
         crypto.randomUUID(),
@@ -376,11 +409,14 @@ export function QcOperationPage() {
         return;
       }
       const remark = (remarks[r.pieceOperationId] || '').trim();
+      const isNoTolVendor = Boolean(r.vendorRouted && vendorReturnQcEnabled && toleranceParams.length === 0);
+      const chosenVerdict = manualVerdicts[r.pieceOperationId];
       payload.push({
         pieceOperationId: r.pieceOperationId,
         version: r.version,
         ...(remark ? { remark } : {}),
         ...(cellsOrErr.length > 0 ? { cells: cellsOrErr } : {}),
+        ...(isNoTolVendor && chosenVerdict ? { verdict: chosenVerdict } : {}),
       });
     }
 
@@ -416,7 +452,7 @@ export function QcOperationPage() {
     }
   };
 
-  if (isVendor) {
+  if (isVendor && !vendorReturnQcEnabled) {
     return (
       <div className="p-6 space-y-6">
         <div className="flex items-center justify-between">
@@ -512,12 +548,14 @@ export function QcOperationPage() {
       ) : (
         <div className="space-y-4">
           {rows.map((row) => {
-            const locked = LOCKED_STATUSES.has(row.status) || Boolean(row.qcDecidedAt);
+            const locked = isRowLocked(row);
             const draftSaved = hasSavedDraft(row);
             const isSaving = savingId === row.pieceOperationId;
             const inputs = qcInputs[row.pieceOperationId] || {};
             const remark = remarks[row.pieceOperationId] || '';
             const cellByParam = new Map((row.cells || []).map((c) => [c.stepParameterId, c]));
+            const isNoTolVendor = Boolean(row.vendorRouted && vendorReturnQcEnabled && toleranceParams.length === 0);
+            const chosenVerdict = manualVerdicts[row.pieceOperationId];
 
             const anyQcOutOfRange = toleranceParams.some((p) => {
               const raw = (inputs[p.parameterId] ?? '').trim();
@@ -538,12 +576,39 @@ export function QcOperationPage() {
               >
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
                   <div>
-                    <div className="font-mono text-base font-semibold text-slate-900">{row.serialNumber}</div>
+                    <div className="font-mono text-base font-semibold text-slate-900">
+                      {row.serialNumber}
+                      {row.vendorRouted && (
+                        <span className="ml-2 px-2 py-0.5 rounded text-[11px] font-sans font-semibold bg-indigo-100 text-indigo-800">
+                          Vendor {row.verificationMode || ''}
+                        </span>
+                      )}
+                    </div>
+                    {row.vendorName && (
+                      <div className="text-xs text-slate-600 mt-0.5">
+                        Vendor: {row.vendorName}{row.dcNumber ? ` • DC: ${row.dcNumber}` : ''}
+                      </div>
+                    )}
                     {row.qcAssignedToName && (
                       <div className="text-xs text-indigo-700 mt-0.5">Assigned to: {row.qcAssignedToName}</div>
                     )}
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {row.differsFromRm && (
+                      <span className="px-2 py-0.5 rounded text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-300">
+                        Differs from RM
+                      </span>
+                    )}
+                    {row.vendorVerdictStatus === 'WAITING_RM' && (
+                      <span className="px-2.5 py-1 rounded text-xs font-semibold bg-sky-100 text-sky-800 border border-sky-300">
+                        Waiting for RM verdict ({row.vendorVerdict})
+                      </span>
+                    )}
+                    {row.vendorVerdictStatus === 'DUAL_MISMATCH' && (
+                      <span className="px-2.5 py-1 rounded text-xs font-semibold bg-rose-100 text-rose-800 border border-rose-300">
+                        DUAL mismatch — held for Admin ({row.vendorVerdict})
+                      </span>
+                    )}
                     {draftSaved && (
                       <span className="px-2.5 py-1 rounded text-xs font-semibold bg-sky-100 text-sky-800 border border-sky-300">
                         Draft saved
@@ -554,10 +619,14 @@ export function QcOperationPage() {
                         className={`px-2.5 py-1 rounded text-xs font-bold ${
                           row.status === 'PASSED'
                             ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                            : 'bg-rose-100 text-rose-800 border border-rose-300'
+                            : row.vendorVerdictStatus === 'WAITING_RM'
+                              ? 'bg-sky-100 text-sky-800 border border-sky-300'
+                              : 'bg-rose-100 text-rose-800 border border-rose-300'
                         }`}
                       >
-                        {row.status} — Locked
+                        {row.vendorVerdictStatus === 'WAITING_RM' || row.vendorVerdictStatus === 'DUAL_MISMATCH'
+                          ? `${row.vendorVerdictStatus} — Locked`
+                          : `${row.status} — Locked`}
                       </span>
                     ) : (
                       <span className="px-2.5 py-1 rounded text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-300">
@@ -567,7 +636,7 @@ export function QcOperationPage() {
                   </div>
                 </div>
 
-                {viewOnlyParams.length > 0 && (
+                {!isBlindVendorScreen && !row.vendorRouted && viewOnlyParams.length > 0 && (
                   <div>
                     <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-2">
                       Operator Static Values &amp; Checklists (View-Only)
@@ -599,9 +668,57 @@ export function QcOperationPage() {
                 )}
 
                 {toleranceParams.length === 0 ? (
-                  <div className="rounded border border-dashed border-slate-300 bg-slate-50 px-4 py-3 text-xs text-slate-600">
-                    No tolerance fields configured — click <strong>Submit</strong> to complete inspection (PASS).
-                  </div>
+                  isNoTolVendor ? (
+                    <div className="rounded border border-slate-200 bg-slate-50 px-4 py-3 space-y-2">
+                      <div className="text-xs font-semibold text-slate-700">
+                        No tolerance fields configured — select verdict (Fail requires description):
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={locked || isSaving || busyAll}
+                          onClick={() => {
+                            setManualVerdicts((prev) => ({ ...prev, [row.pieceOperationId]: 'PASS' }));
+                            setRowErrors((prev) => {
+                              const c = { ...prev };
+                              delete c[row.pieceOperationId];
+                              return c;
+                            });
+                          }}
+                          className={`px-4 py-2 rounded text-sm font-semibold border disabled:opacity-50 ${
+                            chosenVerdict === 'PASS'
+                              ? 'bg-emerald-600 text-white border-emerald-600'
+                              : 'bg-white text-emerald-700 border-emerald-300 hover:bg-emerald-50'
+                          }`}
+                        >
+                          Pass
+                        </button>
+                        <button
+                          type="button"
+                          disabled={locked || isSaving || busyAll}
+                          onClick={() => {
+                            setManualVerdicts((prev) => ({ ...prev, [row.pieceOperationId]: 'FAIL' }));
+                            setRowErrors((prev) => {
+                              const c = { ...prev };
+                              delete c[row.pieceOperationId];
+                              return c;
+                            });
+                          }}
+                          className={`px-4 py-2 rounded text-sm font-semibold border disabled:opacity-50 ${
+                            chosenVerdict === 'FAIL'
+                              ? 'bg-rose-600 text-white border-rose-600'
+                              : 'bg-white text-rose-700 border-rose-300 hover:bg-rose-50'
+                          }`}
+                        >
+                          Fail
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="rounded border border-dashed border-slate-300 bg-slate-50 px-4 py-3 text-xs text-slate-600">
+                      No tolerance fields configured — click <strong>Submit</strong> to complete inspection (PASS).
+                    </div>
+                  )
                 ) : (
                   <div>
                     <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-2">
@@ -684,9 +801,9 @@ export function QcOperationPage() {
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Description / Fail Reason
-                    {anyQcOutOfRange && !locked && (
+                    {(anyQcOutOfRange || (isNoTolVendor && chosenVerdict === 'FAIL')) && !locked && (
                       <span className="ml-2 text-rose-700 font-medium">
-                        (Required — value outside Min/Max will auto-FAIL)
+                        (Required)
                       </span>
                     )}
                   </label>

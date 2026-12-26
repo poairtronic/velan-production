@@ -33,7 +33,34 @@ public record QcGridResponse(
             String qcAssignedToName,
             Instant qcDecidedAt,
             UUID qcDecidedBy,
-            String qcRemark) {
+            String qcRemark,
+            boolean vendorRouted,
+            String verificationMode,
+            String vendorVerdictStatus,
+            String vendorVerdict,
+            boolean differsFromRm) {
+
+        public GridRow(
+                UUID pieceOperationId,
+                UUID pieceId,
+                String serialNumber,
+                String status,
+                Instant qcStartedAt,
+                UUID qcStartedBy,
+                long version,
+                List<GridCell> cells,
+                UUID dcId,
+                String dcNumber,
+                String vendorName,
+                UUID qcAssignedTo,
+                String qcAssignedToName,
+                Instant qcDecidedAt,
+                UUID qcDecidedBy,
+                String qcRemark) {
+            this(pieceOperationId, pieceId, serialNumber, status, qcStartedAt, qcStartedBy, version, cells,
+                    dcId, dcNumber, vendorName, qcAssignedTo, qcAssignedToName, qcDecidedAt, qcDecidedBy, qcRemark,
+                    false, null, null, null, false);
+        }
 
         public GridRow(
                 UUID pieceOperationId,

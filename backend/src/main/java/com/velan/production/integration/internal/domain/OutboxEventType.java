@@ -6,5 +6,6 @@ package com.velan.production.integration.internal.domain;
 public enum OutboxEventType {
     ECR_EXCEPTION_RAISED,
     STORAGE_DELETE,
-    RM_VENDOR_DC_REQUEST_CREATE
+    RM_VENDOR_DC_REQUEST_CREATE,
+    RM_VENDOR_QC_VERDICT
 }

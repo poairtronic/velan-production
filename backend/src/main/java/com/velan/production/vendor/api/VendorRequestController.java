@@ -8,6 +8,7 @@ import com.velan.production.shared.error.ServiceUnavailableException;
 import com.velan.production.shared.error.ValidationException;
 import com.velan.production.shared.security.AuthenticatedUser;
 import com.velan.production.vendor.internal.application.VendorRequestService;
+import com.velan.production.vendor.internal.application.VendorReturnQcService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.List;
@@ -29,20 +30,23 @@ import org.springframework.web.bind.annotation.RestController;
 public class VendorRequestController {
 
     private final VendorRequestService service;
+    private final VendorReturnQcService returnQcService;
 
-    public VendorRequestController(VendorRequestService service) {
+    public VendorRequestController(VendorRequestService service, VendorReturnQcService returnQcService) {
         this.service = service;
+        this.returnQcService = returnQcService;
     }
 
     @GetMapping("/config")
     @PreAuthorize("isAuthenticated()")
-    @Operation(summary = "Get VENDOR_REQUEST_ENABLED flag and single verification setting")
+    @Operation(summary = "Get VENDOR_REQUEST_ENABLED, VENDOR_RETURN_QC_ENABLED and single verification setting")
     public VendorRequestConfigResponse getConfig(@AuthenticationPrincipal AuthenticatedUser actor) {
         boolean isAdmin = actor != null && actor.roles() != null && actor.roles().contains("ADMIN");
         return new VendorRequestConfigResponse(
                 service.isVendorRequestEnabled(),
                 service.getSingleVerificationSetting(),
-                isAdmin);
+                isAdmin,
+                service.isReturnQcEnabled());
     }
 
     @GetMapping("/rm-vendors")
@@ -83,12 +87,55 @@ public class VendorRequestController {
         return Map.of("markId", markId, "sendStatus", "PENDING");
     }
 
+    @GetMapping("/mismatches")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "List DUAL QC mismatches for Admin review")
+    public List<VendorReturnQcService.MismatchItem> listMismatches() {
+        return returnQcService.listMismatches();
+    }
+
+    @PostMapping("/mismatches/{mismatchId}/resolve")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Resolve a DUAL QC mismatch (ACCEPT_PRODUCTION or RE_INSPECT) with mandatory reason")
+    public VendorReturnQcService.MismatchResolveResponse resolveMismatch(
+            @PathVariable UUID mismatchId,
+            @RequestBody ResolveMismatchRequest request,
+            @AuthenticationPrincipal AuthenticatedUser actor) {
+        if (request == null) {
+            throw new ValidationException("Request body is required");
+        }
+        return returnQcService.resolveMismatch(
+                mismatchId,
+                request.action(),
+                request.reason(),
+                actor != null ? actor.userId() : null);
+    }
+
+    @GetMapping("/anomalies")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "List return qty anomalies and verdict send conflicts/failures for Admin review")
+    public List<VendorReturnQcService.AnomalyItem> listAnomalies() {
+        return returnQcService.listAnomalies();
+    }
+
+    @PostMapping("/{markId}/retry-verdict")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Retry a failed SINGLE mode RM QC verdict send")
+    public Map<String, Object> retryVerdict(@PathVariable UUID markId) {
+        returnQcService.retryFailedVerdictSend(markId);
+        return Map.of("markId", markId, "verdictSendStatus", "PENDING");
+    }
+
     public record VendorRequestConfigResponse(
             boolean enabled,
             boolean singleVerification,
-            boolean canEditSettings) {
+            boolean canEditSettings,
+            boolean returnQcEnabled) {
     }
 
     public record UpdateSettingsRequest(Boolean singleVerification) {
+    }
+
+    public record ResolveMismatchRequest(String action, String reason) {
     }
 }

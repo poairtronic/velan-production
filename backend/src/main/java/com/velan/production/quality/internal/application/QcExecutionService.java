@@ -120,6 +120,8 @@ public class QcExecutionService {
     private CompletionRecalculationPort completionRecalculationPort;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private org.springframework.context.ApplicationEventPublisher eventPublisher;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.velan.production.vendor.api.VendorReturnQcBridgePort vendorReturnQcBridgePort;
     private final QcExceptionService qcExceptionService;
     private final com.velan.production.quality.internal.domain.ExceptionExecutionRepository exceptionExecutionRepository;
 
@@ -532,9 +534,18 @@ public class QcExecutionService {
 
         boolean isVendorKind = "VENDOR".equals(stepCtx.operationKind());
         boolean isQcKind = "QC".equals(stepCtx.operationKind());
+        boolean d3VendorQcEnabled = vendorReturnQcBridgePort != null && vendorReturnQcBridgePort.isReturnQcEnabled();
+        Map<UUID, com.velan.production.vendor.api.VendorReturnQcBridgePort.VendorOpInfo> d3VendorInfoByOpId =
+                d3VendorQcEnabled
+                        ? vendorReturnQcBridgePort.lookupVendorOpInfoForStep(scProductId, snapshotStepId)
+                        : Map.of();
+
         List<QcExecutionRepository.QcPieceOperationRow> claimedRows;
-        if (isVendorKind) {
+        if (isVendorKind && !d3VendorQcEnabled) {
             claimedRows = repository.findQcInProgressPieceOperations(scProductId, snapshotStepId, actor.userId());
+        } else if (isVendorKind) {
+            claimedRows = repository.findQcPieceOperationsForStep(
+                    scProductId, snapshotStepId, Set.of(STATUS_QC_PENDING, STATUS_QC_IN_PROGRESS, STATUS_PASSED, STATUS_FAILED));
         } else {
             Set<String> visibleStatuses = isQcKind
                     ? Set.of(STATUS_READY, STATUS_QC_IN_PROGRESS, STATUS_PASSED, STATUS_FAILED)
@@ -546,14 +557,19 @@ public class QcExecutionService {
             openedIds.add(op.id());
         }
 
-        // Vendor stays blind (out of scope); IN_HOUSE exposes read-only operator submitted values (R3)
+        // Vendor stays blind; IN_HOUSE exposes read-only operator submitted values (R3) only for non-vendor-routed ops
         Map<UUID, Map<UUID, QcExecutionRepository.OperatorSubmittedValueRow>> opValuesByOpAndParam = new HashMap<>();
         if ("IN_HOUSE".equals(stepCtx.operationKind()) && !openedIds.isEmpty()) {
-            for (QcExecutionRepository.OperatorSubmittedValueRow ov :
-                    repository.findSubmittedOperatorValues(openedIds)) {
-                opValuesByOpAndParam
-                        .computeIfAbsent(ov.pieceOperationId(), k -> new HashMap<>())
-                        .put(ov.stepParameterId(), ov);
+            List<UUID> nonVendorOpIds = d3VendorInfoByOpId.isEmpty()
+                    ? openedIds
+                    : openedIds.stream().filter(id -> !d3VendorInfoByOpId.containsKey(id)).toList();
+            if (!nonVendorOpIds.isEmpty()) {
+                for (QcExecutionRepository.OperatorSubmittedValueRow ov :
+                        repository.findSubmittedOperatorValues(nonVendorOpIds)) {
+                    opValuesByOpAndParam
+                            .computeIfAbsent(ov.pieceOperationId(), k -> new HashMap<>())
+                            .put(ov.stepParameterId(), ov);
+                }
             }
         }
 
@@ -625,6 +641,8 @@ public class QcExecutionService {
                     ? dcInfoById.get(op.vendorDcTrackerId())
                     : null;
             QcExecutionRepository.QcAssignmentAndRemarkRow ar = assignRemarksByOpId.get(op.id());
+            com.velan.production.vendor.api.VendorReturnQcBridgePort.VendorOpInfo vInfo =
+                    d3VendorInfoByOpId.get(op.id());
             gridRows.add(new QcGridResponse.GridRow(
                     op.id(),
                     op.pieceId(),
@@ -635,13 +653,18 @@ public class QcExecutionService {
                     op.version(),
                     List.copyOf(cells),
                     op.vendorDcTrackerId(),
-                    dcInfo != null ? dcInfo.dcNumber() : null,
-                    dcInfo != null ? dcInfo.vendorName() : null,
+                    vInfo != null && vInfo.dcNumber() != null ? vInfo.dcNumber() : (dcInfo != null ? dcInfo.dcNumber() : null),
+                    vInfo != null && vInfo.vendorName() != null ? vInfo.vendorName() : (dcInfo != null ? dcInfo.vendorName() : null),
                     ar != null ? ar.qcAssignedTo() : null,
                     ar != null ? ar.qcAssignedToName() : null,
                     op.qcDecidedAt(),
                     op.qcDecidedBy(),
-                    ar != null ? ar.qcRemark() : null));
+                    vInfo != null && vInfo.activeRemark() != null ? vInfo.activeRemark() : (ar != null ? ar.qcRemark() : null),
+                    vInfo != null,
+                    vInfo != null ? vInfo.verificationMode() : null,
+                    vInfo != null ? vInfo.activeVerdictStatus() : null,
+                    vInfo != null ? vInfo.activeVerdict() : null,
+                    vInfo != null && vInfo.differsFromRm()));
         }
 
         return new QcGridResponse(
@@ -1388,11 +1411,17 @@ public class QcExecutionService {
         boolean isVendorKind = "VENDOR".equals(stepCtx.operationKind());
         boolean isQcKind = "QC".equals(stepCtx.operationKind());
         boolean isInHouseKind = "IN_HOUSE".equals(stepCtx.operationKind());
+        boolean d3VendorQcEnabled = vendorReturnQcBridgePort != null && vendorReturnQcBridgePort.isReturnQcEnabled();
+        Map<UUID, com.velan.production.vendor.api.VendorReturnQcBridgePort.VendorOpInfo> d3VendorInfoByOpId =
+                d3VendorQcEnabled
+                        ? vendorReturnQcBridgePort.lookupVendorOpInfo(orderedOpIds)
+                        : Map.of();
+        boolean useD3DirectVendor = d3VendorQcEnabled && !d3VendorInfoByOpId.isEmpty();
         Set<String> allowedFromStatuses = isQcKind
                 ? Set.of(STATUS_READY, STATUS_QC_IN_PROGRESS)
                 : Set.of(STATUS_QC_PENDING, STATUS_QC_IN_PROGRESS);
 
-        Map<UUID, QcExecutionRepository.QcPieceOperationRow> lockedById = isVendorKind
+        Map<UUID, QcExecutionRepository.QcPieceOperationRow> lockedById = (isVendorKind && !useD3DirectVendor)
                 ? validateGridPieceOperations(
                         repository.lockPieceOperationsForQcGrid(orderedOpIds),
                         orderedOpIds,
@@ -1408,12 +1437,25 @@ public class QcExecutionService {
 
         if (isInHouseKind) {
             for (UUID id : orderedOpIds) {
+                if (d3VendorInfoByOpId.containsKey(id)) {
+                    // D3 vendor-routed ops skip "own work" check
+                    continue;
+                }
                 QcExecutionRepository.QcPieceOperationRow row = lockedById.get(id);
                 if (row.operatorSubmitterIds().contains(actor.userId())) {
                     throw new BusinessRuleException(
                             "QC user cannot submit inspection for " + label(row)
                                     + " because they submitted its operator values");
                 }
+            }
+        }
+        for (UUID id : orderedOpIds) {
+            var vInfo = d3VendorInfoByOpId.get(id);
+            if (vInfo != null && vInfo.activeVerdictStatus() != null) {
+                throw new ConflictException(
+                        ErrorCode.ERR_CONFLICT,
+                        "Vendor QC verdict already submitted for " + label(lockedById.get(id))
+                                + " (" + vInfo.activeVerdictStatus() + ")");
             }
         }
 
@@ -1423,6 +1465,7 @@ public class QcExecutionService {
                 loadMeasurementValuesMap(orderedOpIds);
 
         List<UUID> completeIds = new ArrayList<>();
+        List<UUID> dualSubmittedIds = new ArrayList<>();
         List<UUID> passedIds = new ArrayList<>();
         List<UUID> failedIds = new ArrayList<>();
         List<ReviewQcPieceOperationsResponse.IncompletePieceItem> incomplete = new ArrayList<>();
@@ -1431,6 +1474,7 @@ public class QcExecutionService {
         List<QcExecutionRepository.QcPieceOperationDecisionUpdate> opDecisionUpdates = new ArrayList<>();
         List<QcExecutionRepository.QcInspectionDecisionUpdate> inspDecisionUpdates = new ArrayList<>();
         List<QcExecutionRepository.QcInspectionClaimUpsert> missingInspectionClaims = new ArrayList<>();
+        List<QcExecutionRepository.QcInspectionDraftNoteUpdate> dualDraftNotes = new ArrayList<>();
         Map<UUID, String> verdictByOpId = new LinkedHashMap<>();
         Map<UUID, String> remarkByOpId = new LinkedHashMap<>();
         Map<UUID, String> failReasonsByOpId = new LinkedHashMap<>();
@@ -1438,13 +1482,19 @@ public class QcExecutionService {
         boolean hasBlankDrafts = false;
         Instant now = Instant.now(clock);
 
-        if (!isVendorKind) {
-            // Backend alone derives verdict on Submit: within Min/Max (or no tolerance fields) = PASS; outside = FAIL with mandatory description.
+        boolean hasDynamicToleranceParams = specsByParamId.values().stream()
+                .anyMatch(s -> "DYNAMIC".equals(s.kind()) && "NUMERIC".equals(s.dataType()));
+
+        if (!isVendorKind || useD3DirectVendor) {
+            // Backend derives verdict when tolerance fields exist; no-tolerance vendor ops accept explicit PASS/FAIL (FAIL requires description).
             boolean singlePieceRequest = orderedOpIds.size() == 1;
             for (UUID id : orderedOpIds) {
                 QcExecutionRepository.QcPieceOperationRow op = lockedById.get(id);
                 SubmitQcPieceOperationsRequest.SubmitRowRef ref = refByOpId.get(id);
                 String trimmedRemark = ref.remark() == null ? "" : ref.remark().trim();
+                var vInfo = d3VendorInfoByOpId.get(id);
+                boolean isD3VendorOp = vInfo != null;
+                boolean isDualMode = isD3VendorOp && "DUAL".equals(vInfo.verificationMode());
 
                 Map<UUID, QcExecutionRepository.MeasurementValueRow> rowValues =
                         new HashMap<>(valuesByOpAndParam.getOrDefault(id, Map.of()));
@@ -1546,10 +1596,23 @@ public class QcExecutionService {
                 }
 
                 String verdict;
-                // Any value outside Min/Max -> FAIL with mandatory description.
-                if (hasDynamicOutOfRange) {
-                    if (trimmedRemark.isEmpty()) {
-                        String reason = "Fail description is required (value outside Min/Max)";
+                if (isD3VendorOp && !hasDynamicToleranceParams) {
+                    // No tolerance fields on vendor op: explicit PASS or FAIL (mandatory description on FAIL)
+                    String rawVerdict = ref.verdict() == null ? "" : ref.verdict().trim().toUpperCase(Locale.ROOT);
+                    if (!"PASS".equals(rawVerdict) && !"PASSED".equals(rawVerdict)
+                            && !"FAIL".equals(rawVerdict) && !"FAILED".equals(rawVerdict)) {
+                        String reason = "Select Pass or Fail for vendor QC";
+                        if (singlePieceRequest) {
+                            throw new ValidationException(reason + " for " + label(op));
+                        }
+                        incomplete.add(new ReviewQcPieceOperationsResponse.IncompletePieceItem(
+                                op.id(), op.pieceId(), op.serialNumber(), op.version(),
+                                "VERDICT_REQUIRED", List.of(), reason));
+                        continue;
+                    }
+                    boolean isFail = "FAIL".equals(rawVerdict) || "FAILED".equals(rawVerdict);
+                    if (isFail && trimmedRemark.isEmpty()) {
+                        String reason = "Fail description is required";
                         if (singlePieceRequest) {
                             throw new ValidationException(reason + " for " + label(op));
                         }
@@ -1558,10 +1621,28 @@ public class QcExecutionService {
                                 "FAIL_REASON_REQUIRED", List.of(), reason));
                         continue;
                     }
-                    verdict = STATUS_FAILED;
+                    verdict = isFail ? STATUS_FAILED : STATUS_PASSED;
                 } else {
-                    // All values within Min/Max (or no tolerance fields) -> PASS, no description needed.
-                    verdict = STATUS_PASSED;
+                    if (isD3VendorOp && ref.verdict() != null && !ref.verdict().isBlank()) {
+                        throw new ValidationException("Explicit verdict is not allowed when tolerance fields exist");
+                    }
+                    // Any value outside Min/Max -> FAIL with mandatory description.
+                    if (hasDynamicOutOfRange) {
+                        if (trimmedRemark.isEmpty()) {
+                            String reason = "Fail description is required (value outside Min/Max)";
+                            if (singlePieceRequest) {
+                                throw new ValidationException(reason + " for " + label(op));
+                            }
+                            incomplete.add(new ReviewQcPieceOperationsResponse.IncompletePieceItem(
+                                    op.id(), op.pieceId(), op.serialNumber(), op.version(),
+                                    "FAIL_REASON_REQUIRED", List.of(), reason));
+                            continue;
+                        }
+                        verdict = STATUS_FAILED;
+                    } else {
+                        // All values within Min/Max (or no tolerance fields) -> PASS, no description needed.
+                        verdict = STATUS_PASSED;
+                    }
                 }
 
                 // Ensure qc_inspections row exists (idempotent when already SCHEDULED or CLAIMED_IN_PROGRESS)
@@ -1584,7 +1665,44 @@ public class QcExecutionService {
                             d.judgedMin(), d.judgedMax(), d.judgedTarget(), d.result()));
                 }
 
+                verdictByOpId.put(id, verdict);
+                if (!trimmedRemark.isEmpty()) {
+                    remarkByOpId.put(id, trimmedRemark);
+                }
+
+                if (isDualMode) {
+                    // DUAL mode: hold piece in QC_IN_PROGRESS until RM verdict matches (or Admin resolves mismatch)
+                    dualSubmittedIds.add(id);
+                    if (!trimmedRemark.isEmpty()) {
+                        dualDraftNotes.add(new QcExecutionRepository.QcInspectionDraftNoteUpdate(op.id(), trimmedRemark));
+                    }
+                    vendorReturnQcBridgePort.recordDualSubmission(
+                            vInfo.vendorMarkId(),
+                            vInfo.requestId(),
+                            op.scId(),
+                            op.id(),
+                            op.pieceId(),
+                            STATUS_FAILED.equals(verdict) ? "FAIL" : "PASS",
+                            trimmedRemark.isEmpty() ? null : trimmedRemark,
+                            actor.userId(),
+                            now);
+                    continue;
+                }
+
                 completeIds.add(id);
+                if (isD3VendorOp) {
+                    // SINGLE mode: record APPLIED verdict and enqueue idempotent RM_VENDOR_QC_VERDICT send
+                    vendorReturnQcBridgePort.recordSingleSubmission(
+                            vInfo.vendorMarkId(),
+                            vInfo.requestId(),
+                            op.scId(),
+                            op.id(),
+                            op.pieceId(),
+                            STATUS_FAILED.equals(verdict) ? "FAIL" : "PASS",
+                            trimmedRemark.isEmpty() ? null : trimmedRemark,
+                            actor.userId(),
+                            now);
+                }
                 for (QcExecutionRepository.QcStepParameterSpecRow spec : specsByParamId.values()) {
                     QcExecutionRepository.MeasurementValueRow v = rowValues.get(spec.stepParameterId());
                     if (v == null) {
@@ -1712,7 +1830,32 @@ public class QcExecutionService {
             }
         }
 
-        List<SubmitQcPieceOperationsResponse.SubmittedPieceItem> submittedItems = new ArrayList<>(completeIds.size());
+        List<SubmitQcPieceOperationsResponse.SubmittedPieceItem> submittedItems = new ArrayList<>(completeIds.size() + dualSubmittedIds.size());
+        if (!dualSubmittedIds.isEmpty()) {
+            if (!missingInspectionClaims.isEmpty()) {
+                repository.upsertClaimedQcInspections(missingInspectionClaims);
+            }
+            if (!inlineDraftUpserts.isEmpty()) {
+                repository.upsertDraftMeasurementValues(inlineDraftUpserts, actor.userId(), now);
+            }
+            if (!dualDraftNotes.isEmpty()) {
+                repository.updateQcInspectionDraftNotes(dualDraftNotes);
+            }
+            repository.markPieceOperationsQcInProgressFromStatuses(dualSubmittedIds, allowedFromStatuses, actor.userId(), now);
+            for (UUID id : dualSubmittedIds) {
+                QcExecutionRepository.QcPieceOperationRow op = lockedById.get(id);
+                submittedItems.add(new SubmitQcPieceOperationsResponse.SubmittedPieceItem(
+                        op.id(),
+                        op.pieceId(),
+                        op.serialNumber(),
+                        "WAITING_RM",
+                        op.pieceStatus(),
+                        null,
+                        op.version() + 1,
+                        null,
+                        actor.userId()));
+            }
+        }
         if (!completeIds.isEmpty()) {
             if (!missingInspectionClaims.isEmpty()) {
                 repository.upsertClaimedQcInspections(missingInspectionClaims);
@@ -1726,7 +1869,7 @@ public class QcExecutionService {
             if (!valueUpdates.isEmpty()) {
                 repository.markMeasurementValuesSubmitted(valueUpdates, actor.userId(), now);
             }
-            int opDecided = isVendorKind
+            int opDecided = (isVendorKind && !useD3DirectVendor)
                     ? repository.markPieceOperationsQcDecided(opDecisionUpdates, true, actor.userId(), now)
                     : repository.markPieceOperationsQcDecidedFromStatuses(
                             opDecisionUpdates, allowedFromStatuses, actor.userId(), now);
@@ -1735,7 +1878,7 @@ public class QcExecutionService {
                         ErrorCode.ERR_CONFLICT,
                         "Concurrent modification while deciding QC piece operations");
             }
-            int inspDecided = isVendorKind
+            int inspDecided = (isVendorKind && !useD3DirectVendor)
                     ? repository.markQcInspectionsDecided(inspDecisionUpdates, now)
                     : repository.markQcInspectionsDecided(inspDecisionUpdates, actor.userId(), now);
             if (inspDecided != completeIds.size()) {

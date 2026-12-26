@@ -10,6 +10,8 @@ import com.velan.production.integration.api.RmVendorDto;
 import com.velan.production.integration.api.RmVendorRequestDtos.CreateVendorDcRequestPayload;
 import com.velan.production.integration.api.RmVendorRequestDtos.RemoteCallResult;
 import com.velan.production.integration.api.RmVendorRequestDtos.VendorDcRequestRemoteResponse;
+import com.velan.production.integration.api.RmVendorRequestDtos.VendorQcVerdictPayload;
+import com.velan.production.integration.api.RmVendorRequestDtos.VendorQcVerdictRemoteResponse;
 import com.velan.production.integration.api.SizeCardIntakeNotice;
 import com.velan.production.integration.api.VendorReturnNotice;
 import com.velan.production.integration.api.RmScContractDtos.RmContractParseResult;
@@ -400,6 +402,50 @@ class RmHttpClient {
         }
     }
 
+    RemoteCallResult<VendorQcVerdictRemoteResponse> postVendorQcVerdict(VendorQcVerdictPayload payload) {
+        if (properties.integrationKey() == null || properties.integrationKey().isBlank()) {
+            return RemoteCallResult.failed(null, "MISSING_API_KEY", "RM_INTEGRATION_KEY is not configured");
+        }
+        try {
+            Map<String, Object> body = new java.util.LinkedHashMap<>();
+            body.put("verdictId", payload.verdictId().toString());
+            body.put("passedQty", payload.passedQty());
+            body.put("rejectedQty", payload.rejectedQty());
+            if (payload.remarks() != null && !payload.remarks().isBlank()) {
+                body.put("remarks", payload.remarks());
+            }
+
+            RestClient.RequestBodySpec spec = restClient.post()
+                    .uri("/api/integration/vendor-dc-requests/" + payload.requestId() + "/qc-verdict")
+                    .header("x-integration-key", properties.integrationKey())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .accept(MediaType.APPLICATION_JSON);
+            String correlationId = MDC.get(CorrelationIdFilter.MDC_KEY);
+            if (correlationId != null && !correlationId.isBlank()) {
+                spec = spec.header("X-Correlation-Id", correlationId);
+            }
+            JsonNode response = spec.body(body).retrieve().body(JsonNode.class);
+            if (response == null) {
+                return RemoteCallResult.failed(200, "EMPTY_RESPONSE", "RM returned empty response");
+            }
+            String rawReqId = textOrNull(response, "requestId");
+            String rawVerdictId = textOrNull(response, "verdictId");
+            return RemoteCallResult.ok(
+                    new VendorQcVerdictRemoteResponse(
+                            rawVerdictId != null ? java.util.UUID.fromString(rawVerdictId) : payload.verdictId(),
+                            rawReqId != null ? java.util.UUID.fromString(rawReqId) : payload.requestId(),
+                            decimalOrNull(response, "qcPassedQty"),
+                            decimalOrNull(response, "qcRejectedQty"),
+                            decimalOrNull(response, "qcPendingQty"),
+                            textOrNull(response, "dcStatus")),
+                    200);
+        } catch (HttpClientErrorException ex) {
+            return mapClientError(ex);
+        } catch (Exception ex) {
+            return RemoteCallResult.failed(null, "NETWORK_ERROR", sanitizeMessage(safeErrorMessage("RM POST qc-verdict failed", ex)));
+        }
+    }
+
     private IntegrationResult<JsonNode> getJsonWithKeyDirect(String path) {
         int maxAttempts = Math.max(1, properties.retryAttempts() + 1);
         String lastError = "RM request failed";
@@ -424,7 +470,7 @@ class RmHttpClient {
         return IntegrationResult.failed(lastError);
     }
 
-    private RemoteCallResult<VendorDcRequestRemoteResponse> mapClientError(HttpClientErrorException ex) {
+    private <T> RemoteCallResult<T> mapClientError(HttpClientErrorException ex) {
         int status = ex.getStatusCode().value();
         String code = null;
         String message = "RM returned HTTP " + status;
@@ -479,7 +525,28 @@ class RmHttpClient {
                 textOrNull(node, "dcStatus"),
                 textOrNull(node, "createdAt"),
                 textOrNull(node, "dcRaisedAt"),
-                textOrNull(node, "cancelledAt"));
+                textOrNull(node, "cancelledAt"),
+                decimalOrNull(node, "totalReturnedQty"),
+                decimalOrNull(node, "qcPendingQty"),
+                decimalOrNull(node, "qcPassedQty"),
+                decimalOrNull(node, "qcRejectedQty"),
+                decimalOrNull(node, "actualReceivedQty"));
+    }
+
+    private static BigDecimal decimalOrNull(JsonNode node, String field) {
+        if (node == null || !node.hasNonNull(field)) {
+            return null;
+        }
+        JsonNode child = node.get(field);
+        if (child.isNumber()) {
+            return child.decimalValue();
+        }
+        try {
+            String text = child.asString();
+            return (text == null || text.isBlank()) ? null : new BigDecimal(text.trim());
+        } catch (Exception ignored) {
+            return null;
+        }
     }
 
     private static String textOrNull(JsonNode node, String field) {

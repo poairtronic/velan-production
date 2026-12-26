@@ -27,6 +27,40 @@ interface VendorRequestConfig {
   enabled: boolean;
   singleVerification: boolean;
   canEditSettings: boolean;
+  returnQcEnabled?: boolean;
+}
+
+interface DualMismatchItem {
+  id: string;
+  vendorMarkId: string;
+  requestId: string;
+  scNumber: string;
+  productName: string;
+  operationName: string;
+  vendorName: string;
+  dcNumber?: string | null;
+  prodPassedDelta: number;
+  prodRejectedDelta: number;
+  rmPassedDelta: number;
+  rmRejectedDelta: number;
+  status: string;
+  resolutionAction?: string | null;
+  resolutionReason?: string | null;
+  createdAt: string;
+  resolvedAt?: string | null;
+}
+
+interface VendorAnomalyItem {
+  vendorMarkId: string;
+  requestId?: string | null;
+  scNumber: string;
+  productName: string;
+  operationName: string;
+  vendorName: string;
+  dcNumber?: string | null;
+  returnAnomaly?: string | null;
+  verdictSendStatus?: string | null;
+  verdictSendError?: string | null;
 }
 
 function formatMarkStatus(status: string): string {
@@ -54,7 +88,12 @@ export function VendorDcTrackingPage() {
     enabled: false,
     singleVerification: true,
     canEditSettings: false,
+    returnQcEnabled: false,
   });
+  const [mismatches, setMismatches] = useState<DualMismatchItem[]>([]);
+  const [anomalies, setAnomalies] = useState<VendorAnomalyItem[]>([]);
+  const [mismatchReasons, setMismatchReasons] = useState<Record<string, string>>({});
+  const [resolvingId, setResolvingId] = useState<string | null>(null);
   const [savingToggle, setSavingToggle] = useState(false);
   const [scId, setScId] = useState('');
   const [scProductId, setScProductId] = useState('');
@@ -80,12 +119,24 @@ export function VendorDcTrackingPage() {
           enabled: false,
           singleVerification: true,
           canEditSettings: false,
+          returnQcEnabled: false,
         })),
       ]);
       setDcs(dcRes.content || []);
       setAttention(attRes || []);
       setMarks(marksRes.items || []);
       setConfig(cfgRes);
+      if (cfgRes.canEditSettings) {
+        const [mmRes, anRes] = await Promise.all([
+          apiRequest<DualMismatchItem[]>('/api/v1/vendor-requests/mismatches').catch(() => []),
+          apiRequest<VendorAnomalyItem[]>('/api/v1/vendor-requests/anomalies').catch(() => []),
+        ]);
+        setMismatches(Array.isArray(mmRes) ? mmRes : []);
+        setAnomalies(Array.isArray(anRes) ? anRes : []);
+      } else {
+        setMismatches([]);
+        setAnomalies([]);
+      }
     } catch (err) {
       if (!silent) {
         setError(err instanceof Error ? err.message : 'Failed to load vendor DCs');
@@ -137,6 +188,50 @@ export function VendorDcTrackingPage() {
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Retry failed');
+    }
+  };
+
+  const handleResolveMismatch = async (mismatchId: string, action: 'ACCEPT_PRODUCTION' | 'RE_INSPECT') => {
+    const reason = (mismatchReasons[mismatchId] || '').trim();
+    if (!reason) {
+      setError('Mandatory reason is required to resolve a DUAL QC mismatch.');
+      return;
+    }
+    setResolvingId(mismatchId);
+    setError(null);
+    setMessage(null);
+    try {
+      await apiRequest(`/api/v1/vendor-requests/mismatches/${mismatchId}/resolve`, {
+        method: 'POST',
+        body: { action, reason },
+      });
+      setMessage(
+        action === 'ACCEPT_PRODUCTION'
+          ? 'Accepted Production verdict (marked "differs from RM"; RM was not overwritten).'
+          : 'Sent pieces back to QC for re-inspection.',
+      );
+      setMismatchReasons((prev) => {
+        const copy = { ...prev };
+        delete copy[mismatchId];
+        return copy;
+      });
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to resolve mismatch');
+    } finally {
+      setResolvingId(null);
+    }
+  };
+
+  const handleRetryVerdict = async (markId: string) => {
+    setError(null);
+    setMessage(null);
+    try {
+      await apiRequest(`/api/v1/vendor-requests/${markId}/retry-verdict`, { method: 'POST' });
+      setMessage('Queued RM QC verdict for retry.');
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Retry verdict failed');
     }
   };
 
@@ -324,6 +419,116 @@ export function VendorDcTrackingPage() {
 
       {error && <div className="p-3 rounded bg-red-50 border border-red-200 text-red-700 text-sm">{error}</div>}
       {message && <div className="p-3 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm">{message}</div>}
+
+      {config.canEditSettings && mismatches.length > 0 && (
+        <div className="bg-rose-50 border border-rose-200 rounded p-4 space-y-3">
+          <h2 className="font-semibold text-rose-900 text-sm">
+            DUAL QC Mismatches ({mismatches.filter((m) => m.status === 'OPEN').length} open)
+          </h2>
+          <div className="space-y-2">
+            {mismatches.map((mm) => (
+              <div key={mm.id} className="bg-white border border-rose-100 rounded p-3 text-xs space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="font-mono font-semibold">{mm.scNumber}</span>
+                    <span className="mx-1.5">•</span>
+                    <span>{mm.productName}</span>
+                    <span className="mx-1.5">•</span>
+                    <span>{mm.operationName}</span>
+                    <span className="mx-1.5">•</span>
+                    <span>{mm.vendorName}</span>
+                    {mm.dcNumber && <span className="ml-2 font-mono text-slate-600">(DC {mm.dcNumber})</span>}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 font-semibold">
+                      Prod: {mm.prodPassedDelta} Pass / {mm.prodRejectedDelta} Reject
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 font-semibold">
+                      RM: {mm.rmPassedDelta} Pass / {mm.rmRejectedDelta} Reject
+                    </span>
+                    <span className={`px-2 py-0.5 rounded font-semibold ${mm.status === 'OPEN' ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-800'}`}>
+                      {mm.status === 'RESOLVED' && mm.resolutionAction === 'ACCEPT_PRODUCTION'
+                        ? 'RESOLVED (differs from RM)'
+                        : mm.status}
+                    </span>
+                  </div>
+                </div>
+                {mm.status === 'OPEN' ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      value={mismatchReasons[mm.id] || ''}
+                      onChange={(e) => setMismatchReasons((prev) => ({ ...prev, [mm.id]: e.target.value }))}
+                      placeholder="Mandatory resolution reason..."
+                      className="flex-1 min-w-[240px] border border-slate-300 rounded px-2.5 py-1.5 text-xs"
+                    />
+                    <button
+                      type="button"
+                      disabled={resolvingId === mm.id}
+                      onClick={() => void handleResolveMismatch(mm.id, 'ACCEPT_PRODUCTION')}
+                      className="px-3 py-1.5 rounded bg-emerald-600 text-white font-semibold hover:bg-emerald-500 disabled:opacity-50"
+                    >
+                      Accept Production Verdict
+                    </button>
+                    <button
+                      type="button"
+                      disabled={resolvingId === mm.id}
+                      onClick={() => void handleResolveMismatch(mm.id, 'RE_INSPECT')}
+                      className="px-3 py-1.5 rounded bg-amber-600 text-white font-semibold hover:bg-amber-500 disabled:opacity-50"
+                    >
+                      Re-inspect
+                    </button>
+                  </div>
+                ) : (
+                  <div className="text-slate-600">
+                    Action: <strong>{mm.resolutionAction}</strong> — {mm.resolutionReason}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {config.canEditSettings && anomalies.length > 0 && (
+        <div className="bg-amber-50 border border-amber-200 rounded p-4 space-y-2">
+          <h2 className="font-semibold text-amber-900 text-sm">
+            Return &amp; Verdict Anomalies ({anomalies.length})
+          </h2>
+          {anomalies.map((an) => (
+            <div key={an.vendorMarkId} className="bg-white border border-amber-100 rounded p-3 text-xs flex flex-wrap items-center justify-between gap-2">
+              <div className="space-y-0.5">
+                <div>
+                  <span className="font-mono font-semibold">{an.scNumber}</span>
+                  <span className="mx-1.5">•</span>
+                  <span>{an.productName}</span>
+                  <span className="mx-1.5">•</span>
+                  <span>{an.operationName}</span>
+                  {an.dcNumber && <span className="ml-2 font-mono text-slate-600">(DC {an.dcNumber})</span>}
+                </div>
+                {an.returnAnomaly && (
+                  <div className="text-rose-700 font-medium">Return anomaly: {an.returnAnomaly}</div>
+                )}
+                {an.verdictSendStatus && (
+                  <div className="text-amber-800">
+                    Verdict send: <strong>{an.verdictSendStatus}</strong>
+                    {an.verdictSendError ? ` — ${an.verdictSendError}` : ''}
+                  </div>
+                )}
+              </div>
+              {an.verdictSendStatus === 'FAILED' && (
+                <button
+                  type="button"
+                  onClick={() => void handleRetryVerdict(an.vendorMarkId)}
+                  className="px-2.5 py-1 rounded bg-amber-600 text-white text-xs font-semibold hover:bg-amber-500"
+                >
+                  Retry Verdict
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
 
       {!config.enabled && (
         <form onSubmit={(e) => void handleCreateDc(e)} className="grid grid-cols-1 md:grid-cols-3 gap-3 bg-white p-4 rounded border border-slate-200">

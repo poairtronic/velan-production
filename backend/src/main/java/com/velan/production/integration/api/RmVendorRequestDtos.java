@@ -40,7 +40,54 @@ public final class RmVendorRequestDtos {
             String dcStatus,
             String createdAt,
             String dcRaisedAt,
-            String cancelledAt) {
+            String cancelledAt,
+            BigDecimal totalReturnedQty,
+            BigDecimal qcPendingQty,
+            BigDecimal qcPassedQty,
+            BigDecimal qcRejectedQty,
+            BigDecimal actualReceivedQty) {
+
+        public VendorDcRequestRemoteResponse(
+                UUID requestId,
+                String status,
+                String verificationMode,
+                String vendorId,
+                String vendorName,
+                String rmScId,
+                String scNumber,
+                String poNumber,
+                String productName,
+                String operationName,
+                BigDecimal quantity,
+                String notes,
+                String dcId,
+                String dcNumber,
+                String dcItemId,
+                String dcStatus,
+                String createdAt,
+                String dcRaisedAt,
+                String cancelledAt) {
+            this(requestId, status, verificationMode, vendorId, vendorName, rmScId, scNumber, poNumber,
+                    productName, operationName, quantity, notes, dcId, dcNumber, dcItemId, dcStatus,
+                    createdAt, dcRaisedAt, cancelledAt, null, null, null, null, null);
+        }
+    }
+
+    public record VendorQcVerdictPayload(
+            UUID verdictId,
+            UUID requestId,
+            int passedQty,
+            int rejectedQty,
+            String remarks) {
+    }
+
+    public record VendorQcVerdictRemoteResponse(
+            UUID verdictId,
+            UUID requestId,
+            BigDecimal qcPassedQty,
+            BigDecimal qcRejectedQty,
+            BigDecimal qcPendingQty,
+            String dcStatus) {
     }
 
     public enum RemoteCallOutcome {

@@ -50,17 +50,24 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
     private final RmVendorRequestPort rmPort;
     private final ObjectMapper objectMapper;
     private final TransactionTemplate txTemplate;
+    private final VendorReturnQcService vendorReturnQcService;
 
     public VendorRequestService(
             NamedParameterJdbcTemplate jdbc,
             ObjectProvider<RmVendorRequestPort> rmPortProvider,
             ObjectMapper objectMapper,
-            ObjectProvider<PlatformTransactionManager> txManagerProvider) {
+            ObjectProvider<PlatformTransactionManager> txManagerProvider,
+            ObjectProvider<VendorReturnQcService> vendorReturnQcServiceProvider) {
         this.jdbc = Objects.requireNonNull(jdbc, "jdbc must not be null");
         this.rmPort = rmPortProvider.getIfAvailable();
         this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper must not be null");
         PlatformTransactionManager tm = txManagerProvider.getIfAvailable();
         this.txTemplate = tm != null ? new TransactionTemplate(tm) : null;
+        this.vendorReturnQcService = vendorReturnQcServiceProvider.getIfAvailable();
+    }
+
+    public boolean isReturnQcEnabled() {
+        return rmPort != null && rmPort.isReturnQcEnabled();
     }
 
     @Override
@@ -414,10 +421,12 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
                 SELECT id, request_id, status, send_status
                 FROM vendor_marks
                 WHERE request_id IS NOT NULL
-                  AND status IN ('WAITING_FOR_DC', 'AT_VENDOR')
+                  AND status IN ('WAITING_FOR_DC', 'AT_VENDOR', 'PARTIALLY_RETURNED', 'RETURNED')
+                  AND (status IN ('WAITING_FOR_DC', 'AT_VENDOR') OR :returnQcEnabled = TRUE)
                 ORDER BY created_at ASC
                 LIMIT 200
                 """,
+                new MapSqlParameterSource("returnQcEnabled", isReturnQcEnabled()),
                 (rs, i) -> new PollTarget(
                         rs.getObject("id", UUID.class),
                         rs.getObject("request_id", UUID.class),
@@ -436,7 +445,13 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
                 }
                 continue;
             }
-            Boolean changed = txTemplate.execute(status -> applyRemoteStatus(target.markId(), res.data()));
+            Boolean changed = txTemplate.execute(status -> {
+                boolean linkChanged = applyRemoteStatus(target.markId(), res.data());
+                if (vendorReturnQcService != null && vendorReturnQcService.isReturnQcEnabled()) {
+                    vendorReturnQcService.processPolledReturnAndDualMatch(target.markId(), res.data());
+                }
+                return linkChanged;
+            });
             if (Boolean.TRUE.equals(changed)) {
                 updated++;
             }
@@ -446,7 +461,7 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
 
     private boolean applyRemoteStatus(UUID markId, VendorDcRequestRemoteResponse remote) {
         List<Map<String, Object>> rows = jdbc.queryForList("""
-                SELECT id, status, quantity, cancelled_quantity, dc_number, rm_dc_id
+                SELECT id, status, quantity, cancelled_quantity, returned_quantity, rm_returned_qty_seen, dc_number, rm_dc_id
                 FROM vendor_marks
                 WHERE id = :id
                 FOR UPDATE
@@ -461,14 +476,19 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
         }
         int qty = ((Number) m.get("quantity")).intValue();
         int cancelledQty = ((Number) m.get("cancelled_quantity")).intValue();
+        int returnedQty = ((Number) m.get("returned_quantity")).intValue();
+        int returnedSeen = ((Number) m.get("rm_returned_qty_seen")).intValue();
+        boolean hasReturns = returnedQty > 0 || returnedSeen > 0;
 
         if ("DC_RAISED".equals(remote.status()) && remote.dcNumber() != null && !remote.dcNumber().isBlank()) {
             Timestamp raisedAt = parseTimestamp(remote.dcRaisedAt());
             String existingDc = (String) m.get("dc_number");
-            if (!"AT_VENDOR".equals(currentStatus) || !remote.dcNumber().equals(existingDc)) {
+            boolean needsStatusToAtVendor = "WAITING_FOR_DC".equals(currentStatus);
+            boolean needsDcUpdate = !remote.dcNumber().equals(existingDc);
+            if (needsStatusToAtVendor || needsDcUpdate) {
                 jdbc.update("""
                         UPDATE vendor_marks
-                        SET status = 'AT_VENDOR',
+                        SET status = CASE WHEN status IN ('PARTIALLY_RETURNED', 'RETURNED') THEN status ELSE 'AT_VENDOR' END,
                             rm_dc_id = :rmDcId,
                             dc_number = :dcNumber,
                             dc_linked_quantity = :dcLinkedQty,
@@ -488,19 +508,34 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
             return false;
         }
 
-        // If DC was deleted in RM and RM reverted request to PENDING: clear DC number and revert to WAITING_FOR_DC
-        if ("PENDING".equals(remote.status()) && "AT_VENDOR".equals(currentStatus)) {
-            jdbc.update("""
-                    UPDATE vendor_marks
-                    SET status = 'WAITING_FOR_DC',
-                        rm_dc_id = NULL,
-                        dc_number = NULL,
-                        dc_linked_quantity = 0,
-                        dc_raised_at = NULL,
-                        version = version + 1
-                    WHERE id = :id
-                    """, new MapSqlParameterSource("id", markId));
-            return true;
+        // If DC was deleted in RM and RM reverted request to PENDING:
+        // - If any pieces were already returned, hold for Admin WITHOUT clearing DC or moving anything.
+        // - Only clear DC number and revert to WAITING_FOR_DC when no pieces have been returned.
+        if ("PENDING".equals(remote.status())) {
+            if (hasReturns) {
+                String msg = "RM DC was deleted/reverted to PENDING after " + Math.max(returnedQty, returnedSeen)
+                        + " piece(s) were returned. Held for Admin review; nothing cleared or moved.";
+                jdbc.update("""
+                        UPDATE vendor_marks
+                        SET return_anomaly = :msg,
+                            version = version + 1
+                        WHERE id = :id
+                        """, new MapSqlParameterSource("id", markId).addValue("msg", msg));
+                return true;
+            }
+            if ("AT_VENDOR".equals(currentStatus)) {
+                jdbc.update("""
+                        UPDATE vendor_marks
+                        SET status = 'WAITING_FOR_DC',
+                            rm_dc_id = NULL,
+                            dc_number = NULL,
+                            dc_linked_quantity = 0,
+                            dc_raised_at = NULL,
+                            version = version + 1
+                        WHERE id = :id
+                        """, new MapSqlParameterSource("id", markId));
+                return true;
+            }
         }
         return false;
     }

@@ -3,6 +3,8 @@ package com.velan.production.integration.api;
 import com.velan.production.integration.api.RmVendorRequestDtos.CreateVendorDcRequestPayload;
 import com.velan.production.integration.api.RmVendorRequestDtos.RemoteCallResult;
 import com.velan.production.integration.api.RmVendorRequestDtos.VendorDcRequestRemoteResponse;
+import com.velan.production.integration.api.RmVendorRequestDtos.VendorQcVerdictPayload;
+import com.velan.production.integration.api.RmVendorRequestDtos.VendorQcVerdictRemoteResponse;
 import java.util.List;
 import java.util.UUID;
 
@@ -19,4 +21,10 @@ public interface RmVendorRequestPort {
     RemoteCallResult<VendorDcRequestRemoteResponse> getRequest(UUID requestId);
 
     RemoteCallResult<VendorDcRequestRemoteResponse> cancelRequest(UUID requestId);
+
+    boolean isReturnQcEnabled();
+
+    UUID enqueueQcVerdict(VendorQcVerdictPayload payload, UUID scId, UUID markId);
+
+    RemoteCallResult<VendorQcVerdictRemoteResponse> sendQcVerdict(VendorQcVerdictPayload payload);
 }

@@ -5,6 +5,8 @@ import com.velan.production.integration.api.RmVendorDto;
 import com.velan.production.integration.api.RmVendorRequestDtos.CreateVendorDcRequestPayload;
 import com.velan.production.integration.api.RmVendorRequestDtos.RemoteCallResult;
 import com.velan.production.integration.api.RmVendorRequestDtos.VendorDcRequestRemoteResponse;
+import com.velan.production.integration.api.RmVendorRequestDtos.VendorQcVerdictPayload;
+import com.velan.production.integration.api.RmVendorRequestDtos.VendorQcVerdictRemoteResponse;
 import com.velan.production.integration.api.RmVendorRequestPort;
 import com.velan.production.integration.internal.application.OutboxService;
 import com.velan.production.integration.internal.domain.OutboxEventType;
@@ -24,6 +26,7 @@ import tools.jackson.databind.json.JsonMapper;
 class RmVendorRequestAdapter implements RmVendorRequestPort {
 
     private final boolean enabled;
+    private final boolean returnQcEnabled;
     private final IntegrationProperties properties;
     private final OutboxService outboxService;
     private final RmHttpClient sharedClient;
@@ -33,12 +36,14 @@ class RmVendorRequestAdapter implements RmVendorRequestPort {
 
     RmVendorRequestAdapter(
             @Value("${app.integration.rm.vendor-request-enabled:false}") boolean enabled,
+            @Value("${app.integration.rm.vendor-return-qc-enabled:false}") boolean returnQcEnabled,
             IntegrationProperties properties,
             OutboxService outboxService,
             ObjectProvider<RmHttpClient> sharedClientProvider,
             ObjectProvider<RestClient.Builder> restClientBuilderProvider,
             ObjectProvider<ObjectMapper> objectMapperProvider) {
         this.enabled = enabled;
+        this.returnQcEnabled = returnQcEnabled;
         this.properties = Objects.requireNonNull(properties, "properties must not be null");
         this.outboxService = Objects.requireNonNull(outboxService, "outboxService must not be null");
         this.sharedClient = sharedClientProvider.getIfAvailable();
@@ -125,6 +130,42 @@ class RmVendorRequestAdapter implements RmVendorRequestPort {
             return RemoteCallResult.failed(null, "MISSING_BASE_URL", "RM_API_BASE_URL is not configured");
         }
         return client.cancelVendorDcRequest(requestId);
+    }
+
+    @Override
+    public boolean isReturnQcEnabled() {
+        return returnQcEnabled;
+    }
+
+    @Override
+    public UUID enqueueQcVerdict(VendorQcVerdictPayload payload, UUID scId, UUID markId) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("verdictId", payload.verdictId().toString());
+        map.put("requestId", payload.requestId().toString());
+        map.put("markId", markId.toString());
+        map.put("passedQty", payload.passedQty());
+        map.put("rejectedQty", payload.rejectedQty());
+        if (payload.remarks() != null && !payload.remarks().isBlank()) {
+            map.put("remarks", payload.remarks());
+        }
+        return outboxService.enqueue(
+                OutboxEventType.RM_VENDOR_QC_VERDICT,
+                "VENDOR_MARK",
+                markId.toString(),
+                scId,
+                map);
+    }
+
+    @Override
+    public RemoteCallResult<VendorQcVerdictRemoteResponse> sendQcVerdict(VendorQcVerdictPayload payload) {
+        if (!returnQcEnabled) {
+            return RemoteCallResult.featureDisabled(null, "VENDOR_RETURN_QC_ENABLED is false");
+        }
+        RmHttpClient client = resolveClient();
+        if (client == null) {
+            return RemoteCallResult.failed(null, "MISSING_BASE_URL", "RM_API_BASE_URL is not configured");
+        }
+        return client.postVendorQcVerdict(payload);
     }
 
     private RmHttpClient resolveClient() {
