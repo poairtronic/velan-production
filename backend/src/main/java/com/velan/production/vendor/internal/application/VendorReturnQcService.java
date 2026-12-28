@@ -381,7 +381,12 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
         Integer rmPending = toIntOrNull(remote.qcPendingQty());
         Integer rmPassed = toIntOrNull(remote.qcPassedQty());
         Integer rmRejected = toIntOrNull(remote.qcRejectedQty());
-        if (rmTotal == null && rmPending == null && rmPassed == null && rmRejected == null) {
+        boolean hasQtyFields = rmTotal != null || rmPending != null || rmPassed != null || rmRejected != null;
+        boolean hasV2Fields = isV2Enabled()
+                && (remote.dcLineClosed() != null
+                    || remote.rmVerdictRecord() != null
+                    || (remote.reworkCycles() != null && !remote.reworkCycles().isEmpty()));
+        if (!hasQtyFields && !hasV2Fields) {
             return;
         }
 
@@ -570,7 +575,7 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                         SET rm_qc_pending_qty = COALESCE(:pend, rm_qc_pending_qty),
                             rm_qc_passed_qty = COALESCE(:pass, rm_qc_passed_qty),
                             rm_qc_rejected_qty = COALESCE(:rej, rm_qc_rejected_qty),
-                            return_anomaly = CASE WHEN verification_mode = 'SINGLE' THEN return_anomaly ELSE NULL END,
+                            return_anomaly = CASE WHEN verification_mode IN ('SINGLE', 'RM') THEN return_anomaly ELSE NULL END,
                             version = version + 1
                         WHERE id = :id
                         """, new MapSqlParameterSource()
@@ -593,7 +598,7 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
         }
 
         if ("SINGLE".equals(verificationMode) && rmPassed != null && rmRejected != null) {
-            evaluateSingleRmVerdicts(markId, requestId, rmPassed, rmRejected,
+            evaluateSingleRmVerdicts(markId, requestId, "SINGLE", rmPassed, rmRejected,
                     ((Number) m.get("settled_rm_passed_qty")).intValue(),
                     ((Number) m.get("settled_rm_rejected_qty")).intValue());
         } else if ("DUAL".equals(verificationMode)
@@ -603,7 +608,7 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                     ((Number) m.get("settled_rm_passed_qty")).intValue(),
                     ((Number) m.get("settled_rm_rejected_qty")).intValue());
         } else if (isV2Enabled() && "RM".equals(verificationMode) && rmPassed != null && rmRejected != null) {
-            evaluateSingleRmVerdicts(markId, requestId, rmPassed, rmRejected,
+            evaluateSingleRmVerdicts(markId, requestId, "RM", rmPassed, rmRejected,
                     ((Number) m.get("settled_rm_passed_qty")).intValue(),
                     ((Number) m.get("settled_rm_rejected_qty")).intValue());
         } else if (isV2Enabled() && "BOTH".equals(verificationMode)) {
@@ -805,6 +810,7 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
     private void evaluateSingleRmVerdicts(
             UUID markId,
             UUID requestId,
+            String verificationMode,
             int rmPassedTotal,
             int rmRejectedTotal,
             int settledRmPassed,
@@ -907,7 +913,7 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                         apply_status, differs_from_rm, submitted_by, submitted_at, applied_at
                     ) VALUES (
                         :id, :poId, :pieceId, :markId, :reqId, :tripId,
-                        'SINGLE', :verdict, :remark, NULL,
+                        :mode, :verdict, :remark, NULL,
                         'APPLIED', FALSE, :actorId, :now, :now
                     )
                     """, new MapSqlParameterSource()
@@ -917,6 +923,7 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                     .addValue("markId", markId)
                     .addValue("reqId", requestId)
                     .addValue("tripId", w.get("trip_id"))
+                    .addValue("mode", verificationMode)
                     .addValue("verdict", verdict)
                     .addValue("remark", remark)
                     .addValue("actorId", AuditService.SYSTEM_ACTOR_ID)
@@ -1461,7 +1468,7 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                         resolved_by, resolved_at, resolution_reason
                     ) VALUES (
                         :id, :poId, :pieceId, :markId, :reqId, :tripId,
-                        'SINGLE', :verdict, :remark, NULL,
+                        :mode, :verdict, :remark, NULL,
                         'APPLIED', FALSE, :sysActorId, :now, :now,
                         :resolvedBy, :now, :reason
                     )
@@ -1472,6 +1479,7 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                     .addValue("markId", markId)
                     .addValue("reqId", requestId)
                     .addValue("tripId", w.get("trip_id"))
+                    .addValue("mode", vmMode)
                     .addValue("verdict", verdict)
                     .addValue("remark", remark)
                     .addValue("sysActorId", AuditService.SYSTEM_ACTOR_ID)

@@ -59,6 +59,8 @@ services:
         sync: false
       - key: RM_SYNC_ENABLED
         sync: false
+      - key: VENDOR_DC_V2_ENABLED
+        value: "false"
       - key: ECR_SEND_ENABLED
         sync: false
 
@@ -122,5 +124,7 @@ services:
         sync: false
       - key: RM_SYNC_ENABLED
         sync: false
+      - key: VENDOR_DC_V2_ENABLED
+        value: "false"
       - key: ECR_SEND_ENABLED
         sync: false

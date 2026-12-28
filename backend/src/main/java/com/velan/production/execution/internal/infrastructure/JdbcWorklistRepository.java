@@ -337,7 +337,7 @@ public class JdbcWorklistRepository implements WorklistRepository {
                    SELECT 1 FROM vendor_marks vm_single
                    WHERE vm_single.id = po.vendor_mark_id
                      AND vm_single.request_id IS NOT NULL
-                     AND vm_single.verification_mode = 'SINGLE'
+                     AND vm_single.verification_mode IN ('SINGLE', 'RM')
                )
             """;
 
