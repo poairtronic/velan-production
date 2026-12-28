@@ -494,6 +494,7 @@ export function VendorDcTrackingPage() {
                 )}
               </div>
               <p className="text-[11px] text-slate-500 max-w-md text-right">
+                <span className="font-medium text-slate-700">Applies to new requests only — existing rows keep their mode.</span>{' '}
                 {config.qcMode === 'RM'
                   ? 'RM: QC only in RM; mixed pass+reject batches wait for Admin serial pick.'
                   : config.qcMode === 'PRODUCTION'

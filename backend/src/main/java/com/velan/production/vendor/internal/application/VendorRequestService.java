@@ -476,30 +476,98 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
             return 0;
         }
         List<PollTarget> targets = txTemplate.execute(status -> jdbc.query("""
-                SELECT id, request_id, status, send_status
-                FROM vendor_marks
-                WHERE request_id IS NOT NULL
-                  AND status IN ('WAITING_FOR_DC', 'AT_VENDOR', 'PARTIALLY_RETURNED', 'RETURNED')
-                  AND (status IN ('WAITING_FOR_DC', 'AT_VENDOR') OR :returnQcEnabled = TRUE OR :v2Enabled = TRUE)
-                  AND NOT (
-                      verification_mode = 'SINGLE'
-                      AND status = 'RETURNED'
-                      AND return_anomaly IS NULL
-                      AND settled_rm_passed_qty + settled_rm_rejected_qty >= GREATEST(0, quantity - cancelled_quantity)
-                  )
-                  AND NOT (
-                      :v2Enabled = TRUE
-                      AND verification_mode = 'RM'
-                      AND status = 'RETURNED'
-                      AND return_anomaly IS NULL
-                      AND settled_rm_passed_qty + settled_rm_rejected_qty >= GREATEST(0, quantity - cancelled_quantity)
-                      AND NOT EXISTS (
-                          SELECT 1 FROM vendor_rework_cycles vrc
-                          WHERE vrc.vendor_mark_id = vendor_marks.id
-                            AND vrc.status NOT IN ('CLOSED', 'PASSED')
+                WITH candidates AS (
+                    SELECT vm.id,
+                           vm.request_id,
+                           vm.status,
+                           vm.send_status,
+                           vm.created_at,
+                           vm.verification_mode,
+                           vm.rm_record_at,
+                           (
+                               :v2Enabled = TRUE
+                               AND vm.verification_mode IN ('PRODUCTION', 'BOTH')
+                               AND vm.status = 'RETURNED'
+                               AND vm.return_anomaly IS NULL
+                               AND vm.settled_prod_passed_qty + vm.settled_prod_rejected_qty >= GREATEST(0, vm.quantity - vm.cancelled_quantity)
+                               AND vm.verdict_send_status = 'SENT'
+                               AND NOT EXISTS (
+                                   SELECT 1 FROM vendor_rework_cycles vrc
+                                   WHERE vrc.vendor_mark_id = vm.id
+                                     AND vrc.status NOT IN ('CLOSED', 'PASSED')
+                               )
+                               AND (
+                                   vm.settled_prod_rejected_qty = 0
+                                   OR vm.rm_dc_line_closed = TRUE
+                                   OR (
+                                       EXISTS (
+                                           SELECT 1 FROM vendor_rework_cycles vrc
+                                           WHERE vrc.vendor_mark_id = vm.id
+                                       )
+                                       AND NOT EXISTS (
+                                           SELECT 1 FROM vendor_rework_cycles vrc
+                                           WHERE vrc.vendor_mark_id = vm.id
+                                             AND vrc.rework_dc_number IS NULL
+                                             AND vrc.status NOT IN ('CLOSED', 'PASSED')
+                                       )
+                                   )
+                               )
+                           ) AS prod_both_stop_met,
+                           GREATEST(
+                               COALESCE((
+                                   SELECT MAX(o.sent_at)
+                                   FROM outbox_events o
+                                   WHERE o.event_type = 'RM_VENDOR_QC_VERDICT'
+                                     AND o.aggregate_id = CAST(vm.id AS text)
+                                     AND o.status = 'PUBLISHED'
+                               ), vm.created_at),
+                               COALESCE((
+                                   SELECT MAX(vrc.updated_at)
+                                   FROM vendor_rework_cycles vrc
+                                   WHERE vrc.vendor_mark_id = vm.id
+                               ), vm.created_at),
+                               COALESCE((
+                                   SELECT MAX(vqv.applied_at)
+                                   FROM vendor_qc_verdicts vqv
+                                   WHERE vqv.vendor_mark_id = vm.id
+                               ), vm.created_at)
+                           ) AS stop_met_at
+                    FROM vendor_marks vm
+                    WHERE vm.request_id IS NOT NULL
+                      AND vm.status IN ('WAITING_FOR_DC', 'AT_VENDOR', 'PARTIALLY_RETURNED', 'RETURNED')
+                      AND (vm.status IN ('WAITING_FOR_DC', 'AT_VENDOR') OR :returnQcEnabled = TRUE OR :v2Enabled = TRUE)
+                      AND NOT (
+                          vm.verification_mode = 'SINGLE'
+                          AND vm.status = 'RETURNED'
+                          AND vm.return_anomaly IS NULL
+                          AND vm.settled_rm_passed_qty + vm.settled_rm_rejected_qty >= GREATEST(0, vm.quantity - vm.cancelled_quantity)
                       )
-                  )
-                ORDER BY created_at ASC
+                      AND NOT (
+                          :v2Enabled = TRUE
+                          AND vm.verification_mode = 'RM'
+                          AND vm.status = 'RETURNED'
+                          AND vm.return_anomaly IS NULL
+                          AND vm.settled_rm_passed_qty + vm.settled_rm_rejected_qty >= GREATEST(0, vm.quantity - vm.cancelled_quantity)
+                          AND NOT EXISTS (
+                              SELECT 1 FROM vendor_rework_cycles vrc
+                              WHERE vrc.vendor_mark_id = vm.id
+                                AND vrc.status NOT IN ('CLOSED', 'PASSED')
+                          )
+                      )
+                )
+                SELECT id, request_id, status, send_status
+                FROM candidates
+                WHERE NOT (
+                    prod_both_stop_met = TRUE
+                    AND (
+                        verification_mode = 'PRODUCTION'
+                        OR rm_record_at IS NOT NULL
+                        OR stop_met_at <= NOW() - INTERVAL '7 days'
+                    )
+                )
+                ORDER BY
+                    CASE WHEN prod_both_stop_met = TRUE THEN 1 ELSE 0 END ASC,
+                    created_at ASC
                 LIMIT 200
                 """,
                 new MapSqlParameterSource()
@@ -545,7 +613,8 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
 
     private boolean applyRemoteStatus(UUID markId, VendorDcRequestRemoteResponse remote) {
         List<Map<String, Object>> rows = jdbc.queryForList("""
-                SELECT id, status, quantity, cancelled_quantity, returned_quantity, rm_returned_qty_seen, dc_number, rm_dc_id
+                SELECT id, status, quantity, cancelled_quantity, returned_quantity, rm_returned_qty_seen,
+                       dc_number, rm_dc_id, return_anomaly
                 FROM vendor_marks
                 WHERE id = :id
                 FOR UPDATE
@@ -560,16 +629,28 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
         }
         int qty = ((Number) m.get("quantity")).intValue();
         int cancelledQty = ((Number) m.get("cancelled_quantity")).intValue();
+        int effectiveQty = Math.max(0, qty - cancelledQty);
         int returnedQty = ((Number) m.get("returned_quantity")).intValue();
         int returnedSeen = ((Number) m.get("rm_returned_qty_seen")).intValue();
         boolean hasReturns = returnedQty > 0 || returnedSeen > 0;
+        String existingAnomaly = (String) m.get("return_anomaly");
 
-        if ("DC_RAISED".equals(remote.status()) && remote.dcNumber() != null && !remote.dcNumber().isBlank()) {
+        if (remote.dcNumber() != null && !remote.dcNumber().isBlank()
+                && !"PENDING".equals(remote.status())
+                && !"CANCELLED".equals(remote.status())) {
             Timestamp raisedAt = parseTimestamp(remote.dcRaisedAt());
             String existingDc = (String) m.get("dc_number");
             boolean needsStatusToAtVendor = "WAITING_FOR_DC".equals(currentStatus);
             boolean needsDcUpdate = !remote.dcNumber().equals(existingDc);
-            if (needsStatusToAtVendor || needsDcUpdate) {
+            boolean qtyMismatch = remote.quantity() != null
+                    && remote.quantity().compareTo(BigDecimal.valueOf(effectiveQty)) != 0;
+            String qtyAnomaly = qtyMismatch
+                    ? "RM linked DC quantity (" + remote.quantity().stripTrailingZeros().toPlainString()
+                        + ") differs from Production request quantity (" + effectiveQty
+                        + "). dc_linked_quantity kept at " + effectiveQty + "; Admin review required."
+                    : null;
+            boolean needsAnomalyUpdate = qtyMismatch && !Objects.equals(existingAnomaly, qtyAnomaly);
+            if (needsStatusToAtVendor || needsDcUpdate || needsAnomalyUpdate) {
                 jdbc.update("""
                         UPDATE vendor_marks
                         SET status = CASE WHEN status IN ('PARTIALLY_RETURNED', 'RETURNED') THEN status ELSE 'AT_VENDOR' END,
@@ -579,14 +660,17 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
                             dc_raised_at = COALESCE(:raisedAt, dc_raised_at, NOW()),
                             send_status = 'SENT',
                             last_error = NULL,
+                            return_anomaly = CASE WHEN :qtyMismatch = TRUE THEN :qtyAnomaly ELSE return_anomaly END,
                             version = version + 1
                         WHERE id = :id
                         """, new MapSqlParameterSource()
                         .addValue("id", markId)
                         .addValue("rmDcId", remote.dcId())
                         .addValue("dcNumber", remote.dcNumber())
-                        .addValue("dcLinkedQty", Math.max(0, qty - cancelledQty))
-                        .addValue("raisedAt", raisedAt));
+                        .addValue("dcLinkedQty", effectiveQty)
+                        .addValue("raisedAt", raisedAt)
+                        .addValue("qtyMismatch", qtyMismatch)
+                        .addValue("qtyAnomaly", qtyAnomaly));
                 return true;
             }
             return false;

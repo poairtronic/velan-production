@@ -99,7 +99,18 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                        vqv.apply_status,
                        vqv.verdict,
                        vqv.remark,
-                       COALESCE(vqv.differs_from_rm, FALSE) AS differs_from_rm
+                       (
+                           COALESCE(vqv.differs_from_rm, FALSE)
+                           OR (
+                               vm.verification_mode = 'BOTH'
+                               AND vm.rm_record_passed_qty IS NOT NULL
+                               AND vm.rm_record_rejected_qty IS NOT NULL
+                               AND (
+                                   vm.rm_record_passed_qty <> vm.settled_prod_passed_qty
+                                   OR vm.rm_record_rejected_qty <> vm.settled_prod_rejected_qty
+                               )
+                           )
+                       ) AS differs_from_rm
                 FROM piece_operations po
                 JOIN vendor_marks vm ON vm.id = po.vendor_mark_id
                 JOIN vendors v ON v.id = vm.vendor_id
@@ -554,7 +565,7 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                         SET rm_returned_qty_seen = :newSeen,
                             returned_quantity = :newSeen,
                             status = :status,
-                            return_anomaly = NULL,
+                            return_anomaly = CASE WHEN return_anomaly LIKE 'RM linked DC quantity%' THEN return_anomaly ELSE NULL END,
                             rm_qc_pending_qty = COALESCE(:pend, rm_qc_pending_qty),
                             rm_qc_passed_qty = COALESCE(:pass, rm_qc_passed_qty),
                             rm_qc_rejected_qty = COALESCE(:rej, rm_qc_rejected_qty),
@@ -575,7 +586,7 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                         SET rm_qc_pending_qty = COALESCE(:pend, rm_qc_pending_qty),
                             rm_qc_passed_qty = COALESCE(:pass, rm_qc_passed_qty),
                             rm_qc_rejected_qty = COALESCE(:rej, rm_qc_rejected_qty),
-                            return_anomaly = CASE WHEN verification_mode IN ('SINGLE', 'RM') THEN return_anomaly ELSE NULL END,
+                            return_anomaly = CASE WHEN verification_mode IN ('SINGLE', 'RM') OR return_anomaly LIKE 'RM linked DC quantity%' THEN return_anomaly ELSE NULL END,
                             version = version + 1
                         WHERE id = :id
                         """, new MapSqlParameterSource()
