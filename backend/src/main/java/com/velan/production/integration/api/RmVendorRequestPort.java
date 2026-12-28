@@ -24,6 +24,10 @@ public interface RmVendorRequestPort {
 
     boolean isReturnQcEnabled();
 
+    default boolean isV2Enabled() {
+        return false;
+    }
+
     UUID enqueueQcVerdict(VendorQcVerdictPayload payload, UUID scId, UUID markId);
 
     RemoteCallResult<VendorQcVerdictRemoteResponse> sendQcVerdict(VendorQcVerdictPayload payload);

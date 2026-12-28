@@ -70,6 +70,10 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
         return rmPort != null && rmPort.isReturnQcEnabled();
     }
 
+    public boolean isV2Enabled() {
+        return rmPort != null && rmPort.isV2Enabled();
+    }
+
     @Override
     public boolean isVendorRequestEnabled() {
         return rmPort != null && rmPort.isEnabled();
@@ -91,10 +95,54 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
         return rows.isEmpty() ? true : Boolean.TRUE.equals(rows.getFirst());
     }
 
+    @Transactional(readOnly = true)
+    public String getQcModeSetting() {
+        if (!isV2Enabled()) {
+            return getSingleVerificationSetting() ? "RM" : "BOTH";
+        }
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT qc_mode, single_verification FROM vendor_request_settings WHERE id = 1",
+                new MapSqlParameterSource());
+        if (rows.isEmpty()) {
+            return "RM";
+        }
+        Map<String, Object> r = rows.getFirst();
+        String mode = r.get("qc_mode") != null ? String.valueOf(r.get("qc_mode")).trim().toUpperCase() : "";
+        if ("RM".equals(mode) || "PRODUCTION".equals(mode) || "BOTH".equals(mode)) {
+            return mode;
+        }
+        return Boolean.TRUE.equals(r.get("single_verification")) ? "RM" : "BOTH";
+    }
+
     @Override
     @Transactional(readOnly = true)
     public String getCurrentVerificationMode() {
+        if (isV2Enabled()) {
+            return getQcModeSetting();
+        }
         return getSingleVerificationSetting() ? "SINGLE" : "DUAL";
+    }
+
+    @Transactional
+    public String updateQcModeSetting(String qcMode, UUID actorId) {
+        String normalized = qcMode == null ? "" : qcMode.trim().toUpperCase();
+        if (!"RM".equals(normalized) && !"PRODUCTION".equals(normalized) && !"BOTH".equals(normalized)) {
+            throw new ValidationException("qcMode must be RM, PRODUCTION, or BOTH");
+        }
+        boolean singleCompat = "RM".equals(normalized);
+        jdbc.update("""
+                INSERT INTO vendor_request_settings (id, single_verification, qc_mode, updated_by, updated_at)
+                VALUES (1, :singleVal, :qcMode, :actorId, NOW())
+                ON CONFLICT (id) DO UPDATE
+                SET single_verification = EXCLUDED.single_verification,
+                    qc_mode = EXCLUDED.qc_mode,
+                    updated_by = EXCLUDED.updated_by,
+                    updated_at = NOW()
+                """, new MapSqlParameterSource()
+                .addValue("singleVal", singleCompat)
+                .addValue("qcMode", normalized)
+                .addValue("actorId", actorId));
+        return normalized;
     }
 
     @Transactional
@@ -218,6 +266,15 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
                 }
             }
         }
+        boolean v2On = isV2Enabled();
+        String compatVerificationMode;
+        String qcModeToSend = null;
+        if (v2On && ("RM".equals(verificationMode) || "PRODUCTION".equals(verificationMode) || "BOTH".equals(verificationMode))) {
+            qcModeToSend = verificationMode;
+            compatVerificationMode = "RM".equals(verificationMode) ? "SINGLE" : "DUAL";
+        } else {
+            compatVerificationMode = verificationMode;
+        }
         CreateVendorDcRequestPayload payload = new CreateVendorDcRequestPayload(
                 requestId,
                 rmVendorId,
@@ -227,8 +284,9 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
                 productName,
                 operationName,
                 BigDecimal.valueOf(quantity),
-                verificationMode,
-                null);
+                compatVerificationMode,
+                null,
+                qcModeToSend);
         rmPort.enqueueCreateRequest(payload, scId, markId);
     }
 
@@ -422,17 +480,31 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
                 FROM vendor_marks
                 WHERE request_id IS NOT NULL
                   AND status IN ('WAITING_FOR_DC', 'AT_VENDOR', 'PARTIALLY_RETURNED', 'RETURNED')
-                  AND (status IN ('WAITING_FOR_DC', 'AT_VENDOR') OR :returnQcEnabled = TRUE)
+                  AND (status IN ('WAITING_FOR_DC', 'AT_VENDOR') OR :returnQcEnabled = TRUE OR :v2Enabled = TRUE)
                   AND NOT (
                       verification_mode = 'SINGLE'
                       AND status = 'RETURNED'
                       AND return_anomaly IS NULL
                       AND settled_rm_passed_qty + settled_rm_rejected_qty >= GREATEST(0, quantity - cancelled_quantity)
                   )
+                  AND NOT (
+                      :v2Enabled = TRUE
+                      AND verification_mode = 'RM'
+                      AND status = 'RETURNED'
+                      AND return_anomaly IS NULL
+                      AND settled_rm_passed_qty + settled_rm_rejected_qty >= GREATEST(0, quantity - cancelled_quantity)
+                      AND NOT EXISTS (
+                          SELECT 1 FROM vendor_rework_cycles vrc
+                          WHERE vrc.vendor_mark_id = vendor_marks.id
+                            AND vrc.status NOT IN ('CLOSED', 'PASSED')
+                      )
+                  )
                 ORDER BY created_at ASC
                 LIMIT 200
                 """,
-                new MapSqlParameterSource("returnQcEnabled", isReturnQcEnabled()),
+                new MapSqlParameterSource()
+                        .addValue("returnQcEnabled", isReturnQcEnabled())
+                        .addValue("v2Enabled", isV2Enabled()),
                 (rs, i) -> new PollTarget(
                         rs.getObject("id", UUID.class),
                         rs.getObject("request_id", UUID.class),
@@ -454,7 +526,8 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
                 }
                 Boolean changed = txTemplate.execute(status -> {
                     boolean linkChanged = applyRemoteStatus(target.markId(), res.data());
-                    if (vendorReturnQcService != null && vendorReturnQcService.isReturnQcEnabled()) {
+                    if (vendorReturnQcService != null
+                            && (vendorReturnQcService.isReturnQcEnabled() || vendorReturnQcService.isV2Enabled())) {
                         vendorReturnQcService.processPolledReturnAndDualMatch(target.markId(), res.data());
                     }
                     return linkChanged;
@@ -757,8 +830,9 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
                 node.get("productName").asString(),
                 node.get("operationName").asString(),
                 node.get("quantity").decimalValue(),
-                node.get("verificationMode").asString(),
-                node.hasNonNull("notes") ? node.get("notes").asString() : null);
+                node.hasNonNull("verificationMode") ? node.get("verificationMode").asString() : "SINGLE",
+                node.hasNonNull("notes") ? node.get("notes").asString() : null,
+                node.hasNonNull("qcMode") ? node.get("qcMode").asString() : null);
     }
 
     private static Timestamp parseTimestamp(String iso) {

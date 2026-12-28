@@ -2,6 +2,8 @@ package com.velan.production.vendor.internal.application;
 
 import com.velan.production.integration.api.RmVendorRequestDtos.RemoteCallOutcome;
 import com.velan.production.integration.api.RmVendorRequestDtos.RemoteCallResult;
+import com.velan.production.integration.api.RmVendorRequestDtos.RmReworkCycleRemote;
+import com.velan.production.integration.api.RmVendorRequestDtos.RmVerdictRecord;
 import com.velan.production.integration.api.RmVendorRequestDtos.VendorDcRequestRemoteResponse;
 import com.velan.production.integration.api.RmVendorRequestDtos.VendorQcVerdictPayload;
 import com.velan.production.integration.api.RmVendorRequestDtos.VendorQcVerdictRemoteResponse;
@@ -74,6 +76,11 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
     @Override
     public boolean isReturnQcEnabled() {
         return rmPort != null && rmPort.isReturnQcEnabled();
+    }
+
+    @Override
+    public boolean isV2Enabled() {
+        return rmPort != null && rmPort.isV2Enabled();
     }
 
     @Override
@@ -193,15 +200,181 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                 .addValue("now", Timestamp.from(now)));
     }
 
+    @Override
+    @Transactional(propagation = Propagation.REQUIRED)
+    public void recordV2BatchSubmissions(
+            UUID vendorMarkId,
+            UUID requestId,
+            UUID scId,
+            String qcMode,
+            List<V2PieceVerdictSubmission> submissions,
+            UUID actorId,
+            Instant now) {
+        if (!isV2Enabled() || submissions == null || submissions.isEmpty()) {
+            return;
+        }
+        String mode = qcMode == null ? "" : qcMode.trim().toUpperCase();
+        if (!"PRODUCTION".equals(mode) && !"BOTH".equals(mode)) {
+            throw new ValidationException("V2 batch verdict submission requires PRODUCTION or BOTH mode");
+        }
+
+        int passedCount = 0;
+        int failedCount = 0;
+        List<V2PieceVerdictSubmission> failedSubs = new ArrayList<>();
+        StringBuilder combinedRemarks = new StringBuilder();
+
+        for (V2PieceVerdictSubmission sub : submissions) {
+            UUID tripId = findTripIdForPieceOp(sub.pieceOperationId());
+            boolean isPass = "PASS".equalsIgnoreCase(sub.verdict());
+            String remark = blankToNull(sub.remark());
+
+            jdbc.update("""
+                    INSERT INTO vendor_qc_verdicts (
+                        id, piece_operation_id, piece_id, vendor_mark_id, request_id, trip_id,
+                        verification_mode, verdict, remark, rm_verdict_id,
+                        apply_status, differs_from_rm, submitted_by, submitted_at, applied_at
+                    ) VALUES (
+                        :id, :poId, :pieceId, :markId, :reqId, :tripId,
+                        :mode, :verdict, :remark, NULL,
+                        'APPLIED', FALSE, :actorId, :now, :now
+                    )
+                    """, new MapSqlParameterSource()
+                    .addValue("id", UUID.randomUUID())
+                    .addValue("poId", sub.pieceOperationId())
+                    .addValue("pieceId", sub.pieceId())
+                    .addValue("markId", vendorMarkId)
+                    .addValue("reqId", requestId)
+                    .addValue("tripId", tripId)
+                    .addValue("mode", mode)
+                    .addValue("verdict", isPass ? "PASS" : "FAIL")
+                    .addValue("remark", remark)
+                    .addValue("actorId", actorId)
+                    .addValue("now", Timestamp.from(now)));
+
+            if (isPass) {
+                passedCount++;
+            } else {
+                failedCount++;
+                failedSubs.add(sub);
+                if (remark != null) {
+                    if (combinedRemarks.length() > 0) {
+                        combinedRemarks.append("; ");
+                    }
+                    combinedRemarks.append(remark);
+                }
+            }
+        }
+
+        // Group failed pieces by parent rework cycle (for repeat rework chaining, D7 A)
+        UUID reworkRef = null;
+        UUID parentReworkRef = null;
+        if (!failedSubs.isEmpty()) {
+            // Find any prior rework cycle on these pieces (repeat rework)
+            List<UUID> failedPoIds = failedSubs.stream().map(V2PieceVerdictSubmission::pieceOperationId).toList();
+            List<Map<String, Object>> priorCycles = jdbc.queryForList("""
+                    SELECT vrc.id, vrc.rework_ref, vrc.cycle_no
+                    FROM vendor_rework_cycle_pieces vrcp
+                    JOIN vendor_rework_cycles vrc ON vrc.id = vrcp.rework_cycle_id
+                    WHERE vrcp.piece_operation_id IN (:poIds)
+                    ORDER BY vrc.cycle_no DESC, vrc.created_at DESC
+                    LIMIT 1
+                    """, new MapSqlParameterSource("poIds", failedPoIds));
+            UUID parentReworkId = null;
+            int cycleNo;
+            if (!priorCycles.isEmpty()) {
+                parentReworkId = (UUID) priorCycles.getFirst().get("id");
+                parentReworkRef = (UUID) priorCycles.getFirst().get("rework_ref");
+                cycleNo = ((Number) priorCycles.getFirst().get("cycle_no")).intValue() + 1;
+            } else {
+                Integer maxCycle = jdbc.queryForObject(
+                        "SELECT COALESCE(MAX(cycle_no), 0) FROM vendor_rework_cycles WHERE vendor_mark_id = :markId",
+                        new MapSqlParameterSource("markId", vendorMarkId),
+                        Integer.class);
+                cycleNo = (maxCycle != null ? maxCycle : 0) + 1;
+            }
+
+            UUID cycleId = UUID.randomUUID();
+            reworkRef = UUID.randomUUID();
+            String reworkRemarks = combinedRemarks.length() > 0 ? truncate(combinedRemarks.toString()) : null;
+
+            jdbc.update("""
+                    INSERT INTO vendor_rework_cycles (
+                        id, vendor_mark_id, request_id, parent_rework_id, cycle_no, rework_ref,
+                        origin, qc_mode, quantity, remarks, status, created_by, created_at, updated_at
+                    ) VALUES (
+                        :id, :markId, :reqId, :parentId, :cycleNo, :reworkRef,
+                        'PRODUCTION', :mode, :qty, :remarks, 'PENDING_SEND', :actorId, :now, :now
+                    )
+                    """, new MapSqlParameterSource()
+                    .addValue("id", cycleId)
+                    .addValue("markId", vendorMarkId)
+                    .addValue("reqId", requestId)
+                    .addValue("parentId", parentReworkId)
+                    .addValue("cycleNo", cycleNo)
+                    .addValue("reworkRef", reworkRef)
+                    .addValue("mode", mode)
+                    .addValue("qty", failedCount)
+                    .addValue("remarks", reworkRemarks)
+                    .addValue("actorId", actorId)
+                    .addValue("now", Timestamp.from(now)));
+
+            for (V2PieceVerdictSubmission sub : failedSubs) {
+                jdbc.update("""
+                        INSERT INTO vendor_rework_cycle_pieces (
+                            rework_cycle_id, piece_operation_id, piece_id, verdict, remark, decided_by, decided_at
+                        ) VALUES (
+                            :cycleId, :poId, :pieceId, 'FAIL', :remark, :actorId, :now
+                        )
+                        """, new MapSqlParameterSource()
+                        .addValue("cycleId", cycleId)
+                        .addValue("poId", sub.pieceOperationId())
+                        .addValue("pieceId", sub.pieceId())
+                        .addValue("remark", blankToNull(sub.remark()))
+                        .addValue("actorId", actorId)
+                        .addValue("now", Timestamp.from(now)));
+            }
+        }
+
+        jdbc.update("""
+                UPDATE vendor_marks
+                SET settled_prod_passed_qty = settled_prod_passed_qty + :pp,
+                    settled_prod_rejected_qty = settled_prod_rejected_qty + :pr,
+                    verdict_send_status = 'PENDING',
+                    verdict_send_error = NULL,
+                    version = version + 1
+                WHERE id = :markId
+                """, new MapSqlParameterSource()
+                .addValue("markId", vendorMarkId)
+                .addValue("pp", passedCount)
+                .addValue("pr", failedCount));
+
+        if (rmPort != null) {
+            String remarks = combinedRemarks.length() > 0 ? truncate(combinedRemarks.toString()) : null;
+            rmPort.enqueueQcVerdict(
+                    new VendorQcVerdictPayload(
+                            UUID.randomUUID(),
+                            requestId,
+                            passedCount,
+                            failedCount,
+                            remarks,
+                            mode,
+                            Boolean.TRUE,
+                            reworkRef,
+                            parentReworkRef),
+                    scId,
+                    vendorMarkId);
+        }
+    }
+
     /**
      * Called inside the ~60s poll transaction after D2 DC-link sync.
      * Detects monotonic return increases (lowest {@code serial_no} AT_VENDOR -> QC_PENDING),
      * records anomalies without moving pieces back if RM qty decreases or exceeds request qty,
-     * and evaluates DUAL mode matches when RM {@code qcPendingQty == 0}.
+     * and evaluates legacy SINGLE/DUAL or V2 RM/PRODUCTION/BOTH rules.
      */
     @Transactional
     public void processPolledReturnAndDualMatch(UUID markId, VendorDcRequestRemoteResponse remote) {
-        if (!isReturnQcEnabled() || remote == null) {
+        if ((!isReturnQcEnabled() && !isV2Enabled()) || remote == null) {
             return;
         }
         Integer rmTotal = resolveTotalReturnedQty(remote);
@@ -408,6 +581,17 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
             }
         }
 
+        if (isV2Enabled() && remote.dcLineClosed() != null) {
+            jdbc.update("""
+                    UPDATE vendor_marks
+                    SET rm_dc_line_closed = :closed,
+                        version = version + 1
+                    WHERE id = :id
+                    """, new MapSqlParameterSource()
+                    .addValue("id", markId)
+                    .addValue("closed", remote.dcLineClosed()));
+        }
+
         if ("SINGLE".equals(verificationMode) && rmPassed != null && rmRejected != null) {
             evaluateSingleRmVerdicts(markId, requestId, rmPassed, rmRejected,
                     ((Number) m.get("settled_rm_passed_qty")).intValue(),
@@ -418,6 +602,197 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
             evaluateDualMatch(markId, requestId, rmPassed, rmRejected,
                     ((Number) m.get("settled_rm_passed_qty")).intValue(),
                     ((Number) m.get("settled_rm_rejected_qty")).intValue());
+        } else if (isV2Enabled() && "RM".equals(verificationMode) && rmPassed != null && rmRejected != null) {
+            evaluateSingleRmVerdicts(markId, requestId, rmPassed, rmRejected,
+                    ((Number) m.get("settled_rm_passed_qty")).intValue(),
+                    ((Number) m.get("settled_rm_rejected_qty")).intValue());
+        } else if (isV2Enabled() && "BOTH".equals(verificationMode)) {
+            // In BOTH mode, RM's entry comes ONLY from rmVerdictRecord (no fallback to qcPassedQty/qcRejectedQty).
+            // Record-only: never blocks or moves pieces.
+            recordBothModeRmRecord(markId, requestId, remote.rmVerdictRecord());
+        }
+
+        if (isV2Enabled() && remote.reworkCycles() != null && !remote.reworkCycles().isEmpty()) {
+            syncRemoteReworkCycles(markId, requestId, verificationMode, remote.reworkCycles());
+        }
+    }
+
+    private void recordBothModeRmRecord(UUID markId, UUID requestId, RmVerdictRecord rec) {
+        if (rec == null) {
+            return;
+        }
+        Integer passed = toIntOrNull(rec.passedQty());
+        Integer rejected = toIntOrNull(rec.rejectedQty());
+        if (passed == null && rejected == null) {
+            return;
+        }
+        Timestamp recAt = parseTimestampOrNull(rec.recordedAt());
+        jdbc.update("""
+                UPDATE vendor_marks
+                SET rm_record_passed_qty = :passed,
+                    rm_record_rejected_qty = :rejected,
+                    rm_record_remarks = :remarks,
+                    rm_record_at = COALESCE(:recAt, rm_record_at, NOW()),
+                    version = version + 1
+                WHERE id = :markId
+                """, new MapSqlParameterSource()
+                .addValue("markId", markId)
+                .addValue("passed", passed != null ? passed : 0)
+                .addValue("rejected", rejected != null ? rejected : 0)
+                .addValue("remarks", blankToNull(rec.remarks()))
+                .addValue("recAt", recAt));
+    }
+
+    private void syncRemoteReworkCycles(
+            UUID markId,
+            UUID requestId,
+            String verificationMode,
+            List<RmReworkCycleRemote> remoteCycles) {
+        for (RmReworkCycleRemote c : remoteCycles) {
+            if (c == null || c.reworkRef() == null || c.reworkRef().isBlank()) {
+                log.warn("Skipping reworkCycles entry missing reworkRef for vendor mark {} (request {})", markId, requestId);
+                continue;
+            }
+            UUID reworkRef;
+            try {
+                reworkRef = UUID.fromString(c.reworkRef().trim());
+            } catch (IllegalArgumentException ex) {
+                log.warn("Skipping reworkCycles entry with invalid reworkRef '{}' for vendor mark {}", c.reworkRef(), markId);
+                continue;
+            }
+
+            UUID parentReworkId = null;
+            if (c.parentReworkRef() != null && !c.parentReworkRef().isBlank()) {
+                try {
+                    UUID parentRef = UUID.fromString(c.parentReworkRef().trim());
+                    List<UUID> parentIds = jdbc.queryForList(
+                            "SELECT id FROM vendor_rework_cycles WHERE rework_ref = :ref",
+                            new MapSqlParameterSource("ref", parentRef),
+                            UUID.class);
+                    if (!parentIds.isEmpty()) {
+                        parentReworkId = parentIds.getFirst();
+                    }
+                } catch (IllegalArgumentException ignored) {
+                }
+            }
+
+            String mappedStatus = mapRemoteReworkStatus(c.status(), c.reworkDcNumber());
+            int qty = c.quantity() != null ? Math.max(1, c.quantity().setScale(0, RoundingMode.HALF_UP).intValue()) : 1;
+            int retSeen = c.totalReturnedQty() != null ? c.totalReturnedQty().setScale(0, RoundingMode.HALF_UP).intValue() : 0;
+            int qcPend = c.qcPendingQty() != null ? c.qcPendingQty().setScale(0, RoundingMode.HALF_UP).intValue() : 0;
+            int qcPass = c.qcPassedQty() != null ? c.qcPassedQty().setScale(0, RoundingMode.HALF_UP).intValue() : 0;
+            int qcRej = c.qcRejectedQty() != null ? c.qcRejectedQty().setScale(0, RoundingMode.HALF_UP).intValue() : 0;
+            Timestamp dispatchedAt = parseTimestampOrNull(c.dispatchedAt());
+
+            List<Map<String, Object>> existing = jdbc.queryForList(
+                    "SELECT id FROM vendor_rework_cycles WHERE rework_ref = :ref FOR UPDATE",
+                    new MapSqlParameterSource("ref", reworkRef));
+
+            if (existing.isEmpty()) {
+                // RM mode: RM creates the reworkRef itself; save it on first sight.
+                Integer maxCycle = jdbc.queryForObject(
+                        "SELECT COALESCE(MAX(cycle_no), 0) FROM vendor_rework_cycles WHERE vendor_mark_id = :markId",
+                        new MapSqlParameterSource("markId", markId),
+                        Integer.class);
+                int cycleNo = (maxCycle != null ? maxCycle : 0) + 1;
+                jdbc.update("""
+                        INSERT INTO vendor_rework_cycles (
+                            id, vendor_mark_id, request_id, parent_rework_id, cycle_no, rework_ref,
+                            origin, qc_mode, quantity, rm_rework_item_id, rework_dc_id, rework_dc_number,
+                            rework_vendor_id, rework_vendor_name, dispatched_at,
+                            rm_returned_qty_seen, rm_qc_pending_qty, rm_qc_passed_qty, rm_qc_rejected_qty,
+                            status, created_at, updated_at
+                        ) VALUES (
+                            :id, :markId, :reqId, :parentId, :cycleNo, :reworkRef,
+                            'RM', :qcMode, :qty, :rmItemId, :dcId, :dcNo,
+                            :vId, :vName, :dispatchedAt,
+                            :retSeen, :qcPend, :qcPass, :qcRej,
+                            :status, NOW(), NOW()
+                        )
+                        """, new MapSqlParameterSource()
+                        .addValue("id", UUID.randomUUID())
+                        .addValue("markId", markId)
+                        .addValue("reqId", requestId)
+                        .addValue("parentId", parentReworkId)
+                        .addValue("cycleNo", cycleNo)
+                        .addValue("reworkRef", reworkRef)
+                        .addValue("qcMode", verificationMode != null ? verificationMode : "RM")
+                        .addValue("qty", qty)
+                        .addValue("rmItemId", blankToNull(c.rmReworkItemId()))
+                        .addValue("dcId", blankToNull(c.reworkDcId()))
+                        .addValue("dcNo", blankToNull(c.reworkDcNumber()))
+                        .addValue("vId", blankToNull(c.reworkVendorId()))
+                        .addValue("vName", blankToNull(c.reworkVendorName()))
+                        .addValue("dispatchedAt", dispatchedAt)
+                        .addValue("retSeen", retSeen)
+                        .addValue("qcPend", qcPend)
+                        .addValue("qcPass", qcPass)
+                        .addValue("qcRej", qcRej)
+                        .addValue("status", mappedStatus));
+            } else {
+                UUID cycleId = (UUID) existing.getFirst().get("id");
+                jdbc.update("""
+                        UPDATE vendor_rework_cycles
+                        SET parent_rework_id = COALESCE(:parentId, parent_rework_id),
+                            rm_rework_item_id = COALESCE(:rmItemId, rm_rework_item_id),
+                            rework_dc_id = COALESCE(:dcId, rework_dc_id),
+                            rework_dc_number = COALESCE(:dcNo, rework_dc_number),
+                            rework_vendor_id = COALESCE(:vId, rework_vendor_id),
+                            rework_vendor_name = COALESCE(:vName, rework_vendor_name),
+                            dispatched_at = COALESCE(:dispatchedAt, dispatched_at),
+                            rm_returned_qty_seen = GREATEST(rm_returned_qty_seen, :retSeen),
+                            rm_qc_pending_qty = :qcPend,
+                            rm_qc_passed_qty = GREATEST(rm_qc_passed_qty, :qcPass),
+                            rm_qc_rejected_qty = GREATEST(rm_qc_rejected_qty, :qcRej),
+                            status = :status,
+                            send_error = CASE WHEN :dcNo IS NOT NULL THEN NULL ELSE send_error END,
+                            updated_at = NOW()
+                        WHERE id = :id
+                        """, new MapSqlParameterSource()
+                        .addValue("id", cycleId)
+                        .addValue("parentId", parentReworkId)
+                        .addValue("rmItemId", blankToNull(c.rmReworkItemId()))
+                        .addValue("dcId", blankToNull(c.reworkDcId()))
+                        .addValue("dcNo", blankToNull(c.reworkDcNumber()))
+                        .addValue("vId", blankToNull(c.reworkVendorId()))
+                        .addValue("vName", blankToNull(c.reworkVendorName()))
+                        .addValue("dispatchedAt", dispatchedAt)
+                        .addValue("retSeen", retSeen)
+                        .addValue("qcPend", qcPend)
+                        .addValue("qcPass", qcPass)
+                        .addValue("qcRej", qcRej)
+                        .addValue("status", mappedStatus));
+            }
+        }
+    }
+
+    private static String mapRemoteReworkStatus(String rawStatus, String reworkDcNumber) {
+        if (rawStatus != null && !rawStatus.isBlank()) {
+            String s = rawStatus.trim().toUpperCase();
+            return switch (s) {
+                case "PENDING_ACK" -> "PENDING_ACK";
+                case "MARKED_OKAY" -> "MARKED_OKAY";
+                case "RE_DISPATCHED", "REWORK_DC_RAISED", "DISPATCHED" -> "REWORK_DC_RAISED";
+                case "PARTIALLY_RETURNED" -> "PARTIALLY_RETURNED";
+                case "RETURNED" -> "RETURNED";
+                case "QC_PENDING" -> "QC_PENDING";
+                case "PASSED" -> "PASSED";
+                case "FAILED_REWORK" -> "FAILED_REWORK";
+                case "CLOSED" -> "CLOSED";
+                default -> (reworkDcNumber != null && !reworkDcNumber.isBlank()) ? "REWORK_DC_RAISED" : "PENDING_ACK";
+            };
+        }
+        return (reworkDcNumber != null && !reworkDcNumber.isBlank()) ? "REWORK_DC_RAISED" : "PENDING_ACK";
+    }
+
+    private static Timestamp parseTimestampOrNull(String iso) {
+        if (iso == null || iso.isBlank()) {
+            return null;
+        }
+        try {
+            return Timestamp.from(Instant.parse(iso.trim()));
+        } catch (Exception ex) {
+            return null;
         }
     }
 
@@ -701,12 +1076,62 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
     }
 
     /**
-     * Outbox worker for SINGLE mode {@code RM_VENDOR_QC_VERDICT} sends.
-     * On 409 CONFLICT (e.g. RM already inspected), stops retrying and surfaces conflict to Admin.
+     * Outbox worker for V2 PRODUCTION/BOTH {@code RM_VENDOR_QC_VERDICT} sends.
+     * Legacy SINGLE/DUAL verdicts are never dispatched.
+     * On 409 CONFLICT, stops retrying and surfaces conflict to Admin.
      */
     public int dispatchVerdictOutboxBatch() {
-        // B2: SINGLE verification QC happens only in RM; Production never sends verdicts to RM.
-        return 0;
+        if (!isV2Enabled() || rmPort == null || txTemplate == null) {
+            return 0;
+        }
+        Instant now = Instant.now();
+        Instant staleBefore = now.minus(STALE_IN_FLIGHT_AFTER);
+        txTemplate.executeWithoutResult(status -> jdbc.update("""
+                UPDATE outbox_events
+                SET status = 'RETRY_SCHEDULED',
+                    last_error = 'Recovered stale IN_FLIGHT for idempotent retry'
+                WHERE event_type = :eventType
+                  AND status = 'IN_FLIGHT'
+                  AND attempt_started_at IS NOT NULL
+                  AND attempt_started_at < :staleBefore
+                """, new MapSqlParameterSource()
+                .addValue("eventType", VERDICT_EVENT_TYPE)
+                .addValue("staleBefore", Timestamp.from(staleBefore))));
+
+        List<OutboxRow> claimed = txTemplate.execute(status -> jdbc.query("""
+                WITH claimed AS (
+                    SELECT id
+                    FROM outbox_events
+                    WHERE event_type = :eventType
+                      AND status IN ('PENDING', 'RETRY_SCHEDULED')
+                      AND next_retry_at <= :now
+                    ORDER BY created_at ASC
+                    LIMIT 10
+                    FOR UPDATE SKIP LOCKED
+                )
+                UPDATE outbox_events o
+                SET status = 'IN_FLIGHT',
+                    attempt_started_at = :now
+                FROM claimed
+                WHERE o.id = claimed.id
+                RETURNING o.id, o.aggregate_id, o.payload::text AS payload_text, o.attempts
+                """,
+                new MapSqlParameterSource()
+                        .addValue("eventType", VERDICT_EVENT_TYPE)
+                        .addValue("now", Timestamp.from(now)),
+                (rs, i) -> new OutboxRow(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("aggregate_id"),
+                        rs.getString("payload_text"),
+                        rs.getInt("attempts"))));
+
+        if (claimed == null || claimed.isEmpty()) {
+            return 0;
+        }
+        for (OutboxRow row : claimed) {
+            processVerdictOutboxRow(row);
+        }
+        return claimed.size();
     }
 
     private void processVerdictOutboxRow(OutboxRow row) {
@@ -715,12 +1140,23 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
         try {
             markId = UUID.fromString(row.aggregateId());
             JsonNode n = objectMapper.readTree(row.payloadJson());
+            String qcMode = n.hasNonNull("qcMode") ? n.get("qcMode").asString() : null;
+            if (!"PRODUCTION".equals(qcMode) && !"BOTH".equals(qcMode)) {
+                txTemplate.executeWithoutResult(s -> markOutbox(
+                        row.id(), "PUBLISHED", row.attempts(), Instant.now(), null,
+                        "Skipped: non-V2 verdict event"));
+                return;
+            }
             payload = new VendorQcVerdictPayload(
                     UUID.fromString(n.get("verdictId").asString()),
                     UUID.fromString(n.get("requestId").asString()),
                     n.get("passedQty").intValue(),
                     n.get("rejectedQty").intValue(),
-                    n.hasNonNull("remarks") ? n.get("remarks").asString() : null);
+                    n.hasNonNull("remarks") ? n.get("remarks").asString() : null,
+                    qcMode,
+                    n.hasNonNull("isFinal") ? n.get("isFinal").asBoolean() : Boolean.TRUE,
+                    n.hasNonNull("reworkRef") ? UUID.fromString(n.get("reworkRef").asString()) : null,
+                    n.hasNonNull("parentReworkRef") ? UUID.fromString(n.get("parentReworkRef").asString()) : null);
         } catch (Exception ex) {
             String err = truncate("Invalid verdict outbox payload: " + ex.getMessage());
             txTemplate.executeWithoutResult(s -> markOutbox(row.id(), "DEAD_LETTER", row.attempts() + 1, Instant.now(), null, err));
@@ -741,8 +1177,16 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                             version = version + 1
                         WHERE id = :markId
                         """, new MapSqlParameterSource("markId", markId));
+                if (payload.reworkRef() != null) {
+                    jdbc.update("""
+                            UPDATE vendor_rework_cycles
+                            SET status = CASE WHEN status = 'PENDING_SEND' THEN 'SENT_TO_RM' ELSE status END,
+                                send_error = NULL,
+                                updated_at = NOW()
+                            WHERE rework_ref = :reworkRef
+                            """, new MapSqlParameterSource("reworkRef", payload.reworkRef()));
+                }
             } else if (res.outcome() == RemoteCallOutcome.CONFLICT) {
-                // Do NOT retry blindly on 409 conflict (e.g. RM already inspected) — surface to Admin
                 String err = truncate((res.errorCode() != null ? res.errorCode() + ": " : "") + res.message());
                 markOutbox(row.id(), "DEAD_LETTER", row.attempts() + 1, doneAt, res.httpStatus(), err);
                 jdbc.update("""
@@ -752,6 +1196,15 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                             version = version + 1
                         WHERE id = :markId
                         """, new MapSqlParameterSource("markId", markId).addValue("err", err));
+                if (payload.reworkRef() != null) {
+                    jdbc.update("""
+                            UPDATE vendor_rework_cycles
+                            SET status = 'CONFLICT',
+                                send_error = :err,
+                                updated_at = NOW()
+                            WHERE rework_ref = :reworkRef
+                            """, new MapSqlParameterSource("reworkRef", payload.reworkRef()).addValue("err", err));
+                }
             } else if (res.outcome() == RemoteCallOutcome.FEATURE_DISABLED
                     || (res.httpStatus() != null && res.httpStatus() >= 400
                         && res.httpStatus() < 500 && res.httpStatus() != 429)) {
@@ -764,6 +1217,15 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                             version = version + 1
                         WHERE id = :markId
                         """, new MapSqlParameterSource("markId", markId).addValue("err", err));
+                if (payload.reworkRef() != null) {
+                    jdbc.update("""
+                            UPDATE vendor_rework_cycles
+                            SET status = 'FAILED_SEND',
+                                send_error = :err,
+                                updated_at = NOW()
+                            WHERE rework_ref = :reworkRef
+                            """, new MapSqlParameterSource("reworkRef", payload.reworkRef()).addValue("err", err));
+                }
             } else {
                 String err = truncate((res.errorCode() != null ? res.errorCode() + ": " : "") + res.message());
                 if (row.attempts() < RETRY_DELAYS.size()) {
@@ -798,6 +1260,15 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                                 version = version + 1
                             WHERE id = :markId
                             """, new MapSqlParameterSource("markId", markId).addValue("err", err));
+                    if (payload.reworkRef() != null) {
+                        jdbc.update("""
+                                UPDATE vendor_rework_cycles
+                                SET status = 'FAILED_SEND',
+                                    send_error = :err,
+                                    updated_at = NOW()
+                                WHERE rework_ref = :reworkRef
+                                """, new MapSqlParameterSource("reworkRef", payload.reworkRef()).addValue("err", err));
+                    }
                 }
             }
         });
@@ -816,13 +1287,13 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                 JOIN products pr ON pr.id = sp.product_id
                 JOIN operations o ON o.id = vm.operation_id
                 JOIN vendors v ON v.id = vm.vendor_id
-                WHERE vm.verification_mode = 'SINGLE'
+                WHERE (vm.verification_mode = 'SINGLE' OR (:v2Enabled = TRUE AND vm.verification_mode = 'RM'))
                   AND vm.status <> 'CANCELLED'
                   AND (vm.rm_qc_passed_qty - vm.settled_rm_passed_qty) > 0
                   AND (vm.rm_qc_rejected_qty - vm.settled_rm_rejected_qty) > 0
                 ORDER BY vm.created_at ASC
                 LIMIT 100
-                """, new MapSqlParameterSource());
+                """, new MapSqlParameterSource("v2Enabled", isV2Enabled()));
         List<SingleMixedBatchItem> result = new ArrayList<>();
         for (Map<String, Object> m : marks) {
             UUID markId = (UUID) m.get("id");
@@ -886,8 +1357,9 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
             throw new NotFoundException("Vendor mark not found: " + markId);
         }
         Map<String, Object> m = markRows.getFirst();
-        if (!"SINGLE".equals(m.get("verification_mode"))) {
-            throw new ValidationException("Vendor mark is not in SINGLE verification mode");
+        String vmMode = String.valueOf(m.get("verification_mode"));
+        if (!"SINGLE".equals(vmMode) && !(isV2Enabled() && "RM".equals(vmMode))) {
+            throw new ValidationException("Vendor mark is not in SINGLE / RM verification mode");
         }
         int rmPassedTotal = ((Number) m.get("rm_qc_passed_qty")).intValue();
         int rmRejectedTotal = ((Number) m.get("rm_qc_rejected_qty")).intValue();
@@ -1365,6 +1837,106 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
             String action,
             String status,
             int piecesAffected) {
+    }
+
+    @Transactional(readOnly = true)
+    public List<ReworkCycleItem> listReworkCycles() {
+        if (!isV2Enabled()) {
+            return List.of();
+        }
+        return jdbc.query("""
+                SELECT vrc.id, vrc.vendor_mark_id, vrc.request_id, vrc.parent_rework_id,
+                       vrc.cycle_no, vrc.rework_ref, vrc.origin, vrc.qc_mode, vrc.quantity,
+                       vrc.remarks, vrc.rm_rework_item_id, vrc.rework_dc_id, vrc.rework_dc_number,
+                       vrc.rework_vendor_name, vrc.rm_returned_qty_seen,
+                       vrc.rm_qc_pending_qty, vrc.rm_qc_passed_qty, vrc.rm_qc_rejected_qty,
+                       vrc.status, vrc.send_error, vrc.created_at, vrc.updated_at,
+                       sh.sc_number, pr.name AS product_name, o.name AS operation_name,
+                       v.name AS original_vendor_name, vm.dc_number AS original_dc_number,
+                       (
+                           SELECT ARRAY_AGG(p.serial_number ORDER BY p.serial_no ASC)
+                           FROM vendor_rework_cycle_pieces vrcp
+                           JOIN pieces p ON p.id = vrcp.piece_id
+                           WHERE vrcp.rework_cycle_id = vrc.id
+                       ) AS piece_serials
+                FROM vendor_rework_cycles vrc
+                JOIN vendor_marks vm ON vm.id = vrc.vendor_mark_id
+                JOIN sc_headers sh ON sh.id = vm.sc_id
+                JOIN sc_products sp ON sp.id = vm.sc_product_id
+                JOIN products pr ON pr.id = sp.product_id
+                JOIN operations o ON o.id = vm.operation_id
+                JOIN vendors v ON v.id = vm.vendor_id
+                ORDER BY vrc.created_at DESC
+                LIMIT 100
+                """, (rs, i) -> {
+            List<String> serials = new ArrayList<>();
+            java.sql.Array arr = rs.getArray("piece_serials");
+            if (arr != null) {
+                for (String s : (String[]) arr.getArray()) {
+                    serials.add(s);
+                }
+            }
+            Timestamp createdTs = rs.getTimestamp("created_at");
+            Timestamp updatedTs = rs.getTimestamp("updated_at");
+            return new ReworkCycleItem(
+                    rs.getObject("id", UUID.class),
+                    rs.getObject("vendor_mark_id", UUID.class),
+                    rs.getObject("request_id", UUID.class),
+                    rs.getObject("parent_rework_id", UUID.class),
+                    rs.getInt("cycle_no"),
+                    rs.getObject("rework_ref", UUID.class),
+                    rs.getString("origin"),
+                    rs.getString("qc_mode"),
+                    rs.getInt("quantity"),
+                    rs.getString("remarks"),
+                    rs.getString("rm_rework_item_id"),
+                    rs.getString("rework_dc_number"),
+                    rs.getString("rework_vendor_name"),
+                    rs.getInt("rm_returned_qty_seen"),
+                    rs.getInt("rm_qc_pending_qty"),
+                    rs.getInt("rm_qc_passed_qty"),
+                    rs.getInt("rm_qc_rejected_qty"),
+                    rs.getString("status"),
+                    rs.getString("send_error"),
+                    rs.getString("sc_number"),
+                    rs.getString("product_name"),
+                    rs.getString("operation_name"),
+                    rs.getString("original_vendor_name"),
+                    rs.getString("original_dc_number"),
+                    serials,
+                    createdTs != null ? createdTs.toInstant().toString() : null,
+                    updatedTs != null ? updatedTs.toInstant().toString() : null);
+        });
+    }
+
+    public record ReworkCycleItem(
+            UUID id,
+            UUID vendorMarkId,
+            UUID requestId,
+            UUID parentReworkId,
+            int cycleNo,
+            UUID reworkRef,
+            String origin,
+            String qcMode,
+            int quantity,
+            String remarks,
+            String rmReworkItemId,
+            String reworkDcNumber,
+            String reworkVendorName,
+            int returnedQty,
+            int qcPendingQty,
+            int qcPassedQty,
+            int qcRejectedQty,
+            String status,
+            String sendError,
+            String scNumber,
+            String productName,
+            String operationName,
+            String originalVendorName,
+            String originalDcNumber,
+            List<String> pieceSerials,
+            String createdAt,
+            String updatedAt) {
     }
 
     public record AnomalyItem(

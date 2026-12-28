@@ -9,6 +9,10 @@ public interface VendorReturnQcBridgePort {
 
     boolean isReturnQcEnabled();
 
+    default boolean isV2Enabled() {
+        return false;
+    }
+
     Map<UUID, VendorOpInfo> lookupVendorOpInfo(List<UUID> pieceOperationIds);
 
     Map<UUID, VendorOpInfo> lookupVendorOpInfoForStep(UUID scProductId, UUID snapshotStepId);
@@ -34,6 +38,23 @@ public interface VendorReturnQcBridgePort {
             String remark,
             UUID actorId,
             Instant now);
+
+    default void recordV2BatchSubmissions(
+            UUID vendorMarkId,
+            UUID requestId,
+            UUID scId,
+            String qcMode,
+            List<V2PieceVerdictSubmission> submissions,
+            UUID actorId,
+            Instant now) {
+    }
+
+    record V2PieceVerdictSubmission(
+            UUID pieceOperationId,
+            UUID pieceId,
+            String verdict,
+            String remark) {
+    }
 
     record VendorOpInfo(
             UUID pieceOperationId,

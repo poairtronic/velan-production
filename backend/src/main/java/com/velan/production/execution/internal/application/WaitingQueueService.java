@@ -34,7 +34,8 @@ public class WaitingQueueService {
               AND po.status IN ('WAITING', 'READY', 'PENDING')
               AND po.daily_priority_entry_id IS NULL
               AND po.vendor_mark_id IS NULL
-              AND COALESCE(po.route_type, o.kind) <> 'VENDOR'
+              AND (po.route_type IS DISTINCT FROM 'VENDOR')
+              AND (CAST(:v2WaitingHall AS boolean) = TRUE OR o.kind <> 'VENDOR')
               AND sh.status = 'ACTIVE'
               AND p.status IN ('IN_PRODUCTION', 'IN_PRODUCTION_REWORK', 'IN_PRODUCTION_EXTRA_PROCESS')
               AND (s.scoped_piece_id IS NULL OR s.scoped_piece_id = po.piece_id)
@@ -59,6 +60,9 @@ public class WaitingQueueService {
 
     @Autowired(required = false)
     private VendorMarkRmAssignmentPort vendorMarkRmAssignmentPort;
+
+    @org.springframework.beans.factory.annotation.Value("${app.integration.rm.vendor-dc-v2-enabled:false}")
+    private boolean vendorDcV2Enabled;
 
     public WaitingQueueService(NamedParameterJdbcTemplate jdbc, AuditService auditService) {
         this.jdbc = jdbc;
@@ -93,6 +97,7 @@ public class WaitingQueueService {
         String poFilter = (poNumber != null && !poNumber.isBlank()) ? poNumber.trim() : null;
 
         MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("v2WaitingHall", vendorDcV2Enabled)
                 .addValue("operationFamilyId", operationFamilyId)
                 .addValue("operationId", operationId)
                 .addValue("productId", productId)
@@ -370,6 +375,7 @@ public class WaitingQueueService {
                     ORDER BY p.serial_no ASC
                     FOR UPDATE OF po
                     """, new MapSqlParameterSource()
+                    .addValue("v2WaitingHall", vendorDcV2Enabled)
                     .addValue("scId", first.scId())
                     .addValue("scProductId", first.scProductId())
                     .addValue("snapshotStepId", first.snapshotStepId()),

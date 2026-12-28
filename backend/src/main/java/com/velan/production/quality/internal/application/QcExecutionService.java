@@ -535,12 +535,15 @@ public class QcExecutionService {
         boolean isVendorKind = "VENDOR".equals(stepCtx.operationKind());
         boolean isQcKind = "QC".equals(stepCtx.operationKind());
         boolean d3VendorQcEnabled = vendorReturnQcBridgePort != null && vendorReturnQcBridgePort.isReturnQcEnabled();
+        boolean v2VendorQcEnabled = vendorReturnQcBridgePort != null && vendorReturnQcBridgePort.isV2Enabled();
+        boolean anyVendorQcBridge = d3VendorQcEnabled || v2VendorQcEnabled;
         Map<UUID, com.velan.production.vendor.api.VendorReturnQcBridgePort.VendorOpInfo> d3VendorInfoByOpId =
-                d3VendorQcEnabled
+                anyVendorQcBridge
                         ? vendorReturnQcBridgePort.lookupVendorOpInfoForStep(scProductId, snapshotStepId)
                         : Map.of();
         boolean hasDualVendorOp = d3VendorInfoByOpId.values().stream()
-                .anyMatch(v -> "DUAL".equals(v.verificationMode()));
+                .anyMatch(v -> "DUAL".equals(v.verificationMode())
+                        || (v2VendorQcEnabled && ("PRODUCTION".equals(v.verificationMode()) || "BOTH".equals(v.verificationMode()))));
 
         List<QcExecutionRepository.QcPieceOperationRow> claimedRows;
         if (isVendorKind && !hasDualVendorOp) {
@@ -560,7 +563,9 @@ public class QcExecutionService {
             claimedRows = claimedRows.stream()
                     .filter(row -> {
                         var vInfo = d3VendorInfoByOpId.get(row.id());
-                        return vInfo == null || !"SINGLE".equals(vInfo.verificationMode());
+                        return vInfo == null
+                                || (!"SINGLE".equals(vInfo.verificationMode())
+                                    && !(v2VendorQcEnabled && "RM".equals(vInfo.verificationMode())));
                     })
                     .toList();
         }
@@ -1424,17 +1429,21 @@ public class QcExecutionService {
         boolean isQcKind = "QC".equals(stepCtx.operationKind());
         boolean isInHouseKind = "IN_HOUSE".equals(stepCtx.operationKind());
         boolean d3VendorQcEnabled = vendorReturnQcBridgePort != null && vendorReturnQcBridgePort.isReturnQcEnabled();
+        boolean v2VendorQcEnabled = vendorReturnQcBridgePort != null && vendorReturnQcBridgePort.isV2Enabled();
+        boolean anyVendorQcBridge = d3VendorQcEnabled || v2VendorQcEnabled;
         Map<UUID, com.velan.production.vendor.api.VendorReturnQcBridgePort.VendorOpInfo> d3VendorInfoByOpId =
-                d3VendorQcEnabled
+                anyVendorQcBridge
                         ? vendorReturnQcBridgePort.lookupVendorOpInfo(orderedOpIds)
                         : Map.of();
-        boolean useD3DirectVendor = d3VendorQcEnabled
-                && d3VendorInfoByOpId.values().stream().anyMatch(v -> "DUAL".equals(v.verificationMode()));
+        boolean useD3DirectVendor = anyVendorQcBridge
+                && d3VendorInfoByOpId.values().stream().anyMatch(v -> "DUAL".equals(v.verificationMode())
+                        || (v2VendorQcEnabled && ("PRODUCTION".equals(v.verificationMode()) || "BOTH".equals(v.verificationMode()))));
         for (UUID id : orderedOpIds) {
             var vInfo = d3VendorInfoByOpId.get(id);
-            if (vInfo != null && "SINGLE".equals(vInfo.verificationMode())) {
+            if (vInfo != null && ("SINGLE".equals(vInfo.verificationMode())
+                    || (v2VendorQcEnabled && "RM".equals(vInfo.verificationMode())))) {
                 throw new ValidationException(
-                        "QC for Single verification vendor requests is performed in RM only.");
+                        "QC for Single / RM verification vendor requests is performed in RM only.");
             }
         }
         Set<String> allowedFromStatuses = isQcKind
@@ -1488,6 +1497,8 @@ public class QcExecutionService {
 
         List<UUID> completeIds = new ArrayList<>();
         List<UUID> dualSubmittedIds = new ArrayList<>();
+        Map<UUID, List<com.velan.production.vendor.api.VendorReturnQcBridgePort.V2PieceVerdictSubmission>> v2SubmissionsByMarkId = new LinkedHashMap<>();
+        Map<UUID, com.velan.production.vendor.api.VendorReturnQcBridgePort.VendorOpInfo> v2MarkInfoByMarkId = new LinkedHashMap<>();
         List<UUID> passedIds = new ArrayList<>();
         List<UUID> failedIds = new ArrayList<>();
         List<ReviewQcPieceOperationsResponse.IncompletePieceItem> incomplete = new ArrayList<>();
@@ -1713,17 +1724,30 @@ public class QcExecutionService {
 
                 completeIds.add(id);
                 if (isD3VendorOp) {
-                    // SINGLE mode: record APPLIED verdict and enqueue idempotent RM_VENDOR_QC_VERDICT send
-                    vendorReturnQcBridgePort.recordSingleSubmission(
-                            vInfo.vendorMarkId(),
-                            vInfo.requestId(),
-                            op.scId(),
-                            op.id(),
-                            op.pieceId(),
-                            STATUS_FAILED.equals(verdict) ? "FAIL" : "PASS",
-                            trimmedRemark.isEmpty() ? null : trimmedRemark,
-                            actor.userId(),
-                            now);
+                    boolean isV2ProdOrBoth = v2VendorQcEnabled
+                            && ("PRODUCTION".equals(vInfo.verificationMode()) || "BOTH".equals(vInfo.verificationMode()));
+                    if (isV2ProdOrBoth) {
+                        v2MarkInfoByMarkId.putIfAbsent(vInfo.vendorMarkId(), vInfo);
+                        v2SubmissionsByMarkId
+                                .computeIfAbsent(vInfo.vendorMarkId(), k -> new ArrayList<>())
+                                .add(new com.velan.production.vendor.api.VendorReturnQcBridgePort.V2PieceVerdictSubmission(
+                                        op.id(),
+                                        op.pieceId(),
+                                        STATUS_FAILED.equals(verdict) ? "FAIL" : "PASS",
+                                        trimmedRemark.isEmpty() ? null : trimmedRemark));
+                    } else {
+                        // Legacy SINGLE mode: record APPLIED verdict (unchanged)
+                        vendorReturnQcBridgePort.recordSingleSubmission(
+                                vInfo.vendorMarkId(),
+                                vInfo.requestId(),
+                                op.scId(),
+                                op.id(),
+                                op.pieceId(),
+                                STATUS_FAILED.equals(verdict) ? "FAIL" : "PASS",
+                                trimmedRemark.isEmpty() ? null : trimmedRemark,
+                                actor.userId(),
+                                now);
+                    }
                 }
                 for (QcExecutionRepository.QcStepParameterSpecRow spec : specsByParamId.values()) {
                     QcExecutionRepository.MeasurementValueRow v = rowValues.get(spec.stepParameterId());
@@ -1884,6 +1908,21 @@ public class QcExecutionService {
             }
             if (!inlineDraftUpserts.isEmpty()) {
                 repository.upsertDraftMeasurementValues(inlineDraftUpserts, actor.userId(), now);
+            }
+            if (!v2SubmissionsByMarkId.isEmpty() && vendorReturnQcBridgePort != null) {
+                for (Map.Entry<UUID, List<com.velan.production.vendor.api.VendorReturnQcBridgePort.V2PieceVerdictSubmission>> entry
+                        : v2SubmissionsByMarkId.entrySet()) {
+                    var info = v2MarkInfoByMarkId.get(entry.getKey());
+                    UUID firstScId = lockedById.get(entry.getValue().getFirst().pieceOperationId()).scId();
+                    vendorReturnQcBridgePort.recordV2BatchSubmissions(
+                            info.vendorMarkId(),
+                            info.requestId(),
+                            firstScId,
+                            info.verificationMode(),
+                            entry.getValue(),
+                            actor.userId(),
+                            now);
+                }
             }
             if (hasBlankDrafts) {
                 repository.deleteBlankOptionalQcDrafts(completeIds);

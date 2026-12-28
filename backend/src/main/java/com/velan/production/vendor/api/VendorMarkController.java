@@ -86,6 +86,42 @@ public class VendorMarkController {
         long totalElements = totalObj != null ? totalObj : 0L;
         int totalPages = totalElements == 0 ? 0 : (int) Math.ceil((double) totalElements / safeSize);
 
+        boolean v2Enabled = vendorRequestService.isV2Enabled();
+        String v2SelectCols = v2Enabled
+                ? """
+                       , vm.rm_record_passed_qty
+                       , vm.rm_record_rejected_qty
+                       , vm.rm_record_remarks
+                       , vm.rm_dc_line_closed
+                       , (
+                           SELECT COUNT(*)
+                           FROM vendor_rework_cycles vrc
+                           WHERE vrc.vendor_mark_id = vm.id
+                             AND vrc.rework_dc_number IS NULL
+                             AND vrc.status NOT IN ('CLOSED', 'PASSED')
+                       ) AS open_rework_no_dc_count
+                       , (
+                           SELECT COUNT(*)
+                           FROM vendor_rework_cycles vrc
+                           WHERE vrc.vendor_mark_id = vm.id
+                       ) AS rework_cycle_count
+                       , (
+                           SELECT COUNT(*)
+                           FROM vendor_rework_cycles vrc
+                           WHERE vrc.vendor_mark_id = vm.id
+                             AND vrc.status NOT IN ('CLOSED', 'PASSED')
+                       ) AS rework_open_count
+                """
+                : """
+                       , NULL::int AS rm_record_passed_qty
+                       , NULL::int AS rm_record_rejected_qty
+                       , NULL::text AS rm_record_remarks
+                       , NULL::boolean AS rm_dc_line_closed
+                       , 0 AS open_rework_no_dc_count
+                       , 0 AS rework_cycle_count
+                       , 0 AS rework_open_count
+                """;
+
         Instant now = Instant.now();
         List<VendorMarkItem> items = jdbc.query("""
                 SELECT vm.id,
@@ -109,8 +145,9 @@ public class VendorMarkController {
                        vm.settled_prod_passed_qty,
                        vm.settled_prod_rejected_qty,
                        vm.settled_rm_passed_qty,
-                       vm.settled_rm_rejected_qty,
-                       COALESCE(
+                       vm.settled_rm_rejected_qty
+                """ + v2SelectCols + """
+                       , COALESCE(
                            NULLIF(vm.dc_number, ''),
                            (
                                SELECT STRING_AGG(dt.dc_number, ', ' ORDER BY dt.created_at ASC)
@@ -147,11 +184,19 @@ public class VendorMarkController {
             int settledProdRejected = rs.getInt("settled_prod_rejected_qty");
             int settledRmPassed = rs.getInt("settled_rm_passed_qty");
             int settledRmRejected = rs.getInt("settled_rm_rejected_qty");
+            Integer rmRecordPassed = (Integer) rs.getObject("rm_record_passed_qty");
+            Integer rmRecordRejected = (Integer) rs.getObject("rm_record_rejected_qty");
+            String rmRecordRemarks = rs.getString("rm_record_remarks");
+            Boolean rmDcLineClosed = (Boolean) rs.getObject("rm_dc_line_closed");
+            int openReworkNoDc = rs.getInt("open_rework_no_dc_count");
+            int reworkCycleCount = rs.getInt("rework_cycle_count");
+            int reworkOpenCount = rs.getInt("rework_open_count");
             int effectiveQty = Math.max(0, qty - cancelled);
             int settledPassed;
             int settledRejected;
             boolean closed;
-            if ("SINGLE".equals(verificationMode)) {
+            boolean rmRecordDiffers = false;
+            if ("SINGLE".equals(verificationMode) || "RM".equals(verificationMode)) {
                 settledPassed = settledRmPassed;
                 settledRejected = settledRmRejected;
                 closed = effectiveQty > 0 && "RETURNED".equals(markStatus) && (settledRmPassed + settledRmRejected >= effectiveQty);
@@ -161,6 +206,18 @@ public class VendorMarkController {
                 closed = effectiveQty > 0 && "RETURNED".equals(markStatus)
                         && (settledProdPassed + settledProdRejected >= effectiveQty)
                         && (settledRmPassed + settledRmRejected >= effectiveQty);
+            } else if ("PRODUCTION".equals(verificationMode) || "BOTH".equals(verificationMode)) {
+                settledPassed = settledProdPassed;
+                settledRejected = settledProdRejected;
+                boolean allQtyDecided = effectiveQty > 0 && "RETURNED".equals(markStatus)
+                        && (settledProdPassed + settledProdRejected >= effectiveQty);
+                boolean failedReworkDcRaised = settledProdRejected == 0
+                        || Boolean.TRUE.equals(rmDcLineClosed)
+                        || (reworkCycleCount > 0 && openReworkNoDc == 0);
+                closed = allQtyDecided && failedReworkDcRaised;
+                if ("BOTH".equals(verificationMode) && rmRecordPassed != null && rmRecordRejected != null) {
+                    rmRecordDiffers = rmRecordPassed != settledProdPassed || rmRecordRejected != settledProdRejected;
+                }
             } else {
                 settledPassed = 0;
                 settledRejected = 0;
@@ -204,7 +261,12 @@ public class VendorMarkController {
                     rs.getString("last_error"),
                     settledPassed,
                     settledRejected,
-                    closed);
+                    closed,
+                    rmRecordPassed,
+                    rmRecordRejected,
+                    rmRecordRemarks,
+                    rmRecordDiffers,
+                    reworkOpenCount);
         });
 
         return new VendorMarkPageResponse(items, safePage, safeSize, totalElements, totalPages);
@@ -244,7 +306,12 @@ public class VendorMarkController {
             String lastError,
             int settledPassedQty,
             int settledRejectedQty,
-            boolean closed) {}
+            boolean closed,
+            Integer rmRecordPassedQty,
+            Integer rmRecordRejectedQty,
+            String rmRecordRemarks,
+            boolean rmRecordDiffers,
+            int reworkOpenCount) {}
 
     public record VendorMarkPageResponse(
             List<VendorMarkItem> items,

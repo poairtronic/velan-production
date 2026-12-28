@@ -39,14 +39,17 @@ public class VendorRequestController {
 
     @GetMapping("/config")
     @PreAuthorize("isAuthenticated()")
-    @Operation(summary = "Get VENDOR_REQUEST_ENABLED, VENDOR_RETURN_QC_ENABLED and single verification setting")
+    @Operation(summary = "Get vendor request flags, single verification setting, and V2 QC mode")
     public VendorRequestConfigResponse getConfig(@AuthenticationPrincipal AuthenticatedUser actor) {
         boolean isAdmin = actor != null && actor.roles() != null && actor.roles().contains("ADMIN");
+        boolean v2Enabled = service.isV2Enabled();
         return new VendorRequestConfigResponse(
                 service.isVendorRequestEnabled(),
                 service.getSingleVerificationSetting(),
                 isAdmin,
-                service.isReturnQcEnabled());
+                service.isReturnQcEnabled(),
+                v2Enabled,
+                v2Enabled ? service.getQcModeSetting() : null);
     }
 
     @GetMapping("/rm-vendors")
@@ -66,16 +69,22 @@ public class VendorRequestController {
 
     @PutMapping("/settings")
     @PreAuthorize("hasRole('ADMIN')")
-    @Operation(summary = "Admin-only toggle for Single verification (default ON)")
-    public Map<String, Boolean> updateSettings(
+    @Operation(summary = "Admin-only toggle for Single verification or V2 qcMode (RM / PRODUCTION / BOTH)")
+    public Map<String, Object> updateSettings(
             @RequestBody UpdateSettingsRequest request,
             @AuthenticationPrincipal AuthenticatedUser actor) {
-        if (request == null || request.singleVerification() == null) {
-            throw new ValidationException("singleVerification is required");
+        if (request == null) {
+            throw new ValidationException("Request body is required");
         }
-        boolean updated = service.updateSingleVerificationSetting(
-                request.singleVerification(),
-                actor != null ? actor.userId() : null);
+        UUID actorId = actor != null ? actor.userId() : null;
+        if (service.isV2Enabled() && request.qcMode() != null && !request.qcMode().isBlank()) {
+            String mode = service.updateQcModeSetting(request.qcMode(), actorId);
+            return Map.of("singleVerification", "RM".equals(mode), "qcMode", mode);
+        }
+        if (request.singleVerification() == null) {
+            throw new ValidationException("singleVerification or qcMode is required");
+        }
+        boolean updated = service.updateSingleVerificationSetting(request.singleVerification(), actorId);
         return Map.of("singleVerification", updated);
     }
 
@@ -150,14 +159,23 @@ public class VendorRequestController {
                 actor != null ? actor.userId() : null);
     }
 
+    @GetMapping("/rework-cycles")
+    @PreAuthorize("@permissions.has('OPERATION_CONTROL_MANAGE') or @permissions.has('VENDOR_TRACKING_VIEW') or hasRole('ADMIN')")
+    @Operation(summary = "List V4 vendor rework cycles with hidden reworkRef, rework DC, return, and QC status")
+    public List<VendorReturnQcService.ReworkCycleItem> listReworkCycles() {
+        return returnQcService.listReworkCycles();
+    }
+
     public record VendorRequestConfigResponse(
             boolean enabled,
             boolean singleVerification,
             boolean canEditSettings,
-            boolean returnQcEnabled) {
+            boolean returnQcEnabled,
+            boolean v2Enabled,
+            String qcMode) {
     }
 
-    public record UpdateSettingsRequest(Boolean singleVerification) {
+    public record UpdateSettingsRequest(Boolean singleVerification, String qcMode) {
     }
 
     public record ResolveMismatchRequest(String action, String reason) {

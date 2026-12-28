@@ -24,6 +24,11 @@ interface VendorMarkItem {
   settledPassedQty?: number;
   settledRejectedQty?: number;
   closed?: boolean;
+  rmRecordPassedQty?: number | null;
+  rmRecordRejectedQty?: number | null;
+  rmRecordRemarks?: string | null;
+  rmRecordDiffers?: boolean;
+  reworkOpenCount?: number;
 }
 
 interface VendorRequestConfig {
@@ -31,6 +36,38 @@ interface VendorRequestConfig {
   singleVerification: boolean;
   canEditSettings: boolean;
   returnQcEnabled?: boolean;
+  v2Enabled?: boolean;
+  qcMode?: 'RM' | 'PRODUCTION' | 'BOTH' | null;
+}
+
+interface ReworkCycleItem {
+  id: string;
+  vendorMarkId: string;
+  requestId: string;
+  parentReworkId?: string | null;
+  cycleNo: number;
+  reworkRef: string;
+  origin: string;
+  qcMode: string;
+  quantity: number;
+  remarks?: string | null;
+  rmReworkItemId?: string | null;
+  reworkDcNumber?: string | null;
+  reworkVendorName?: string | null;
+  returnedQty: number;
+  qcPendingQty: number;
+  qcPassedQty: number;
+  qcRejectedQty: number;
+  status: string;
+  sendError?: string | null;
+  scNumber: string;
+  productName: string;
+  operationName: string;
+  originalVendorName: string;
+  originalDcNumber?: string | null;
+  pieceSerials: string[];
+  createdAt?: string | null;
+  updatedAt?: string | null;
 }
 
 interface DualMismatchItem {
@@ -121,6 +158,7 @@ export function VendorDcTrackingPage() {
   const [mismatches, setMismatches] = useState<DualMismatchItem[]>([]);
   const [anomalies, setAnomalies] = useState<VendorAnomalyItem[]>([]);
   const [singleMixedBatches, setSingleMixedBatches] = useState<SingleMixedBatchItem[]>([]);
+  const [reworkCycles, setReworkCycles] = useState<ReworkCycleItem[]>([]);
   const [selectedFailedOps, setSelectedFailedOps] = useState<Record<string, string[]>>({});
   const [singleBatchReasons, setSingleBatchReasons] = useState<Record<string, string>>({});
   const [resolvingSingleMarkId, setResolvingSingleMarkId] = useState<string | null>(null);
@@ -157,6 +195,12 @@ export function VendorDcTrackingPage() {
         setConfig(cfgRes);
         setConfigLoaded(true);
         setConfigError(null);
+        if (cfgRes.v2Enabled) {
+          const rwRes = await apiRequest<ReworkCycleItem[]>('/api/v1/vendor-requests/rework-cycles').catch(() => []);
+          setReworkCycles(Array.isArray(rwRes) ? rwRes : []);
+        } else {
+          setReworkCycles([]);
+        }
         if (cfgRes.canEditSettings) {
           const [mmRes, anRes, smbRes] = await Promise.all([
             apiRequest<DualMismatchItem[]>('/api/v1/vendor-requests/mismatches').catch(() => []),
@@ -201,6 +245,38 @@ export function VendorDcTrackingPage() {
     }, 60_000);
     return () => window.clearInterval(timer);
   }, [config.enabled]);
+
+  const handleUpdateQcMode = async (nextMode: 'RM' | 'PRODUCTION' | 'BOTH') => {
+    if (!config.canEditSettings) return;
+    setSavingToggle(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const res = await apiRequest<{ qcMode: 'RM' | 'PRODUCTION' | 'BOTH'; singleVerification: boolean }>(
+        '/api/v1/vendor-requests/settings',
+        {
+          method: 'PUT',
+          body: { qcMode: nextMode },
+        },
+      );
+      setConfig((prev) => ({
+        ...prev,
+        qcMode: res.qcMode,
+        singleVerification: res.singleVerification,
+      }));
+      const desc =
+        res.qcMode === 'RM'
+          ? 'RM only: Production applies RM results (mixed batches wait for Admin serial pick).'
+          : res.qcMode === 'PRODUCTION'
+            ? 'PRODUCTION only: RM handles return; Production QC is final and sends rework to RM.'
+            : 'BOTH: Production QC is final immediately; RM entry (from rmVerdictRecord) is saved as record-only.';
+      setMessage(`QC mode set to ${res.qcMode} for new requests. ${desc}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update QC mode');
+    } finally {
+      setSavingToggle(false);
+    }
+  };
 
   const handleToggleSingleVerification = async (next: boolean) => {
     if (!config.canEditSettings) return;
@@ -391,32 +467,68 @@ export function VendorDcTrackingPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <div className="flex flex-col items-end gap-1">
-            <div className="flex items-center gap-2 px-3 py-2 rounded border border-slate-200 bg-white text-sm">
-              <label className="flex items-center gap-2 font-medium text-slate-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={config.singleVerification}
-                  disabled={!configLoaded || !config.canEditSettings || savingToggle}
-                  onChange={(e) => void handleToggleSingleVerification(e.target.checked)}
-                />
-                Single verification
-              </label>
-              <span className="px-2 py-0.5 rounded text-xs font-semibold bg-slate-100 text-slate-700">
-                {configLoaded ? (config.singleVerification ? 'SINGLE' : 'DUAL') : 'UNKNOWN'}
-              </span>
-              {configLoaded && !config.canEditSettings && (
-                <span className="text-[11px] text-slate-400">(Admin only)</span>
+          {configLoaded && config.v2Enabled ? (
+            <div className="flex flex-col items-end gap-1">
+              <div className="flex items-center gap-1.5 px-3 py-2 rounded border border-slate-200 bg-white text-sm">
+                <span className="text-xs font-medium text-slate-600 mr-1">QC Mode:</span>
+                {(['RM', 'PRODUCTION', 'BOTH'] as const).map((mode) => {
+                  const active = (config.qcMode || (config.singleVerification ? 'RM' : 'BOTH')) === mode;
+                  return (
+                    <button
+                      key={mode}
+                      type="button"
+                      disabled={!config.canEditSettings || savingToggle}
+                      onClick={() => void handleUpdateQcMode(mode)}
+                      className={`px-2.5 py-1 rounded text-xs font-semibold transition-colors ${
+                        active
+                          ? 'bg-indigo-600 text-white'
+                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                      } disabled:opacity-50`}
+                    >
+                      {mode}
+                    </button>
+                  );
+                })}
+                {!config.canEditSettings && (
+                  <span className="text-[11px] text-slate-400 ml-1">(Admin only)</span>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-500 max-w-md text-right">
+                {config.qcMode === 'RM'
+                  ? 'RM: QC only in RM; mixed pass+reject batches wait for Admin serial pick.'
+                  : config.qcMode === 'PRODUCTION'
+                    ? 'PRODUCTION: RM handles return; Production QC is final and sends rework to RM.'
+                    : 'BOTH: Production QC is final immediately; RM rmVerdictRecord is shown as record-only.'}
+              </p>
+            </div>
+          ) : (
+            <div className="flex flex-col items-end gap-1">
+              <div className="flex items-center gap-2 px-3 py-2 rounded border border-slate-200 bg-white text-sm">
+                <label className="flex items-center gap-2 font-medium text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={config.singleVerification}
+                    disabled={!configLoaded || !config.canEditSettings || savingToggle}
+                    onChange={(e) => void handleToggleSingleVerification(e.target.checked)}
+                  />
+                  Single verification
+                </label>
+                <span className="px-2 py-0.5 rounded text-xs font-semibold bg-slate-100 text-slate-700">
+                  {configLoaded ? (config.singleVerification ? 'SINGLE' : 'DUAL') : 'UNKNOWN'}
+                </span>
+                {configLoaded && !config.canEditSettings && (
+                  <span className="text-[11px] text-slate-400">(Admin only)</span>
+                )}
+              </div>
+              {configLoaded && (
+                <p className="text-[11px] text-slate-500 max-w-md text-right">
+                  {config.singleVerification
+                    ? 'ON (SINGLE): QC happens only in RM. Passed pieces move to Waiting Hall; rejected go to Attention. Mixed pass+reject batches wait for Admin serial selection.'
+                    : 'OFF (DUAL): Both RM QC and Production QC Queue must finish. Matching counts move pieces; mismatches are held for Admin.'}
+                </p>
               )}
             </div>
-            {configLoaded && (
-              <p className="text-[11px] text-slate-500 max-w-md text-right">
-                {config.singleVerification
-                  ? 'ON (SINGLE): QC happens only in RM. Passed pieces move to Waiting Hall; rejected go to Attention. Mixed pass+reject batches wait for Admin serial selection.'
-                  : 'OFF (DUAL): Both RM QC and Production QC Queue must finish. Matching counts move pieces; mismatches are held for Admin.'}
-              </p>
-            )}
-          </div>
+          )}
           <button onClick={() => void load()} className="px-4 py-2 rounded bg-slate-800 text-white text-sm">
             Refresh
           </button>
@@ -450,6 +562,7 @@ export function VendorDcTrackingPage() {
                 <th className="px-3 py-2 text-right">Returned</th>
                 <th className="px-3 py-2 text-right">Cancelled</th>
                 <th className="px-3 py-2 text-left">Mode</th>
+                {config.v2Enabled && <th className="px-3 py-2 text-left">RM Record / Rework</th>}
                 <th className="px-3 py-2 text-left">Send Status</th>
                 <th className="px-3 py-2 text-left">Status</th>
                 <th className="px-3 py-2 text-left">DC Number(s)</th>
@@ -471,6 +584,32 @@ export function VendorDcTrackingPage() {
                   <td className="px-3 py-2 text-right">{m.returnedQty}</td>
                   <td className="px-3 py-2 text-right">{m.cancelledQty}</td>
                   <td className="px-3 py-2">{m.verificationMode || '-'}</td>
+                  {config.v2Enabled && (
+                    <td className="px-3 py-2 text-[11px]">
+                      <div className="space-y-0.5">
+                        {m.verificationMode === 'BOTH' &&
+                          (m.rmRecordPassedQty != null || m.rmRecordRejectedQty != null) ? (
+                          <div className="flex flex-wrap items-center gap-1">
+                            <span className="text-slate-700">
+                              RM: {m.rmRecordPassedQty ?? 0}P / {m.rmRecordRejectedQty ?? 0}R
+                            </span>
+                            {m.rmRecordDiffers && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-semibold">
+                                Differs from RM
+                              </span>
+                            )}
+                          </div>
+                        ) : m.verificationMode === 'BOTH' ? (
+                          <span className="text-slate-400">No RM record</span>
+                        ) : null}
+                        {(m.reworkOpenCount ?? 0) > 0 && (
+                          <span className="inline-block px-1.5 py-0.5 rounded bg-orange-100 text-orange-800 text-[10px] font-semibold">
+                            {m.reworkOpenCount} open rework
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                  )}
                   <td className="px-3 py-2">
                     {m.sendStatus ? (
                       <div className="space-y-0.5">
@@ -541,10 +680,85 @@ export function VendorDcTrackingPage() {
       {error && <div className="p-3 rounded bg-red-50 border border-red-200 text-red-700 text-sm">{error}</div>}
       {message && <div className="p-3 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm">{message}</div>}
 
+      {config.v2Enabled && reworkCycles.length > 0 && (
+        <div className="bg-white rounded border border-orange-200 overflow-x-auto">
+          <div className="px-4 py-3 border-b bg-orange-50 font-semibold text-sm text-orange-900">
+            Vendor Rework Cycles ({reworkCycles.length})
+          </div>
+          <table className="min-w-full divide-y divide-slate-200 text-xs">
+            <thead className="bg-slate-50">
+              <tr>
+                <th className="px-3 py-2 text-left">SC / Product</th>
+                <th className="px-3 py-2 text-left">Operation</th>
+                <th className="px-3 py-2 text-left">Cycle</th>
+                <th className="px-3 py-2 text-left">Origin / Mode</th>
+                <th className="px-3 py-2 text-right">Qty</th>
+                <th className="px-3 py-2 text-left">Pieces</th>
+                <th className="px-3 py-2 text-left">Rework DC / Vendor</th>
+                <th className="px-3 py-2 text-left">Return / QC</th>
+                <th className="px-3 py-2 text-left">Status</th>
+                <th className="px-3 py-2 text-left">Ref</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {reworkCycles.map((rc) => (
+                <tr key={rc.id} className="hover:bg-slate-50">
+                  <td className="px-3 py-2">
+                    <div className="font-mono font-semibold">{rc.scNumber}</div>
+                    <div className="text-slate-600">{rc.productName}</div>
+                    {rc.originalDcNumber && (
+                      <div className="text-[10px] font-mono text-slate-400">Orig: {rc.originalDcNumber}</div>
+                    )}
+                  </td>
+                  <td className="px-3 py-2">{rc.operationName}</td>
+                  <td className="px-3 py-2">
+                    <span className="font-semibold">#{rc.cycleNo}</span>
+                    {rc.parentReworkId && (
+                      <span className="ml-1 px-1.5 py-0.5 rounded bg-orange-100 text-orange-800 text-[10px] font-semibold">
+                        Repeat
+                      </span>
+                    )}
+                  </td>
+                  <td className="px-3 py-2">
+                    <div>{rc.origin}</div>
+                    <div className="text-[10px] text-slate-500">{rc.qcMode}</div>
+                  </td>
+                  <td className="px-3 py-2 text-right font-semibold">{rc.quantity}</td>
+                  <td className="px-3 py-2 font-mono text-[11px] text-slate-600">
+                    {rc.pieceSerials.length > 0 ? rc.pieceSerials.join(', ') : '-'}
+                  </td>
+                  <td className="px-3 py-2">
+                    <div className="font-mono">{rc.reworkDcNumber || '-'}</div>
+                    <div className="text-[11px] text-slate-500">{rc.reworkVendorName || rc.originalVendorName}</div>
+                  </td>
+                  <td className="px-3 py-2 text-[11px]">
+                    <div>Ret: {rc.returnedQty}</div>
+                    <div>P: {rc.qcPassedQty} / R: {rc.qcRejectedQty} / Pend: {rc.qcPendingQty}</div>
+                  </td>
+                  <td className="px-3 py-2">
+                    <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-800 text-[10px] font-semibold">
+                      {rc.status}
+                    </span>
+                    {rc.sendError && (
+                      <div className="text-[10px] text-rose-600 max-w-[160px] truncate" title={rc.sendError}>
+                        {rc.sendError}
+                      </div>
+                    )}
+                  </td>
+                  <td className="px-3 py-2 font-mono text-[10px] text-slate-400" title={rc.reworkRef}>
+                    {rc.reworkRef.slice(0, 8)}...
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
       {config.canEditSettings && singleMixedBatches.length > 0 && (
         <div className="bg-orange-50 border border-orange-200 rounded p-4 space-y-3">
           <h2 className="font-semibold text-orange-900 text-sm">
-            SINGLE Mixed RM QC Batches ({singleMixedBatches.length} held)
+            {config.v2Enabled ? 'RM / SINGLE Mixed QC Batches' : 'SINGLE Mixed RM QC Batches'} ({singleMixedBatches.length} held)
           </h2>
           <p className="text-xs text-orange-800">
             RM recorded both passed and rejected pieces in one batch. Select the exact serial(s) that failed; the remaining pieces in the batch will move to Waiting Hall.

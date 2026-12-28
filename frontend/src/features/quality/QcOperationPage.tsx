@@ -149,8 +149,8 @@ export function QcOperationPage() {
 
   useEffect(() => {
     void loadGrid();
-    void apiRequest<{ returnQcEnabled?: boolean }>('/api/v1/vendor-requests/config')
-      .then((cfg) => setVendorReturnQcEnabled(Boolean(cfg?.returnQcEnabled)))
+    void apiRequest<{ returnQcEnabled?: boolean; v2Enabled?: boolean }>('/api/v1/vendor-requests/config')
+      .then((cfg) => setVendorReturnQcEnabled(Boolean(cfg?.returnQcEnabled || cfg?.v2Enabled)))
       .catch(() => setVendorReturnQcEnabled(false));
   }, [scProductId, snapshotStepId]);
 

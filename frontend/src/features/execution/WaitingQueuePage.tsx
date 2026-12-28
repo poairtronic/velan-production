@@ -253,7 +253,14 @@ export function WaitingQueuePage() {
     const initial: Record<string, SplitRow[]> = {};
     selectedItems.forEach((item) => {
       initial[item.groupKey] = [
-        { id: crypto.randomUUID(), type: 'IN_HOUSE', quantity: item.quantity, userId: '', date: tomorrow, vendorId: '' },
+        {
+          id: crypto.randomUUID(),
+          type: item.operationKind === 'VENDOR' ? 'VENDOR' : 'IN_HOUSE',
+          quantity: item.quantity,
+          userId: '',
+          date: tomorrow,
+          vendorId: '',
+        },
       ];
     });
     setAllocationsByLine(initial);
@@ -316,11 +323,19 @@ export function WaitingQueuePage() {
 
   const addSplitRow = (groupKey: string) => {
     const tomorrow = getTomorrowIso();
+    const targetItem = selectedItems.find((i) => i.groupKey === groupKey);
     setAllocationsByLine((prev) => ({
       ...prev,
       [groupKey]: [
         ...(prev[groupKey] || []),
-        { id: crypto.randomUUID(), type: 'IN_HOUSE', quantity: 1, userId: '', date: tomorrow, vendorId: '' },
+        {
+          id: crypto.randomUUID(),
+          type: targetItem?.operationKind === 'VENDOR' ? 'VENDOR' : 'IN_HOUSE',
+          quantity: 1,
+          userId: '',
+          date: tomorrow,
+          vendorId: '',
+        },
       ],
     }));
   };

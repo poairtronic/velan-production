@@ -18,7 +18,47 @@ public final class RmVendorRequestDtos {
             String operationName,
             BigDecimal quantity,
             String verificationMode,
-            String notes) {
+            String notes,
+            String qcMode) {
+
+        public CreateVendorDcRequestPayload(
+                UUID requestId,
+                String vendorId,
+                String rmScId,
+                String scNumber,
+                String poNumber,
+                String productName,
+                String operationName,
+                BigDecimal quantity,
+                String verificationMode,
+                String notes) {
+            this(requestId, vendorId, rmScId, scNumber, poNumber, productName, operationName,
+                    quantity, verificationMode, notes, null);
+        }
+    }
+
+    public record RmVerdictRecord(
+            BigDecimal passedQty,
+            BigDecimal rejectedQty,
+            String remarks,
+            String recordedAt) {
+    }
+
+    public record RmReworkCycleRemote(
+            String reworkRef,
+            String parentReworkRef,
+            String rmReworkItemId,
+            String status,
+            BigDecimal quantity,
+            String reworkDcId,
+            String reworkDcNumber,
+            String reworkVendorId,
+            String reworkVendorName,
+            String dispatchedAt,
+            BigDecimal totalReturnedQty,
+            BigDecimal qcPendingQty,
+            BigDecimal qcPassedQty,
+            BigDecimal qcRejectedQty) {
     }
 
     public record VendorDcRequestRemoteResponse(
@@ -45,7 +85,42 @@ public final class RmVendorRequestDtos {
             BigDecimal qcPendingQty,
             BigDecimal qcPassedQty,
             BigDecimal qcRejectedQty,
-            BigDecimal actualReceivedQty) {
+            BigDecimal actualReceivedQty,
+            String qcMode,
+            Boolean dcLineClosed,
+            RmVerdictRecord rmVerdictRecord,
+            java.util.List<RmReworkCycleRemote> reworkCycles) {
+
+        public VendorDcRequestRemoteResponse(
+                UUID requestId,
+                String status,
+                String verificationMode,
+                String vendorId,
+                String vendorName,
+                String rmScId,
+                String scNumber,
+                String poNumber,
+                String productName,
+                String operationName,
+                BigDecimal quantity,
+                String notes,
+                String dcId,
+                String dcNumber,
+                String dcItemId,
+                String dcStatus,
+                String createdAt,
+                String dcRaisedAt,
+                String cancelledAt,
+                BigDecimal totalReturnedQty,
+                BigDecimal qcPendingQty,
+                BigDecimal qcPassedQty,
+                BigDecimal qcRejectedQty,
+                BigDecimal actualReceivedQty) {
+            this(requestId, status, verificationMode, vendorId, vendorName, rmScId, scNumber, poNumber,
+                    productName, operationName, quantity, notes, dcId, dcNumber, dcItemId, dcStatus,
+                    createdAt, dcRaisedAt, cancelledAt, totalReturnedQty, qcPendingQty, qcPassedQty,
+                    qcRejectedQty, actualReceivedQty, null, null, null, null);
+        }
 
         public VendorDcRequestRemoteResponse(
                 UUID requestId,
@@ -69,7 +144,7 @@ public final class RmVendorRequestDtos {
                 String cancelledAt) {
             this(requestId, status, verificationMode, vendorId, vendorName, rmScId, scNumber, poNumber,
                     productName, operationName, quantity, notes, dcId, dcNumber, dcItemId, dcStatus,
-                    createdAt, dcRaisedAt, cancelledAt, null, null, null, null, null);
+                    createdAt, dcRaisedAt, cancelledAt, null, null, null, null, null, null, null, null, null);
         }
     }
 
@@ -78,7 +153,20 @@ public final class RmVendorRequestDtos {
             UUID requestId,
             int passedQty,
             int rejectedQty,
-            String remarks) {
+            String remarks,
+            String qcMode,
+            Boolean isFinal,
+            UUID reworkRef,
+            UUID parentReworkRef) {
+
+        public VendorQcVerdictPayload(
+                UUID verdictId,
+                UUID requestId,
+                int passedQty,
+                int rejectedQty,
+                String remarks) {
+            this(verdictId, requestId, passedQty, rejectedQty, remarks, null, null, null, null);
+        }
     }
 
     public record VendorQcVerdictRemoteResponse(

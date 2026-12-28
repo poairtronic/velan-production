@@ -27,6 +27,7 @@ class RmVendorRequestAdapter implements RmVendorRequestPort {
 
     private final boolean enabled;
     private final boolean returnQcEnabled;
+    private final boolean v2Enabled;
     private final IntegrationProperties properties;
     private final OutboxService outboxService;
     private final RmHttpClient sharedClient;
@@ -37,6 +38,7 @@ class RmVendorRequestAdapter implements RmVendorRequestPort {
     RmVendorRequestAdapter(
             @Value("${app.integration.rm.vendor-request-enabled:false}") boolean enabled,
             @Value("${app.integration.rm.vendor-return-qc-enabled:false}") boolean returnQcEnabled,
+            @Value("${app.integration.rm.vendor-dc-v2-enabled:false}") boolean v2Enabled,
             IntegrationProperties properties,
             OutboxService outboxService,
             ObjectProvider<RmHttpClient> sharedClientProvider,
@@ -44,6 +46,7 @@ class RmVendorRequestAdapter implements RmVendorRequestPort {
             ObjectProvider<ObjectMapper> objectMapperProvider) {
         this.enabled = enabled;
         this.returnQcEnabled = returnQcEnabled;
+        this.v2Enabled = v2Enabled;
         this.properties = Objects.requireNonNull(properties, "properties must not be null");
         this.outboxService = Objects.requireNonNull(outboxService, "outboxService must not be null");
         this.sharedClient = sharedClientProvider.getIfAvailable();
@@ -85,6 +88,9 @@ class RmVendorRequestAdapter implements RmVendorRequestPort {
         map.put("operationName", payload.operationName());
         map.put("quantity", payload.quantity());
         map.put("verificationMode", payload.verificationMode());
+        if (v2Enabled && payload.qcMode() != null && !payload.qcMode().isBlank()) {
+            map.put("qcMode", payload.qcMode());
+        }
         if (payload.notes() != null && !payload.notes().isBlank()) {
             map.put("notes", payload.notes());
         }
@@ -138,6 +144,11 @@ class RmVendorRequestAdapter implements RmVendorRequestPort {
     }
 
     @Override
+    public boolean isV2Enabled() {
+        return v2Enabled;
+    }
+
+    @Override
     public UUID enqueueQcVerdict(VendorQcVerdictPayload payload, UUID scId, UUID markId) {
         Map<String, Object> map = new LinkedHashMap<>();
         map.put("verdictId", payload.verdictId().toString());
@@ -147,6 +158,20 @@ class RmVendorRequestAdapter implements RmVendorRequestPort {
         map.put("rejectedQty", payload.rejectedQty());
         if (payload.remarks() != null && !payload.remarks().isBlank()) {
             map.put("remarks", payload.remarks());
+        }
+        if (v2Enabled) {
+            if (payload.qcMode() != null && !payload.qcMode().isBlank()) {
+                map.put("qcMode", payload.qcMode());
+            }
+            if (payload.isFinal() != null) {
+                map.put("isFinal", payload.isFinal());
+            }
+            if (payload.reworkRef() != null) {
+                map.put("reworkRef", payload.reworkRef().toString());
+            }
+            if (payload.parentReworkRef() != null) {
+                map.put("parentReworkRef", payload.parentReworkRef().toString());
+            }
         }
         return outboxService.enqueue(
                 OutboxEventType.RM_VENDOR_QC_VERDICT,
@@ -158,8 +183,8 @@ class RmVendorRequestAdapter implements RmVendorRequestPort {
 
     @Override
     public RemoteCallResult<VendorQcVerdictRemoteResponse> sendQcVerdict(VendorQcVerdictPayload payload) {
-        if (!returnQcEnabled) {
-            return RemoteCallResult.featureDisabled(null, "VENDOR_RETURN_QC_ENABLED is false");
+        if (!returnQcEnabled && !v2Enabled) {
+            return RemoteCallResult.featureDisabled(null, "VENDOR_RETURN_QC_ENABLED and VENDOR_DC_V2_ENABLED are false");
         }
         RmHttpClient client = resolveClient();
         if (client == null) {

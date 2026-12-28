@@ -30,7 +30,8 @@ public class VendorRequestScheduler {
     @SchedulerLock(name = "vendorRequestOutboxDispatch", lockAtMostFor = "PT5M", lockAtLeastFor = "PT1S")
     public void dispatchOutbox() {
         if (!vendorRequestService.isVendorRequestEnabled()
-                && (vendorReturnQcService == null || !vendorReturnQcService.isReturnQcEnabled())) {
+                && (vendorReturnQcService == null
+                    || (!vendorReturnQcService.isReturnQcEnabled() && !vendorReturnQcService.isV2Enabled()))) {
             return;
         }
         if (!dispatchLock.tryLock()) {
@@ -40,7 +41,7 @@ public class VendorRequestScheduler {
             if (vendorRequestService.isVendorRequestEnabled()) {
                 vendorRequestService.dispatchOutboxBatch();
             }
-            if (vendorReturnQcService != null && vendorReturnQcService.isReturnQcEnabled()) {
+            if (vendorReturnQcService != null && vendorReturnQcService.isV2Enabled()) {
                 vendorReturnQcService.dispatchVerdictOutboxBatch();
             }
         } finally {

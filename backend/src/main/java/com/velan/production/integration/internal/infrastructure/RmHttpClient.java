@@ -9,6 +9,8 @@ import com.velan.production.integration.api.RmDcDto;
 import com.velan.production.integration.api.RmVendorDto;
 import com.velan.production.integration.api.RmVendorRequestDtos.CreateVendorDcRequestPayload;
 import com.velan.production.integration.api.RmVendorRequestDtos.RemoteCallResult;
+import com.velan.production.integration.api.RmVendorRequestDtos.RmReworkCycleRemote;
+import com.velan.production.integration.api.RmVendorRequestDtos.RmVerdictRecord;
 import com.velan.production.integration.api.RmVendorRequestDtos.VendorDcRequestRemoteResponse;
 import com.velan.production.integration.api.RmVendorRequestDtos.VendorQcVerdictPayload;
 import com.velan.production.integration.api.RmVendorRequestDtos.VendorQcVerdictRemoteResponse;
@@ -333,6 +335,9 @@ class RmHttpClient {
             body.put("operationName", payload.operationName());
             body.put("quantity", payload.quantity());
             body.put("verificationMode", payload.verificationMode());
+            if (payload.qcMode() != null && !payload.qcMode().isBlank()) {
+                body.put("qcMode", payload.qcMode());
+            }
             if (payload.notes() != null && !payload.notes().isBlank()) {
                 body.put("notes", payload.notes());
             }
@@ -413,6 +418,18 @@ class RmHttpClient {
             body.put("rejectedQty", payload.rejectedQty());
             if (payload.remarks() != null && !payload.remarks().isBlank()) {
                 body.put("remarks", payload.remarks());
+            }
+            if (payload.qcMode() != null && !payload.qcMode().isBlank()) {
+                body.put("qcMode", payload.qcMode());
+            }
+            if (payload.isFinal() != null) {
+                body.put("isFinal", payload.isFinal());
+            }
+            if (payload.reworkRef() != null) {
+                body.put("reworkRef", payload.reworkRef().toString());
+            }
+            if (payload.parentReworkRef() != null) {
+                body.put("parentReworkRef", payload.parentReworkRef().toString());
             }
 
             RestClient.RequestBodySpec spec = restClient.post()
@@ -530,7 +547,59 @@ class RmHttpClient {
                 decimalOrNull(node, "qcPendingQty"),
                 decimalOrNull(node, "qcPassedQty"),
                 decimalOrNull(node, "qcRejectedQty"),
-                decimalOrNull(node, "actualReceivedQty"));
+                decimalOrNull(node, "actualReceivedQty"),
+                textOrNull(node, "qcMode"),
+                booleanOrNull(node, "dcLineClosed"),
+                parseRmVerdictRecord(node),
+                parseReworkCycles(node));
+    }
+
+    private static Boolean booleanOrNull(JsonNode node, String field) {
+        if (node == null || !node.hasNonNull(field)) {
+            return null;
+        }
+        JsonNode child = node.get(field);
+        return child.isBoolean() ? child.asBoolean() : null;
+    }
+
+    private static RmVerdictRecord parseRmVerdictRecord(JsonNode node) {
+        if (node == null || !node.hasNonNull("rmVerdictRecord") || !node.get("rmVerdictRecord").isObject()) {
+            return null;
+        }
+        JsonNode r = node.get("rmVerdictRecord");
+        return new RmVerdictRecord(
+                decimalOrNull(r, "passedQty"),
+                decimalOrNull(r, "rejectedQty"),
+                textOrNull(r, "remarks"),
+                textOrNull(r, "recordedAt"));
+    }
+
+    private static List<RmReworkCycleRemote> parseReworkCycles(JsonNode node) {
+        if (node == null || !node.hasNonNull("reworkCycles") || !node.get("reworkCycles").isArray()) {
+            return null;
+        }
+        List<RmReworkCycleRemote> list = new ArrayList<>();
+        for (JsonNode c : node.get("reworkCycles")) {
+            if (c == null || !c.isObject()) {
+                continue;
+            }
+            list.add(new RmReworkCycleRemote(
+                    textOrNull(c, "reworkRef"),
+                    textOrNull(c, "parentReworkRef"),
+                    textOrNull(c, "rmReworkItemId"),
+                    textOrNull(c, "status"),
+                    decimalOrNull(c, "quantity"),
+                    textOrNull(c, "reworkDcId"),
+                    textOrNull(c, "reworkDcNumber"),
+                    textOrNull(c, "reworkVendorId"),
+                    textOrNull(c, "reworkVendorName"),
+                    textOrNull(c, "dispatchedAt"),
+                    decimalOrNull(c, "totalReturnedQty"),
+                    decimalOrNull(c, "qcPendingQty"),
+                    decimalOrNull(c, "qcPassedQty"),
+                    decimalOrNull(c, "qcRejectedQty")));
+        }
+        return list;
     }
 
     private static BigDecimal decimalOrNull(JsonNode node, String field) {
