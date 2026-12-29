@@ -308,11 +308,11 @@ export async function deleteUser(userId: string, reason?: string): Promise<void>
 }
 
 export async function listDepartments(active = true): Promise<PageResult<DepartmentItem>> {
-  return apiRequest<PageResult<DepartmentItem>>(`/api/v1/departments?size=200&active=${active}`);
+  return apiRequest<PageResult<DepartmentItem>>(`/api/v1/departments?size=100&active=${active}`);
 }
 
 export async function listSections(active = true): Promise<PageResult<SectionItem>> {
-  return apiRequest<PageResult<SectionItem>>(`/api/v1/sections?size=200&active=${active}`);
+  return apiRequest<PageResult<SectionItem>>(`/api/v1/sections?size=100&active=${active}`);
 }
 
 export async function getUserAccess(userId: string): Promise<UserAccess> {

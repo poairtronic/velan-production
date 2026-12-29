@@ -68,7 +68,6 @@ export function PageAccessModal({
 }: PageAccessModalProps): React.JSX.Element {
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState<Record<string, PageAccessLevel>>({});
-  const [reason, setReason] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -141,7 +140,6 @@ export function PageAccessModal({
     try {
       await updateUserPageAccess(user.id, {
         overrides: dirtyEntries,
-        reason: reason.trim() || undefined,
       });
       await queryClient.invalidateQueries({ queryKey: ['iam', 'user-page-access', user.id] });
       onSaved(
@@ -157,12 +155,12 @@ export function PageAccessModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex justify-end bg-slate-900/45 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="custom-access-title"
     >
-      <div className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+      <div className="flex h-full w-full max-w-2xl flex-col overflow-hidden border-l border-slate-200 bg-white shadow-2xl">
         {/* Header matching Screenshot 3 */}
         <div className="px-6 pb-4 pt-5 border-b border-slate-100">
           <div className="flex items-start justify-between gap-4">
@@ -376,13 +374,9 @@ export function PageAccessModal({
           )}
           <div className="flex flex-wrap items-center justify-between gap-3">
             {!isLocked ? (
-              <input
-                type="text"
-                value={reason}
-                onChange={(e) => setReason(e.target.value.slice(0, 255))}
-                placeholder="Optional audit reason for access changes..."
-                className="h-9 max-w-sm flex-1 rounded-lg border border-slate-300 px-3 text-xs text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none"
-              />
+              <span className="text-xs text-slate-500">
+                Permissions apply immediately upon saving.
+              </span>
             ) : (
               <span className="text-xs text-slate-500">Read-only view for Admin role.</span>
             )}
@@ -401,13 +395,13 @@ export function PageAccessModal({
                   type="button"
                   onClick={() => void handleSave()}
                   disabled={saving || dirtyEntries.length === 0}
-                  className="h-9 rounded-lg bg-indigo-600 px-5 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="h-9 rounded-lg bg-blue-600 px-5 text-xs font-semibold text-white shadow-sm hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {saving
                     ? 'Saving...'
                     : dirtyEntries.length > 0
-                      ? `Save Changes (${dirtyEntries.length})`
-                      : 'Save Changes'}
+                      ? `Save User Access (${dirtyEntries.length})`
+                      : 'Save User Access'}
                 </button>
               )}
             </div>
