@@ -3,7 +3,9 @@ package com.velan.production.iam.internal.application;
 import com.velan.production.iam.api.domain.ModuleAccessState;
 import com.velan.production.iam.api.domain.ModuleTargetState;
 import com.velan.production.iam.api.domain.PermissionSource;
+import com.velan.production.iam.api.UpdateUserPageAccessRequest;
 import com.velan.production.iam.api.UserAccessResponse;
+import com.velan.production.iam.api.UserPageAccessResponse;
 import com.velan.production.iam.internal.domain.DepartmentRecord;
 import com.velan.production.iam.internal.domain.PermissionEffect;
 import com.velan.production.iam.internal.domain.RoleRecord;
@@ -11,7 +13,10 @@ import com.velan.production.iam.internal.domain.RoleRepository;
 import com.velan.production.iam.internal.domain.UserAccessRepository;
 import com.velan.production.iam.internal.domain.UserDetailRecord;
 import com.velan.production.iam.internal.domain.UserOverrideRecord;
+import com.velan.production.iam.internal.domain.UserPageAccessRecord;
+import com.velan.production.iam.internal.domain.UserPageAccessRepository;
 import com.velan.production.iam.internal.domain.UserRepository;
+import com.velan.production.shared.security.domain.PageAccessLevel;
 import com.velan.production.shared.audit.AuditAction;
 import com.velan.production.shared.audit.AuditEvent;
 import com.velan.production.shared.audit.AuditService;
@@ -56,6 +61,8 @@ class UserAccessServiceTests {
     @Mock
     private UserAccessRepository userAccessRepository;
     @Mock
+    private UserPageAccessRepository userPageAccessRepository;
+    @Mock
     private PermissionService permissionService;
     @Mock
     private AuditService auditService;
@@ -67,8 +74,11 @@ class UserAccessServiceTests {
     void setUp() {
         ObjectProvider<Clock> clockProvider = mock(ObjectProvider.class);
         when(clockProvider.getIfAvailable(any())).thenReturn(Clock.fixed(NOW, ZoneOffset.UTC));
+        ObjectProvider<UserPageAccessRepository> pageAccessProvider = mock(ObjectProvider.class);
+        when(pageAccessProvider.getIfAvailable()).thenReturn(userPageAccessRepository);
         service = new UserAccessService(
-                userRepository, roleRepository, userAccessRepository, permissionService, auditService, clockProvider);
+                userRepository, roleRepository, userAccessRepository, pageAccessProvider,
+                permissionService, auditService, clockProvider);
     }
 
     @Test
@@ -177,10 +187,69 @@ class UserAccessServiceTests {
         return res.modules().stream().filter(m -> m.module().equals(code)).findFirst().orElseThrow();
     }
 
+    @Test
+    void pageAccessReturnsDefaultsOverridesLocksAdminAndPinsProfile() {
+        UUID userId = UUID.randomUUID();
+        UUID adminId = UUID.randomUUID();
+        AuthenticatedUser admin = new AuthenticatedUser(adminId, "ADM-1", List.of("ADMIN"), false);
+
+        when(userRepository.findDetailById(userId)).thenReturn(Optional.of(sampleUser(userId, "OPERATOR", true)));
+        when(userPageAccessRepository.findByUserId(userId)).thenReturn(List.of(
+                new UserPageAccessRecord(userId, "REPORTS", PageAccessLevel.VIEW, "read reports", adminId, NOW)));
+
+        UserPageAccessResponse res = service.getPageAccess(userId);
+        assertFalse(res.lockedToFullAccess());
+        var reports = res.groups().stream().flatMap(g -> g.pages().stream())
+                .filter(p -> p.key().equals("REPORTS")).findFirst().orElseThrow();
+        assertEquals("DENY", reports.defaultLevel());
+        assertEquals("VIEW", reports.effectiveLevel());
+        assertTrue(reports.customized());
+
+        var myWork = res.groups().stream().flatMap(g -> g.pages().stream())
+                .filter(p -> p.key().equals("MY_WORK")).findFirst().orElseThrow();
+        assertEquals("FULL_ACCESS", myWork.defaultLevel());
+        assertEquals("FULL_ACCESS", myWork.effectiveLevel());
+        assertFalse(myWork.customized());
+
+        // Sparse save: REPORTS=VIEW upserted, MY_WORK=FULL_ACCESS (matches default) deleted, PROFILE pinned deleted
+        service.updatePageAccess(userId, new UpdateUserPageAccessRequest(List.of(
+                new UpdateUserPageAccessRequest.PageAccessEntry("REPORTS", PageAccessLevel.VIEW),
+                new UpdateUserPageAccessRequest.PageAccessEntry("MY_WORK", PageAccessLevel.FULL_ACCESS),
+                new UpdateUserPageAccessRequest.PageAccessEntry("PROFILE", PageAccessLevel.DENY)),
+                false, "custom access"), admin);
+
+        verify(userPageAccessRepository).upsertAll(
+                eq(userId),
+                eq(List.of(new UserPageAccessRepository.PageAccessUpdate("REPORTS", PageAccessLevel.VIEW))),
+                eq("custom access"),
+                eq(adminId),
+                eq(NOW));
+        verify(userPageAccessRepository).deleteByKeys(eq(userId), eq(List.of("MY_WORK", "PROFILE")));
+
+        // Reset to defaults
+        service.updatePageAccess(userId, new UpdateUserPageAccessRequest(List.of(), true, "reset"), admin);
+        verify(userPageAccessRepository).deleteAllByUserId(userId);
+
+        // ADMIN is locked to full access
+        UUID targetAdminId = UUID.randomUUID();
+        when(userRepository.findDetailById(targetAdminId)).thenReturn(Optional.of(sampleUser(targetAdminId, "ADMIN", true)));
+        assertThrows(ConflictException.class, () -> service.updatePageAccess(
+                targetAdminId, new UpdateUserPageAccessRequest(List.of(), true, "nope"), admin));
+
+        // Unknown page key
+        assertThrows(NotFoundException.class, () -> service.updatePageAccess(
+                userId,
+                new UpdateUserPageAccessRequest(
+                        List.of(new UpdateUserPageAccessRequest.PageAccessEntry("NO_SUCH_PAGE", PageAccessLevel.VIEW)),
+                        false,
+                        "bad"),
+                admin));
+    }
+
     private static UserDetailRecord sampleUser(UUID id, String role, boolean active) {
         return new UserDetailRecord(
                 id, "User", "EMP", "user", null, null, active,
                 new DepartmentRecord(UUID.randomUUID(), "PROD", "Prod", true, NOW, NOW),
-                role, List.of(), false, 0, null, null, NOW, NOW);
+                role, List.of(), false, 0, null, null, null, NOW, NOW);
     }
 }

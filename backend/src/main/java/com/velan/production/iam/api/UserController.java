@@ -8,6 +8,7 @@ import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -41,6 +42,12 @@ public class UserController {
             @RequestParam(required = false) String role,
             @RequestParam(required = false) Boolean active) {
         return userManagementService.list(page, size, sort, q, departmentId, sectionId, role, active);
+    }
+
+    @GetMapping("/stats")
+    @PreAuthorize("@permissions.has('USER_LIFECYCLE_MANAGE')")
+    public UserDirectoryStatsResponse stats() {
+        return userManagementService.getDirectoryStats();
     }
 
     @GetMapping("/{id}")
@@ -113,5 +120,16 @@ public class UserController {
             @PathVariable UUID id,
             @Valid @RequestBody UpdateUserSectionsRequest request) {
         return userManagementService.updateSections(id, request.sectionIds(), request.reason());
+    }
+
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize("@permissions.has('USER_LIFECYCLE_MANAGE')")
+    public void delete(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal AuthenticatedUser actor,
+            @RequestParam(required = false) String reason) {
+        UUID actorId = actor == null ? null : actor.userId();
+        userManagementService.softDelete(id, reason, actorId);
     }
 }

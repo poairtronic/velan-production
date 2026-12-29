@@ -30,7 +30,7 @@ public class JdbcAuthRepository implements AuthRepository {
                 SELECT id, name, login, password_hash, employee_id, active,
                        failed_login_count, locked_until, must_change_password
                 FROM users
-                WHERE LOWER(login) = ?
+                WHERE LOWER(login) = ? AND deleted_at IS NULL
                 """,
                 this::mapAuthUser,
                 normalizedLogin);
@@ -46,7 +46,7 @@ public class JdbcAuthRepository implements AuthRepository {
                 SELECT id, name, login, password_hash, employee_id, active,
                        failed_login_count, locked_until, must_change_password
                 FROM users
-                WHERE id = ?
+                WHERE id = ? AND deleted_at IS NULL
                 """,
                 this::mapAuthUser,
                 userId);
@@ -65,6 +65,17 @@ public class JdbcAuthRepository implements AuthRepository {
                     updated_at = ?
                 WHERE id = ?
                 """,
+                Timestamp.from(now),
+                userId);
+    }
+
+    @Override
+    public void updateLastLogin(UUID userId, Instant now) {
+        if (jdbcTemplate == null || userId == null || now == null) {
+            return;
+        }
+        jdbcTemplate.update(
+                "UPDATE users SET last_login_at = ? WHERE id = ?",
                 Timestamp.from(now),
                 userId);
     }

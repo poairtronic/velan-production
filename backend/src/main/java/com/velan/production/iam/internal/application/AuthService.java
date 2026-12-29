@@ -6,6 +6,8 @@ import com.velan.production.iam.internal.domain.AuthRepository;
 import com.velan.production.iam.internal.domain.AuthRepository.AuthUserRecord;
 import com.velan.production.iam.internal.domain.AuthRepository.FailedAttemptResult;
 import com.velan.production.iam.internal.domain.AuthRepository.RefreshTokenRecord;
+import com.velan.production.iam.internal.domain.UserPageAccessRecord;
+import com.velan.production.iam.internal.domain.UserPageAccessRepository;
 import com.velan.production.shared.audit.AuditAction;
 import com.velan.production.shared.audit.AuditEvent;
 import com.velan.production.shared.audit.AuditService;
@@ -14,11 +16,13 @@ import com.velan.production.shared.error.ErrorResponse;
 import com.velan.production.shared.error.UnauthorizedException;
 import com.velan.production.shared.error.ValidationException;
 import com.velan.production.shared.security.JwtService;
+import com.velan.production.shared.security.PageAccessCatalog;
 import com.velan.production.shared.security.PasswordPolicy;
 import com.velan.production.shared.security.PermissionService;
 import com.velan.production.shared.security.SectionScope;
 import com.velan.production.shared.security.SectionScopeResolver;
 import com.velan.production.shared.security.SecurityProperties;
+import com.velan.production.shared.security.domain.PageAccessLevel;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -57,6 +61,7 @@ public class AuthService {
     private final AuditService auditService;
     private final PermissionService permissionService;
     private final SectionScopeResolver sectionScopeResolver;
+    private final UserPageAccessRepository userPageAccessRepository;
     private final Clock utcClock;
     private final String dummyHash;
 
@@ -69,6 +74,7 @@ public class AuthService {
             AuditService auditService,
             ObjectProvider<PermissionService> permissionServiceProvider,
             ObjectProvider<SectionScopeResolver> sectionScopeResolverProvider,
+            ObjectProvider<UserPageAccessRepository> userPageAccessRepositoryProvider,
             ObjectProvider<Clock> utcClockProvider) {
         this.authRepository = authRepository;
         this.passwordEncoder = passwordEncoder;
@@ -78,6 +84,9 @@ public class AuthService {
         this.auditService = auditService;
         this.permissionService = permissionServiceProvider.getIfAvailable();
         this.sectionScopeResolver = sectionScopeResolverProvider.getIfAvailable();
+        this.userPageAccessRepository = userPageAccessRepositoryProvider == null
+                ? null
+                : userPageAccessRepositoryProvider.getIfAvailable();
         this.utcClock = utcClockProvider.getIfAvailable(Clock::systemUTC);
         this.dummyHash = passwordEncoder.encode("velan-dummy-timing-guard-" + UUID.randomUUID());
     }
@@ -142,6 +151,7 @@ public class AuthService {
         if (user.failedLoginCount() > 0 || user.lockedUntil() != null) {
             authRepository.resetLockout(user.id(), now);
         }
+        authRepository.updateLastLogin(user.id(), now);
 
         List<String> roles = authRepository.findRoleNames(user.id());
         AuthTokenResponse response = issueSession(user, roles, UUID.randomUUID(), UUID.randomUUID(), now, null);
@@ -358,6 +368,7 @@ public class AuthService {
         SectionScope sectionScope = sectionScopeResolver == null
                 ? SectionScope.all()
                 : sectionScopeResolver.resolve(userId, roles);
+        Map<String, String> pageAccess = resolveEffectivePageAccess(userId, roles);
 
         return new MeResponse(
                 new AuthTokenResponse.UserSummary(
@@ -367,7 +378,44 @@ public class AuthService {
                         roles,
                         user.mustChangePassword()),
                 permissions,
-                sectionScope);
+                sectionScope,
+                pageAccess);
+    }
+
+    private Map<String, String> resolveEffectivePageAccess(UUID userId, List<String> roles) {
+        boolean isAdmin = roles.stream().anyMatch(r -> "ADMIN".equalsIgnoreCase(r));
+        String primaryRole = roles.isEmpty() ? null : roles.getFirst();
+        Map<String, PageAccessLevel> overrides = new LinkedHashMap<>();
+        if (!isAdmin && userPageAccessRepository != null) {
+            for (UserPageAccessRecord rec : userPageAccessRepository.findByUserId(userId)) {
+                overrides.put(rec.pageKey(), rec.accessLevel());
+            }
+        }
+        Map<String, String> effective = new LinkedHashMap<>();
+        for (PageAccessCatalog.PageDefinition def : PageAccessCatalog.ALL) {
+            if (isAdmin || def.alwaysFullAccess()) {
+                effective.put(def.key(), PageAccessLevel.FULL_ACCESS.name());
+                continue;
+            }
+            PageAccessLevel ov = overrides.get(def.key());
+            if (ov != null) {
+                effective.put(def.key(), ov.name());
+                continue;
+            }
+            // If user holds multiple roles, take the most permissive default across their roles.
+            PageAccessLevel best = PageAccessLevel.DENY;
+            for (String role : roles) {
+                if (def.defaultLevelForRole(role) == PageAccessLevel.FULL_ACCESS) {
+                    best = PageAccessLevel.FULL_ACCESS;
+                    break;
+                }
+            }
+            if (roles.isEmpty()) {
+                best = def.defaultLevelForRole(primaryRole);
+            }
+            effective.put(def.key(), best.name());
+        }
+        return effective;
     }
 
     private AuthTokenResponse issueSession(

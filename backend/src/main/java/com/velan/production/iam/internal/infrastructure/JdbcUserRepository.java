@@ -27,7 +27,8 @@ public class JdbcUserRepository implements UserRepository {
             "name", "u.name",
             "login", "LOWER(u.login)",
             "employeeId", "u.employee_id",
-            "createdAt", "u.created_at");
+            "createdAt", "u.created_at",
+            "lastLoginAt", "u.last_login_at");
 
     private final JdbcTemplate jdbcTemplate;
 
@@ -47,7 +48,7 @@ public class JdbcUserRepository implements UserRepository {
             return new PageQuery.PageResult<>(List.of(), pageQuery.page(), pageQuery.size(), 0L, 0);
         }
 
-        StringBuilder where = new StringBuilder(" WHERE u.id <> ?");
+        StringBuilder where = new StringBuilder(" WHERE u.id <> ? AND u.deleted_at IS NULL");
         List<Object> params = new ArrayList<>();
         params.add(AuditService.SYSTEM_ACTOR_ID);
         if (active != null) {
@@ -98,24 +99,32 @@ public class JdbcUserRepository implements UserRepository {
 
         List<UserSummaryRow> rows = jdbcTemplate.query(
                 "SELECT u.id, u.name, u.employee_id, u.login, u.email, u.phone, u.active, "
-                        + "u.must_change_password, d.id AS dept_id, d.code AS dept_code, d.name AS dept_name, "
+                        + "u.must_change_password, u.failed_login_count, u.locked_until, u.last_login_at, "
+                        + "d.id AS dept_id, d.code AS dept_code, d.name AS dept_name, "
                         + "r.name AS role_name, u.created_at, u.updated_at "
                         + fromClause + where + " ORDER BY " + orderBy + " LIMIT ? OFFSET ?",
-                (rs, rowNum) -> new UserSummaryRow(
-                        rs.getObject("id", UUID.class),
-                        rs.getString("name"),
-                        rs.getString("employee_id"),
-                        rs.getString("login"),
-                        rs.getString("email"),
-                        rs.getString("phone"),
-                        rs.getBoolean("active"),
-                        rs.getBoolean("must_change_password"),
-                        rs.getObject("dept_id", UUID.class),
-                        rs.getString("dept_code"),
-                        rs.getString("dept_name"),
-                        rs.getString("role_name"),
-                        rs.getTimestamp("created_at").toInstant(),
-                        rs.getTimestamp("updated_at").toInstant()),
+                (rs, rowNum) -> {
+                    Timestamp lockedUntil = rs.getTimestamp("locked_until");
+                    Timestamp lastLoginAt = rs.getTimestamp("last_login_at");
+                    return new UserSummaryRow(
+                            rs.getObject("id", UUID.class),
+                            rs.getString("name"),
+                            rs.getString("employee_id"),
+                            rs.getString("login"),
+                            rs.getString("email"),
+                            rs.getString("phone"),
+                            rs.getBoolean("active"),
+                            rs.getBoolean("must_change_password"),
+                            rs.getInt("failed_login_count"),
+                            lockedUntil == null ? null : lockedUntil.toInstant(),
+                            lastLoginAt == null ? null : lastLoginAt.toInstant(),
+                            rs.getObject("dept_id", UUID.class),
+                            rs.getString("dept_code"),
+                            rs.getString("dept_name"),
+                            rs.getString("role_name"),
+                            rs.getTimestamp("created_at").toInstant(),
+                            rs.getTimestamp("updated_at").toInstant());
+                },
                 pageParams.toArray());
 
         Map<UUID, List<UUID>> sectionsByUser = loadSectionIdsByUser(rows.stream().map(r -> r.id()).toList());
@@ -129,6 +138,9 @@ public class JdbcUserRepository implements UserRepository {
                         row.phone(),
                         row.active(),
                         row.mustChangePassword(),
+                        row.failedLoginCount(),
+                        row.lockedUntil(),
+                        row.lastLoginAt(),
                         row.departmentId(),
                         row.departmentCode(),
                         row.departmentName(),
@@ -143,13 +155,36 @@ public class JdbcUserRepository implements UserRepository {
     }
 
     @Override
+    public DirectoryStats countDirectoryStats(Instant now) {
+        if (jdbcTemplate == null) {
+            return new DirectoryStats(0L, 0L, 0L, 0L);
+        }
+        Timestamp ts = Timestamp.from(now);
+        return jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) AS total,
+                       COUNT(*) FILTER (WHERE active = TRUE) AS active_count,
+                       COUNT(*) FILTER (WHERE active = FALSE) AS inactive_count,
+                       COUNT(*) FILTER (WHERE locked_until IS NOT NULL AND locked_until > ?) AS locked_count
+                FROM users
+                WHERE id <> ? AND deleted_at IS NULL
+                """,
+                (rs, rowNum) -> new DirectoryStats(
+                        rs.getLong("total"),
+                        rs.getLong("active_count"),
+                        rs.getLong("inactive_count"),
+                        rs.getLong("locked_count")),
+                ts,
+                AuditService.SYSTEM_ACTOR_ID);
+    }
+
+    @Override
     public Optional<UserDetailRecord> findDetailById(UUID id) {
         if (jdbcTemplate == null || id == null) {
             return Optional.empty();
         }
         List<UserDetailRow> rows = jdbcTemplate.query("""
                 SELECT u.id, u.name, u.employee_id, u.login, u.phone, u.email, u.active,
-                       u.must_change_password, u.failed_login_count, u.locked_until,
+                       u.must_change_password, u.failed_login_count, u.locked_until, u.last_login_at,
                        u.password_changed_at, u.created_at, u.updated_at,
                        d.id AS dept_id, d.code AS dept_code, d.name AS dept_name,
                        d.active AS dept_active, d.created_at AS dept_created_at, d.updated_at AS dept_updated_at,
@@ -158,10 +193,11 @@ public class JdbcUserRepository implements UserRepository {
                 JOIN departments d ON d.id = u.department_id
                 LEFT JOIN user_roles ur ON ur.user_id = u.id
                 LEFT JOIN roles r ON r.id = ur.role_id
-                WHERE u.id = ? AND u.id <> ?
+                WHERE u.id = ? AND u.id <> ? AND u.deleted_at IS NULL
                 """,
                 (rs, rowNum) -> {
                     Timestamp lockedUntil = rs.getTimestamp("locked_until");
+                    Timestamp lastLoginAt = rs.getTimestamp("last_login_at");
                     Timestamp pwdChangedAt = rs.getTimestamp("password_changed_at");
                     return new UserDetailRow(
                             rs.getObject("id", UUID.class),
@@ -182,6 +218,7 @@ public class JdbcUserRepository implements UserRepository {
                             rs.getBoolean("must_change_password"),
                             rs.getInt("failed_login_count"),
                             lockedUntil == null ? null : lockedUntil.toInstant(),
+                            lastLoginAt == null ? null : lastLoginAt.toInstant(),
                             pwdChangedAt == null ? null : pwdChangedAt.toInstant(),
                             rs.getTimestamp("created_at").toInstant(),
                             rs.getTimestamp("updated_at").toInstant());
@@ -221,6 +258,7 @@ public class JdbcUserRepository implements UserRepository {
                 row.mustChangePassword(),
                 row.failedLoginCount(),
                 row.lockedUntil(),
+                row.lastLoginAt(),
                 row.passwordChangedAt(),
                 row.createdAt(),
                 row.updatedAt()));
@@ -280,7 +318,7 @@ public class JdbcUserRepository implements UserRepository {
                 FROM users u
                 JOIN user_roles ur ON ur.user_id = u.id
                 JOIN roles r ON r.id = ur.role_id
-                WHERE r.name = 'ADMIN' AND u.active = TRUE AND u.id <> ?
+                WHERE r.name = 'ADMIN' AND u.active = TRUE AND u.deleted_at IS NULL AND u.id <> ?
                 """, Long.class, AuditService.SYSTEM_ACTOR_ID);
         return count == null ? 0L : count;
     }
@@ -329,6 +367,20 @@ public class JdbcUserRepository implements UserRepository {
         jdbcTemplate.update(
                 "UPDATE users SET active = ?, updated_at = ? WHERE id = ?",
                 active, Timestamp.from(now), id);
+    }
+
+    @Override
+    public void softDelete(UUID id, UUID deletedBy, Instant now) {
+        Timestamp ts = Timestamp.from(now);
+        jdbcTemplate.update("""
+                UPDATE users
+                SET active = FALSE,
+                    deleted_at = ?,
+                    deleted_by = ?,
+                    updated_at = ?
+                WHERE id = ? AND deleted_at IS NULL
+                """,
+                ts, deletedBy, ts, id);
     }
 
     @Override
@@ -421,6 +473,9 @@ public class JdbcUserRepository implements UserRepository {
             String phone,
             boolean active,
             boolean mustChangePassword,
+            int failedLoginCount,
+            Instant lockedUntil,
+            Instant lastLoginAt,
             UUID departmentId,
             String departmentCode,
             String departmentName,
@@ -442,6 +497,7 @@ public class JdbcUserRepository implements UserRepository {
             boolean mustChangePassword,
             int failedLoginCount,
             Instant lockedUntil,
+            Instant lastLoginAt,
             Instant passwordChangedAt,
             Instant createdAt,
             Instant updatedAt) {

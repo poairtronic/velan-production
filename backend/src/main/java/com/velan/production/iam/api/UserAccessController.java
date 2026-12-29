@@ -70,4 +70,19 @@ public class UserAccessController {
             @RequestParam @NotBlank(message = "Reason is required") @Size(max = 255) String reason) {
         return userAccessService.deletePermissionOverride(id, permission, reason, actor);
     }
+
+    @GetMapping("/access/pages")
+    @PreAuthorize("@permissions.has('ROLE_PERMISSION_MANAGE')")
+    public UserPageAccessResponse getPageAccess(@PathVariable UUID id) {
+        return userAccessService.getPageAccess(id);
+    }
+
+    @PutMapping("/access/pages")
+    @PreAuthorize("@permissions.has('ROLE_PERMISSION_MANAGE')")
+    public UserPageAccessResponse updatePageAccess(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal AuthenticatedUser actor,
+            @Valid @RequestBody UpdateUserPageAccessRequest request) {
+        return userAccessService.updatePageAccess(id, request, actor);
+    }
 }

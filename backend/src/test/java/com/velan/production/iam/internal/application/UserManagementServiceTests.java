@@ -5,6 +5,7 @@ import com.velan.production.iam.api.PasswordResetResponse;
 import com.velan.production.iam.api.UpdateUserRequest;
 import com.velan.production.iam.api.UserCreatedResponse;
 import com.velan.production.iam.api.UserDetailResponse;
+import com.velan.production.iam.api.UserDirectoryStatsResponse;
 import com.velan.production.iam.internal.domain.AuthRepository;
 import com.velan.production.iam.internal.domain.DepartmentRecord;
 import com.velan.production.iam.internal.domain.DepartmentRepository;
@@ -14,7 +15,10 @@ import com.velan.production.iam.internal.domain.SectionRepository;
 import com.velan.production.iam.internal.domain.UserAccessRepository;
 import com.velan.production.iam.internal.domain.UserDetailRecord;
 import com.velan.production.iam.internal.domain.UserOverrideRecord;
+import com.velan.production.iam.internal.domain.UserPageAccessRecord;
+import com.velan.production.iam.internal.domain.UserPageAccessRepository;
 import com.velan.production.iam.internal.domain.UserRepository;
+import com.velan.production.shared.security.domain.PageAccessLevel;
 import com.velan.production.shared.audit.AuditAction;
 import com.velan.production.shared.audit.AuditEvent;
 import com.velan.production.shared.audit.AuditService;
@@ -64,6 +68,8 @@ class UserManagementServiceTests {
     @Mock
     private UserAccessRepository userAccessRepository;
     @Mock
+    private UserPageAccessRepository userPageAccessRepository;
+    @Mock
     private PasswordEncoder passwordEncoder;
     @Mock
     private AuditService auditService;
@@ -76,9 +82,11 @@ class UserManagementServiceTests {
     void setUp() {
         ObjectProvider<Clock> clockProvider = mock(ObjectProvider.class);
         when(clockProvider.getIfAvailable(any())).thenReturn(Clock.fixed(NOW, ZoneOffset.UTC));
+        ObjectProvider<UserPageAccessRepository> pageAccessProvider = mock(ObjectProvider.class);
+        when(pageAccessProvider.getIfAvailable()).thenReturn(userPageAccessRepository);
         service = new UserManagementService(
                 userRepository, departmentRepository, sectionRepository, authRepository,
-                userAccessRepository, passwordPolicy, passwordEncoder, auditService, clockProvider);
+                userAccessRepository, pageAccessProvider, passwordPolicy, passwordEncoder, auditService, clockProvider);
     }
 
     @Test
@@ -208,7 +216,7 @@ class UserManagementServiceTests {
                 .thenReturn(Optional.of(new UserDetailRecord(
                         id, "Op", "E-1", "op1", null, null, true,
                         new DepartmentRecord(deptId, "P", "P", true, NOW, NOW),
-                        "OPERATOR", List.of(), false, 5, NOW.plusSeconds(600), null, NOW, NOW)))
+                        "OPERATOR", List.of(), false, 5, NOW.plusSeconds(600), null, null, NOW, NOW)))
                 .thenReturn(Optional.of(sampleDetail(id, "op1", "E-1", deptId, "OPERATOR", true, List.of())));
 
         UserDetailResponse res = service.unlock(id, "verified");
@@ -232,6 +240,8 @@ class UserManagementServiceTests {
         when(userAccessRepository.findOverridesByUserId(userId)).thenReturn(List.of(
                 new UserOverrideRecord(UUID.randomUUID(), userId, "REPORTS_VIEW",
                         PermissionEffect.DENY, "restricted", actorId, NOW)));
+        when(userPageAccessRepository.findByUserId(userId)).thenReturn(List.of(
+                new UserPageAccessRecord(userId, "REPORTS", PageAccessLevel.VIEW, "temp", actorId, NOW)));
 
         UserDetailResponse res = service.updateRole(userId, "PM", "promoted", actorId);
         assertEquals("PM", res.role());
@@ -239,7 +249,8 @@ class UserManagementServiceTests {
         verify(authRepository).revokeAllUserTokens(userId, NOW);
         verify(userRepository).replaceUserSections(userId, List.of(), NOW);
         verify(userAccessRepository).deleteAllOverrides(userId);
-        verify(auditService, times(3)).record(any());
+        verify(userPageAccessRepository).deleteAllByUserId(userId);
+        verify(auditService, times(4)).record(any());
 
         UUID adminId = UUID.randomUUID();
         when(userRepository.findDetailById(adminId))
@@ -258,6 +269,42 @@ class UserManagementServiceTests {
         assertThrows(ValidationException.class, () -> service.updateSections(id, List.of(UUID.randomUUID()), "test"));
     }
 
+    @Test
+    void softDeleteBlocksSelfAndLastAdminRevokesTokensAndAudits() {
+        UUID actorId = UUID.randomUUID();
+        UUID targetId = UUID.randomUUID();
+        UUID deptId = UUID.randomUUID();
+
+        when(userRepository.findDetailById(actorId))
+                .thenReturn(Optional.of(sampleDetail(actorId, "admin1", "E-A1", deptId, "ADMIN", true, List.of())));
+        assertThrows(ConflictException.class, () -> service.softDelete(actorId, "self", actorId));
+
+        when(userRepository.findDetailById(targetId))
+                .thenReturn(Optional.of(sampleDetail(targetId, "admin2", "E-A2", deptId, "ADMIN", true, List.of())));
+        when(userRepository.countActiveAdmins()).thenReturn(1L);
+        assertThrows(ConflictException.class, () -> service.softDelete(targetId, "last", actorId));
+
+        when(userRepository.countActiveAdmins()).thenReturn(2L);
+        service.softDelete(targetId, "offboarded", actorId);
+        verify(userRepository).softDelete(targetId, actorId, NOW);
+        verify(authRepository).revokeAllUserTokens(targetId, NOW);
+        ArgumentCaptor<AuditEvent> captor = ArgumentCaptor.forClass(AuditEvent.class);
+        verify(auditService).record(captor.capture());
+        assertEquals(AuditAction.DELETE, captor.getValue().action());
+        assertEquals("offboarded", captor.getValue().reason());
+    }
+
+    @Test
+    void getDirectoryStatsMapsRepositoryCounts() {
+        when(userRepository.countDirectoryStats(NOW))
+                .thenReturn(new UserRepository.DirectoryStats(12L, 9L, 3L, 1L));
+        UserDirectoryStatsResponse stats = service.getDirectoryStats();
+        assertEquals(12L, stats.total());
+        assertEquals(9L, stats.active());
+        assertEquals(3L, stats.inactive());
+        assertEquals(1L, stats.locked());
+    }
+
     private static UserDetailRecord sampleDetail(
             UUID id, String login, String empId, UUID deptId, String role, boolean active, List<UUID> sectionIds) {
         List<SectionRecord> sections = sectionIds.stream()
@@ -266,6 +313,6 @@ class UserManagementServiceTests {
         return new UserDetailRecord(
                 id, "Name", empId, login, null, null, active,
                 new DepartmentRecord(deptId, "PROD", "Production", true, NOW, NOW),
-                role, sections, true, 0, null, null, NOW, NOW);
+                role, sections, true, 0, null, null, null, NOW, NOW);
     }
 }

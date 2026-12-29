@@ -8,6 +8,9 @@ import java.util.UUID;
 
 public interface UserRepository {
 
+    record DirectoryStats(long total, long active, long inactive, long locked) {
+    }
+
     PageQuery.PageResult<UserSummaryRecord> findPage(
             PageQuery pageQuery,
             String q,
@@ -15,6 +18,8 @@ public interface UserRepository {
             UUID sectionId,
             String role,
             Boolean active);
+
+    DirectoryStats countDirectoryStats(Instant now);
 
     Optional<UserDetailRecord> findDetailById(UUID id);
 
@@ -47,6 +52,8 @@ public interface UserRepository {
             Instant now);
 
     void updateActive(UUID id, boolean active, Instant now);
+
+    void softDelete(UUID id, UUID deletedBy, Instant now);
 
     void resetPassword(UUID id, String passwordHash, Instant now);
 

@@ -18,6 +18,7 @@ public record UserDetailRecord(
         boolean mustChangePassword,
         int failedLoginCount,
         Instant lockedUntil,
+        Instant lastLoginAt,
         Instant passwordChangedAt,
         Instant createdAt,
         Instant updatedAt) {

@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/features/iam/AuthContext';
+import { PageAccessGuard } from '@/features/iam/PageAccessGuard';
+import { resolvePageAccess } from '@/lib/constants/pageAccess';
 import { NAV_ITEMS, ROUTE_META } from '@/routes/navigation';
 import { qualityApi } from '@/lib/api/types/quality';
 
@@ -60,9 +62,10 @@ export function AppShell(): React.JSX.Element {
   if (!user) return <Outlet />;
 
   const visibleNav = NAV_ITEMS.filter((item) => {
-    const roleMatch = !item.roles?.length || item.roles.some((r) => user.roles?.includes(r));
+    const pageLevel = resolvePageAccess(user, item.path);
+    if (pageLevel === 'DENY') return false;
     const permMatch = !item.permission || user.permissions.includes(item.permission);
-    return roleMatch && permMatch;
+    return permMatch;
   });
   const groups = Array.from(new Set(visibleNav.map((i) => i.group)));
   const meta = ROUTE_META[location.pathname] ?? {
@@ -183,7 +186,9 @@ export function AppShell(): React.JSX.Element {
         </header>
 
         <div className="pt-14 flex-1 flex flex-col">
-          <Outlet />
+          <PageAccessGuard>
+            <Outlet />
+          </PageAccessGuard>
         </div>
       </div>
     </div>

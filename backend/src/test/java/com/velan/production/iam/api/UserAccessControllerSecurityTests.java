@@ -79,6 +79,11 @@ class UserAccessControllerSecurityTests {
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(delete("/api/v1/users/" + id + "/access/permissions/QC_FLAG_RAISE?reason=ok"))
                 .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/users/" + id + "/access/pages"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(put("/api/v1/users/" + id + "/access/pages")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"resetToDefaults\":true}"))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -98,6 +103,13 @@ class UserAccessControllerSecurityTests {
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ERR_FORBIDDEN"));
         mockMvc.perform(delete("/api/v1/users/" + id + "/access/permissions/QC_FLAG_RAISE?reason=ok")
                 .header("Authorization", "Bearer " + token))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ERR_FORBIDDEN"));
+        mockMvc.perform(get("/api/v1/users/" + id + "/access/pages")
+                .header("Authorization", "Bearer " + token))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ERR_FORBIDDEN"));
+        mockMvc.perform(put("/api/v1/users/" + id + "/access/pages")
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"resetToDefaults\":true}"))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ERR_FORBIDDEN"));
     }
 
@@ -130,6 +142,18 @@ class UserAccessControllerSecurityTests {
         mockMvc.perform(delete("/api/v1/users/" + id + "/access/permissions/QC_FLAG_RAISE")
                 .header("Authorization", "Bearer " + token))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("ERR_VALIDATION"));
+        when(userAccessService.getPageAccess(id))
+                .thenReturn(new UserPageAccessResponse(id, "OPERATOR", false, List.of()));
+        mockMvc.perform(get("/api/v1/users/" + id + "/access/pages")
+                .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.role").value("OPERATOR"));
+
+        mockMvc.perform(put("/api/v1/users/" + id + "/access/pages")
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"resetToDefaults\":true,\"reason\":\"reset\"}"))
+                .andExpect(status().isOk());
+
         mockMvc.perform(put("/api/v1/users/" + id + "/access/modules/ADMIN_GOVERNANCE")
                 .header("Authorization", "Bearer " + token)
                 .contentType(MediaType.APPLICATION_JSON).content("{\"state\":\"DENY\",\"reason\":\"test\"}"))

@@ -26,6 +26,7 @@ import org.springframework.web.context.WebApplicationContext;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -78,6 +79,8 @@ class UserControllerSecurityTests {
                 .content("{\"role\":\"PM\"}")).andExpect(status().isUnauthorized());
         mockMvc.perform(put("/api/v1/users/" + id + "/sections").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"sectionIds\":[]}")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/users/stats")).andExpect(status().isUnauthorized());
+        mockMvc.perform(delete("/api/v1/users/" + id)).andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -114,6 +117,10 @@ class UserControllerSecurityTests {
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ERR_FORBIDDEN"));
         mockMvc.perform(put("/api/v1/users/" + targetId + "/sections").header("Authorization", "Bearer " + token)
                 .contentType(MediaType.APPLICATION_JSON).content("{\"sectionIds\":[]}"))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ERR_FORBIDDEN"));
+        mockMvc.perform(get("/api/v1/users/stats").header("Authorization", "Bearer " + token))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ERR_FORBIDDEN"));
+        mockMvc.perform(delete("/api/v1/users/" + targetId).header("Authorization", "Bearer " + token))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ERR_FORBIDDEN"));
     }
 
@@ -153,6 +160,16 @@ class UserControllerSecurityTests {
         mockMvc.perform(get("/api/v1/users/" + missingId).header("Authorization", "Bearer " + token))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("ERR_NOT_FOUND"));
+
+        when(userManagementService.getDirectoryStats())
+                .thenReturn(new UserDirectoryStatsResponse(5L, 4L, 1L, 0L));
+        mockMvc.perform(get("/api/v1/users/stats").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(5));
+
+        mockMvc.perform(delete("/api/v1/users/" + conflictId + "?reason=cleanup")
+                .header("Authorization", "Bearer " + token))
+                .andExpect(status().isNoContent());
 
         mockMvc.perform(patch("/api/v1/users/" + conflictId + "/status").header("Authorization", "Bearer " + token)
                 .contentType(MediaType.APPLICATION_JSON).content("{\"active\":false}"))

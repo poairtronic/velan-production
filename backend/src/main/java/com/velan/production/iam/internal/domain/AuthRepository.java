@@ -13,6 +13,9 @@ public interface AuthRepository {
 
     void resetLockout(UUID userId, Instant now);
 
+    default void updateLastLogin(UUID userId, Instant now) {
+    }
+
     FailedAttemptResult recordFailedAttempt(UUID userId, int maxAttempts, Instant lockUntil, Instant now);
 
     List<String> findRoleNames(UUID userId);

@@ -3,13 +3,17 @@ package com.velan.production.iam.internal.application;
 import com.velan.production.iam.api.domain.ModuleAccessState;
 import com.velan.production.iam.api.domain.ModuleTargetState;
 import com.velan.production.iam.api.domain.PermissionSource;
+import com.velan.production.iam.api.UpdateUserPageAccessRequest;
 import com.velan.production.iam.api.UserAccessResponse;
+import com.velan.production.iam.api.UserPageAccessResponse;
 import com.velan.production.iam.api.UserPermissionsResponse;
 import com.velan.production.iam.internal.domain.PermissionEffect;
 import com.velan.production.iam.internal.domain.RoleRepository;
 import com.velan.production.iam.internal.domain.UserAccessRepository;
 import com.velan.production.iam.internal.domain.UserDetailRecord;
 import com.velan.production.iam.internal.domain.UserOverrideRecord;
+import com.velan.production.iam.internal.domain.UserPageAccessRecord;
+import com.velan.production.iam.internal.domain.UserPageAccessRepository;
 import com.velan.production.iam.internal.domain.UserRepository;
 import com.velan.production.shared.audit.AuditAction;
 import com.velan.production.shared.audit.AuditEvent;
@@ -17,12 +21,16 @@ import com.velan.production.shared.audit.AuditService;
 import com.velan.production.shared.error.ConflictException;
 import com.velan.production.shared.error.ErrorCode;
 import com.velan.production.shared.error.NotFoundException;
+import com.velan.production.shared.error.ValidationException;
 import com.velan.production.shared.security.AuthenticatedUser;
+import com.velan.production.shared.security.PageAccessCatalog;
 import com.velan.production.shared.security.PermissionCatalog;
 import com.velan.production.shared.security.PermissionService;
 import com.velan.production.shared.security.domain.AppModule;
+import com.velan.production.shared.security.domain.PageAccessLevel;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -31,6 +39,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,6 +55,7 @@ public class UserAccessService {
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
     private final UserAccessRepository userAccessRepository;
+    private final UserPageAccessRepository userPageAccessRepository;
     private final PermissionService permissionService;
     private final AuditService auditService;
     private final Clock utcClock;
@@ -57,9 +67,31 @@ public class UserAccessService {
             PermissionService permissionService,
             AuditService auditService,
             ObjectProvider<Clock> utcClockProvider) {
+        this(
+                userRepository,
+                roleRepository,
+                userAccessRepository,
+                null,
+                permissionService,
+                auditService,
+                utcClockProvider);
+    }
+
+    @Autowired
+    public UserAccessService(
+            UserRepository userRepository,
+            RoleRepository roleRepository,
+            UserAccessRepository userAccessRepository,
+            ObjectProvider<UserPageAccessRepository> userPageAccessRepositoryProvider,
+            PermissionService permissionService,
+            AuditService auditService,
+            ObjectProvider<Clock> utcClockProvider) {
         this.userRepository = userRepository;
         this.roleRepository = roleRepository;
         this.userAccessRepository = userAccessRepository;
+        this.userPageAccessRepository = userPageAccessRepositoryProvider == null
+                ? null
+                : userPageAccessRepositoryProvider.getIfAvailable();
         this.permissionService = permissionService;
         this.auditService = auditService;
         this.utcClock = utcClockProvider.getIfAvailable(Clock::systemUTC);
@@ -228,6 +260,135 @@ public class UserAccessService {
                 reason));
 
         return getUserAccess(userId);
+    }
+
+    @Transactional(readOnly = true)
+    public UserPageAccessResponse getPageAccess(UUID userId) {
+        UserDetailRecord user = requireUser(userId);
+        boolean isAdmin = "ADMIN".equalsIgnoreCase(user.role());
+        Map<String, UserPageAccessRecord> overrides = userPageAccessRepository == null
+                ? Map.of()
+                : userPageAccessRepository.findByUserId(userId).stream()
+                        .collect(Collectors.toMap(UserPageAccessRecord::pageKey, o -> o, (a, b) -> a, LinkedHashMap::new));
+
+        List<UserPageAccessResponse.PageGroupItem> groups = PageAccessCatalog.grouped().entrySet().stream()
+                .map(entry -> {
+                    List<UserPageAccessResponse.PageAccessItem> pages = entry.getValue().stream()
+                            .map(def -> {
+                                PageAccessLevel defaultLevel = def.defaultLevelForRole(user.role());
+                                UserPageAccessRecord ov = overrides.get(def.key());
+                                PageAccessLevel effectiveLevel;
+                                boolean customized;
+                                if (isAdmin || def.alwaysFullAccess()) {
+                                    effectiveLevel = PageAccessLevel.FULL_ACCESS;
+                                    customized = false;
+                                } else if (ov != null) {
+                                    effectiveLevel = ov.accessLevel();
+                                    customized = effectiveLevel != defaultLevel;
+                                } else {
+                                    effectiveLevel = defaultLevel;
+                                    customized = false;
+                                }
+                                return new UserPageAccessResponse.PageAccessItem(
+                                        def.key(),
+                                        def.label(),
+                                        def.description(),
+                                        def.routePath(),
+                                        defaultLevel.name(),
+                                        effectiveLevel.name(),
+                                        customized,
+                                        def.alwaysFullAccess(),
+                                        ov == null ? null : ov.reason(),
+                                        ov == null ? null : ov.updatedBy(),
+                                        ov == null ? null : ov.updatedAt());
+                            })
+                            .toList();
+                    return new UserPageAccessResponse.PageGroupItem(entry.getKey(), pages);
+                })
+                .toList();
+
+        return new UserPageAccessResponse(userId, user.role(), isAdmin, groups);
+    }
+
+    @Transactional
+    public UserPageAccessResponse updatePageAccess(
+            UUID userId,
+            UpdateUserPageAccessRequest request,
+            AuthenticatedUser actor) {
+        UserDetailRecord user = requireUser(userId);
+        enforceSelfEditGuard(userId, actor);
+        if ("ADMIN".equalsIgnoreCase(user.role())) {
+            throw new ConflictException(
+                    ErrorCode.ERR_CONFLICT,
+                    "Admin users always have Full Access to all pages");
+        }
+        if (userPageAccessRepository == null) {
+            throw new IllegalStateException("UserPageAccessRepository is not configured");
+        }
+
+        String reason = request.reason() == null || request.reason().isBlank()
+                ? null
+                : request.reason().trim();
+        UUID actorId = actor == null ? null : actor.userId();
+        Instant now = Instant.now(utcClock);
+
+        if (request.resetToDefaults()) {
+            List<UserPageAccessRecord> prev = userPageAccessRepository.findByUserId(userId);
+            userPageAccessRepository.deleteAllByUserId(userId);
+            auditService.record(AuditEvent.of(
+                    AuditAction.PERMISSION_OVERRIDE,
+                    ENTITY_TYPE,
+                    userId.toString(),
+                    null,
+                    Map.of("resetPageAccess", true, "previousOverrideCount", prev.size()),
+                    Map.of("resetPageAccess", true, "overrideCount", 0),
+                    reason != null ? reason : "Reset page access to role defaults"));
+            return getPageAccess(userId);
+        }
+
+        List<UpdateUserPageAccessRequest.PageAccessEntry> entries =
+                request.overrides() == null ? List.of() : request.overrides();
+        if (entries.isEmpty()) {
+            throw new ValidationException("Either resetToDefaults or at least one page access entry is required");
+        }
+
+        List<UserPageAccessRepository.PageAccessUpdate> toUpsert = new ArrayList<>();
+        List<String> toDelete = new ArrayList<>();
+        Map<String, String> changedSummary = new LinkedHashMap<>();
+
+        for (UpdateUserPageAccessRequest.PageAccessEntry entry : entries) {
+            PageAccessCatalog.PageDefinition def = PageAccessCatalog.findByKey(entry.pageKey())
+                    .orElseThrow(() -> new NotFoundException("Unknown page key: " + entry.pageKey()));
+            if (def.alwaysFullAccess()) {
+                toDelete.add(def.key());
+                continue;
+            }
+            PageAccessLevel defaultLevel = def.defaultLevelForRole(user.role());
+            if (entry.level() == defaultLevel) {
+                toDelete.add(def.key());
+            } else {
+                toUpsert.add(new UserPageAccessRepository.PageAccessUpdate(def.key(), entry.level()));
+            }
+            changedSummary.put(def.key(), entry.level().name());
+        }
+
+        if (!toDelete.isEmpty()) {
+            userPageAccessRepository.deleteByKeys(userId, toDelete);
+        }
+        if (!toUpsert.isEmpty()) {
+            userPageAccessRepository.upsertAll(userId, toUpsert, reason, actorId, now);
+        }
+
+        auditService.record(AuditEvent.of(
+                AuditAction.PERMISSION_OVERRIDE,
+                ENTITY_TYPE,
+                userId.toString(),
+                null,
+                null,
+                Map.of("pageAccessChanges", changedSummary),
+                reason != null ? reason : "Updated per-page access overrides"));
+
+        return getPageAccess(userId);
     }
 
     private UserDetailRecord requireUser(UUID userId) {

@@ -59,10 +59,13 @@ export interface AuthTokenResponse {
   user: BackendUserSummary;
 }
 
+export type PageAccessLevel = 'FULL_ACCESS' | 'VIEW' | 'DENY';
+
 export interface BackendMeResponse {
   user: BackendUserSummary;
   permissions: string[];
   sectionScope: SectionScope;
+  pageAccess?: Record<string, PageAccessLevel>;
 }
 
 export interface MeResponse {
@@ -74,6 +77,7 @@ export interface MeResponse {
   role: SystemRole;
   roles: SystemRole[];
   permissions: string[];
+  pageAccess?: Record<string, PageAccessLevel>;
   sectionScope?: SectionScope;
   departmentName?: string;
   sectionName?: string;
@@ -95,6 +99,7 @@ export function normalizeMeResponse(raw: BackendMeResponse): MeResponse {
     role: primaryRole,
     roles: validRoles,
     permissions: raw.permissions ?? [],
+    pageAccess: raw.pageAccess ?? {},
     sectionScope: raw.sectionScope,
     mustChangePassword: Boolean(raw.user.mustChangePassword),
   };

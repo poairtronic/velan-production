@@ -7,6 +7,7 @@ import com.velan.production.iam.api.SectionResponse;
 import com.velan.production.iam.api.UpdateUserRequest;
 import com.velan.production.iam.api.UserCreatedResponse;
 import com.velan.production.iam.api.UserDetailResponse;
+import com.velan.production.iam.api.UserDirectoryStatsResponse;
 import com.velan.production.iam.api.UserSummaryResponse;
 import com.velan.production.iam.internal.domain.AuthRepository;
 import com.velan.production.iam.internal.domain.DepartmentRecord;
@@ -16,6 +17,8 @@ import com.velan.production.iam.internal.domain.SectionRepository;
 import com.velan.production.iam.internal.domain.UserAccessRepository;
 import com.velan.production.iam.internal.domain.UserDetailRecord;
 import com.velan.production.iam.internal.domain.UserOverrideRecord;
+import com.velan.production.iam.internal.domain.UserPageAccessRecord;
+import com.velan.production.iam.internal.domain.UserPageAccessRepository;
 import com.velan.production.iam.internal.domain.UserRepository;
 import com.velan.production.iam.internal.domain.UserSummaryRecord;
 import com.velan.production.shared.audit.AuditAction;
@@ -41,6 +44,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -50,7 +54,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class UserManagementService {
 
     private static final String ENTITY_TYPE = "USER";
-    private static final Set<String> ALLOWED_SORT_FIELDS = Set.of("name", "login", "employeeId", "createdAt");
+    private static final Set<String> ALLOWED_SORT_FIELDS = Set.of("name", "login", "employeeId", "createdAt", "lastLoginAt");
     private static final Set<String> SECTION_ROLES = Set.of("OPERATOR", "QC");
     private static final String UPPER = "ABCDEFGHJKLMNPQRSTUVWXYZ";
     private static final String LOWER = "abcdefghijkmnopqrstuvwxyz";
@@ -64,6 +68,7 @@ public class UserManagementService {
     private final SectionRepository sectionRepository;
     private final AuthRepository authRepository;
     private final UserAccessRepository userAccessRepository;
+    private final UserPageAccessRepository userPageAccessRepository;
     private final PasswordPolicy passwordPolicy;
     private final PasswordEncoder passwordEncoder;
     private final AuditService auditService;
@@ -80,15 +85,52 @@ public class UserManagementService {
             PasswordEncoder passwordEncoder,
             AuditService auditService,
             ObjectProvider<Clock> utcClockProvider) {
+        this(
+                userRepository,
+                departmentRepository,
+                sectionRepository,
+                authRepository,
+                userAccessRepository,
+                null,
+                passwordPolicy,
+                passwordEncoder,
+                auditService,
+                utcClockProvider);
+    }
+
+    @Autowired
+    public UserManagementService(
+            UserRepository userRepository,
+            DepartmentRepository departmentRepository,
+            SectionRepository sectionRepository,
+            AuthRepository authRepository,
+            UserAccessRepository userAccessRepository,
+            ObjectProvider<UserPageAccessRepository> userPageAccessRepositoryProvider,
+            PasswordPolicy passwordPolicy,
+            PasswordEncoder passwordEncoder,
+            AuditService auditService,
+            ObjectProvider<Clock> utcClockProvider) {
         this.userRepository = userRepository;
         this.departmentRepository = departmentRepository;
         this.sectionRepository = sectionRepository;
         this.authRepository = authRepository;
         this.userAccessRepository = userAccessRepository;
+        this.userPageAccessRepository = userPageAccessRepositoryProvider == null
+                ? null
+                : userPageAccessRepositoryProvider.getIfAvailable();
         this.passwordPolicy = passwordPolicy;
         this.passwordEncoder = passwordEncoder;
         this.auditService = auditService;
         this.utcClock = utcClockProvider.getIfAvailable(Clock::systemUTC);
+    }
+
+    @Transactional(readOnly = true)
+    public UserDirectoryStatsResponse getDirectoryStats() {
+        UserRepository.DirectoryStats stats = userRepository.countDirectoryStats(Instant.now(utcClock));
+        if (stats == null) {
+            return new UserDirectoryStatsResponse(0L, 0L, 0L, 0L);
+        }
+        return new UserDirectoryStatsResponse(stats.total(), stats.active(), stats.inactive(), stats.locked());
     }
 
     @Transactional(readOnly = true)
@@ -253,6 +295,38 @@ public class UserManagementService {
     }
 
     @Transactional
+    public void softDelete(UUID id, String reason, UUID actorId) {
+        UserDetailRecord existing = userRepository.findDetailById(id)
+                .orElseThrow(() -> new NotFoundException("User not found"));
+        if (id.equals(actorId)) {
+            throw new ConflictException(ErrorCode.ERR_CONFLICT, "Cannot delete your own account");
+        }
+        if ("ADMIN".equals(existing.role()) && existing.active() && userRepository.countActiveAdmins() <= 1) {
+            throw new ConflictException(ErrorCode.ERR_CONFLICT, "Cannot delete the last active ADMIN");
+        }
+
+        Instant now = Instant.now(utcClock);
+        userRepository.softDelete(id, actorId, now);
+        authRepository.revokeAllUserTokens(id, now);
+
+        Map<String, Object> oldState = auditProfileState(existing);
+        oldState.put("deleted", false);
+        Map<String, Object> newState = new LinkedHashMap<>();
+        newState.put("active", false);
+        newState.put("deleted", true);
+        newState.put("deletedAt", now.toString());
+
+        auditService.record(AuditEvent.of(
+                AuditAction.DELETE,
+                ENTITY_TYPE,
+                id.toString(),
+                null,
+                oldState,
+                newState,
+                normalizeOptional(reason)));
+    }
+
+    @Transactional
     public PasswordResetResponse resetPassword(UUID id, String reason, UUID actorId) {
         UserDetailRecord existing = userRepository.findDetailById(id)
                 .orElseThrow(() -> new NotFoundException("User not found"));
@@ -372,6 +446,30 @@ public class UserManagementService {
                     Map.of("clearedOverrides", clearedRows),
                     Map.of("clearedOverrides", List.of()),
                     "Cleared overrides on role change to " + targetRole));
+        }
+
+        if (userPageAccessRepository != null) {
+            List<UserPageAccessRecord> existingPageOverrides = userPageAccessRepository.findByUserId(id);
+            if (!existingPageOverrides.isEmpty()) {
+                userPageAccessRepository.deleteAllByUserId(id);
+                List<Map<String, Object>> clearedPages = existingPageOverrides.stream()
+                        .map(p -> {
+                            Map<String, Object> item = new LinkedHashMap<>();
+                            item.put("pageKey", p.pageKey());
+                            item.put("accessLevel", p.accessLevel().name());
+                            item.put("reason", p.reason());
+                            return item;
+                        })
+                        .toList();
+                auditService.record(AuditEvent.of(
+                        AuditAction.PERMISSION_OVERRIDE,
+                        ENTITY_TYPE,
+                        id.toString(),
+                        null,
+                        Map.of("clearedPageOverrides", clearedPages),
+                        Map.of("clearedPageOverrides", List.of()),
+                        "Cleared page access overrides on role change to " + targetRole));
+            }
         }
 
         UserDetailRecord updated = userRepository.findDetailById(id)
@@ -505,6 +603,9 @@ public class UserManagementService {
                 record.phone(),
                 record.active(),
                 record.mustChangePassword(),
+                record.failedLoginCount(),
+                record.lockedUntil(),
+                record.lastLoginAt(),
                 record.departmentId(),
                 record.departmentCode(),
                 record.departmentName(),
@@ -540,6 +641,7 @@ public class UserManagementService {
                 record.mustChangePassword(),
                 record.failedLoginCount(),
                 record.lockedUntil(),
+                record.lastLoginAt(),
                 record.passwordChangedAt(),
                 record.createdAt(),
                 record.updatedAt());
