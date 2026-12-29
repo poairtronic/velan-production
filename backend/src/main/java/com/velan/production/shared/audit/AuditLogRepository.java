@@ -9,7 +9,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 /**
- * Append-only JDBC data access for audit_logs.
+ * JDBC data access for audit_logs (append-only for business operations; retention purge >= 30 days).
  * Only classes in shared.audit may access this repository.
  */
 @Repository
@@ -122,11 +122,65 @@ class AuditLogRepository {
         ), args);
     }
 
+    List<AuditQueryService.AuditRecord> queryEnriched(String sql, Object[] args) {
+        if (jdbcTemplate == null) {
+            return List.of();
+        }
+        return jdbcTemplate.query(sql, (rs, rowNum) -> new AuditQueryService.AuditRecord(
+                rs.getObject("id", UUID.class),
+                rs.getObject("sc_id", UUID.class),
+                rs.getString("request_id"),
+                rs.getObject("actor_id", UUID.class),
+                rs.getString("actor_role"),
+                rs.getString("actor_name"),
+                rs.getString("actor_login"),
+                rs.getObject("department_id", UUID.class),
+                rs.getString("department_code"),
+                rs.getString("department_name"),
+                rs.getString("action"),
+                rs.getString("entity_type"),
+                rs.getString("entity_id"),
+                rs.getString("details"),
+                rs.getTimestamp("created_at").toInstant()
+        ), args);
+    }
+
     long count(String sql, Object[] args) {
         if (jdbcTemplate == null) {
             return 0L;
         }
         Long total = jdbcTemplate.queryForObject(sql, Long.class, args);
         return total == null ? 0L : total;
+    }
+
+    List<String> queryStrings(String sql) {
+        if (jdbcTemplate == null) {
+            return List.of();
+        }
+        return jdbcTemplate.queryForList(sql, String.class);
+    }
+
+    List<AuditQueryService.DepartmentFacet> queryDepartments() {
+        if (jdbcTemplate == null) {
+            return List.of();
+        }
+        return jdbcTemplate.query("""
+                SELECT id, code, name
+                FROM departments
+                ORDER BY name ASC
+                """,
+                (rs, rowNum) -> new AuditQueryService.DepartmentFacet(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("code"),
+                        rs.getString("name")));
+    }
+
+    int deleteBefore(Instant cutoff) {
+        if (jdbcTemplate == null || cutoff == null) {
+            return 0;
+        }
+        return jdbcTemplate.update(
+                "DELETE FROM audit_logs WHERE created_at < ?",
+                Timestamp.from(cutoff));
     }
 }
