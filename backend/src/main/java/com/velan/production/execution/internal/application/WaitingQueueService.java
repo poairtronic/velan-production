@@ -402,16 +402,97 @@ public class WaitingQueueService {
                 List<UUID> slice = availablePoIds.subList(cursor, cursor + alloc.quantity());
                 cursor += alloc.quantity();
 
+                // Map each piece_operation in slice to any pending S4 vendor rework decision on that piece
+                List<Map<String, Object>> slicePieces = jdbc.queryForList("""
+                        SELECT id AS po_id, piece_id
+                        FROM piece_operations
+                        WHERE id IN (:ids)
+                        """, new MapSqlParameterSource("ids", slice));
+                Map<UUID, VendorMarkRmAssignmentPort.PendingVendorReworkDecision> reworkDecisionByPoId = new java.util.LinkedHashMap<>();
+                if (vendorMarkRmAssignmentPort != null) {
+                    for (Map<String, Object> sp : slicePieces) {
+                        UUID poId = (UUID) sp.get("po_id");
+                        UUID pId = (UUID) sp.get("piece_id");
+                        vendorMarkRmAssignmentPort.findPendingReworkDecisionForPiece(pId)
+                                .ifPresent(d -> reworkDecisionByPoId.put(poId, d));
+                    }
+                }
+
                 if ("VENDOR".equalsIgnoreCase(alloc.type())) {
+                    List<UUID> reworkPoIds = new java.util.ArrayList<>();
+                    List<UUID> freshPoIds = new java.util.ArrayList<>();
+                    for (UUID poId : slice) {
+                        if (reworkDecisionByPoId.containsKey(poId)) {
+                            reworkPoIds.add(poId);
+                        } else {
+                            freshPoIds.add(poId);
+                        }
+                    }
+
+                    // S4: Pieces held after PRODUCTION QC fail -> send action=REWORK to RM (no new vendor request!)
+                    if (!reworkPoIds.isEmpty() && vendorRequestMode) {
+                        String rwRmVendorId = alloc.rmVendorId().trim();
+                        String rwVendorName = alloc.rmVendorName() != null ? alloc.rmVendorName().trim() : null;
+                        UUID rwLocalVendorId = vendorMarkRmAssignmentPort.upsertRmVendor(
+                                rwRmVendorId, alloc.rmVendorCode(), rwVendorName, true);
+                        for (UUID poId : reworkPoIds) {
+                            var dec = reworkDecisionByPoId.get(poId);
+                            vendorMarkRmAssignmentPort.sendVendorReworkDecision(
+                                    List.of(dec), poId, rwRmVendorId, rwVendorName, actorId);
+                            jdbc.update("""
+                                    UPDATE piece_operations
+                                    SET route_type = 'VENDOR',
+                                        routed_by = :routedBy,
+                                        routed_at = NOW(),
+                                        vendor_mark_id = :markId,
+                                        version = version + 1
+                                    WHERE id = :poId
+                                    """, new MapSqlParameterSource()
+                                    .addValue("routedBy", actorId)
+                                    .addValue("markId", dec.vendorMarkId())
+                                    .addValue("poId", poId));
+                        }
+                        vendorTotals.merge(rwLocalVendorId, reworkPoIds.size(), (a, b) -> a + b);
+                        totalScheduled += reworkPoIds.size();
+                    }
+
+                    if (!freshPoIds.isEmpty()) {
+                    Integer activeCount = jdbc.queryForObject("""
+                            SELECT COUNT(*)
+                            FROM vendor_marks
+                            WHERE sc_product_id = :scProductId
+                              AND status IN ('WAITING_FOR_DC', 'AT_VENDOR', 'PARTIALLY_RETURNED')
+                            """, new MapSqlParameterSource("scProductId", alloc.scProductId()), Integer.class);
+                    if (activeCount != null && activeCount > 0) {
+                        Map<String, Object> existing = jdbc.queryForMap("""
+                                SELECT v.name AS vendor_name, vm.dc_number, vm.quantity
+                                FROM vendor_marks vm
+                                JOIN vendors v ON v.id = vm.vendor_id
+                                WHERE vm.sc_product_id = :scProductId
+                                  AND vm.status IN ('WAITING_FOR_DC', 'AT_VENDOR', 'PARTIALLY_RETURNED')
+                                ORDER BY vm.created_at DESC
+                                LIMIT 1
+                                """, new MapSqlParameterSource("scProductId", alloc.scProductId()));
+                        String dcInfo = existing.get("dc_number") != null && !String.valueOf(existing.get("dc_number")).isBlank()
+                                ? "DC " + existing.get("dc_number")
+                                : "Waiting for DC";
+                        throw new com.velan.production.shared.error.ConflictException(
+                                com.velan.production.shared.error.ErrorCode.ERR_CONFLICT,
+                                "Product is already out / assigned to " + existing.get("vendor_name")
+                                        + " (" + dcInfo + ", qty " + existing.get("quantity") + "). Cannot assign again.");
+                    }
+
                     UUID markId = UUID.randomUUID();
                     UUID localVendorId;
                     UUID requestId = null;
                     String rmVendorId = null;
+                    String requestedVendorName = null;
                     String verificationMode = null;
                     String sendStatus = null;
 
                     if (vendorRequestMode) {
                         rmVendorId = alloc.rmVendorId().trim();
+                        requestedVendorName = alloc.rmVendorName() != null ? alloc.rmVendorName().trim() : null;
                         localVendorId = vendorMarkRmAssignmentPort.upsertRmVendor(
                                 rmVendorId, alloc.rmVendorCode(), alloc.rmVendorName(), true);
                         requestId = UUID.randomUUID();
@@ -425,11 +506,13 @@ public class WaitingQueueService {
                             INSERT INTO vendor_marks (
                                 id, sc_id, sc_product_id, snapshot_step_id, operation_id,
                                 vendor_id, quantity, status, created_by,
-                                request_id, rm_vendor_id, verification_mode, send_status
+                                request_id, rm_vendor_id, verification_mode, send_status,
+                                pending_qty, requested_rm_vendor_id, requested_vendor_name
                             ) VALUES (
                                 :id, :scId, :scProductId, :snapshotStepId, :operationId,
                                 :vendorId, :quantity, 'WAITING_FOR_DC', :createdBy,
-                                :requestId, :rmVendorId, :verificationMode, :sendStatus
+                                :requestId, :rmVendorId, :verificationMode, :sendStatus,
+                                :pendingQty, :requestedRmVendorId, :requestedVendorName
                             )
                             """, new MapSqlParameterSource()
                             .addValue("id", markId)
@@ -438,12 +521,15 @@ public class WaitingQueueService {
                             .addValue("snapshotStepId", alloc.snapshotStepId())
                             .addValue("operationId", alloc.operationId())
                             .addValue("vendorId", localVendorId)
-                            .addValue("quantity", alloc.quantity())
+                            .addValue("quantity", freshPoIds.size())
                             .addValue("createdBy", actorId)
                             .addValue("requestId", requestId)
                             .addValue("rmVendorId", rmVendorId)
                             .addValue("verificationMode", verificationMode)
-                            .addValue("sendStatus", sendStatus));
+                            .addValue("sendStatus", sendStatus)
+                            .addValue("pendingQty", vendorRequestMode ? freshPoIds.size() : null)
+                            .addValue("requestedRmVendorId", rmVendorId)
+                            .addValue("requestedVendorName", requestedVendorName));
 
                     if (vendorRequestMode) {
                         Map<String, Object> meta = jdbc.queryForMap("""
@@ -469,7 +555,7 @@ public class WaitingQueueService {
                                 String.valueOf(meta.get("po_number")),
                                 String.valueOf(meta.get("product_name")),
                                 String.valueOf(meta.get("operation_name")),
-                                alloc.quantity(),
+                                freshPoIds.size(),
                                 verificationMode,
                                 requestId);
                     }
@@ -485,11 +571,17 @@ public class WaitingQueueService {
                             """, new MapSqlParameterSource()
                             .addValue("routedBy", actorId)
                             .addValue("markId", markId)
-                            .addValue("ids", slice));
+                            .addValue("ids", freshPoIds));
 
-                    vendorTotals.merge(localVendorId, alloc.quantity(), (a, b) -> a + b);
-                    totalScheduled += alloc.quantity();
+                    vendorTotals.merge(localVendorId, freshPoIds.size(), (a, b) -> a + b);
+                    totalScheduled += freshPoIds.size();
+                    }
                 } else {
+                    // S4: Held PRODUCTION QC failed piece assigned in-house -> send CLOSE_NO_REWORK to RM
+                    if (!reworkDecisionByPoId.isEmpty() && vendorMarkRmAssignmentPort != null) {
+                        vendorMarkRmAssignmentPort.sendInHouseCloseNoRework(
+                                new java.util.ArrayList<>(reworkDecisionByPoId.values()), actorId);
+                    }
                     Integer maxRank = jdbc.queryForObject("""
                             SELECT COALESCE(MAX(priority_rank), 0)
                             FROM daily_priority_entries

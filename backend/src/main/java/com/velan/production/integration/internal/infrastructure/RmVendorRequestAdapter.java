@@ -139,6 +139,18 @@ class RmVendorRequestAdapter implements RmVendorRequestPort {
     }
 
     @Override
+    public RemoteCallResult<VendorDcRequestRemoteResponse> linkDcItem(UUID requestId, String dcItemId) {
+        if (!enabled) {
+            return RemoteCallResult.featureDisabled(null, "VENDOR_REQUEST_ENABLED is false");
+        }
+        RmHttpClient client = resolveClient();
+        if (client == null) {
+            return RemoteCallResult.failed(null, "MISSING_BASE_URL", "RM_API_BASE_URL is not configured");
+        }
+        return client.postLinkDcItem(requestId, dcItemId);
+    }
+
+    @Override
     public boolean isReturnQcEnabled() {
         return returnQcEnabled;
     }
@@ -154,6 +166,18 @@ class RmVendorRequestAdapter implements RmVendorRequestPort {
         map.put("verdictId", payload.verdictId().toString());
         map.put("requestId", payload.requestId().toString());
         map.put("markId", markId.toString());
+        if (payload.dcItemId() != null && !payload.dcItemId().isBlank()) {
+            map.put("dcItemId", payload.dcItemId());
+        }
+        if (payload.action() != null && !payload.action().isBlank()) {
+            map.put("action", payload.action());
+        }
+        if (payload.quantity() != null && payload.quantity() > 0) {
+            map.put("quantity", payload.quantity());
+        }
+        if (payload.rmVendorId() != null && !payload.rmVendorId().isBlank()) {
+            map.put("rmVendorId", payload.rmVendorId());
+        }
         map.put("passedQty", payload.passedQty());
         map.put("rejectedQty", payload.rejectedQty());
         if (payload.remarks() != null && !payload.remarks().isBlank()) {

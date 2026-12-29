@@ -20,6 +20,7 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -89,9 +90,6 @@ public class VendorMarkController {
         boolean v2Enabled = vendorRequestService.isV2Enabled();
         String v2SelectCols = v2Enabled
                 ? """
-                       , vm.rm_record_passed_qty
-                       , vm.rm_record_rejected_qty
-                       , vm.rm_record_remarks
                        , vm.rm_dc_line_closed
                        , (
                            SELECT COUNT(*)
@@ -111,15 +109,28 @@ public class VendorMarkController {
                            WHERE vrc.vendor_mark_id = vm.id
                              AND vrc.status NOT IN ('CLOSED', 'PASSED')
                        ) AS rework_open_count
+                       , (
+                           SELECT STRING_AGG(DISTINCT vrc.rework_dc_number, ', ')
+                           FROM vendor_rework_cycles vrc
+                           WHERE vrc.vendor_mark_id = vm.id
+                             AND vrc.rework_dc_number IS NOT NULL
+                       ) AS rework_dc_numbers
+                       , (
+                           SELECT vrc.rework_vendor_change_note
+                           FROM vendor_rework_cycles vrc
+                           WHERE vrc.vendor_mark_id = vm.id
+                             AND vrc.rework_vendor_changed = TRUE
+                           ORDER BY vrc.updated_at DESC
+                           LIMIT 1
+                       ) AS rework_vendor_change_note
                 """
                 : """
-                       , NULL::int AS rm_record_passed_qty
-                       , NULL::int AS rm_record_rejected_qty
-                       , NULL::text AS rm_record_remarks
                        , NULL::boolean AS rm_dc_line_closed
                        , 0 AS open_rework_no_dc_count
                        , 0 AS rework_cycle_count
                        , 0 AS rework_open_count
+                       , NULL::text AS rework_dc_numbers
+                       , NULL::text AS rework_vendor_change_note
                 """;
 
         Instant now = Instant.now();
@@ -145,7 +156,11 @@ public class VendorMarkController {
                        vm.settled_prod_passed_qty,
                        vm.settled_prod_rejected_qty,
                        vm.settled_rm_passed_qty,
-                       vm.settled_rm_rejected_qty
+                       vm.settled_rm_rejected_qty,
+                       vm.pending_qty,
+                       vm.requested_vendor_name,
+                       vm.vendor_changed,
+                       vm.vendor_change_note
                 """ + v2SelectCols + """
                        , COALESCE(
                            NULLIF(vm.dc_number, ''),
@@ -184,9 +199,6 @@ public class VendorMarkController {
             int settledProdRejected = rs.getInt("settled_prod_rejected_qty");
             int settledRmPassed = rs.getInt("settled_rm_passed_qty");
             int settledRmRejected = rs.getInt("settled_rm_rejected_qty");
-            Integer rmRecordPassed = (Integer) rs.getObject("rm_record_passed_qty");
-            Integer rmRecordRejected = (Integer) rs.getObject("rm_record_rejected_qty");
-            String rmRecordRemarks = rs.getString("rm_record_remarks");
             Boolean rmDcLineClosed = (Boolean) rs.getObject("rm_dc_line_closed");
             int openReworkNoDc = rs.getInt("open_rework_no_dc_count");
             int reworkCycleCount = rs.getInt("rework_cycle_count");
@@ -195,18 +207,14 @@ public class VendorMarkController {
             int settledPassed;
             int settledRejected;
             boolean closed;
-            boolean rmRecordDiffers = false;
+            Boolean productionQcEnabled;
             if ("SINGLE".equals(verificationMode) || "RM".equals(verificationMode)) {
+                productionQcEnabled = Boolean.FALSE;
                 settledPassed = settledRmPassed;
                 settledRejected = settledRmRejected;
                 closed = effectiveQty > 0 && "RETURNED".equals(markStatus) && (settledRmPassed + settledRmRejected >= effectiveQty);
-            } else if ("DUAL".equals(verificationMode)) {
-                settledPassed = settledProdPassed;
-                settledRejected = settledProdRejected;
-                closed = effectiveQty > 0 && "RETURNED".equals(markStatus)
-                        && (settledProdPassed + settledProdRejected >= effectiveQty)
-                        && (settledRmPassed + settledRmRejected >= effectiveQty);
-            } else if ("PRODUCTION".equals(verificationMode) || "BOTH".equals(verificationMode)) {
+            } else if ("PRODUCTION".equals(verificationMode)) {
+                productionQcEnabled = Boolean.TRUE;
                 settledPassed = settledProdPassed;
                 settledRejected = settledProdRejected;
                 boolean allQtyDecided = effectiveQty > 0 && "RETURNED".equals(markStatus)
@@ -215,10 +223,16 @@ public class VendorMarkController {
                         || Boolean.TRUE.equals(rmDcLineClosed)
                         || (reworkCycleCount > 0 && openReworkNoDc == 0);
                 closed = allQtyDecided && failedReworkDcRaised;
-                if ("BOTH".equals(verificationMode) && rmRecordPassed != null && rmRecordRejected != null) {
-                    rmRecordDiffers = rmRecordPassed != settledProdPassed || rmRecordRejected != settledProdRejected;
-                }
+            } else if ("DUAL".equals(verificationMode) || "BOTH".equals(verificationMode)) {
+                // Legacy rows kept readable only
+                productionQcEnabled = null;
+                settledPassed = settledProdPassed;
+                settledRejected = settledProdRejected;
+                closed = effectiveQty > 0 && "RETURNED".equals(markStatus)
+                        && (settledProdPassed + settledProdRejected >= effectiveQty)
+                        && ("BOTH".equals(verificationMode) || settledRmPassed + settledRmRejected >= effectiveQty);
             } else {
+                productionQcEnabled = null;
                 settledPassed = 0;
                 settledRejected = 0;
                 closed = false;
@@ -236,6 +250,17 @@ public class VendorMarkController {
                 }
             }
 
+            Integer pendingQtyObj = (Integer) rs.getObject("pending_qty");
+            int pendingQty = pendingQtyObj != null ? pendingQtyObj : Math.max(0, qty - dcLinked - cancelled);
+            String requestedVendorName = rs.getString("requested_vendor_name");
+            boolean vendorChanged = rs.getBoolean("vendor_changed");
+            String vendorChangeNote = rs.getString("vendor_change_note");
+            String reworkDcNumbers = rs.getString("rework_dc_numbers");
+            String reworkVendorChangeNote = rs.getString("rework_vendor_change_note");
+            boolean reworkInRm = Boolean.FALSE.equals(productionQcEnabled)
+                    && settledRmRejected > 0
+                    && !closed;
+
             return new VendorMarkItem(
                     rs.getObject("id", UUID.class),
                     rs.getString("sc_number"),
@@ -245,7 +270,7 @@ public class VendorMarkController {
                     rs.getObject("vendor_id", UUID.class),
                     rs.getString("vendor_name"),
                     qty,
-                    Math.max(0, qty - dcLinked - cancelled),
+                    pendingQty,
                     Math.max(0, dcLinked - returned),
                     returned,
                     cancelled,
@@ -262,12 +287,73 @@ public class VendorMarkController {
                     settledPassed,
                     settledRejected,
                     closed,
-                    rmRecordPassed,
-                    rmRecordRejected,
-                    rmRecordRemarks,
-                    rmRecordDiffers,
-                    reworkOpenCount);
+                    productionQcEnabled,
+                    reworkOpenCount,
+                    requestedVendorName,
+                    vendorChanged,
+                    vendorChangeNote,
+                    reworkInRm,
+                    reworkDcNumbers,
+                    reworkVendorChangeNote,
+                    List.of());
         });
+
+        // Batch-load S2 dcLines for returned marks (no N+1)
+        List<UUID> markIds = items.stream().map(item -> item.id()).toList();
+        if (!markIds.isEmpty()) {
+            Map<UUID, List<DcLineView>> linesByMarkId = new LinkedHashMap<>();
+            jdbc.query("""
+                    SELECT vendor_mark_id, dc_id, dc_number, dc_item_id, vendor_id, vendor_name,
+                           vendor_changed_from, quantity, dc_status, rm_returned_qty_seen,
+                           rm_qc_pending_qty, rm_qc_passed_qty, rm_qc_rejected_qty,
+                           settled_prod_passed_qty, settled_prod_rejected_qty,
+                           settled_rm_passed_qty, settled_rm_rejected_qty
+                    FROM vendor_request_dc_lines
+                    WHERE vendor_mark_id IN (:ids)
+                    ORDER BY created_at ASC, dc_number ASC
+                    """, new MapSqlParameterSource("ids", markIds), rs -> {
+                UUID mId = rs.getObject("vendor_mark_id", UUID.class);
+                linesByMarkId.computeIfAbsent(mId, k -> new ArrayList<>()).add(new DcLineView(
+                        rs.getString("dc_id"),
+                        rs.getString("dc_number"),
+                        rs.getString("dc_item_id"),
+                        rs.getString("vendor_id"),
+                        rs.getString("vendor_name"),
+                        rs.getString("vendor_changed_from"),
+                        rs.getInt("quantity"),
+                        rs.getString("dc_status"),
+                        rs.getInt("rm_returned_qty_seen"),
+                        rs.getInt("rm_qc_pending_qty"),
+                        rs.getInt("rm_qc_passed_qty"),
+                        rs.getInt("rm_qc_rejected_qty"),
+                        rs.getInt("settled_prod_passed_qty"),
+                        rs.getInt("settled_prod_rejected_qty"),
+                        rs.getInt("settled_rm_passed_qty"),
+                        rs.getInt("settled_rm_rejected_qty")));
+            });
+
+            List<VendorMarkItem> enriched = new ArrayList<>(items.size());
+            for (VendorMarkItem item : items) {
+                List<DcLineView> dls = linesByMarkId.getOrDefault(item.id(), List.of());
+                if (dls.isEmpty()) {
+                    enriched.add(item);
+                } else {
+                    String allDcNumbers = dls.stream().map(dl -> dl.dcNumber()).distinct()
+                            .reduce((a, b) -> a + ", " + b).orElse(item.dcNumbers());
+                    enriched.add(new VendorMarkItem(
+                            item.id(), item.scNumber(), item.poNumber(), item.productName(), item.operationName(),
+                            item.vendorId(), item.vendorName(), item.quantity(), item.waitingForDcQty(),
+                            item.atVendorQty(), item.returnedQty(), item.cancelledQty(), item.status(),
+                            allDcNumbers, item.createdAt(), item.daysSince(), item.pieceSerials(),
+                            item.requestId(), item.rmVendorId(), item.verificationMode(), item.sendStatus(),
+                            item.lastError(), item.settledPassedQty(), item.settledRejectedQty(), item.closed(),
+                            item.productionQcEnabled(), item.reworkOpenCount(), item.requestedVendorName(),
+                            item.vendorChanged(), item.vendorChangeNote(),
+                            item.reworkInRm(), item.reworkDcNumbers(), item.reworkVendorChangeNote(), dls));
+                }
+            }
+            items = enriched;
+        }
 
         return new VendorMarkPageResponse(items, safePage, safeSize, totalElements, totalPages);
     }
@@ -280,6 +366,24 @@ public class VendorMarkController {
             @AuthenticationPrincipal AuthenticatedUser actor) {
         return vendorRequestService.cancelMarkWithRm(markId, actor != null ? actor.userId() : null);
     }
+
+    public record DcLineView(
+            String dcId,
+            String dcNumber,
+            String dcItemId,
+            String vendorId,
+            String vendorName,
+            String vendorChangedFrom,
+            int quantity,
+            String dcStatus,
+            int returnedQty,
+            int qcPendingQty,
+            int qcPassedQty,
+            int qcRejectedQty,
+            int settledProdPassedQty,
+            int settledProdRejectedQty,
+            int settledRmPassedQty,
+            int settledRmRejectedQty) {}
 
     public record VendorMarkItem(
             UUID id,
@@ -307,11 +411,15 @@ public class VendorMarkController {
             int settledPassedQty,
             int settledRejectedQty,
             boolean closed,
-            Integer rmRecordPassedQty,
-            Integer rmRecordRejectedQty,
-            String rmRecordRemarks,
-            boolean rmRecordDiffers,
-            int reworkOpenCount) {}
+            Boolean productionQcEnabled,
+            int reworkOpenCount,
+            String requestedVendorName,
+            boolean vendorChanged,
+            String vendorChangeNote,
+            boolean reworkInRm,
+            String reworkDcNumbers,
+            String reworkVendorChangeNote,
+            List<DcLineView> dcLines) {}
 
     public record VendorMarkPageResponse(
             List<VendorMarkItem> items,

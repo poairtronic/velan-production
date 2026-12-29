@@ -8,6 +8,11 @@ public interface VendorQcFinalizerPort {
 
     void finalizeApprovedPieceVerdicts(List<FinalizedPieceVerdict> verdicts, UUID actorId, Instant now);
 
+    default void finalizeApprovedPieceVerdicts(
+            List<FinalizedPieceVerdict> verdicts, UUID actorId, Instant now, boolean createExceptions) {
+        finalizeApprovedPieceVerdicts(verdicts, actorId, now);
+    }
+
     void reopenForReinspection(List<UUID> pieceOperationIds, UUID actorId, Instant now);
 
     record FinalizedPieceVerdict(

@@ -22,6 +22,10 @@ public interface RmVendorRequestPort {
 
     RemoteCallResult<VendorDcRequestRemoteResponse> cancelRequest(UUID requestId);
 
+    default RemoteCallResult<VendorDcRequestRemoteResponse> linkDcItem(UUID requestId, String dcItemId) {
+        return RemoteCallResult.featureDisabled(null, "linkDcItem is not supported by this adapter");
+    }
+
     boolean isReturnQcEnabled();
 
     default boolean isV2Enabled() {

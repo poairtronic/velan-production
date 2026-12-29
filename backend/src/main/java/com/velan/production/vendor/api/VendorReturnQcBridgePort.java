@@ -49,6 +49,22 @@ public interface VendorReturnQcBridgePort {
             Instant now) {
     }
 
+    /**
+     * Called after PM/Admin executes one of the 4 options on an Attention item.
+     * For PRODUCTION-mode vendor QC failures awaiting a decision:
+     * - CONTINUE (accept as is) -> sends PASS to RM immediately
+     * - REJECT_AND_RESTART (reject and remake) -> sends CLOSE_NO_REWORK to RM immediately
+     * - EXTRA_PROCESS / RETURN -> stores pm_disposition and waits until assignment
+     */
+    default void onPmDispositionExecuted(
+            UUID pieceOperationId,
+            UUID pieceId,
+            String disposition,
+            String reason,
+            UUID actorId,
+            Instant now) {
+    }
+
     record V2PieceVerdictSubmission(
             UUID pieceOperationId,
             UUID pieceId,

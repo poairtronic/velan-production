@@ -269,7 +269,7 @@ public class UserAccessService {
         Map<String, UserPageAccessRecord> overrides = userPageAccessRepository == null
                 ? Map.of()
                 : userPageAccessRepository.findByUserId(userId).stream()
-                        .collect(Collectors.toMap(UserPageAccessRecord::pageKey, o -> o, (a, b) -> a, LinkedHashMap::new));
+                        .collect(Collectors.toMap(r -> r.pageKey(), o -> o, (a, b) -> a, LinkedHashMap::new));
 
         List<UserPageAccessResponse.PageGroupItem> groups = PageAccessCatalog.grouped().entrySet().stream()
                 .map(entry -> {

@@ -139,6 +139,21 @@ export function WaitingQueuePage() {
   const [vendorOptions, setVendorOptions] = useState<SelectOption[]>([]);
   const [vendorRequestEnabled, setVendorRequestEnabled] = useState(false);
   const [rmVendorById, setRmVendorById] = useState<Record<string, { id: string; code: string; name: string }>>({});
+  const [assignmentChecks, setAssignmentChecks] = useState<Record<string, {
+    blocked: boolean;
+    blockReason?: string | null;
+    unlinkedDcs: Array<{
+      dcId: string | null;
+      dcNumber: string;
+      dcItemId: string;
+      vendorId: string | null;
+      vendorName: string | null;
+      quantity: number;
+      dcStatus: string | null;
+      returnedQty: number;
+    }>;
+  }>>({});
+  const [usingDcItemId, setUsingDcItemId] = useState<string | null>(null);
   const [applyAllUserId, setApplyAllUserId] = useState('');
   const [applyAllDate, setApplyAllDate] = useState(getTomorrowIso);
   const [submitting, setSubmitting] = useState(false);
@@ -266,7 +281,48 @@ export function WaitingQueuePage() {
     setAllocationsByLine(initial);
     setApplyAllUserId('');
     setApplyAllDate(tomorrow);
+    setAssignmentChecks({});
     setModalOpen(true);
+
+    const checkPayload = {
+      items: selectedItems.map((i) => ({
+        scProductId: i.scProductId,
+        snapshotStepId: i.snapshotStepId,
+        scNumber: i.scNumber,
+        productName: i.productName,
+      })),
+    };
+    const checkPromise = apiRequest<Array<{
+      scProductId: string;
+      snapshotStepId: string;
+      blocked: boolean;
+      blockReason?: string | null;
+      unlinkedDcs: Array<{
+        dcId: string | null;
+        dcNumber: string;
+        dcItemId: string;
+        vendorId: string | null;
+        vendorName: string | null;
+        quantity: number;
+        dcStatus: string | null;
+        returnedQty: number;
+      }>;
+    }>>('/api/v1/vendor-requests/check-assignment', {
+      method: 'POST',
+      body: checkPayload,
+    })
+      .then((res) => {
+        const map: typeof assignmentChecks = {};
+        (res || []).forEach((r) => {
+          map[`${r.scProductId}::${r.snapshotStepId}`] = {
+            blocked: r.blocked,
+            blockReason: r.blockReason ?? null,
+            unlinkedDcs: r.unlinkedDcs || [],
+          };
+        });
+        setAssignmentChecks(map);
+      })
+      .catch(() => {});
 
     const uniquePairs = Array.from(
       new Map(
@@ -275,6 +331,7 @@ export function WaitingQueuePage() {
     );
     const loaded: Record<string, SelectOption[]> = {};
     await Promise.all([
+      checkPromise,
       ...uniquePairs.map(async ([key, pair]) => {
         try {
           const users = await executionApi.listEligibleUsers(pair.sectionId, pair.operationKind);
@@ -374,6 +431,11 @@ export function WaitingQueuePage() {
     for (const item of selectedItems) {
       const rows = allocationsByLine[item.groupKey] || [];
       if (rows.length === 0) return `Add at least one allocation for ${item.scNumber} / ${item.operationName}.`;
+      const check = assignmentChecks[`${item.scProductId}::${item.snapshotStepId}`];
+      const hasVendorRow = rows.some((r) => r.type === 'VENDOR');
+      if (hasVendorRow && check?.blocked) {
+        return `${item.scNumber} / ${item.productName}: ${check.blockReason || 'Product is already out on another DC.'}`;
+      }
       let sum = 0;
       for (const r of rows) {
         totalRows++;
@@ -398,7 +460,61 @@ export function WaitingQueuePage() {
     }
     if (totalRows === 0) return 'No allocations to schedule.';
     return null;
-  }, [modalOpen, selectedItems, allocationsByLine]);
+  }, [modalOpen, selectedItems, allocationsByLine, assignmentChecks]);
+
+  const handleUseExistingDc = async (
+    item: WaitingQueueGroupItem,
+    dc: { dcNumber: string; dcItemId: string; vendorId: string | null; vendorName: string | null; quantity: number },
+  ) => {
+    const rows = allocationsByLine[item.groupKey] || [];
+    const vendorRow = rows.find((r) => r.type === 'VENDOR') || rows[0];
+    const chosenRmVendorId = (vendorRow?.type === 'VENDOR' && vendorRow.vendorId) ? vendorRow.vendorId : (dc.vendorId || '');
+    if (!chosenRmVendorId) {
+      setModalError('Select a vendor before clicking "Use this DC".');
+      return;
+    }
+    const chosenVendorMeta = rmVendorById[chosenRmVendorId];
+    const qty = vendorRow && Number.isFinite(vendorRow.quantity) && vendorRow.quantity >= 1
+      ? vendorRow.quantity
+      : item.quantity;
+    if (dc.quantity > qty) {
+      setModalError(`DC ${dc.dcNumber} qty (${dc.quantity}) exceeds selected quantity (${qty}). Increase quantity or split in RM.`);
+      return;
+    }
+    setUsingDcItemId(dc.dcItemId);
+    setModalError(null);
+    try {
+      const res = await apiRequest<{
+        dcNumber: string;
+        pendingQty: number;
+        vendorChanged: boolean;
+        vendorChangeNote?: string | null;
+      }>('/api/v1/vendor-requests/use-existing-dc', {
+        method: 'POST',
+        body: {
+          scId: item.scId,
+          scProductId: item.scProductId,
+          snapshotStepId: item.snapshotStepId,
+          operationId: item.operationId,
+          quantity: qty,
+          rmVendorId: chosenRmVendorId,
+          rmVendorCode: chosenVendorMeta?.code ?? null,
+          rmVendorName: chosenVendorMeta?.name ?? dc.vendorName ?? null,
+          dcItemId: dc.dcItemId,
+        },
+      });
+      const extra = res.vendorChanged && res.vendorChangeNote ? ` (${res.vendorChangeNote})` : '';
+      const pend = res.pendingQty > 0 ? ` Pending qty: ${res.pendingQty}.` : '';
+      setMessage(`Linked ${item.scNumber} / ${item.productName} to existing DC ${res.dcNumber}.${pend}${extra}`);
+      setModalOpen(false);
+      setSelectedKeys([]);
+      await loadQueue(page);
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : 'Failed to link existing DC');
+    } finally {
+      setUsingDcItemId(null);
+    }
+  };
 
   const handleConfirmSchedule = async () => {
     if (validationError) {
@@ -663,6 +779,7 @@ export function WaitingQueuePage() {
                 const allocated = rows.reduce((s, r) => s + (Number.isFinite(r.quantity) ? r.quantity : 0), 0);
                 const remaining = item.quantity - allocated;
                 const userOpts = eligibleBySectionKey[`${item.sectionId}::${item.operationKind}`] || [];
+                const check = assignmentChecks[`${item.scProductId}::${item.snapshotStepId}`];
 
                 return (
                   <div key={item.groupKey} className="border rounded p-4 space-y-3">
@@ -682,6 +799,37 @@ export function WaitingQueuePage() {
                         </span>
                       </div>
                     </div>
+
+                    {check?.blocked && (
+                      <div className="p-2.5 rounded bg-red-50 border border-red-200 text-red-800 text-xs font-medium">
+                        Blocked: {check.blockReason || 'Product is already out on another DC.'}
+                      </div>
+                    )}
+
+                    {!check?.blocked && check && check.unlinkedDcs.length > 0 && (
+                      <div className="space-y-1.5">
+                        {check.unlinkedDcs.map((udc) => (
+                          <div
+                            key={udc.dcItemId}
+                            className="p-2.5 rounded bg-amber-50 border border-amber-200 text-amber-900 text-xs flex flex-wrap items-center justify-between gap-2"
+                          >
+                            <span>
+                              Already out on DC <strong className="font-mono">{udc.dcNumber}</strong>
+                              {udc.vendorName ? ` (${udc.vendorName})` : ''} — qty <strong>{udc.quantity}</strong>
+                              {udc.dcStatus ? ` · ${udc.dcStatus}` : ''}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={usingDcItemId === udc.dcItemId || !vendorRequestEnabled}
+                              onClick={() => void handleUseExistingDc(item, udc)}
+                              className="px-3 py-1 rounded bg-amber-600 text-white font-semibold hover:bg-amber-500 disabled:opacity-50"
+                            >
+                              {usingDcItemId === udc.dcItemId ? 'Linking...' : 'Use this DC'}
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
 
                     <div className="space-y-2">
                       {rows.map((row) => (

@@ -32,4 +32,60 @@ public final class RmReadDtos {
             items = items == null ? List.of() : List.copyOf(items);
         }
     }
+
+    public record MatchingRequestCandidate(
+            java.util.UUID markId,
+            java.util.UUID requestId,
+            String operationName,
+            String vendorName,
+            int pendingQty) {
+    }
+
+    public record EnrichedRmDcLine(
+            String lineId,
+            String dcItemId,
+            String requestId,
+            String scId,
+            String scNumber,
+            String productName,
+            int qtySent,
+            int qtyReceived,
+            int actualReceivedQty,
+            int qcPassedQty,
+            int qcRejectedQty,
+            boolean unlinkedProductionProduct,
+            List<MatchingRequestCandidate> matchingRequests) {
+
+        public EnrichedRmDcLine {
+            matchingRequests = matchingRequests == null ? List.of() : List.copyOf(matchingRequests);
+        }
+    }
+
+    public record EnrichedRmDc(
+            String id,
+            String dcNumber,
+            String type,
+            java.time.Instant date,
+            String status,
+            String vendorId,
+            String vendorName,
+            String processName,
+            List<EnrichedRmDcLine> items) {
+
+        public EnrichedRmDc {
+            items = items == null ? List.of() : List.copyOf(items);
+        }
+    }
+
+    public record EnrichedRmDcsResponse(
+            boolean available,
+            String state,
+            String message,
+            int totalCount,
+            List<EnrichedRmDc> items) {
+
+        public EnrichedRmDcsResponse {
+            items = items == null ? List.of() : List.copyOf(items);
+        }
+    }
 }

@@ -39,17 +39,18 @@ public class VendorRequestController {
 
     @GetMapping("/config")
     @PreAuthorize("isAuthenticated()")
-    @Operation(summary = "Get vendor request flags, single verification setting, and V2 QC mode")
+    @Operation(summary = "Get vendor request flags and global Production QC ON/OFF switch")
     public VendorRequestConfigResponse getConfig(@AuthenticationPrincipal AuthenticatedUser actor) {
         boolean isAdmin = actor != null && actor.roles() != null && actor.roles().contains("ADMIN");
-        boolean v2Enabled = service.isV2Enabled();
+        String qcMode = service.getQcModeSetting();
         return new VendorRequestConfigResponse(
                 service.isVendorRequestEnabled(),
-                service.getSingleVerificationSetting(),
+                "RM".equals(qcMode),
                 isAdmin,
                 service.isReturnQcEnabled(),
-                v2Enabled,
-                v2Enabled ? service.getQcModeSetting() : null);
+                service.isV2Enabled(),
+                qcMode,
+                "PRODUCTION".equals(qcMode));
     }
 
     @GetMapping("/rm-vendors")
@@ -69,7 +70,7 @@ public class VendorRequestController {
 
     @PutMapping("/settings")
     @PreAuthorize("hasRole('ADMIN')")
-    @Operation(summary = "Admin-only toggle for Single verification or V2 qcMode (RM / PRODUCTION / BOTH)")
+    @Operation(summary = "Admin-only ON/OFF switch (ON = PRODUCTION, OFF = RM)")
     public Map<String, Object> updateSettings(
             @RequestBody UpdateSettingsRequest request,
             @AuthenticationPrincipal AuthenticatedUser actor) {
@@ -77,15 +78,18 @@ public class VendorRequestController {
             throw new ValidationException("Request body is required");
         }
         UUID actorId = actor != null ? actor.userId() : null;
-        if (service.isV2Enabled() && request.qcMode() != null && !request.qcMode().isBlank()) {
-            String mode = service.updateQcModeSetting(request.qcMode(), actorId);
-            return Map.of("singleVerification", "RM".equals(mode), "qcMode", mode);
+        String targetMode;
+        if (request.productionQcEnabled() != null) {
+            targetMode = request.productionQcEnabled() ? "PRODUCTION" : "RM";
+        } else if (request.qcMode() != null && !request.qcMode().isBlank()) {
+            targetMode = request.qcMode();
+        } else {
+            throw new ValidationException("productionQcEnabled (or qcMode PRODUCTION/RM) is required");
         }
-        if (request.singleVerification() == null) {
-            throw new ValidationException("singleVerification or qcMode is required");
-        }
-        boolean updated = service.updateSingleVerificationSetting(request.singleVerification(), actorId);
-        return Map.of("singleVerification", updated);
+        String mode = service.updateQcModeSetting(targetMode, actorId);
+        return Map.of(
+                "productionQcEnabled", "PRODUCTION".equals(mode),
+                "qcMode", mode);
     }
 
     @PostMapping("/{markId}/retry")
@@ -96,40 +100,16 @@ public class VendorRequestController {
         return Map.of("markId", markId, "sendStatus", "PENDING");
     }
 
-    @GetMapping("/mismatches")
-    @PreAuthorize("hasRole('ADMIN')")
-    @Operation(summary = "List DUAL QC mismatches for Admin review")
-    public List<VendorReturnQcService.MismatchItem> listMismatches() {
-        return returnQcService.listMismatches();
-    }
-
-    @PostMapping("/mismatches/{mismatchId}/resolve")
-    @PreAuthorize("hasRole('ADMIN')")
-    @Operation(summary = "Resolve a DUAL QC mismatch (ACCEPT_PRODUCTION or RE_INSPECT) with mandatory reason")
-    public VendorReturnQcService.MismatchResolveResponse resolveMismatch(
-            @PathVariable UUID mismatchId,
-            @RequestBody ResolveMismatchRequest request,
-            @AuthenticationPrincipal AuthenticatedUser actor) {
-        if (request == null) {
-            throw new ValidationException("Request body is required");
-        }
-        return returnQcService.resolveMismatch(
-                mismatchId,
-                request.action(),
-                request.reason(),
-                actor != null ? actor.userId() : null);
-    }
-
     @GetMapping("/anomalies")
     @PreAuthorize("hasRole('ADMIN')")
-    @Operation(summary = "List return qty anomalies and verdict send conflicts/failures for Admin review")
+    @Operation(summary = "List return qty anomalies, poll errors, and verdict send conflicts/failures for Admin review")
     public List<VendorReturnQcService.AnomalyItem> listAnomalies() {
         return returnQcService.listAnomalies();
     }
 
     @PostMapping("/{markId}/retry-verdict")
     @PreAuthorize("hasRole('ADMIN')")
-    @Operation(summary = "Retry a failed SINGLE mode RM QC verdict send")
+    @Operation(summary = "Retry a failed Production QC verdict send")
     public Map<String, Object> retryVerdict(@PathVariable UUID markId) {
         returnQcService.retryFailedVerdictSend(markId);
         return Map.of("markId", markId, "verdictSendStatus", "PENDING");
@@ -137,14 +117,14 @@ public class VendorRequestController {
 
     @GetMapping("/single-mixed-batches")
     @PreAuthorize("hasRole('ADMIN')")
-    @Operation(summary = "List SINGLE mode mixed pass+reject RM QC batches held for Admin serial selection")
+    @Operation(summary = "List OFF / RM mode mixed pass+reject RM QC batches held for Admin serial selection")
     public List<VendorReturnQcService.SingleMixedBatchItem> listSingleMixedBatches() {
         return returnQcService.listSingleMixedBatches();
     }
 
     @PostMapping("/{markId}/resolve-single-batch")
     @PreAuthorize("hasRole('ADMIN')")
-    @Operation(summary = "Resolve a held SINGLE mode mixed RM QC batch by selecting failed serial(s)")
+    @Operation(summary = "Resolve a held OFF / RM mode mixed RM QC batch by selecting failed serial(s)")
     public VendorReturnQcService.SingleMixedBatchResolveResponse resolveSingleMixedBatch(
             @PathVariable UUID markId,
             @RequestBody ResolveSingleBatchRequest request,
@@ -157,6 +137,38 @@ public class VendorRequestController {
                 request.failedPieceOperationIds(),
                 request.reason(),
                 actor != null ? actor.userId() : null);
+    }
+
+    @PostMapping("/check-assignment")
+    @PreAuthorize("@permissions.has('OPERATION_CONTROL_MANAGE')")
+    @Operation(summary = "S2 pre-assignment check: blocks products already out and returns unlinked matching RM DCs")
+    public List<VendorRequestService.AssignmentCheckResult> checkAssignment(
+            @RequestBody CheckAssignmentRequest request) {
+        if (request == null || request.items() == null || request.items().isEmpty()) {
+            return List.of();
+        }
+        return service.checkAssignment(request.items());
+    }
+
+    @PostMapping("/use-existing-dc")
+    @PreAuthorize("@permissions.has('OPERATION_CONTROL_MANAGE')")
+    @Operation(summary = "S2 'Use this DC': creates request in RM and links it to an existing unlinked RM Type 1 DC line")
+    public VendorRequestService.UseExistingDcResult useExistingDc(
+            @RequestBody VendorRequestService.UseExistingDcCommand request,
+            @AuthenticationPrincipal AuthenticatedUser actor) {
+        return service.useExistingDc(request, actor != null ? actor.userId() : null);
+    }
+
+    @PostMapping("/{markId}/link-dc-item")
+    @PreAuthorize("@permissions.has('OPERATION_CONTROL_MANAGE')")
+    @Operation(summary = "Link an unlinked RM Type 1 DC line to an existing Production vendor mark request")
+    public Map<String, Object> linkDcItem(
+            @PathVariable UUID markId,
+            @RequestBody LinkDcItemRequest request) {
+        if (request == null || request.dcItemId() == null || request.dcItemId().isBlank()) {
+            throw new ValidationException("dcItemId is required");
+        }
+        return service.linkDcItemToExistingMark(markId, request.dcItemId());
     }
 
     @GetMapping("/rework-cycles")
@@ -172,15 +184,19 @@ public class VendorRequestController {
             boolean canEditSettings,
             boolean returnQcEnabled,
             boolean v2Enabled,
-            String qcMode) {
+            String qcMode,
+            boolean productionQcEnabled) {
     }
 
-    public record UpdateSettingsRequest(Boolean singleVerification, String qcMode) {
-    }
-
-    public record ResolveMismatchRequest(String action, String reason) {
+    public record UpdateSettingsRequest(Boolean productionQcEnabled, String qcMode) {
     }
 
     public record ResolveSingleBatchRequest(List<UUID> failedPieceOperationIds, String reason) {
+    }
+
+    public record CheckAssignmentRequest(List<VendorRequestService.AssignmentCheckInput> items) {
+    }
+
+    public record LinkDcItemRequest(String dcItemId) {
     }
 }

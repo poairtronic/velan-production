@@ -18,6 +18,7 @@ import com.velan.production.shared.error.NotFoundException;
 import com.velan.production.shared.error.ValidationException;
 import com.velan.production.shared.security.AuthenticatedUser;
 import com.velan.production.shared.security.PermissionService;
+import com.velan.production.vendor.api.VendorReturnQcBridgePort;
 import java.math.BigDecimal;
 import java.sql.PreparedStatement;
 import java.sql.Timestamp;
@@ -57,6 +58,7 @@ public class S6AttentionWorkflowService {
     private final ToleranceExcelParsePort excelParsePort;
     private final PermissionService permissionService;
     private final Clock clock;
+    private final VendorReturnQcBridgePort vendorReturnQcBridgePort;
 
     @Autowired
     public S6AttentionWorkflowService(
@@ -66,7 +68,8 @@ public class S6AttentionWorkflowService {
             ReplacementReleaseService replacementReleaseService,
             ObjectProvider<ToleranceExcelParsePort> excelParsePortProvider,
             ObjectProvider<PermissionService> permissionServiceProvider,
-            ObjectProvider<Clock> clockProvider) {
+            ObjectProvider<Clock> clockProvider,
+            ObjectProvider<VendorReturnQcBridgePort> vendorReturnQcBridgePortProvider) {
         this.jdbcProvider = Objects.requireNonNull(jdbcProvider, "jdbcProvider must not be null");
         this.exceptionService = Objects.requireNonNull(exceptionService, "exceptionService must not be null");
         this.dispatcher = Objects.requireNonNull(dispatcher, "dispatcher must not be null");
@@ -75,6 +78,9 @@ public class S6AttentionWorkflowService {
         this.excelParsePort = excelParsePortProvider != null ? excelParsePortProvider.getIfAvailable() : null;
         this.permissionService = permissionServiceProvider != null ? permissionServiceProvider.getIfAvailable() : null;
         this.clock = clockProvider != null ? clockProvider.getIfAvailable(Clock::systemUTC) : Clock.systemUTC();
+        this.vendorReturnQcBridgePort = vendorReturnQcBridgePortProvider != null
+                ? vendorReturnQcBridgePortProvider.getIfAvailable()
+                : null;
     }
 
     private JdbcTemplate requireJdbc() {
@@ -348,7 +354,7 @@ public class S6AttentionWorkflowService {
         // Verify all selected pieces belong to the same SC + product + operation, and are still OPEN
         List<Map<String, Object>> ctxRows = jdbc.queryForList(
                 """
-                SELECT qe.id, qe.sc_id, qe.status, qe.version, p.sc_product_id, po.snapshot_step_id
+                SELECT qe.id, qe.sc_id, qe.piece_id, qe.piece_operation_id, qe.status, qe.version, p.sc_product_id, po.snapshot_step_id
                 FROM qc_exceptions qe
                 JOIN pieces p ON p.id = qe.piece_id AND p.sc_id = qe.sc_id
                 JOIN piece_operations po ON po.id = qe.piece_operation_id AND po.sc_id = qe.sc_id
@@ -358,11 +364,13 @@ public class S6AttentionWorkflowService {
         if (ctxRows.size() != exIds.length) {
             throw new NotFoundException("One or more Attention items were not found");
         }
+        Map<UUID, Map<String, Object>> ctxByExId = new HashMap<>();
         UUID sharedSc = null;
         UUID sharedProd = null;
         UUID sharedStep = null;
         for (Map<String, Object> r : ctxRows) {
             UUID id = (UUID) r.get("id");
+            ctxByExId.put(id, r);
             String st = (String) r.get("status");
             if (!"OPEN".equals(st)) {
                 throw new ConflictException("Item " + id + " was already decided (status: " + st + ")");
@@ -413,6 +421,23 @@ public class S6AttentionWorkflowService {
 
         // 2. Execute all in one bulk call
         List<ExceptionExecutionResult> results = dispatcher.executeBulk(execCommands, trimmedKey + ":E", actor);
+
+        // 2b. S4: notify vendor integration for held PRODUCTION-mode QC failures
+        Instant dispNow = Instant.now(clock);
+        if (vendorReturnQcBridgePort != null) {
+            for (DecideAndExecuteRequest.ExceptionRef ref : request.exceptions()) {
+                Map<String, Object> ctx = ctxByExId.get(ref.exceptionId());
+                if (ctx != null) {
+                    vendorReturnQcBridgePort.onPmDispositionExecuted(
+                            (UUID) ctx.get("piece_operation_id"),
+                            (UUID) ctx.get("piece_id"),
+                            request.action().name(),
+                            trimmedReason.isEmpty() ? null : trimmedReason,
+                            actor.userId(),
+                            dispNow);
+                }
+            }
+        }
 
         // 3. Mark matching rm_intake_attention QC_FAILED_PENDING_DISPOSITION items RESOLVED
         Timestamp nowTs = Timestamp.from(Instant.now(clock));

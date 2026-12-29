@@ -9,6 +9,7 @@ import com.velan.production.integration.api.RmDcDto;
 import com.velan.production.integration.api.RmVendorDto;
 import com.velan.production.integration.api.RmVendorRequestDtos.CreateVendorDcRequestPayload;
 import com.velan.production.integration.api.RmVendorRequestDtos.RemoteCallResult;
+import com.velan.production.integration.api.RmVendorRequestDtos.RemoteDcLine;
 import com.velan.production.integration.api.RmVendorRequestDtos.RmReworkCycleRemote;
 import com.velan.production.integration.api.RmVendorRequestDtos.RmVerdictRecord;
 import com.velan.production.integration.api.RmVendorRequestDtos.VendorDcRequestRemoteResponse;
@@ -407,6 +408,32 @@ class RmHttpClient {
         }
     }
 
+    RemoteCallResult<VendorDcRequestRemoteResponse> postLinkDcItem(java.util.UUID requestId, String dcItemId) {
+        if (properties.integrationKey() == null || properties.integrationKey().isBlank()) {
+            return RemoteCallResult.failed(null, "MISSING_API_KEY", "RM_INTEGRATION_KEY is not configured");
+        }
+        try {
+            RestClient.RequestBodySpec spec = restClient.post()
+                    .uri("/api/integration/vendor-dc-requests/" + requestId + "/link-dc-item")
+                    .header("x-integration-key", properties.integrationKey())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .accept(MediaType.APPLICATION_JSON);
+            String correlationId = MDC.get(CorrelationIdFilter.MDC_KEY);
+            if (correlationId != null && !correlationId.isBlank()) {
+                spec = spec.header("X-Correlation-Id", correlationId);
+            }
+            JsonNode response = spec.body(Map.of("dcItemId", dcItemId)).retrieve().body(JsonNode.class);
+            if (response == null) {
+                return RemoteCallResult.failed(200, "EMPTY_RESPONSE", "RM returned empty response");
+            }
+            return RemoteCallResult.ok(mapVendorDcRequestResponse(response), 200);
+        } catch (HttpClientErrorException ex) {
+            return mapClientError(ex);
+        } catch (Exception ex) {
+            return RemoteCallResult.failed(null, "NETWORK_ERROR", sanitizeMessage(safeErrorMessage("RM POST link-dc-item failed", ex)));
+        }
+    }
+
     RemoteCallResult<VendorQcVerdictRemoteResponse> postVendorQcVerdict(VendorQcVerdictPayload payload) {
         if (properties.integrationKey() == null || properties.integrationKey().isBlank()) {
             return RemoteCallResult.failed(null, "MISSING_API_KEY", "RM_INTEGRATION_KEY is not configured");
@@ -414,6 +441,18 @@ class RmHttpClient {
         try {
             Map<String, Object> body = new java.util.LinkedHashMap<>();
             body.put("verdictId", payload.verdictId().toString());
+            if (payload.dcItemId() != null && !payload.dcItemId().isBlank()) {
+                body.put("dcItemId", payload.dcItemId());
+            }
+            if (payload.action() != null && !payload.action().isBlank()) {
+                body.put("action", payload.action());
+            }
+            if (payload.quantity() != null && payload.quantity() > 0) {
+                body.put("quantity", payload.quantity());
+            }
+            if (payload.rmVendorId() != null && !payload.rmVendorId().isBlank()) {
+                body.put("rmVendorId", payload.rmVendorId());
+            }
             body.put("passedQty", payload.passedQty());
             body.put("rejectedQty", payload.rejectedQty());
             if (payload.remarks() != null && !payload.remarks().isBlank()) {
@@ -551,7 +590,34 @@ class RmHttpClient {
                 textOrNull(node, "qcMode"),
                 booleanOrNull(node, "dcLineClosed"),
                 parseRmVerdictRecord(node),
-                parseReworkCycles(node));
+                parseReworkCycles(node),
+                decimalOrNull(node, "pendingQty"),
+                parseDcLines(node));
+    }
+
+    private static List<RemoteDcLine> parseDcLines(JsonNode node) {
+        if (node == null || !node.hasNonNull("dcLines") || !node.get("dcLines").isArray()) {
+            return null;
+        }
+        List<RemoteDcLine> list = new ArrayList<>();
+        for (JsonNode l : node.get("dcLines")) {
+            if (l == null || !l.isObject()) {
+                continue;
+            }
+            list.add(new RemoteDcLine(
+                    textOrNull(l, "dcId"),
+                    textOrNull(l, "dcNumber"),
+                    textOrNull(l, "dcItemId"),
+                    textOrNull(l, "vendorId"),
+                    textOrNull(l, "vendorName"),
+                    decimalOrNull(l, "quantity"),
+                    textOrNull(l, "dcStatus"),
+                    decimalOrNull(l, "returnedQty"),
+                    decimalOrNull(l, "qcPendingQty"),
+                    decimalOrNull(l, "qcPassedQty"),
+                    decimalOrNull(l, "qcRejectedQty")));
+        }
+        return list;
     }
 
     private static Boolean booleanOrNull(JsonNode node, String field) {

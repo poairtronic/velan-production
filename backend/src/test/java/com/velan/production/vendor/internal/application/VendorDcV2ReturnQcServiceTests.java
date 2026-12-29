@@ -55,7 +55,6 @@ class VendorDcV2ReturnQcServiceTests {
     private VendorReturnQcService service;
     private List<CapturedUpdate> updates;
 
-    @SuppressWarnings("unchecked")
     @BeforeEach
     void setUp() {
         jdbc = mock(NamedParameterJdbcTemplate.class);

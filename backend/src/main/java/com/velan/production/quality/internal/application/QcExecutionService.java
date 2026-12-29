@@ -542,8 +542,7 @@ public class QcExecutionService {
                         ? vendorReturnQcBridgePort.lookupVendorOpInfoForStep(scProductId, snapshotStepId)
                         : Map.of();
         boolean hasDualVendorOp = d3VendorInfoByOpId.values().stream()
-                .anyMatch(v -> "DUAL".equals(v.verificationMode())
-                        || (v2VendorQcEnabled && ("PRODUCTION".equals(v.verificationMode()) || "BOTH".equals(v.verificationMode()))));
+                .anyMatch(v -> v2VendorQcEnabled && "PRODUCTION".equals(v.verificationMode()));
 
         List<QcExecutionRepository.QcPieceOperationRow> claimedRows;
         if (isVendorKind && !hasDualVendorOp) {
@@ -1436,14 +1435,19 @@ public class QcExecutionService {
                         ? vendorReturnQcBridgePort.lookupVendorOpInfo(orderedOpIds)
                         : Map.of();
         boolean useD3DirectVendor = anyVendorQcBridge
-                && d3VendorInfoByOpId.values().stream().anyMatch(v -> "DUAL".equals(v.verificationMode())
-                        || (v2VendorQcEnabled && ("PRODUCTION".equals(v.verificationMode()) || "BOTH".equals(v.verificationMode()))));
+                && d3VendorInfoByOpId.values().stream()
+                        .anyMatch(v -> v2VendorQcEnabled && "PRODUCTION".equals(v.verificationMode()));
         for (UUID id : orderedOpIds) {
             var vInfo = d3VendorInfoByOpId.get(id);
             if (vInfo != null && ("SINGLE".equals(vInfo.verificationMode())
-                    || (v2VendorQcEnabled && "RM".equals(vInfo.verificationMode())))) {
+                    || "RM".equals(vInfo.verificationMode()))) {
                 throw new ValidationException(
-                        "QC for Single / RM verification vendor requests is performed in RM only.");
+                        "QC for RM (OFF) verification vendor requests is performed in RM only.");
+            }
+            if (vInfo != null && ("DUAL".equals(vInfo.verificationMode())
+                    || "BOTH".equals(vInfo.verificationMode()))) {
+                throw new ValidationException(
+                        "Legacy " + vInfo.verificationMode() + " mode is no longer supported for QC submission.");
             }
         }
         Set<String> allowedFromStatuses = isQcKind
@@ -1496,7 +1500,6 @@ public class QcExecutionService {
                 loadMeasurementValuesMap(orderedOpIds);
 
         List<UUID> completeIds = new ArrayList<>();
-        List<UUID> dualSubmittedIds = new ArrayList<>();
         Map<UUID, List<com.velan.production.vendor.api.VendorReturnQcBridgePort.V2PieceVerdictSubmission>> v2SubmissionsByMarkId = new LinkedHashMap<>();
         Map<UUID, com.velan.production.vendor.api.VendorReturnQcBridgePort.VendorOpInfo> v2MarkInfoByMarkId = new LinkedHashMap<>();
         List<UUID> passedIds = new ArrayList<>();
@@ -1507,7 +1510,6 @@ public class QcExecutionService {
         List<QcExecutionRepository.QcPieceOperationDecisionUpdate> opDecisionUpdates = new ArrayList<>();
         List<QcExecutionRepository.QcInspectionDecisionUpdate> inspDecisionUpdates = new ArrayList<>();
         List<QcExecutionRepository.QcInspectionClaimUpsert> missingInspectionClaims = new ArrayList<>();
-        List<QcExecutionRepository.QcInspectionDraftNoteUpdate> dualDraftNotes = new ArrayList<>();
         Map<UUID, String> verdictByOpId = new LinkedHashMap<>();
         Map<UUID, String> remarkByOpId = new LinkedHashMap<>();
         Map<UUID, String> failReasonsByOpId = new LinkedHashMap<>();
@@ -1527,7 +1529,6 @@ public class QcExecutionService {
                 String trimmedRemark = ref.remark() == null ? "" : ref.remark().trim();
                 var vInfo = d3VendorInfoByOpId.get(id);
                 boolean isD3VendorOp = vInfo != null;
-                boolean isDualMode = isD3VendorOp && "DUAL".equals(vInfo.verificationMode());
 
                 Map<UUID, QcExecutionRepository.MeasurementValueRow> rowValues =
                         new HashMap<>(valuesByOpAndParam.getOrDefault(id, Map.of()));
@@ -1703,30 +1704,9 @@ public class QcExecutionService {
                     remarkByOpId.put(id, trimmedRemark);
                 }
 
-                if (isDualMode) {
-                    // DUAL mode: hold piece in QC_IN_PROGRESS until RM verdict matches (or Admin resolves mismatch)
-                    dualSubmittedIds.add(id);
-                    if (!trimmedRemark.isEmpty()) {
-                        dualDraftNotes.add(new QcExecutionRepository.QcInspectionDraftNoteUpdate(op.id(), trimmedRemark));
-                    }
-                    vendorReturnQcBridgePort.recordDualSubmission(
-                            vInfo.vendorMarkId(),
-                            vInfo.requestId(),
-                            op.scId(),
-                            op.id(),
-                            op.pieceId(),
-                            STATUS_FAILED.equals(verdict) ? "FAIL" : "PASS",
-                            trimmedRemark.isEmpty() ? null : trimmedRemark,
-                            actor.userId(),
-                            now);
-                    continue;
-                }
-
                 completeIds.add(id);
-                if (isD3VendorOp) {
-                    boolean isV2ProdOrBoth = v2VendorQcEnabled
-                            && ("PRODUCTION".equals(vInfo.verificationMode()) || "BOTH".equals(vInfo.verificationMode()));
-                    if (isV2ProdOrBoth) {
+                if (vInfo != null) {
+                    if (v2VendorQcEnabled && "PRODUCTION".equals(vInfo.verificationMode())) {
                         v2MarkInfoByMarkId.putIfAbsent(vInfo.vendorMarkId(), vInfo);
                         v2SubmissionsByMarkId
                                 .computeIfAbsent(vInfo.vendorMarkId(), k -> new ArrayList<>())
@@ -1736,7 +1716,6 @@ public class QcExecutionService {
                                         STATUS_FAILED.equals(verdict) ? "FAIL" : "PASS",
                                         trimmedRemark.isEmpty() ? null : trimmedRemark));
                     } else {
-                        // Legacy SINGLE mode: record APPLIED verdict (unchanged)
                         vendorReturnQcBridgePort.recordSingleSubmission(
                                 vInfo.vendorMarkId(),
                                 vInfo.requestId(),
@@ -1876,32 +1855,7 @@ public class QcExecutionService {
             }
         }
 
-        List<SubmitQcPieceOperationsResponse.SubmittedPieceItem> submittedItems = new ArrayList<>(completeIds.size() + dualSubmittedIds.size());
-        if (!dualSubmittedIds.isEmpty()) {
-            if (!missingInspectionClaims.isEmpty()) {
-                repository.upsertClaimedQcInspections(missingInspectionClaims);
-            }
-            if (!inlineDraftUpserts.isEmpty()) {
-                repository.upsertDraftMeasurementValues(inlineDraftUpserts, actor.userId(), now);
-            }
-            if (!dualDraftNotes.isEmpty()) {
-                repository.updateQcInspectionDraftNotes(dualDraftNotes);
-            }
-            repository.markPieceOperationsQcInProgressFromStatuses(dualSubmittedIds, allowedFromStatuses, actor.userId(), now);
-            for (UUID id : dualSubmittedIds) {
-                QcExecutionRepository.QcPieceOperationRow op = lockedById.get(id);
-                submittedItems.add(new SubmitQcPieceOperationsResponse.SubmittedPieceItem(
-                        op.id(),
-                        op.pieceId(),
-                        op.serialNumber(),
-                        "WAITING_RM",
-                        op.pieceStatus(),
-                        null,
-                        op.version() + 1,
-                        null,
-                        actor.userId()));
-            }
-        }
+        List<SubmitQcPieceOperationsResponse.SubmittedPieceItem> submittedItems = new ArrayList<>(completeIds.size());
         if (!completeIds.isEmpty()) {
             if (!missingInspectionClaims.isEmpty()) {
                 repository.upsertClaimedQcInspections(missingInspectionClaims);

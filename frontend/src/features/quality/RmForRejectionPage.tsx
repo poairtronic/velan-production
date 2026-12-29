@@ -187,6 +187,7 @@ export function RmForRejectionPage() {
                 <th className="px-4 py-3 text-left">Product</th>
                 <th className="px-4 py-3 text-left">Remake Piece</th>
                 <th className="px-4 py-3 text-left">Replaces</th>
+                <th className="px-4 py-3 text-left">Status</th>
                 <th className="px-4 py-3 text-left">Created</th>
               </tr>
             </thead>
@@ -210,6 +211,12 @@ export function RmForRejectionPage() {
                     {item.replacementSerialNumber}
                   </td>
                   <td className="px-4 py-2 font-mono text-slate-600">{item.rejectedSerialNumber}</td>
+                  <td className="px-4 py-2 text-xs">
+                    <div className="flex flex-wrap gap-1">
+                      <span className="px-2 py-0.5 rounded bg-rose-100 text-rose-800 font-semibold">Rejected</span>
+                      <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 font-semibold">RM yet to be received</span>
+                    </div>
+                  </td>
                   <td className="px-4 py-2 text-xs text-slate-500">
                     {item.executedAt ? new Date(item.executedAt).toLocaleString() : '-'}
                   </td>

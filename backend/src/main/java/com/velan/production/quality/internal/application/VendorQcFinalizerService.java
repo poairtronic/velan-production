@@ -41,6 +41,13 @@ public class VendorQcFinalizerService implements VendorQcFinalizerPort {
     @Override
     @Transactional
     public void finalizeApprovedPieceVerdicts(List<FinalizedPieceVerdict> verdicts, UUID actorId, Instant now) {
+        finalizeApprovedPieceVerdicts(verdicts, actorId, now, true);
+    }
+
+    @Override
+    @Transactional
+    public void finalizeApprovedPieceVerdicts(
+            List<FinalizedPieceVerdict> verdicts, UUID actorId, Instant now, boolean createExceptions) {
         if (verdicts == null || verdicts.isEmpty()) {
             return;
         }
@@ -103,7 +110,7 @@ public class VendorQcFinalizerService implements VendorQcFinalizerPort {
                     v.remark()));
         }
 
-        if (!failedIds.isEmpty() && qcExceptionService != null) {
+        if (createExceptions && !failedIds.isEmpty() && qcExceptionService != null) {
             qcExceptionService.createForFailedOperations(failedIds, actorId, now, failReasons);
         }
 

@@ -8,7 +8,7 @@ import com.velan.production.integration.api.RmDcDto;
 import com.velan.production.integration.api.RmDcLineDto;
 import com.velan.production.integration.api.RmVendorDcReadPort;
 import com.velan.production.integration.api.RmVendorDto;
-import com.velan.production.vendor.api.RmReadDtos.RmDcsResponse;
+import com.velan.production.vendor.api.RmReadDtos.EnrichedRmDcsResponse;
 import com.velan.production.vendor.api.RmReadDtos.RmVendorsResponse;
 import java.time.Instant;
 import java.util.List;
@@ -113,7 +113,7 @@ class RmReadControllerTests {
 
             for (String allowed : List.of("ADMIN", "PM", "QC")) {
                 loginAs(allowed);
-                RmDcsResponse res = ctrl.listType1Dcs(null, null);
+                EnrichedRmDcsResponse res = ctrl.listType1Dcs(null, null);
                 assertThat(res.available()).isTrue();
                 assertThat(res.totalCount()).isEqualTo(1);
                 assertThat(res.items().getFirst().items().getFirst().actualReceivedQty()).isEqualTo(5);
@@ -144,17 +144,17 @@ class RmReadControllerTests {
             assertThat(disabled.message()).containsIgnoringCase("disabled");
 
             port.dcs.set(IntegrationResult.failed("RM returned HTTP 404 for GET /api/integration/dcs"));
-            RmDcsResponse r404 = ctrl.listType1Dcs(null, null);
+            EnrichedRmDcsResponse r404 = ctrl.listType1Dcs(null, null);
             assertThat(r404.available()).isFalse();
             assertThat(r404.message()).contains("404");
 
             port.dcs.set(IntegrationResult.failed("RM returned HTTP 401 for GET /api/integration/dcs"));
-            RmDcsResponse r401 = ctrl.listType1Dcs(null, null);
+            EnrichedRmDcsResponse r401 = ctrl.listType1Dcs(null, null);
             assertThat(r401.available()).isFalse();
             assertThat(r401.message()).contains("401");
 
             port.dcs.set(IntegrationResult.failed("RM GET /api/integration/dcs failed: Read timed out"));
-            RmDcsResponse rTimeout = ctrl.listType1Dcs(null, null);
+            EnrichedRmDcsResponse rTimeout = ctrl.listType1Dcs(null, null);
             assertThat(rTimeout.available()).isFalse();
             assertThat(rTimeout.message()).containsIgnoringCase("timed out");
         }

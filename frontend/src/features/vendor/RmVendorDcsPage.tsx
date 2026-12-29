@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ApiError } from '@/lib/api/client';
+import { ApiError, apiRequest } from '@/lib/api/client';
 import { rmReadApi, type RmDcDto } from '@/lib/api/rmRead';
 
 const STATUS_OPTIONS = ['ALL', 'OPEN', 'DISPATCHED', 'PARTIALLY_RETURNED', 'CLOSED'] as const;
@@ -35,6 +35,26 @@ export function RmVendorDcsPage(): React.JSX.Element {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+  const [linkMessage, setLinkMessage] = useState<string | null>(null);
+  const [linkingKey, setLinkingKey] = useState<string | null>(null);
+
+  const handleLinkToRequest = async (markId: string, dcItemId: string, dcNumber: string | null) => {
+    setLinkingKey(`${markId}::${dcItemId}`);
+    setError(null);
+    setLinkMessage(null);
+    try {
+      await apiRequest(`/api/v1/vendor-requests/${markId}/link-dc-item`, {
+        method: 'POST',
+        body: { dcItemId },
+      });
+      setLinkMessage(`Linked DC ${dcNumber || ''} line to Production request.`);
+      await loadDcs();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to link DC line');
+    } finally {
+      setLinkingKey(null);
+    }
+  };
 
   const loadDcs = useCallback(async () => {
     setIsLoading(true);
@@ -168,6 +188,12 @@ export function RmVendorDcsPage(): React.JSX.Element {
         </div>
       )}
 
+      {linkMessage && (
+        <div className="p-4 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm">
+          {linkMessage}
+        </div>
+      )}
+
       <div className="grid grid-cols-2 sm:grid-cols-6 gap-3">
         <SummaryCard label="DCs" value={stats.dcCount} />
         <SummaryCard label="Product Lines" value={stats.lines} />
@@ -297,7 +323,36 @@ export function RmVendorDcsPage(): React.JSX.Element {
                                   <td className="px-3 py-1.5 font-mono text-on-surface-variant whitespace-nowrap">
                                     {line.scNumber || '-'}
                                   </td>
-                                  <td className="px-3 py-1.5 text-on-surface">{line.productName || '-'}</td>
+                                  <td className="px-3 py-1.5 text-on-surface">
+                                    <div>{line.productName || '-'}</div>
+                                    {!line.requestId && line.unlinkedProductionProduct && (
+                                      <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                                        <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-semibold">
+                                          Manual DC — not linked to a request
+                                        </span>
+                                        {(line.matchingRequests || []).map((cand) => {
+                                          const itemId = line.dcItemId || line.lineId || '';
+                                          const btnKey = `${cand.markId}::${itemId}`;
+                                          return (
+                                            <button
+                                              key={btnKey}
+                                              type="button"
+                                              disabled={linkingKey === btnKey || !itemId}
+                                              onClick={(e) => {
+                                                e.stopPropagation();
+                                                void handleLinkToRequest(cand.markId, itemId, dc.dcNumber);
+                                              }}
+                                              className="px-2 py-0.5 rounded bg-indigo-600 text-white text-[10px] font-semibold hover:bg-indigo-500 disabled:opacity-50"
+                                            >
+                                              {linkingKey === btnKey
+                                                ? 'Linking...'
+                                                : `Link to ${cand.operationName} (${cand.pendingQty} pend)`}
+                                            </button>
+                                          );
+                                        })}
+                                      </div>
+                                    )}
+                                  </td>
                                   <td className="px-3 py-1.5 text-right tabular-nums">{line.qtySent}</td>
                                   <td className="px-3 py-1.5 text-right tabular-nums font-semibold">
                                     {line.actualReceivedQty}

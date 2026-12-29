@@ -69,8 +69,12 @@ final class RmVendorDcV1Mapper {
                         if (line == null || !line.isObject()) {
                             continue;
                         }
+                        String lineId = textOrNull(line, "lineId");
+                        String dcItemId = textOrNull(line, "dcItemId");
                         lines.add(new RmDcLineDto(
-                                textOrNull(line, "lineId"),
+                                lineId,
+                                dcItemId != null ? dcItemId : lineId,
+                                textOrNull(line, "requestId"),
                                 textOrNull(line, "scId"),
                                 textOrNull(line, "scNumber"),
                                 textOrNull(line, "productName"),

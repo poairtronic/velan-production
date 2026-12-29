@@ -107,7 +107,7 @@ public final class PageAccessCatalog {
         }
         BY_KEY = Map.copyOf(keyMap);
         BY_GROUP = ALL.stream().collect(Collectors.groupingBy(
-                PageDefinition::group,
+                d -> d.group(),
                 LinkedHashMap::new,
                 Collectors.toUnmodifiableList()));
     }

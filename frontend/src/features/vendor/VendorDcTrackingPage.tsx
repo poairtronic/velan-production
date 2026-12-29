@@ -1,6 +1,25 @@
-import React, { useEffect, useState } from 'react';
+import React, { Fragment, useEffect, useState } from 'react';
 import { vendorApi, VendorAttentionItem, VendorDcSummary } from '@/lib/api/types/vendor';
 import { apiRequest } from '@/lib/api/client';
+
+interface DcLineView {
+  dcId: string;
+  dcNumber: string;
+  dcItemId: string;
+  vendorId?: string | null;
+  vendorName?: string | null;
+  vendorChangedFrom?: string | null;
+  quantity: number;
+  dcStatus?: string | null;
+  returnedQty: number;
+  qcPendingQty: number;
+  qcPassedQty: number;
+  qcRejectedQty: number;
+  settledProdPassedQty: number;
+  settledProdRejectedQty: number;
+  settledRmPassedQty: number;
+  settledRmRejectedQty: number;
+}
 
 interface VendorMarkItem {
   id: string;
@@ -9,6 +28,12 @@ interface VendorMarkItem {
   productName: string;
   operationName: string;
   vendorName: string;
+  requestedVendorName?: string | null;
+  vendorChanged?: boolean;
+  vendorChangeNote?: string | null;
+  reworkInRm?: boolean;
+  reworkDcNumbers?: string | null;
+  reworkVendorChangeNote?: string | null;
   quantity: number;
   waitingForDcQty: number;
   atVendorQty: number;
@@ -16,28 +41,26 @@ interface VendorMarkItem {
   cancelledQty: number;
   status: string;
   dcNumbers: string;
+  dcLines?: DcLineView[];
   requestId?: string | null;
   rmVendorId?: string | null;
   verificationMode?: string | null;
+  productionQcEnabled?: boolean | null;
   sendStatus?: string | null;
   lastError?: string | null;
   settledPassedQty?: number;
   settledRejectedQty?: number;
   closed?: boolean;
-  rmRecordPassedQty?: number | null;
-  rmRecordRejectedQty?: number | null;
-  rmRecordRemarks?: string | null;
-  rmRecordDiffers?: boolean;
   reworkOpenCount?: number;
 }
 
 interface VendorRequestConfig {
   enabled: boolean;
-  singleVerification: boolean;
   canEditSettings: boolean;
   returnQcEnabled?: boolean;
   v2Enabled?: boolean;
-  qcMode?: 'RM' | 'PRODUCTION' | 'BOTH' | null;
+  qcMode?: 'RM' | 'PRODUCTION' | null;
+  productionQcEnabled?: boolean;
 }
 
 interface ReworkCycleItem {
@@ -54,6 +77,8 @@ interface ReworkCycleItem {
   rmReworkItemId?: string | null;
   reworkDcNumber?: string | null;
   reworkVendorName?: string | null;
+  reworkVendorChanged?: boolean;
+  reworkVendorChangeNote?: string | null;
   returnedQty: number;
   qcPendingQty: number;
   qcPassedQty: number;
@@ -70,26 +95,6 @@ interface ReworkCycleItem {
   updatedAt?: string | null;
 }
 
-interface DualMismatchItem {
-  id: string;
-  vendorMarkId: string;
-  requestId: string;
-  scNumber: string;
-  productName: string;
-  operationName: string;
-  vendorName: string;
-  dcNumber?: string | null;
-  prodPassedDelta: number;
-  prodRejectedDelta: number;
-  rmPassedDelta: number;
-  rmRejectedDelta: number;
-  status: string;
-  resolutionAction?: string | null;
-  resolutionReason?: string | null;
-  createdAt: string;
-  resolvedAt?: string | null;
-}
-
 interface VendorAnomalyItem {
   vendorMarkId: string;
   requestId?: string | null;
@@ -99,6 +104,8 @@ interface VendorAnomalyItem {
   vendorName: string;
   dcNumber?: string | null;
   returnAnomaly?: string | null;
+  lastPollError?: string | null;
+  lastPollErrorAt?: string | null;
   verdictSendStatus?: string | null;
   verdictSendError?: string | null;
 }
@@ -143,27 +150,50 @@ function formatMarkStatus(status: string, closed?: boolean): string {
   }
 }
 
+function formatQcSwitchBadge(m: VendorMarkItem): { label: string; cls: string; title: string } | null {
+  if (m.productionQcEnabled === true || m.verificationMode === 'PRODUCTION') {
+    return {
+      label: 'ON',
+      cls: 'bg-indigo-100 text-indigo-800',
+      title: 'QC in Production (ON)',
+    };
+  }
+  if (m.productionQcEnabled === false || m.verificationMode === 'RM' || m.verificationMode === 'SINGLE') {
+    return {
+      label: 'OFF',
+      cls: 'bg-slate-100 text-slate-700',
+      title: 'QC in RM — Production reads the result (OFF)',
+    };
+  }
+  if (m.verificationMode === 'DUAL' || m.verificationMode === 'BOTH') {
+    return {
+      label: `${m.verificationMode} (legacy)`,
+      cls: 'bg-amber-50 text-amber-700',
+      title: 'Legacy mode (read-only)',
+    };
+  }
+  return null;
+}
+
 export function VendorDcTrackingPage() {
   const [marks, setMarks] = useState<VendorMarkItem[]>([]);
   const [dcs, setDcs] = useState<VendorDcSummary[]>([]);
   const [attention, setAttention] = useState<VendorAttentionItem[]>([]);
   const [config, setConfig] = useState<VendorRequestConfig>({
     enabled: false,
-    singleVerification: true,
     canEditSettings: false,
     returnQcEnabled: false,
+    productionQcEnabled: false,
   });
   const [configLoaded, setConfigLoaded] = useState(false);
   const [configError, setConfigError] = useState<string | null>(null);
-  const [mismatches, setMismatches] = useState<DualMismatchItem[]>([]);
   const [anomalies, setAnomalies] = useState<VendorAnomalyItem[]>([]);
   const [singleMixedBatches, setSingleMixedBatches] = useState<SingleMixedBatchItem[]>([]);
   const [reworkCycles, setReworkCycles] = useState<ReworkCycleItem[]>([]);
   const [selectedFailedOps, setSelectedFailedOps] = useState<Record<string, string[]>>({});
   const [singleBatchReasons, setSingleBatchReasons] = useState<Record<string, string>>({});
   const [resolvingSingleMarkId, setResolvingSingleMarkId] = useState<string | null>(null);
-  const [mismatchReasons, setMismatchReasons] = useState<Record<string, string>>({});
-  const [resolvingId, setResolvingId] = useState<string | null>(null);
+  const [expandedMarkIds, setExpandedMarkIds] = useState<Record<string, boolean>>({});
   const [savingToggle, setSavingToggle] = useState(false);
   const [scId, setScId] = useState('');
   const [scProductId, setScProductId] = useState('');
@@ -202,16 +232,13 @@ export function VendorDcTrackingPage() {
           setReworkCycles([]);
         }
         if (cfgRes.canEditSettings) {
-          const [mmRes, anRes, smbRes] = await Promise.all([
-            apiRequest<DualMismatchItem[]>('/api/v1/vendor-requests/mismatches').catch(() => []),
+          const [anRes, smbRes] = await Promise.all([
             apiRequest<VendorAnomalyItem[]>('/api/v1/vendor-requests/anomalies').catch(() => []),
             apiRequest<SingleMixedBatchItem[]>('/api/v1/vendor-requests/single-mixed-batches').catch(() => []),
           ]);
-          setMismatches(Array.isArray(mmRes) ? mmRes : []);
           setAnomalies(Array.isArray(anRes) ? anRes : []);
           setSingleMixedBatches(Array.isArray(smbRes) ? smbRes : []);
         } else {
-          setMismatches([]);
           setAnomalies([]);
           setSingleMixedBatches([]);
         }
@@ -219,7 +246,6 @@ export function VendorDcTrackingPage() {
         const msg = cfgErr instanceof Error ? cfgErr.message : 'Failed to load vendor request configuration';
         setConfigLoaded(false);
         setConfigError(msg);
-        setMismatches([]);
         setAnomalies([]);
         setSingleMixedBatches([]);
       }
@@ -246,56 +272,31 @@ export function VendorDcTrackingPage() {
     return () => window.clearInterval(timer);
   }, [config.enabled]);
 
-  const handleUpdateQcMode = async (nextMode: 'RM' | 'PRODUCTION' | 'BOTH') => {
+  const handleToggleProductionQc = async (nextEnabled: boolean) => {
     if (!config.canEditSettings) return;
     setSavingToggle(true);
     setError(null);
     setMessage(null);
     try {
-      const res = await apiRequest<{ qcMode: 'RM' | 'PRODUCTION' | 'BOTH'; singleVerification: boolean }>(
+      const res = await apiRequest<{ productionQcEnabled: boolean; qcMode: 'RM' | 'PRODUCTION' }>(
         '/api/v1/vendor-requests/settings',
         {
           method: 'PUT',
-          body: { qcMode: nextMode },
+          body: { productionQcEnabled: nextEnabled },
         },
       );
       setConfig((prev) => ({
         ...prev,
+        productionQcEnabled: res.productionQcEnabled,
         qcMode: res.qcMode,
-        singleVerification: res.singleVerification,
       }));
-      const desc =
-        res.qcMode === 'RM'
-          ? 'RM only: Production applies RM results (mixed batches wait for Admin serial pick).'
-          : res.qcMode === 'PRODUCTION'
-            ? 'PRODUCTION only: RM handles return; Production QC is final and sends rework to RM.'
-            : 'BOTH: Production QC is final immediately; RM entry (from rmVerdictRecord) is saved as record-only.';
-      setMessage(`QC mode set to ${res.qcMode} for new requests. ${desc}`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update QC mode');
-    } finally {
-      setSavingToggle(false);
-    }
-  };
-
-  const handleToggleSingleVerification = async (next: boolean) => {
-    if (!config.canEditSettings) return;
-    setSavingToggle(true);
-    setError(null);
-    setMessage(null);
-    try {
-      const res = await apiRequest<{ singleVerification: boolean }>('/api/v1/vendor-requests/settings', {
-        method: 'PUT',
-        body: { singleVerification: next },
-      });
-      setConfig((prev) => ({ ...prev, singleVerification: res.singleVerification }));
       setMessage(
-        res.singleVerification
-          ? 'Single verification turned ON (SINGLE) for new requests: QC happens only in RM; passed pieces go to Waiting Hall and rejected go to Attention.'
-          : 'Single verification turned OFF (DUAL) for new requests: both RM QC and Production QC Queue are required before pieces move.',
+        res.productionQcEnabled
+          ? 'Production QC switched ON for new requests: QC is performed in Production.'
+          : 'Production QC switched OFF for new requests: QC is performed in RM and Production reads the result.',
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update verification setting');
+      setError(err instanceof Error ? err.message : 'Failed to update Production QC switch');
     } finally {
       setSavingToggle(false);
     }
@@ -310,38 +311,6 @@ export function VendorDcTrackingPage() {
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Retry failed');
-    }
-  };
-
-  const handleResolveMismatch = async (mismatchId: string, action: 'ACCEPT_PRODUCTION' | 'RE_INSPECT') => {
-    const reason = (mismatchReasons[mismatchId] || '').trim();
-    if (!reason) {
-      setError('Mandatory reason is required to resolve a DUAL QC mismatch.');
-      return;
-    }
-    setResolvingId(mismatchId);
-    setError(null);
-    setMessage(null);
-    try {
-      await apiRequest(`/api/v1/vendor-requests/mismatches/${mismatchId}/resolve`, {
-        method: 'POST',
-        body: { action, reason },
-      });
-      setMessage(
-        action === 'ACCEPT_PRODUCTION'
-          ? 'Accepted Production verdict (marked "differs from RM"; RM was not overwritten).'
-          : 'Sent pieces back to QC for re-inspection.',
-      );
-      setMismatchReasons((prev) => {
-        const copy = { ...prev };
-        delete copy[mismatchId];
-        return copy;
-      });
-      await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to resolve mismatch');
-    } finally {
-      setResolvingId(null);
     }
   };
 
@@ -467,67 +436,43 @@ export function VendorDcTrackingPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          {configLoaded && config.v2Enabled ? (
+          {configLoaded && config.canEditSettings && (
             <div className="flex flex-col items-end gap-1">
-              <div className="flex items-center gap-1.5 px-3 py-2 rounded border border-slate-200 bg-white text-sm">
-                <span className="text-xs font-medium text-slate-600 mr-1">QC Mode:</span>
-                {(['RM', 'PRODUCTION', 'BOTH'] as const).map((mode) => {
-                  const active = (config.qcMode || (config.singleVerification ? 'RM' : 'BOTH')) === mode;
-                  return (
-                    <button
-                      key={mode}
-                      type="button"
-                      disabled={!config.canEditSettings || savingToggle}
-                      onClick={() => void handleUpdateQcMode(mode)}
-                      className={`px-2.5 py-1 rounded text-xs font-semibold transition-colors ${
-                        active
-                          ? 'bg-indigo-600 text-white'
-                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                      } disabled:opacity-50`}
-                    >
-                      {mode}
-                    </button>
-                  );
-                })}
-                {!config.canEditSettings && (
-                  <span className="text-[11px] text-slate-400 ml-1">(Admin only)</span>
-                )}
+              <div className="flex items-center gap-2.5 px-3 py-2 rounded border border-slate-200 bg-white text-sm">
+                <span className="text-xs font-medium text-slate-700">Production QC:</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={Boolean(config.productionQcEnabled)}
+                  aria-label="Production QC switch"
+                  disabled={savingToggle}
+                  onClick={() => void handleToggleProductionQc(!config.productionQcEnabled)}
+                  className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors disabled:opacity-50 ${
+                    config.productionQcEnabled ? 'bg-indigo-600' : 'bg-slate-300'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                      config.productionQcEnabled ? 'translate-x-6' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+                <span
+                  className={`px-2 py-0.5 rounded text-xs font-semibold ${
+                    config.productionQcEnabled
+                      ? 'bg-indigo-100 text-indigo-800'
+                      : 'bg-slate-100 text-slate-700'
+                  }`}
+                >
+                  {config.productionQcEnabled ? 'ON' : 'OFF'}
+                </span>
               </div>
               <p className="text-[11px] text-slate-500 max-w-md text-right">
-                <span className="font-medium text-slate-700">Applies to new requests only — existing rows keep their mode.</span>{' '}
-                {config.qcMode === 'RM'
-                  ? 'RM: QC only in RM; mixed pass+reject batches wait for Admin serial pick.'
-                  : config.qcMode === 'PRODUCTION'
-                    ? 'PRODUCTION: RM handles return; Production QC is final and sends rework to RM.'
-                    : 'BOTH: Production QC is final immediately; RM rmVerdictRecord is shown as record-only.'}
+                <span className="font-medium text-slate-700">Applies to new requests only — existing rows keep their value.</span>{' '}
+                {config.productionQcEnabled
+                  ? 'ON: QC in Production.'
+                  : 'OFF: QC in RM, Production reads the result.'}
               </p>
-            </div>
-          ) : (
-            <div className="flex flex-col items-end gap-1">
-              <div className="flex items-center gap-2 px-3 py-2 rounded border border-slate-200 bg-white text-sm">
-                <label className="flex items-center gap-2 font-medium text-slate-700 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={config.singleVerification}
-                    disabled={!configLoaded || !config.canEditSettings || savingToggle}
-                    onChange={(e) => void handleToggleSingleVerification(e.target.checked)}
-                  />
-                  Single verification
-                </label>
-                <span className="px-2 py-0.5 rounded text-xs font-semibold bg-slate-100 text-slate-700">
-                  {configLoaded ? (config.singleVerification ? 'SINGLE' : 'DUAL') : 'UNKNOWN'}
-                </span>
-                {configLoaded && !config.canEditSettings && (
-                  <span className="text-[11px] text-slate-400">(Admin only)</span>
-                )}
-              </div>
-              {configLoaded && (
-                <p className="text-[11px] text-slate-500 max-w-md text-right">
-                  {config.singleVerification
-                    ? 'ON (SINGLE): QC happens only in RM. Passed pieces move to Waiting Hall; rejected go to Attention. Mixed pass+reject batches wait for Admin serial selection.'
-                    : 'OFF (DUAL): Both RM QC and Production QC Queue must finish. Matching counts move pieces; mismatches are held for Admin.'}
-                </p>
-              )}
             </div>
           )}
           <button onClick={() => void load()} className="px-4 py-2 rounded bg-slate-800 text-white text-sm">
@@ -562,8 +507,8 @@ export function VendorDcTrackingPage() {
                 <th className="px-3 py-2 text-right">At Vendor</th>
                 <th className="px-3 py-2 text-right">Returned</th>
                 <th className="px-3 py-2 text-right">Cancelled</th>
-                <th className="px-3 py-2 text-left">Mode</th>
-                {config.v2Enabled && <th className="px-3 py-2 text-left">RM Record / Rework</th>}
+                <th className="px-3 py-2 text-left">Prod QC</th>
+                {config.v2Enabled && <th className="px-3 py-2 text-left">Rework</th>}
                 <th className="px-3 py-2 text-left">Send Status</th>
                 <th className="px-3 py-2 text-left">Status</th>
                 <th className="px-3 py-2 text-left">DC Number(s)</th>
@@ -572,42 +517,87 @@ export function VendorDcTrackingPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
-              {marks.map((m) => (
-                <tr key={m.id} className="hover:bg-slate-50">
-                  <td className="px-3 py-2 font-mono">{m.scNumber}</td>
+              {marks.map((m) => {
+                const hasLines = Boolean(m.dcLines && m.dcLines.length > 0);
+                const isExpanded = Boolean(expandedMarkIds[m.id]);
+                const colSpan = config.v2Enabled ? 18 : 17;
+                return (
+                <Fragment key={m.id}>
+                <tr className="hover:bg-slate-50">
+                  <td className="px-3 py-2 font-mono">
+                    {hasLines && (
+                      <button
+                        type="button"
+                        onClick={() => setExpandedMarkIds((prev) => ({ ...prev, [m.id]: !prev[m.id] }))}
+                        className="mr-1.5 text-slate-500 hover:text-slate-900"
+                        title="Toggle DC lines"
+                      >
+                        {isExpanded ? '▾' : '▸'}
+                      </button>
+                    )}
+                    {m.scNumber}
+                  </td>
                   <td className="px-3 py-2 font-mono">{m.poNumber || '-'}</td>
                   <td className="px-3 py-2">{m.productName}</td>
                   <td className="px-3 py-2">{m.operationName}</td>
-                  <td className="px-3 py-2">{m.vendorName}</td>
+                  <td className="px-3 py-2">
+                    <div>{m.vendorName}</div>
+                    {m.vendorChanged && m.vendorChangeNote && (
+                      <div className="mt-0.5 inline-block px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-semibold">
+                        {m.vendorChangeNote}
+                      </div>
+                    )}
+                  </td>
                   <td className="px-3 py-2 text-right font-semibold">{m.quantity}</td>
-                  <td className="px-3 py-2 text-right">{m.waitingForDcQty}</td>
+                  <td className="px-3 py-2 text-right">
+                    {m.waitingForDcQty > 0 ? (
+                      <span className="font-semibold text-amber-700">{m.waitingForDcQty}</span>
+                    ) : (
+                      m.waitingForDcQty
+                    )}
+                  </td>
                   <td className="px-3 py-2 text-right">{m.atVendorQty}</td>
                   <td className="px-3 py-2 text-right">{m.returnedQty}</td>
                   <td className="px-3 py-2 text-right">{m.cancelledQty}</td>
-                  <td className="px-3 py-2">{m.verificationMode || '-'}</td>
+                  <td className="px-3 py-2">
+                    {(() => {
+                      const badge = formatQcSwitchBadge(m);
+                      return badge ? (
+                        <span
+                          className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold ${badge.cls}`}
+                          title={badge.title}
+                        >
+                          {badge.label}
+                        </span>
+                      ) : (
+                        '-'
+                      );
+                    })()}
+                  </td>
                   {config.v2Enabled && (
                     <td className="px-3 py-2 text-[11px]">
                       <div className="space-y-0.5">
-                        {m.verificationMode === 'BOTH' &&
-                          (m.rmRecordPassedQty != null || m.rmRecordRejectedQty != null) ? (
-                          <div className="flex flex-wrap items-center gap-1">
-                            <span className="text-slate-700">
-                              RM: {m.rmRecordPassedQty ?? 0}P / {m.rmRecordRejectedQty ?? 0}R
-                            </span>
-                            {m.rmRecordDiffers && (
-                              <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-semibold">
-                                Differs from RM
-                              </span>
-                            )}
-                          </div>
-                        ) : m.verificationMode === 'BOTH' ? (
-                          <span className="text-slate-400">No RM record</span>
-                        ) : null}
+                        {m.reworkInRm && (
+                          <span className="inline-block px-1.5 py-0.5 rounded bg-orange-100 text-orange-800 text-[10px] font-semibold">
+                            Rework in RM
+                          </span>
+                        )}
                         {(m.reworkOpenCount ?? 0) > 0 && (
                           <span className="inline-block px-1.5 py-0.5 rounded bg-orange-100 text-orange-800 text-[10px] font-semibold">
                             {m.reworkOpenCount} open rework
                           </span>
                         )}
+                        {m.reworkDcNumbers && (
+                          <div className="font-mono text-[10px] text-slate-700">
+                            RW: {m.reworkDcNumbers}
+                          </div>
+                        )}
+                        {m.reworkVendorChangeNote && (
+                          <div className="inline-block px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-semibold">
+                            {m.reworkVendorChangeNote}
+                          </div>
+                        )}
+                        {!m.reworkInRm && (m.reworkOpenCount ?? 0) === 0 && !m.reworkDcNumbers && !m.reworkVendorChangeNote && '-'}
                       </div>
                     </td>
                   )}
@@ -647,7 +637,30 @@ export function VendorDcTrackingPage() {
                       {formatMarkStatus(m.status, m.closed)}
                     </span>
                   </td>
-                  <td className="px-3 py-2 font-mono">{m.dcNumbers || '-'}</td>
+                  <td className="px-3 py-2 font-mono">
+                    {hasLines ? (
+                      <div className="space-y-0.5">
+                        <div className="flex flex-wrap gap-1">
+                          {m.dcLines!.map((dl) => (
+                            <span
+                              key={dl.dcItemId}
+                              className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-800 text-[10px] font-semibold"
+                              title={`Qty ${dl.quantity} · Returned ${dl.returnedQty} · ${dl.dcStatus || ''}`}
+                            >
+                              {dl.dcNumber} ({dl.quantity})
+                            </span>
+                          ))}
+                        </div>
+                        {m.waitingForDcQty > 0 && (
+                          <div className="text-[10px] font-sans font-semibold text-amber-700">
+                            Pending: {m.waitingForDcQty}
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      m.dcNumbers || '-'
+                    )}
+                  </td>
                   <td className="px-3 py-2 font-mono text-[11px] text-slate-500" title={m.requestId || undefined}>
                     {m.requestId ? `${m.requestId.slice(0, 8)}...` : '-'}
                   </td>
@@ -672,7 +685,50 @@ export function VendorDcTrackingPage() {
                     </div>
                   </td>
                 </tr>
-              ))}
+                {hasLines && isExpanded && (
+                  <tr className="bg-slate-50/70">
+                    <td colSpan={colSpan} className="px-6 py-2.5">
+                      <table className="min-w-full text-[11px] bg-white border border-slate-200 rounded">
+                        <thead className="bg-slate-100 text-slate-600">
+                          <tr>
+                            <th className="px-2.5 py-1.5 text-left">DC Number</th>
+                            <th className="px-2.5 py-1.5 text-left">Vendor</th>
+                            <th className="px-2.5 py-1.5 text-right">Qty</th>
+                            <th className="px-2.5 py-1.5 text-left">DC Status</th>
+                            <th className="px-2.5 py-1.5 text-right">Returned</th>
+                            <th className="px-2.5 py-1.5 text-right">QC Pending</th>
+                            <th className="px-2.5 py-1.5 text-right">QC Passed</th>
+                            <th className="px-2.5 py-1.5 text-right">QC Rejected</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {m.dcLines!.map((dl) => (
+                            <tr key={dl.dcItemId}>
+                              <td className="px-2.5 py-1 font-mono font-semibold">{dl.dcNumber}</td>
+                              <td className="px-2.5 py-1">
+                                {dl.vendorName || m.vendorName}
+                                {dl.vendorChangedFrom && (
+                                  <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-semibold">
+                                    Vendor changed from {dl.vendorChangedFrom} to {dl.vendorName}
+                                  </span>
+                                )}
+                              </td>
+                              <td className="px-2.5 py-1 text-right font-semibold">{dl.quantity}</td>
+                              <td className="px-2.5 py-1">{dl.dcStatus || '-'}</td>
+                              <td className="px-2.5 py-1 text-right">{dl.returnedQty}</td>
+                              <td className="px-2.5 py-1 text-right">{dl.qcPendingQty}</td>
+                              <td className="px-2.5 py-1 text-right text-emerald-700">{dl.qcPassedQty}</td>
+                              <td className="px-2.5 py-1 text-right text-rose-700">{dl.qcRejectedQty}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
+                );
+              })}
             </tbody>
           </table>
         )}
@@ -731,6 +787,11 @@ export function VendorDcTrackingPage() {
                   <td className="px-3 py-2">
                     <div className="font-mono">{rc.reworkDcNumber || '-'}</div>
                     <div className="text-[11px] text-slate-500">{rc.reworkVendorName || rc.originalVendorName}</div>
+                    {rc.reworkVendorChanged && rc.reworkVendorChangeNote && (
+                      <div className="mt-0.5 inline-block px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-semibold">
+                        {rc.reworkVendorChangeNote}
+                      </div>
+                    )}
                   </td>
                   <td className="px-3 py-2 text-[11px]">
                     <div>Ret: {rc.returnedQty}</div>
@@ -833,80 +894,10 @@ export function VendorDcTrackingPage() {
         </div>
       )}
 
-      {config.canEditSettings && mismatches.length > 0 && (
-        <div className="bg-rose-50 border border-rose-200 rounded p-4 space-y-3">
-          <h2 className="font-semibold text-rose-900 text-sm">
-            DUAL QC Mismatches ({mismatches.filter((m) => m.status === 'OPEN').length} open)
-          </h2>
-          <div className="space-y-2">
-            {mismatches.map((mm) => (
-              <div key={mm.id} className="bg-white border border-rose-100 rounded p-3 text-xs space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <span className="font-mono font-semibold">{mm.scNumber}</span>
-                    <span className="mx-1.5">•</span>
-                    <span>{mm.productName}</span>
-                    <span className="mx-1.5">•</span>
-                    <span>{mm.operationName}</span>
-                    <span className="mx-1.5">•</span>
-                    <span>{mm.vendorName}</span>
-                    {mm.dcNumber && <span className="ml-2 font-mono text-slate-600">(DC {mm.dcNumber})</span>}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 font-semibold">
-                      Prod: {mm.prodPassedDelta} Pass / {mm.prodRejectedDelta} Reject
-                    </span>
-                    <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 font-semibold">
-                      RM: {mm.rmPassedDelta} Pass / {mm.rmRejectedDelta} Reject
-                    </span>
-                    <span className={`px-2 py-0.5 rounded font-semibold ${mm.status === 'OPEN' ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-800'}`}>
-                      {mm.status === 'RESOLVED' && mm.resolutionAction === 'ACCEPT_PRODUCTION'
-                        ? 'RESOLVED (differs from RM)'
-                        : mm.status}
-                    </span>
-                  </div>
-                </div>
-                {mm.status === 'OPEN' ? (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <input
-                      type="text"
-                      value={mismatchReasons[mm.id] || ''}
-                      onChange={(e) => setMismatchReasons((prev) => ({ ...prev, [mm.id]: e.target.value }))}
-                      placeholder="Mandatory resolution reason..."
-                      className="flex-1 min-w-[240px] border border-slate-300 rounded px-2.5 py-1.5 text-xs"
-                    />
-                    <button
-                      type="button"
-                      disabled={resolvingId === mm.id}
-                      onClick={() => void handleResolveMismatch(mm.id, 'ACCEPT_PRODUCTION')}
-                      className="px-3 py-1.5 rounded bg-emerald-600 text-white font-semibold hover:bg-emerald-500 disabled:opacity-50"
-                    >
-                      Accept Production Verdict
-                    </button>
-                    <button
-                      type="button"
-                      disabled={resolvingId === mm.id}
-                      onClick={() => void handleResolveMismatch(mm.id, 'RE_INSPECT')}
-                      className="px-3 py-1.5 rounded bg-amber-600 text-white font-semibold hover:bg-amber-500 disabled:opacity-50"
-                    >
-                      Re-inspect
-                    </button>
-                  </div>
-                ) : (
-                  <div className="text-slate-600">
-                    Action: <strong>{mm.resolutionAction}</strong> — {mm.resolutionReason}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
       {config.canEditSettings && anomalies.length > 0 && (
         <div className="bg-amber-50 border border-amber-200 rounded p-4 space-y-2">
           <h2 className="font-semibold text-amber-900 text-sm">
-            Return &amp; Verdict Anomalies ({anomalies.length})
+            Return, Poll &amp; Verdict Anomalies ({anomalies.length})
           </h2>
           {anomalies.map((an) => (
             <div key={an.vendorMarkId} className="bg-white border border-amber-100 rounded p-3 text-xs flex flex-wrap items-center justify-between gap-2">
@@ -919,6 +910,12 @@ export function VendorDcTrackingPage() {
                   <span>{an.operationName}</span>
                   {an.dcNumber && <span className="ml-2 font-mono text-slate-600">(DC {an.dcNumber})</span>}
                 </div>
+                {an.lastPollError && (
+                  <div className="text-rose-700 font-medium">
+                    Poll error: {an.lastPollError}
+                    {an.lastPollErrorAt ? ` (${new Date(an.lastPollErrorAt).toLocaleString()})` : ''}
+                  </div>
+                )}
                 {an.returnAnomaly && (
                   <div className="text-rose-700 font-medium">Return anomaly: {an.returnAnomaly}</div>
                 )}

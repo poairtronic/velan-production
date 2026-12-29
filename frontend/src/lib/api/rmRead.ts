@@ -17,8 +17,18 @@ export interface RmVendorsResponse {
   items: RmVendorDto[];
 }
 
+export interface MatchingRequestCandidate {
+  markId: string;
+  requestId: string;
+  operationName: string;
+  vendorName: string;
+  pendingQty: number;
+}
+
 export interface RmDcLineDto {
   lineId: string | null;
+  dcItemId: string | null;
+  requestId: string | null;
   scId: string | null;
   scNumber: string | null;
   productName: string | null;
@@ -27,6 +37,8 @@ export interface RmDcLineDto {
   actualReceivedQty: number;
   qcPassedQty: number;
   qcRejectedQty: number;
+  unlinkedProductionProduct?: boolean;
+  matchingRequests?: MatchingRequestCandidate[];
 }
 
 export interface RmDcDto {

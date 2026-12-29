@@ -164,8 +164,7 @@ export function QcOperationPage() {
   );
   const isRowLocked = (r: QcGridRow) =>
     LOCKED_STATUSES.has(r.status) ||
-    Boolean(r.qcDecidedAt) ||
-    (Boolean(r.vendorRouted) && Boolean(r.vendorVerdictStatus) && r.vendorVerdictStatus !== 'CLEARED');
+    Boolean(r.qcDecidedAt);
 
   const unlockedRows = useMemo(
     () => rows.filter((r) => !isRowLocked(r)),
@@ -580,7 +579,9 @@ export function QcOperationPage() {
                       {row.serialNumber}
                       {row.vendorRouted && (
                         <span className="ml-2 px-2 py-0.5 rounded text-[11px] font-sans font-semibold bg-indigo-100 text-indigo-800">
-                          Vendor {row.verificationMode || ''}
+                          {row.verificationMode === 'PRODUCTION'
+                            ? 'Vendor QC (ON)'
+                            : `Vendor ${row.verificationMode || ''}`.trim()}
                         </span>
                       )}
                     </div>
@@ -594,21 +595,6 @@ export function QcOperationPage() {
                     )}
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    {row.differsFromRm && (
-                      <span className="px-2 py-0.5 rounded text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-300">
-                        Differs from RM
-                      </span>
-                    )}
-                    {row.vendorVerdictStatus === 'WAITING_RM' && (
-                      <span className="px-2.5 py-1 rounded text-xs font-semibold bg-sky-100 text-sky-800 border border-sky-300">
-                        Waiting for RM verdict ({row.vendorVerdict})
-                      </span>
-                    )}
-                    {row.vendorVerdictStatus === 'DUAL_MISMATCH' && (
-                      <span className="px-2.5 py-1 rounded text-xs font-semibold bg-rose-100 text-rose-800 border border-rose-300">
-                        DUAL mismatch — held for Admin ({row.vendorVerdict})
-                      </span>
-                    )}
                     {draftSaved && (
                       <span className="px-2.5 py-1 rounded text-xs font-semibold bg-sky-100 text-sky-800 border border-sky-300">
                         Draft saved
@@ -619,14 +605,10 @@ export function QcOperationPage() {
                         className={`px-2.5 py-1 rounded text-xs font-bold ${
                           row.status === 'PASSED'
                             ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                            : row.vendorVerdictStatus === 'WAITING_RM'
-                              ? 'bg-sky-100 text-sky-800 border border-sky-300'
-                              : 'bg-rose-100 text-rose-800 border border-rose-300'
+                            : 'bg-rose-100 text-rose-800 border border-rose-300'
                         }`}
                       >
-                        {row.vendorVerdictStatus === 'WAITING_RM' || row.vendorVerdictStatus === 'DUAL_MISMATCH'
-                          ? `${row.vendorVerdictStatus} — Locked`
-                          : `${row.status} — Locked`}
+                        {`${row.status} — Locked`}
                       </span>
                     ) : (
                       <span className="px-2.5 py-1 rounded text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-300">
