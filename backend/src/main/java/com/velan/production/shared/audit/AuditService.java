@@ -29,6 +29,7 @@ import tools.jackson.databind.ObjectMapper;
 public class AuditService {
 
     public static final UUID SYSTEM_ACTOR_ID = UUID.fromString("00000000-0000-0000-0000-000000000000");
+    public static final String ATTR_EXPLICIT_AUDIT_RECORDED = "velan.audit.explicitRecorded";
     private static final Logger log = LoggerFactory.getLogger(AuditService.class);
 
     private final AuditLogRepository repository;
@@ -107,6 +108,7 @@ public class AuditService {
                     now));
         }
         repository.insertBatch(rows);
+        markExplicitAuditRecorded();
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -140,6 +142,13 @@ public class AuditService {
                 event.entityId(),
                 detailsJson,
                 Instant.now(utcClock));
+        markExplicitAuditRecorded();
+    }
+
+    private static void markExplicitAuditRecorded() {
+        if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attrs) {
+            attrs.getRequest().setAttribute(ATTR_EXPLICIT_AUDIT_RECORDED, Boolean.TRUE);
+        }
     }
 
     private String buildDetailsJson(AuditEvent event, String ip) {
