@@ -10,7 +10,7 @@ import java.util.List;
 public record UpdateUserPageAccessRequest(
         @Valid
         List<PageAccessEntry> overrides,
-        boolean resetToDefaults,
+        Boolean resetToDefaults,
         @Size(max = 255, message = "Reason must not exceed 255 characters")
         String reason) {
 

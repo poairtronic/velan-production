@@ -140,6 +140,7 @@ export function PageAccessModal({
     try {
       await updateUserPageAccess(user.id, {
         overrides: dirtyEntries,
+        resetToDefaults: false,
       });
       await queryClient.invalidateQueries({ queryKey: ['iam', 'user-page-access', user.id] });
       onSaved(

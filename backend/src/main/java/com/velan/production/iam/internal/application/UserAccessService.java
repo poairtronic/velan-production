@@ -332,7 +332,7 @@ public class UserAccessService {
         UUID actorId = actor == null ? null : actor.userId();
         Instant now = Instant.now(utcClock);
 
-        if (request.resetToDefaults()) {
+        if (Boolean.TRUE.equals(request.resetToDefaults())) {
             List<UserPageAccessRecord> prev = userPageAccessRepository.findByUserId(userId);
             userPageAccessRepository.deleteAllByUserId(userId);
             auditService.record(AuditEvent.of(
