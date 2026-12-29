@@ -1,5 +1,6 @@
 import React, { createContext, useContext } from 'react';
 import { Link, useLocation } from 'react-router-dom';
+import { Eye, Home, Lock } from 'lucide-react';
 import { useAuth } from '@/features/iam/AuthContext';
 import type { PageAccessLevel } from '@/features/iam/authTypes';
 import { resolvePageAccess } from '@/lib/constants/pageAccess';
@@ -113,9 +114,9 @@ export function PageAccessGuard({ children }: { children: React.ReactNode }): Re
   if (level === 'DENY') {
     return (
       <div className="p-8">
-        <div className="max-w-lg mx-auto rounded-xl border border-outline-variant/40 bg-surface p-8 text-center shadow-sm">
+        <div className="mx-auto max-w-lg rounded-xl border border-outline-variant/40 bg-surface p-8 text-center shadow-sm">
           <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-error/10 text-error">
-            <span className="material-symbols-outlined text-[24px]">lock</span>
+            <Lock className="h-6 w-6" />
           </div>
           <h2 className="text-lg font-semibold text-on-surface">Access Restricted</h2>
           <p className="mt-1.5 text-sm text-on-surface-variant">
@@ -126,7 +127,7 @@ export function PageAccessGuard({ children }: { children: React.ReactNode }): Re
               to="/personal-dashboard"
               className="inline-flex items-center gap-1.5 rounded-lg bg-primary-container px-4 py-2 text-xs font-semibold text-on-primary hover:opacity-90"
             >
-              <span className="material-symbols-outlined text-[16px]">home</span>
+              <Home className="h-4 w-4" />
               Go to Personal Dashboard
             </Link>
           </div>
@@ -159,14 +160,14 @@ export function PageAccessGuard({ children }: { children: React.ReactNode }): Re
         data-page-access={isViewOnly ? 'view' : 'full'}
         onSubmitCapture={handleSubmitCapture}
         onClickCapture={handleClickCapture}
-        className="flex-1 flex flex-col"
+        className="flex flex-1 flex-col"
       >
         {isViewOnly && (
           <div
             role="status"
             className="mx-6 mt-4 flex items-center gap-2.5 rounded-lg border border-sky-200 bg-sky-50 px-3.5 py-2 text-xs text-sky-900"
           >
-            <span className="material-symbols-outlined text-[16px] text-sky-700">visibility</span>
+            <Eye className="h-4 w-4 shrink-0 text-sky-700" />
             <span>
               <strong>View-only access:</strong> You can inspect data, search, and filter on this page,
               but creating, editing, and deleting are disabled.

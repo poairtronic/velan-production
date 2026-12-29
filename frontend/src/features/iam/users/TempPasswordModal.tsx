@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Check, Copy, KeyRound, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 interface TempPasswordModalProps {
@@ -37,7 +38,7 @@ export function TempPasswordModal({
         <div className="flex items-start justify-between border-b border-outline-variant/40 px-5 py-4">
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-amber-100 text-amber-800">
-              <span className="material-symbols-outlined text-[20px]">key</span>
+              <KeyRound className="h-4 w-4" />
             </div>
             <div>
               <h2 id="temp-pwd-title" className="text-base font-semibold text-on-surface">
@@ -52,7 +53,7 @@ export function TempPasswordModal({
             aria-label="Close"
             className="rounded-lg p-1 text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
           >
-            <span className="material-symbols-outlined text-[18px]">close</span>
+            <X className="h-4 w-4" />
           </button>
         </div>
 
@@ -67,9 +68,7 @@ export function TempPasswordModal({
               {temporaryPassword}
             </code>
             <Button type="button" variant="outline" size="sm" onClick={() => void handleCopy()}>
-              <span className="material-symbols-outlined mr-1 text-[16px]">
-                {copied ? 'check' : 'content_copy'}
-              </span>
+              {copied ? <Check className="mr-1 h-4 w-4" /> : <Copy className="mr-1 h-4 w-4" />}
               {copied ? 'Copied' : 'Copy'}
             </Button>
           </div>

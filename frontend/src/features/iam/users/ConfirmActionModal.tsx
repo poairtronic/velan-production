@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { AlertTriangle, ArrowLeftRight, KeyRound, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 export type ConfirmTone = 'primary' | 'warning' | 'destructive';
@@ -32,8 +33,15 @@ export function ConfirmActionModal({
 }: ConfirmActionModalProps): React.JSX.Element {
   const [reason, setReason] = useState('');
 
-  const iconName =
-    tone === 'destructive' ? 'warning' : tone === 'warning' ? 'lock_reset' : 'swap_horiz';
+  const icon =
+    tone === 'destructive' ? (
+      <AlertTriangle className="h-4 w-4" />
+    ) : tone === 'warning' ? (
+      <KeyRound className="h-4 w-4" />
+    ) : (
+      <ArrowLeftRight className="h-4 w-4" />
+    );
+
   const iconStyle =
     tone === 'destructive'
       ? 'bg-red-100 text-red-700'
@@ -54,7 +62,7 @@ export function ConfirmActionModal({
         <div className="flex items-start justify-between border-b border-outline-variant/40 px-5 py-4">
           <div className="flex items-center gap-2.5">
             <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${iconStyle}`}>
-              <span className="material-symbols-outlined text-[20px]">{iconName}</span>
+              {icon}
             </div>
             <h2 id="confirm-modal-title" className="text-base font-semibold text-on-surface">
               {title}
@@ -67,7 +75,7 @@ export function ConfirmActionModal({
             aria-label="Close"
             className="rounded-lg p-1 text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface disabled:opacity-50"
           >
-            <span className="material-symbols-outlined text-[18px]">close</span>
+            <X className="h-4 w-4" />
           </button>
         </div>
 
