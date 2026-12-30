@@ -134,6 +134,7 @@ public class VendorRequestController {
         }
         return returnQcService.resolveSingleMixedBatch(
                 markId,
+                request.dcItemId(),
                 request.failedPieceOperationIds(),
                 request.reason(),
                 actor != null ? actor.userId() : null);
@@ -178,6 +179,13 @@ public class VendorRequestController {
         return returnQcService.listReworkCycles();
     }
 
+    @GetMapping("/rm-rework-items")
+    @PreAuthorize("@permissions.has('OPERATION_CONTROL_MANAGE') or @permissions.has('VENDOR_TRACKING_VIEW') or hasRole('ADMIN')")
+    @Operation(summary = "S3 C4 read-only RM rework view when Production QC switch is OFF (no Production QC actions)")
+    public List<VendorReturnQcService.RmReworkItem> listRmReworkItems() {
+        return returnQcService.listRmReworkItems();
+    }
+
     public record VendorRequestConfigResponse(
             boolean enabled,
             boolean singleVerification,
@@ -191,7 +199,7 @@ public class VendorRequestController {
     public record UpdateSettingsRequest(Boolean productionQcEnabled, String qcMode) {
     }
 
-    public record ResolveSingleBatchRequest(List<UUID> failedPieceOperationIds, String reason) {
+    public record ResolveSingleBatchRequest(List<UUID> failedPieceOperationIds, String reason, String dcItemId) {
     }
 
     public record CheckAssignmentRequest(List<VendorRequestService.AssignmentCheckInput> items) {

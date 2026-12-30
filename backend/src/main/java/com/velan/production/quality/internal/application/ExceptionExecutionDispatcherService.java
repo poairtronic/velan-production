@@ -12,11 +12,17 @@ import com.velan.production.shared.error.ValidationException;
 import com.velan.production.shared.persistence.PageQuery;
 import com.velan.production.shared.security.AuthenticatedUser;
 import com.velan.production.shared.security.PermissionService;
+import com.velan.production.vendor.api.VendorReturnQcBridgePort;
+import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,8 +42,33 @@ public class ExceptionExecutionDispatcherService {
     private final ContinueExecutionService continueService;
     private final ExceptionExecutionRepository executionRepository;
     private final PermissionService permissionService;
+    private final VendorReturnQcBridgePort vendorReturnQcBridgePort;
+    private final NamedParameterJdbcTemplate jdbc;
+    private final Clock clock;
 
     @Autowired
+    public ExceptionExecutionDispatcherService(
+            ExtraProcessExecutionService extraProcessService,
+            ReturnExecutionService returnService,
+            ObjectProvider<RejectAndRestartExecutionService> rejectAndRestartServiceProvider,
+            ObjectProvider<ContinueExecutionService> continueServiceProvider,
+            ExceptionExecutionRepository executionRepository,
+            ObjectProvider<PermissionService> permissionServiceProvider,
+            ObjectProvider<VendorReturnQcBridgePort> vendorReturnQcBridgePortProvider,
+            ObjectProvider<NamedParameterJdbcTemplate> jdbcProvider,
+            ObjectProvider<Clock> clockProvider) {
+        this(
+                extraProcessService,
+                returnService,
+                rejectAndRestartServiceProvider != null ? rejectAndRestartServiceProvider.getIfAvailable() : null,
+                continueServiceProvider != null ? continueServiceProvider.getIfAvailable() : null,
+                executionRepository,
+                permissionServiceProvider != null ? permissionServiceProvider.getIfAvailable() : null,
+                vendorReturnQcBridgePortProvider != null ? vendorReturnQcBridgePortProvider.getIfAvailable() : null,
+                jdbcProvider != null ? jdbcProvider.getIfAvailable() : null,
+                clockProvider != null ? clockProvider.getIfAvailable(Clock::systemUTC) : Clock.systemUTC());
+    }
+
     public ExceptionExecutionDispatcherService(
             ExtraProcessExecutionService extraProcessService,
             ReturnExecutionService returnService,
@@ -51,7 +82,10 @@ public class ExceptionExecutionDispatcherService {
                 rejectAndRestartServiceProvider != null ? rejectAndRestartServiceProvider.getIfAvailable() : null,
                 continueServiceProvider != null ? continueServiceProvider.getIfAvailable() : null,
                 executionRepository,
-                permissionServiceProvider != null ? permissionServiceProvider.getIfAvailable() : null);
+                permissionServiceProvider != null ? permissionServiceProvider.getIfAvailable() : null,
+                null,
+                null,
+                Clock.systemUTC());
     }
 
     public ExceptionExecutionDispatcherService(
@@ -59,7 +93,7 @@ public class ExceptionExecutionDispatcherService {
             ReturnExecutionService returnService,
             ExceptionExecutionRepository executionRepository,
             PermissionService permissionService) {
-        this(extraProcessService, returnService, null, null, executionRepository, permissionService);
+        this(extraProcessService, returnService, null, null, executionRepository, permissionService, null, null, Clock.systemUTC());
     }
 
     public ExceptionExecutionDispatcherService(
@@ -68,7 +102,7 @@ public class ExceptionExecutionDispatcherService {
             RejectAndRestartExecutionService rejectAndRestartService,
             ExceptionExecutionRepository executionRepository,
             PermissionService permissionService) {
-        this(extraProcessService, returnService, rejectAndRestartService, null, executionRepository, permissionService);
+        this(extraProcessService, returnService, rejectAndRestartService, null, executionRepository, permissionService, null, null, Clock.systemUTC());
     }
 
     public ExceptionExecutionDispatcherService(
@@ -78,12 +112,28 @@ public class ExceptionExecutionDispatcherService {
             ContinueExecutionService continueService,
             ExceptionExecutionRepository executionRepository,
             PermissionService permissionService) {
+        this(extraProcessService, returnService, rejectAndRestartService, continueService, executionRepository, permissionService, null, null, Clock.systemUTC());
+    }
+
+    public ExceptionExecutionDispatcherService(
+            ExtraProcessExecutionService extraProcessService,
+            ReturnExecutionService returnService,
+            RejectAndRestartExecutionService rejectAndRestartService,
+            ContinueExecutionService continueService,
+            ExceptionExecutionRepository executionRepository,
+            PermissionService permissionService,
+            VendorReturnQcBridgePort vendorReturnQcBridgePort,
+            NamedParameterJdbcTemplate jdbc,
+            Clock clock) {
         this.extraProcessService = Objects.requireNonNull(extraProcessService, "extraProcessService must not be null");
         this.returnService = Objects.requireNonNull(returnService, "returnService must not be null");
         this.rejectAndRestartService = rejectAndRestartService;
         this.continueService = continueService;
         this.executionRepository = Objects.requireNonNull(executionRepository, "executionRepository must not be null");
         this.permissionService = permissionService;
+        this.vendorReturnQcBridgePort = vendorReturnQcBridgePort;
+        this.jdbc = jdbc;
+        this.clock = clock != null ? clock : Clock.systemUTC();
     }
 
     public ExceptionExecutionResult execute(
@@ -91,7 +141,7 @@ public class ExceptionExecutionDispatcherService {
             String idempotencyKey,
             AuthenticatedUser actor) {
         Objects.requireNonNull(command, "command must not be null");
-        return switch (command.executionType()) {
+        ExceptionExecutionResult result = switch (command.executionType()) {
             case EXTRA_PROCESS -> extraProcessService.execute(command, idempotencyKey, actor);
             case RETURN -> returnService.executeBulk(List.of(command), idempotencyKey, actor).get(0);
             case REJECT_AND_RESTART -> {
@@ -103,6 +153,8 @@ public class ExceptionExecutionDispatcherService {
                 yield requireContinueService().execute(command, idempotencyKey, actor);
             }
         };
+        notifyVendorBridge(List.of(command), actor);
+        return result;
     }
 
     public List<ExceptionExecutionResult> executeBulk(
@@ -121,12 +173,61 @@ public class ExceptionExecutionDispatcherService {
                 validateRejectFieldsAbsent(cmd);
             }
         }
-        return switch (type) {
+        List<ExceptionExecutionResult> results = switch (type) {
             case EXTRA_PROCESS -> extraProcessService.executeBulk(commands, idempotencyKey, actor);
             case RETURN -> returnService.executeBulk(commands, idempotencyKey, actor);
             case REJECT_AND_RESTART -> requireRejectService().executeBulk(commands, idempotencyKey, actor);
             case CONTINUE -> requireContinueService().executeBulk(commands, idempotencyKey, actor);
         };
+        notifyVendorBridge(commands, actor);
+        return results;
+    }
+
+    private void notifyVendorBridge(List<ExceptionExecutionCommand> commands, AuthenticatedUser actor) {
+        if (vendorReturnQcBridgePort == null || jdbc == null || commands == null || commands.isEmpty()) {
+            return;
+        }
+        List<UUID> exIds = commands.stream()
+                .map(c -> c.exceptionId())
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (exIds.isEmpty()) {
+            return;
+        }
+        List<Map<String, Object>> rows = jdbc.queryForList("""
+                SELECT qe.id, qe.piece_operation_id, qe.piece_id,
+                       (
+                           SELECT pd.reason FROM pm_dispositions pd
+                           WHERE pd.qc_exception_id = qe.id
+                           ORDER BY pd.decided_at DESC, pd.id DESC
+                           LIMIT 1
+                       ) AS disposition_reason
+                FROM qc_exceptions qe
+                WHERE qe.id IN (:ids)
+                """, new MapSqlParameterSource("ids", exIds));
+        Map<UUID, Map<String, Object>> byExId = new java.util.HashMap<>();
+        for (Map<String, Object> r : rows) {
+            byExId.put((UUID) r.get("id"), r);
+        }
+        Instant now = Instant.now(clock);
+        UUID actorId = actor != null ? actor.userId() : null;
+        for (ExceptionExecutionCommand cmd : commands) {
+            Map<String, Object> r = byExId.get(cmd.exceptionId());
+            if (r == null) {
+                continue;
+            }
+            String reason = (cmd.instructions() != null && !cmd.instructions().isBlank())
+                    ? cmd.instructions().trim()
+                    : (r.get("disposition_reason") != null ? String.valueOf(r.get("disposition_reason")) : null);
+            vendorReturnQcBridgePort.onPmDispositionExecuted(
+                    (UUID) r.get("piece_operation_id"),
+                    (UUID) r.get("piece_id"),
+                    cmd.executionType().name(),
+                    reason,
+                    actorId,
+                    now);
+        }
     }
 
     @Transactional(readOnly = true)

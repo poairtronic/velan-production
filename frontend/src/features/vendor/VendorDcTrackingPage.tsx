@@ -11,6 +11,7 @@ interface DcLineView {
   vendorChangedFrom?: string | null;
   quantity: number;
   dcStatus?: string | null;
+  dcLineClosed?: boolean;
   returnedQty: number;
   qcPendingQty: number;
   qcPassedQty: number;
@@ -125,9 +126,36 @@ interface SingleMixedBatchItem {
   operationName: string;
   vendorName: string;
   dcNumber?: string | null;
+  dcItemId?: string | null;
   rmPassedDelta: number;
   rmRejectedDelta: number;
   pieces: SingleMixedBatchPiece[];
+}
+
+interface RmReworkItem {
+  id: string;
+  vendorMarkId: string;
+  requestId: string;
+  cycleNo: number;
+  reworkRef: string;
+  qcMode: string;
+  quantity: number;
+  rmReworkItemId?: string | null;
+  reworkDcNumber?: string | null;
+  reworkVendorName?: string | null;
+  originalVendorName: string;
+  originalDcNumber?: string | null;
+  scNumber: string;
+  productName: string;
+  operationName: string;
+  returnedQty: number;
+  qcPendingQty: number;
+  qcPassedQty: number;
+  qcRejectedQty: number;
+  status: string;
+  pieceSerials: string[];
+  createdAt?: string | null;
+  updatedAt?: string | null;
 }
 
 function formatMarkStatus(status: string, closed?: boolean): string {
@@ -190,6 +218,7 @@ export function VendorDcTrackingPage() {
   const [anomalies, setAnomalies] = useState<VendorAnomalyItem[]>([]);
   const [singleMixedBatches, setSingleMixedBatches] = useState<SingleMixedBatchItem[]>([]);
   const [reworkCycles, setReworkCycles] = useState<ReworkCycleItem[]>([]);
+  const [rmReworkItems, setRmReworkItems] = useState<RmReworkItem[]>([]);
   const [selectedFailedOps, setSelectedFailedOps] = useState<Record<string, string[]>>({});
   const [singleBatchReasons, setSingleBatchReasons] = useState<Record<string, string>>({});
   const [resolvingSingleMarkId, setResolvingSingleMarkId] = useState<string | null>(null);
@@ -219,6 +248,8 @@ export function VendorDcTrackingPage() {
         setConfig(cfgRes);
         setConfigLoaded(true);
         setConfigError(null);
+        const rmRwRes = await apiRequest<RmReworkItem[]>('/api/v1/vendor-requests/rm-rework-items').catch(() => []);
+        setRmReworkItems(Array.isArray(rmRwRes) ? rmRwRes : []);
         if (cfgRes.v2Enabled) {
           const rwRes = await apiRequest<ReworkCycleItem[]>('/api/v1/vendor-requests/rework-cycles').catch(() => []);
           setReworkCycles(Array.isArray(rwRes) ? rwRes : []);
@@ -308,31 +339,35 @@ export function VendorDcTrackingPage() {
     }
   };
 
-  const handleToggleFailedSerial = (markId: string, pieceOperationId: string, checked: boolean) => {
+  const singleBatchKey = (batch: SingleMixedBatchItem) => `${batch.vendorMarkId}::${batch.dcItemId || ''}`;
+
+  const handleToggleFailedSerial = (batchKey: string, pieceOperationId: string, checked: boolean) => {
     setSelectedFailedOps((prev) => {
-      const current = prev[markId] || [];
+      const current = prev[batchKey] || [];
       if (checked) {
-        return current.includes(pieceOperationId) ? prev : { ...prev, [markId]: [...current, pieceOperationId] };
+        return current.includes(pieceOperationId) ? prev : { ...prev, [batchKey]: [...current, pieceOperationId] };
       }
-      return { ...prev, [markId]: current.filter((id) => id !== pieceOperationId) };
+      return { ...prev, [batchKey]: current.filter((id) => id !== pieceOperationId) };
     });
   };
 
   const handleResolveSingleBatch = async (batch: SingleMixedBatchItem) => {
-    const failedIds = selectedFailedOps[batch.vendorMarkId] || [];
+    const key = singleBatchKey(batch);
+    const failedIds = selectedFailedOps[key] || [];
     if (failedIds.length !== batch.rmRejectedDelta) {
       setError(`Select exactly ${batch.rmRejectedDelta} failed serial(s) (currently ${failedIds.length} selected).`);
       return;
     }
-    setResolvingSingleMarkId(batch.vendorMarkId);
+    setResolvingSingleMarkId(key);
     setError(null);
     setMessage(null);
     try {
       await apiRequest(`/api/v1/vendor-requests/${batch.vendorMarkId}/resolve-single-batch`, {
         method: 'POST',
         body: {
+          dcItemId: batch.dcItemId || undefined,
           failedPieceOperationIds: failedIds,
-          reason: (singleBatchReasons[batch.vendorMarkId] || '').trim() || undefined,
+          reason: (singleBatchReasons[key] || '').trim() || undefined,
         },
       });
       setMessage(
@@ -340,12 +375,12 @@ export function VendorDcTrackingPage() {
       );
       setSelectedFailedOps((prev) => {
         const copy = { ...prev };
-        delete copy[batch.vendorMarkId];
+        delete copy[key];
         return copy;
       });
       setSingleBatchReasons((prev) => {
         const copy = { ...prev };
-        delete copy[batch.vendorMarkId];
+        delete copy[key];
         return copy;
       });
       await load();
@@ -684,7 +719,18 @@ export function VendorDcTrackingPage() {
                                 )}
                               </td>
                               <td className="px-2.5 py-1 text-right font-semibold">{dl.quantity}</td>
-                              <td className="px-2.5 py-1">{dl.dcStatus || '-'}</td>
+                              <td className="px-2.5 py-1">
+                                <div>{dl.dcStatus || '-'}</div>
+                                <span
+                                  className={`mt-0.5 inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                                    dl.dcLineClosed === true
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : 'bg-slate-100 text-slate-600'
+                                  }`}
+                                >
+                                  {dl.dcLineClosed === true ? 'Closed' : 'Open'}
+                                </span>
+                              </td>
                               <td className="px-2.5 py-1 text-right">{dl.returnedQty}</td>
                               <td className="px-2.5 py-1 text-right">{dl.qcPendingQty}</td>
                               <td className="px-2.5 py-1 text-right text-emerald-700">{dl.qcPassedQty}</td>
@@ -787,6 +833,72 @@ export function VendorDcTrackingPage() {
         </div>
       )}
 
+      {rmReworkItems.length > 0 && (
+        <div className="bg-white rounded border border-slate-200 overflow-x-auto">
+          <div className="px-4 py-3 border-b bg-slate-50 flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-sm text-slate-900">
+              RM Rework (OFF mode — read-only, {rmReworkItems.length})
+            </span>
+            <span className="text-[11px] text-slate-500">
+              QC is owned by RM in OFF mode. No Production QC actions are shown here.
+            </span>
+          </div>
+          <table className="min-w-full divide-y divide-slate-200 text-xs">
+            <thead className="bg-slate-50">
+              <tr>
+                <th className="px-3 py-2 text-left">SC / Product</th>
+                <th className="px-3 py-2 text-left">Operation</th>
+                <th className="px-3 py-2 text-left">DC / Line</th>
+                <th className="px-3 py-2 text-left">Vendor</th>
+                <th className="px-3 py-2 text-left">Cycle</th>
+                <th className="px-3 py-2 text-left">Serials</th>
+                <th className="px-3 py-2 text-left">Rework DC</th>
+                <th className="px-3 py-2 text-left">Return / RM QC</th>
+                <th className="px-3 py-2 text-left">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {rmReworkItems.map((item) => (
+                <tr key={item.id} className="hover:bg-slate-50">
+                  <td className="px-3 py-2">
+                    <div className="font-mono font-semibold">{item.scNumber}</div>
+                    <div className="text-slate-600">{item.productName}</div>
+                  </td>
+                  <td className="px-3 py-2">{item.operationName}</td>
+                  <td className="px-3 py-2 font-mono text-[11px]">
+                    <div>{item.originalDcNumber || '-'}</div>
+                    {item.rmReworkItemId && <div className="text-[10px] text-slate-400">{item.rmReworkItemId}</div>}
+                  </td>
+                  <td className="px-3 py-2">{item.reworkVendorName || item.originalVendorName}</td>
+                  <td className="px-3 py-2 font-semibold">#{item.cycleNo}</td>
+                  <td className="px-3 py-2 font-mono text-[11px] text-slate-600">
+                    {item.pieceSerials.length > 0 ? item.pieceSerials.join(', ') : '-'}
+                  </td>
+                  <td className="px-3 py-2 font-mono">{item.reworkDcNumber || '-'}</td>
+                  <td className="px-3 py-2 text-[11px]">
+                    <div>Ret: {item.returnedQty} / {item.quantity}</div>
+                    <div>P: {item.qcPassedQty} / R: {item.qcRejectedQty} / Pend: {item.qcPendingQty}</div>
+                  </td>
+                  <td className="px-3 py-2">
+                    <span
+                      className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                        item.status === 'CLOSED_NO_REWORK'
+                          ? 'bg-amber-100 text-amber-800'
+                          : item.status === 'PASSED' || item.status === 'MARKED_OKAY'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-slate-100 text-slate-800'
+                      }`}
+                    >
+                      {item.status}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
       {config.canEditSettings && singleMixedBatches.length > 0 && (
         <div className="bg-orange-50 border border-orange-200 rounded p-4 space-y-3">
           <h2 className="font-semibold text-orange-900 text-sm">
@@ -797,9 +909,10 @@ export function VendorDcTrackingPage() {
           </p>
           <div className="space-y-2">
             {singleMixedBatches.map((batch) => {
-              const selected = selectedFailedOps[batch.vendorMarkId] || [];
+              const key = singleBatchKey(batch);
+              const selected = selectedFailedOps[key] || [];
               return (
-                <div key={batch.vendorMarkId} className="bg-white border border-orange-100 rounded p-3 text-xs space-y-2">
+                <div key={key} className="bg-white border border-orange-100 rounded p-3 text-xs space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <span className="font-mono font-semibold">{batch.scNumber}</span>
@@ -810,6 +923,7 @@ export function VendorDcTrackingPage() {
                       <span className="mx-1.5">•</span>
                       <span>{batch.vendorName}</span>
                       {batch.dcNumber && <span className="ml-2 font-mono text-slate-600">(DC {batch.dcNumber})</span>}
+                      {batch.dcItemId && <span className="ml-1 font-mono text-[10px] text-slate-400">[{batch.dcItemId}]</span>}
                     </div>
                     <div className="flex items-center gap-2">
                       <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 font-semibold">
@@ -833,7 +947,7 @@ export function VendorDcTrackingPage() {
                           <input
                             type="checkbox"
                             checked={checked}
-                            onChange={(e) => handleToggleFailedSerial(batch.vendorMarkId, p.pieceOperationId, e.target.checked)}
+                            onChange={(e) => handleToggleFailedSerial(key, p.pieceOperationId, e.target.checked)}
                           />
                           {p.serialNumber}
                         </label>
@@ -843,14 +957,14 @@ export function VendorDcTrackingPage() {
                   <div className="flex flex-wrap items-center gap-2">
                     <input
                       type="text"
-                      value={singleBatchReasons[batch.vendorMarkId] || ''}
-                      onChange={(e) => setSingleBatchReasons((prev) => ({ ...prev, [batch.vendorMarkId]: e.target.value }))}
+                      value={singleBatchReasons[key] || ''}
+                      onChange={(e) => setSingleBatchReasons((prev) => ({ ...prev, [key]: e.target.value }))}
                       placeholder="Optional rejection/resolution note..."
                       className="flex-1 min-w-[240px] border border-slate-300 rounded px-2.5 py-1.5 text-xs"
                     />
                     <button
                       type="button"
-                      disabled={resolvingSingleMarkId === batch.vendorMarkId || selected.length !== batch.rmRejectedDelta}
+                      disabled={resolvingSingleMarkId === key || selected.length !== batch.rmRejectedDelta}
                       onClick={() => void handleResolveSingleBatch(batch)}
                       className="px-3 py-1.5 rounded bg-orange-600 text-white font-semibold hover:bg-orange-500 disabled:opacity-50"
                     >

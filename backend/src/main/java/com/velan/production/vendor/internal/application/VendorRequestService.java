@@ -561,10 +561,7 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
                                AND vm.settled_prod_passed_qty + vm.settled_prod_rejected_qty >= GREATEST(0, vm.quantity - vm.cancelled_quantity)
                                AND vm.verdict_send_status = 'SENT'
                                AND vm.rm_qc_pending_qty = 0
-                               AND (
-                                   vm.rm_dc_line_closed = TRUE
-                                   OR vm.rm_qc_passed_qty + vm.rm_qc_rejected_qty >= vm.settled_prod_passed_qty + vm.settled_prod_rejected_qty
-                               )
+                               AND vm.rm_dc_line_closed = TRUE
                                AND NOT EXISTS (
                                    SELECT 1 FROM vendor_qc_verdicts vqv
                                    WHERE vqv.vendor_mark_id = vm.id
@@ -575,23 +572,7 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
                                AND NOT EXISTS (
                                    SELECT 1 FROM vendor_rework_cycles vrc
                                    WHERE vrc.vendor_mark_id = vm.id
-                                     AND vrc.status NOT IN ('CLOSED', 'PASSED')
-                               )
-                               AND (
-                                   vm.settled_prod_rejected_qty = 0
-                                   OR vm.rm_dc_line_closed = TRUE
-                                   OR (
-                                       EXISTS (
-                                           SELECT 1 FROM vendor_rework_cycles vrc
-                                           WHERE vrc.vendor_mark_id = vm.id
-                                       )
-                                       AND NOT EXISTS (
-                                           SELECT 1 FROM vendor_rework_cycles vrc
-                                           WHERE vrc.vendor_mark_id = vm.id
-                                             AND vrc.rework_dc_number IS NULL
-                                             AND vrc.status NOT IN ('CLOSED', 'PASSED')
-                                       )
-                                   )
+                                     AND vrc.status NOT IN ('PASSED', 'MARKED_OKAY', 'CLOSED_NO_REWORK', 'CLOSED')
                                )
                            ) AS prod_stop_met
                     FROM vendor_marks vm
@@ -602,19 +583,18 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
                           vm.verification_mode = 'SINGLE'
                           AND vm.status = 'RETURNED'
                           AND vm.return_anomaly IS NULL
+                          AND vm.rm_dc_line_closed = TRUE
                           AND vm.settled_rm_passed_qty + vm.settled_rm_rejected_qty >= GREATEST(0, vm.quantity - vm.cancelled_quantity)
                       )
                       AND NOT (
                           :v2Enabled = TRUE
                           AND vm.verification_mode = 'RM'
-                          AND vm.status = 'RETURNED'
-                          AND COALESCE(vm.pending_qty, GREATEST(0, vm.quantity - vm.cancelled_quantity - vm.dc_linked_quantity)) = 0
+                          AND vm.rm_dc_line_closed = TRUE
                           AND vm.return_anomaly IS NULL
-                          AND vm.settled_rm_passed_qty + vm.settled_rm_rejected_qty >= GREATEST(0, vm.quantity - vm.cancelled_quantity)
                           AND NOT EXISTS (
                               SELECT 1 FROM vendor_rework_cycles vrc
                               WHERE vrc.vendor_mark_id = vm.id
-                                AND vrc.status NOT IN ('CLOSED', 'PASSED')
+                                AND vrc.status NOT IN ('PASSED', 'MARKED_OKAY', 'CLOSED_NO_REWORK', 'CLOSED')
                           )
                       )
                 )
@@ -869,11 +849,11 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
                     INSERT INTO vendor_request_dc_lines (
                         id, vendor_mark_id, request_id, dc_id, dc_number, dc_item_id,
                         vendor_id, vendor_name, vendor_changed_from, quantity, dc_status,
-                        created_at, updated_at
+                        rm_dc_line_closed, created_at, updated_at
                     ) VALUES (
                         :id, :markId, :reqId, :dcId, :dcNumber, :dcItemId,
                         :vendorId, :vendorName, :changedFrom, :qty, :dcStatus,
-                        NOW(), NOW()
+                        :dcLineClosed, NOW(), NOW()
                     )
                     ON CONFLICT (request_id, dc_item_id) DO UPDATE
                     SET dc_id = EXCLUDED.dc_id,
@@ -883,6 +863,7 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
                         vendor_changed_from = COALESCE(vendor_request_dc_lines.vendor_changed_from, EXCLUDED.vendor_changed_from),
                         quantity = EXCLUDED.quantity,
                         dc_status = EXCLUDED.dc_status,
+                        rm_dc_line_closed = EXCLUDED.rm_dc_line_closed,
                         updated_at = NOW()
                     """, new MapSqlParameterSource()
                     .addValue("id", UUID.randomUUID())
@@ -895,7 +876,8 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
                     .addValue("vendorName", safeVendorName)
                     .addValue("changedFrom", changedFrom != null ? changedFrom : lastChangedFrom)
                     .addValue("qty", lineQty)
-                    .addValue("dcStatus", line.dcStatus()));
+                    .addValue("dcStatus", line.dcStatus())
+                    .addValue("dcLineClosed", line.dcLineClosed()));
         }
 
         String existingAnomaly = (String) markRow.get("return_anomaly");

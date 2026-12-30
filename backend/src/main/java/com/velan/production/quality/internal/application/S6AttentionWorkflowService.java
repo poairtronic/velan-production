@@ -419,25 +419,8 @@ public class S6AttentionWorkflowService {
                     request.action() == PmDispositionType.RETURN ? request.returnMode() : null));
         }
 
-        // 2. Execute all in one bulk call
+        // 2. Execute all in one bulk call (ExceptionExecutionDispatcherService notifies RM once per exception)
         List<ExceptionExecutionResult> results = dispatcher.executeBulk(execCommands, trimmedKey + ":E", actor);
-
-        // 2b. S4: notify vendor integration for held PRODUCTION-mode QC failures
-        Instant dispNow = Instant.now(clock);
-        if (vendorReturnQcBridgePort != null) {
-            for (DecideAndExecuteRequest.ExceptionRef ref : request.exceptions()) {
-                Map<String, Object> ctx = ctxByExId.get(ref.exceptionId());
-                if (ctx != null) {
-                    vendorReturnQcBridgePort.onPmDispositionExecuted(
-                            (UUID) ctx.get("piece_operation_id"),
-                            (UUID) ctx.get("piece_id"),
-                            request.action().name(),
-                            trimmedReason.isEmpty() ? null : trimmedReason,
-                            actor.userId(),
-                            dispNow);
-                }
-            }
-        }
 
         // 3. Mark matching rm_intake_attention QC_FAILED_PENDING_DISPOSITION items RESOLVED
         Timestamp nowTs = Timestamp.from(Instant.now(clock));

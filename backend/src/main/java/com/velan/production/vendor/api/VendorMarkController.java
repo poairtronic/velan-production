@@ -212,17 +212,14 @@ public class VendorMarkController {
                 productionQcEnabled = Boolean.FALSE;
                 settledPassed = settledRmPassed;
                 settledRejected = settledRmRejected;
-                closed = effectiveQty > 0 && "RETURNED".equals(markStatus) && (settledRmPassed + settledRmRejected >= effectiveQty);
+                // S3 / contract: close ONLY on rm_dc_line_closed = TRUE (NULL means not closed)
+                closed = Boolean.TRUE.equals(rmDcLineClosed);
             } else if ("PRODUCTION".equals(verificationMode)) {
                 productionQcEnabled = Boolean.TRUE;
                 settledPassed = settledProdPassed;
                 settledRejected = settledProdRejected;
-                boolean allQtyDecided = effectiveQty > 0 && "RETURNED".equals(markStatus)
-                        && (settledProdPassed + settledProdRejected >= effectiveQty);
-                boolean failedReworkDcRaised = settledProdRejected == 0
-                        || Boolean.TRUE.equals(rmDcLineClosed)
-                        || (reworkCycleCount > 0 && openReworkNoDc == 0);
-                closed = allQtyDecided && failedReworkDcRaised;
+                // S3 / contract: close ONLY on rm_dc_line_closed = TRUE (NULL means not closed)
+                closed = Boolean.TRUE.equals(rmDcLineClosed);
             } else if ("DUAL".equals(verificationMode) || "BOTH".equals(verificationMode)) {
                 // Legacy rows kept readable only
                 productionQcEnabled = null;
@@ -307,7 +304,8 @@ public class VendorMarkController {
                            vendor_changed_from, quantity, dc_status, rm_returned_qty_seen,
                            rm_qc_pending_qty, rm_qc_passed_qty, rm_qc_rejected_qty,
                            settled_prod_passed_qty, settled_prod_rejected_qty,
-                           settled_rm_passed_qty, settled_rm_rejected_qty
+                           settled_rm_passed_qty, settled_rm_rejected_qty,
+                           rm_dc_line_closed
                     FROM vendor_request_dc_lines
                     WHERE vendor_mark_id IN (:ids)
                     ORDER BY created_at ASC, dc_number ASC
@@ -329,7 +327,8 @@ public class VendorMarkController {
                         rs.getInt("settled_prod_passed_qty"),
                         rs.getInt("settled_prod_rejected_qty"),
                         rs.getInt("settled_rm_passed_qty"),
-                        rs.getInt("settled_rm_rejected_qty")));
+                        rs.getInt("settled_rm_rejected_qty"),
+                        Boolean.TRUE.equals(rs.getObject("rm_dc_line_closed"))));
             });
 
             List<VendorMarkItem> enriched = new ArrayList<>(items.size());
@@ -383,7 +382,8 @@ public class VendorMarkController {
             int settledProdPassedQty,
             int settledProdRejectedQty,
             int settledRmPassedQty,
-            int settledRmRejectedQty) {}
+            int settledRmRejectedQty,
+            boolean dcLineClosed) {}
 
     public record VendorMarkItem(
             UUID id,

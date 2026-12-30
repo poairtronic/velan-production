@@ -24,7 +24,7 @@ import tools.jackson.databind.json.JsonMapper;
 class RmS2SetHalfAndFractionUnitTests {
 
     @Test
-    void parseType1DcsPage_readsSetHalf() {
+    void parseType1DcsPage_readsSetHalf_andAcceptsOddHmLmLinesOf1And3() {
         JsonNode root = JsonMapper.builder().build().readTree("""
                 {
                   "hasMore": false,
@@ -48,6 +48,18 @@ class RmS2SetHalfAndFractionUnitTests {
                           "actualReceivedQty": 0,
                           "qcPassedQty": 0,
                           "qcRejectedQty": 0
+                        },
+                        {
+                          "lineId": "l2",
+                          "dcItemId": "item-2",
+                          "scNumber": "SC-1",
+                          "productName": "Valve Body",
+                          "setHalf": "LM",
+                          "qtySent": 1,
+                          "qtyReceived": 0,
+                          "actualReceivedQty": 0,
+                          "qcPassedQty": 0,
+                          "qcRejectedQty": 0
                         }
                       ]
                     }
@@ -57,7 +69,11 @@ class RmS2SetHalfAndFractionUnitTests {
 
         RmVendorDcV1Mapper.PageOutcome<RmDcDto> page = RmVendorDcV1Mapper.parseType1DcsPage(root);
         assertEquals(1, page.items().size());
-        assertEquals("HM", page.items().getFirst().items().getFirst().setHalf());
+        assertEquals(2, page.items().getFirst().items().size());
+        assertEquals("HM", page.items().getFirst().items().get(0).setHalf());
+        assertEquals(3, page.items().getFirst().items().get(0).qtySent());
+        assertEquals("LM", page.items().getFirst().items().get(1).setHalf());
+        assertEquals(1, page.items().getFirst().items().get(1).qtySent());
     }
 
     @Test
@@ -81,11 +97,18 @@ class RmS2SetHalfAndFractionUnitTests {
                           "materialIssued": { "totalIssuedQty": 6.5 }
                         },
                         {
-                          "rmItemId": "item-odd",
-                          "partName": "Odd Set",
-                          "quantity": 7,
+                          "rmItemId": "item-odd-5",
+                          "partName": "Odd Five",
+                          "quantity": 5,
                           "isSet": true,
-                          "materialIssued": { "totalIssuedQty": 7 }
+                          "materialIssued": { "totalIssuedQty": 5 }
+                        },
+                        {
+                          "rmItemId": "item-odd-1",
+                          "partName": "Odd One",
+                          "quantity": 1,
+                          "isSet": true,
+                          "materialIssued": { "totalIssuedQty": 1 }
                         },
                         {
                           "rmItemId": "item-even",
@@ -132,11 +155,24 @@ class RmS2SetHalfAndFractionUnitTests {
 
             IntegrationResult<List<RmMappedItem<MaterialIssueNotice>>> miRes = client.fetchMaterialIssues();
             assertTrue(miRes.isAvailable());
-            assertEquals(2, miRes.data().size());
-            assertEquals("Even Set hm", miRes.data().get(0).dto().productName());
+            // S3 Item 0: Odd set material issues split HM-first (5 -> 3/2, 1 -> 1/0, 6 -> 3/3); 6.5 fraction rejected.
+            assertEquals(6, miRes.data().size());
+            assertEquals("Odd Five hm", miRes.data().get(0).dto().productName());
             assertEquals(0, miRes.data().get(0).dto().totalIssuedQty().compareTo(java.math.BigDecimal.valueOf(3)));
-            assertEquals("Even Set lm", miRes.data().get(1).dto().productName());
-            assertEquals(0, miRes.data().get(1).dto().totalIssuedQty().compareTo(java.math.BigDecimal.valueOf(3)));
+            assertTrue(miRes.data().get(0).dto().issued());
+            assertEquals("Odd Five lm", miRes.data().get(1).dto().productName());
+            assertEquals(0, miRes.data().get(1).dto().totalIssuedQty().compareTo(java.math.BigDecimal.valueOf(2)));
+            assertTrue(miRes.data().get(1).dto().issued());
+            assertEquals("Odd One hm", miRes.data().get(2).dto().productName());
+            assertEquals(0, miRes.data().get(2).dto().totalIssuedQty().compareTo(java.math.BigDecimal.ONE));
+            assertTrue(miRes.data().get(2).dto().issued());
+            assertEquals("Odd One lm", miRes.data().get(3).dto().productName());
+            assertEquals(0, miRes.data().get(3).dto().totalIssuedQty().compareTo(java.math.BigDecimal.ZERO));
+            assertEquals(false, miRes.data().get(3).dto().issued());
+            assertEquals("Even Set hm", miRes.data().get(4).dto().productName());
+            assertEquals(0, miRes.data().get(4).dto().totalIssuedQty().compareTo(java.math.BigDecimal.valueOf(3)));
+            assertEquals("Even Set lm", miRes.data().get(5).dto().productName());
+            assertEquals(0, miRes.data().get(5).dto().totalIssuedQty().compareTo(java.math.BigDecimal.valueOf(3)));
         } finally {
             server.stop(0);
         }

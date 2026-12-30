@@ -279,22 +279,23 @@ class RmHttpClient {
                         continue;
                     }
                     if (Boolean.TRUE.equals(item.isSet())) {
+                        // Odd set material issues split HM-first (e.g., 5 -> HM 3, LM 2; 1 -> HM 1, LM 0)
                         BigDecimal two = BigDecimal.valueOf(2);
-                        if (reqQty.remainder(two).signum() != 0 || totalIssued.remainder(two).signum() != 0) {
-                            log.error("Rejecting odd set material issue qty (requested={}, issued={}) for sc={} item={} (HM/LM assignment required; never floored)",
-                                    reqQty.toPlainString(), totalIssued.toPlainString(), sc.scNumber(), item.partName());
-                            continue;
-                        }
-                        BigDecimal halfReq = reqQty.divide(two, 0, RoundingMode.UNNECESSARY);
-                        BigDecimal halfIssued = totalIssued.divide(two, 0, RoundingMode.UNNECESSARY);
-                        boolean halfFlag = halfIssued.signum() > 0;
+                        BigDecimal hmReq = reqQty.remainder(two).signum() != 0
+                                ? reqQty.add(BigDecimal.ONE).divide(two, 0, RoundingMode.UNNECESSARY)
+                                : reqQty.divide(two, 0, RoundingMode.UNNECESSARY);
+                        BigDecimal lmReq = reqQty.subtract(hmReq);
+                        BigDecimal hmIssued = totalIssued.remainder(two).signum() != 0
+                                ? totalIssued.add(BigDecimal.ONE).divide(two, 0, RoundingMode.UNNECESSARY)
+                                : totalIssued.divide(two, 0, RoundingMode.UNNECESSARY);
+                        BigDecimal lmIssued = totalIssued.subtract(hmIssued);
                         result.add(new RmMappedItem<>(new MaterialIssueNotice(
                                 sc.rmScId(), sc.scNumber(), item.rmItemId(), item.partName() + " hm",
-                                halfFlag, halfIssued, halfReq, null, item.materialIssued().lastIssuedAt()),
+                                hmIssued.signum() > 0, hmIssued, hmReq, null, item.materialIssued().lastIssuedAt()),
                                 raw.data()));
                         result.add(new RmMappedItem<>(new MaterialIssueNotice(
                                 sc.rmScId(), sc.scNumber(), item.rmItemId(), item.partName() + " lm",
-                                halfFlag, halfIssued, halfReq, null, item.materialIssued().lastIssuedAt()),
+                                lmIssued.signum() > 0, lmIssued, lmReq, null, item.materialIssued().lastIssuedAt()),
                                 raw.data()));
                     } else {
                         boolean issuedFlag = totalIssued.signum() > 0;
@@ -641,7 +642,8 @@ class RmHttpClient {
                     decimalOrNull(l, "qcPendingQty"),
                     decimalOrNull(l, "qcPassedQty"),
                     decimalOrNull(l, "qcRejectedQty"),
-                    textOrNull(l, "setHalf")));
+                    textOrNull(l, "setHalf"),
+                    booleanOrNull(l, "dcLineClosed")));
         }
         return list;
     }

@@ -90,7 +90,25 @@ public final class RmVendorRequestDtos {
             BigDecimal qcPendingQty,
             BigDecimal qcPassedQty,
             BigDecimal qcRejectedQty,
-            String setHalf) {
+            String setHalf,
+            Boolean dcLineClosed) {
+
+        public RemoteDcLine(
+                String dcId,
+                String dcNumber,
+                String dcItemId,
+                String vendorId,
+                String vendorName,
+                BigDecimal quantity,
+                String dcStatus,
+                BigDecimal returnedQty,
+                BigDecimal qcPendingQty,
+                BigDecimal qcPassedQty,
+                BigDecimal qcRejectedQty,
+                String setHalf) {
+            this(dcId, dcNumber, dcItemId, vendorId, vendorName, quantity, dcStatus,
+                    returnedQty, qcPendingQty, qcPassedQty, qcRejectedQty, setHalf, null);
+        }
 
         public RemoteDcLine(
                 String dcId,
@@ -105,7 +123,7 @@ public final class RmVendorRequestDtos {
                 BigDecimal qcPassedQty,
                 BigDecimal qcRejectedQty) {
             this(dcId, dcNumber, dcItemId, vendorId, vendorName, quantity, dcStatus,
-                    returnedQty, qcPendingQty, qcPassedQty, qcRejectedQty, null);
+                    returnedQty, qcPendingQty, qcPassedQty, qcRejectedQty, null, null);
         }
     }
 
