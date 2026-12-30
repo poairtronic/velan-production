@@ -41,7 +41,7 @@ public class VendorRequestScheduler {
             if (vendorRequestService.isVendorRequestEnabled()) {
                 vendorRequestService.dispatchOutboxBatch();
             }
-            if (vendorReturnQcService != null && vendorReturnQcService.isV2Enabled()) {
+            if (vendorReturnQcService != null) {
                 vendorReturnQcService.dispatchVerdictOutboxBatch();
             }
         } finally {

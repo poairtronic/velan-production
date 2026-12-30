@@ -192,8 +192,12 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
             List<V2PieceVerdictSubmission> submissions,
             UUID actorId,
             Instant now) {
-        if (!isV2Enabled() || submissions == null || submissions.isEmpty()) {
+        if (submissions == null || submissions.isEmpty()) {
             return;
+        }
+        if (!isV2Enabled()) {
+            throw new IllegalStateException(
+                    "VENDOR_DC_V2_ENABLED is false; cannot record or send Production QC verdict to RM.");
         }
         String mode = qcMode == null ? "" : qcMode.trim().toUpperCase();
         if (!"PRODUCTION".equals(mode)) {
@@ -210,10 +214,15 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
         for (V2PieceVerdictSubmission sub : submissions) {
             Map<String, Object> tripInfo = findTripInfoForPieceOp(sub.pieceOperationId());
             UUID tripId = tripInfo != null ? (UUID) tripInfo.get("trip_id") : null;
-            String dcItemId = tripInfo != null ? (String) tripInfo.get("dc_item_id") : null;
+            String rawDcItemId = tripInfo != null ? (String) tripInfo.get("dc_item_id") : null;
+            String dcItemId = resolveDcItemIdForVerdict(requestId, rawDcItemId);
+            if (dcItemId == null) {
+                throw new ValidationException(
+                        "Cannot record/send QC verdict without dcItemId for request " + requestId
+                                + " (pieceOperationId=" + sub.pieceOperationId() + ")");
+            }
             tripByPoId.put(sub.pieceOperationId().toString(), tripId);
-            String groupKey = dcItemId != null ? dcItemId : "";
-            subsByDcItem.computeIfAbsent(groupKey, k -> new ArrayList<>()).add(sub);
+            subsByDcItem.computeIfAbsent(dcItemId, k -> new ArrayList<>()).add(sub);
 
             boolean isPass = "PASS".equalsIgnoreCase(sub.verdict());
             String remark = blankToNull(sub.remark());
@@ -391,11 +400,15 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
         UUID markId = (UUID) r.get("vendor_mark_id");
         UUID requestId = (UUID) r.get("request_id");
         UUID scId = (UUID) r.get("sc_id");
-        String dcItemId = (String) r.get("dc_item_id");
+        String dcItemId = resolveDcItemIdForVerdict(requestId, (String) r.get("dc_item_id"));
         String normDisp = disposition.trim().toUpperCase();
         String trimmedReason = blankToNull(reason);
 
         if ("CONTINUE".equals(normDisp)) {
+            if (dcItemId == null) {
+                throw new ValidationException(
+                        "Cannot send PASS verdict without dcItemId for request " + requestId);
+            }
             // Accept as is -> send PASS to RM immediately
             jdbc.update("""
                     UPDATE vendor_qc_verdicts
@@ -426,6 +439,10 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                         scId, markId);
             }
         } else if ("REJECT_AND_RESTART".equals(normDisp)) {
+            if (dcItemId == null) {
+                throw new ValidationException(
+                        "Cannot send CLOSE_NO_REWORK verdict without dcItemId for request " + requestId);
+            }
             // Reject and remake -> send CLOSE_NO_REWORK to RM at once
             jdbc.update("""
                     UPDATE vendor_qc_verdicts
@@ -602,6 +619,11 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                     """, new MapSqlParameterSource("markId", dec.vendorMarkId()));
 
             if (rmPort != null) {
+                String reworkDcItemId = resolveDcItemIdForVerdict(dec.requestId(), dec.dcItemId());
+                if (reworkDcItemId == null) {
+                    throw new ValidationException(
+                            "Cannot send REWORK verdict without dcItemId for request " + dec.requestId());
+                }
                 rmPort.enqueueQcVerdict(
                         new VendorQcVerdictPayload(
                                 UUID.randomUUID(),
@@ -613,7 +635,7 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                                 Boolean.TRUE,
                                 reworkRef,
                                 parentReworkRef,
-                                dec.dcItemId(),
+                                reworkDcItemId,
                                 "REWORK",
                                 1,
                                 blankToNull(rmVendorId)),
@@ -646,6 +668,11 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                     WHERE id = :markId
                     """, new MapSqlParameterSource("markId", dec.vendorMarkId()));
             if (rmPort != null) {
+                String closeDcItemId = resolveDcItemIdForVerdict(dec.requestId(), dec.dcItemId());
+                if (closeDcItemId == null) {
+                    throw new ValidationException(
+                            "Cannot send CLOSE_NO_REWORK verdict without dcItemId for request " + dec.requestId());
+                }
                 rmPort.enqueueQcVerdict(
                         new VendorQcVerdictPayload(
                                 UUID.randomUUID(),
@@ -657,7 +684,7 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                                 Boolean.TRUE,
                                 null,
                                 null,
-                                dec.dcItemId(),
+                                closeDcItemId,
                                 "CLOSE_NO_REWORK",
                                 1,
                                 null),
@@ -665,6 +692,84 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                         dec.vendorMarkId());
             }
         }
+    }
+
+    private String resolveDcItemIdForVerdict(UUID requestId, String candidate) {
+        String trimmed = blankToNull(candidate);
+        if (trimmed != null) {
+            return trimmed;
+        }
+        if (requestId == null) {
+            return null;
+        }
+        List<String> lines = jdbc.queryForList("""
+                SELECT dc_item_id
+                FROM vendor_request_dc_lines
+                WHERE request_id = :reqId
+                ORDER BY created_at ASC
+                LIMIT 2
+                """, new MapSqlParameterSource("reqId", requestId), String.class);
+        if (lines != null && lines.size() == 1) {
+            return blankToNull(lines.getFirst());
+        }
+        return null;
+    }
+
+    private Integer loadCurrentRmQcPendingQty(UUID markId, UUID requestId, String dcItemId) {
+        if (dcItemId != null && !dcItemId.isBlank()) {
+            List<Integer> linePend = jdbc.queryForList("""
+                    SELECT rm_qc_pending_qty
+                    FROM vendor_request_dc_lines
+                    WHERE request_id = :reqId AND dc_item_id = :dcItemId
+                    """, new MapSqlParameterSource()
+                    .addValue("reqId", requestId)
+                    .addValue("dcItemId", dcItemId), Integer.class);
+            if (linePend != null && !linePend.isEmpty() && linePend.getFirst() != null) {
+                return linePend.getFirst();
+            }
+        }
+        List<Integer> markPend = jdbc.queryForList(
+                "SELECT rm_qc_pending_qty FROM vendor_marks WHERE id = :markId",
+                new MapSqlParameterSource("markId", markId),
+                Integer.class);
+        return (markPend != null && !markPend.isEmpty()) ? markPend.getFirst() : null;
+    }
+
+    private void flagPendingVerdictsWhenV2Disabled() {
+        List<String> aggregateIds = txTemplate.execute(status -> jdbc.queryForList("""
+                SELECT DISTINCT aggregate_id
+                FROM outbox_events
+                WHERE event_type = :eventType
+                  AND status IN ('PENDING', 'RETRY_SCHEDULED')
+                """, new MapSqlParameterSource("eventType", VERDICT_EVENT_TYPE), String.class));
+        if (aggregateIds == null || aggregateIds.isEmpty()) {
+            return;
+        }
+        String err = "VENDOR_DC_V2_ENABLED is false; QC verdict cannot be sent to RM.";
+        log.error("{} Pending verdict mark(s): {}", err, aggregateIds.size());
+        txTemplate.executeWithoutResult(status -> {
+            jdbc.update("""
+                    UPDATE outbox_events
+                    SET last_error = :err
+                    WHERE event_type = :eventType
+                      AND status IN ('PENDING', 'RETRY_SCHEDULED')
+                    """, new MapSqlParameterSource()
+                    .addValue("eventType", VERDICT_EVENT_TYPE)
+                    .addValue("err", err));
+            for (String agg : aggregateIds) {
+                try {
+                    UUID markId = UUID.fromString(agg);
+                    jdbc.update("""
+                            UPDATE vendor_marks
+                            SET verdict_send_status = 'FAILED',
+                                verdict_send_error = :err,
+                                version = version + 1
+                            WHERE id = :markId
+                            """, new MapSqlParameterSource("markId", markId).addValue("err", err));
+                } catch (IllegalArgumentException ignored) {
+                }
+            }
+        });
     }
 
     private Map<String, Object> findTripInfoForPieceOp(UUID pieceOperationId) {
@@ -819,11 +924,12 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                         Integer.class);
                 int tripNo = (maxTrip != null ? maxTrip : 0) + 1;
                 UUID tripId = UUID.randomUUID();
+                String singleDcItemId = resolveDcItemIdForVerdict(requestId, remote.dcItemId());
                 jdbc.update("""
                         INSERT INTO vendor_return_trips (
-                            id, vendor_mark_id, request_id, trip_no, prev_qty_seen, new_qty_seen, returned_qty
+                            id, vendor_mark_id, request_id, trip_no, prev_qty_seen, new_qty_seen, returned_qty, dc_item_id
                         ) VALUES (
-                            :id, :markId, :reqId, :tripNo, :prevSeen, :newSeen, :retQty
+                            :id, :markId, :reqId, :tripNo, :prevSeen, :newSeen, :retQty, :dcItemId
                         )
                         """, new MapSqlParameterSource()
                         .addValue("id", tripId)
@@ -832,7 +938,8 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                         .addValue("tripNo", tripNo)
                         .addValue("prevSeen", prevSeen)
                         .addValue("newSeen", rmTotal)
-                        .addValue("retQty", delta));
+                        .addValue("retQty", delta)
+                        .addValue("dcItemId", singleDcItemId));
 
                 Instant now = Instant.now();
                 String note = "{\"requestId\":\"" + requestId + "\",\"tripNo\":" + tripNo
@@ -1721,7 +1828,13 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
      * On 409 CONFLICT, stops retrying and surfaces conflict to Admin.
      */
     public int dispatchVerdictOutboxBatch() {
-        if (!isV2Enabled() || rmPort == null || txTemplate == null) {
+        if (!isV2Enabled()) {
+            if (txTemplate != null) {
+                flagPendingVerdictsWhenV2Disabled();
+            }
+            return 0;
+        }
+        if (rmPort == null || txTemplate == null) {
             return 0;
         }
         Instant now = Instant.now();
@@ -1807,26 +1920,89 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
             return;
         }
 
+        String resolvedDcItemId = txTemplate.execute(s ->
+                resolveDcItemIdForVerdict(payload.requestId(), payload.dcItemId()));
+        if (resolvedDcItemId == null) {
+            String err = "Missing required dcItemId on QC verdict payload; cannot send to RM.";
+            log.error("Verdict {} for mark {} (request {}) rejected before send: {}",
+                    payload.verdictId(), markId, payload.requestId(), err);
+            txTemplate.executeWithoutResult(s -> {
+                markOutbox(row.id(), "DEAD_LETTER", row.attempts() + 1, Instant.now(), null, err);
+                jdbc.update("""
+                        UPDATE vendor_marks
+                        SET verdict_send_status = 'FAILED',
+                            verdict_send_error = :err,
+                            version = version + 1
+                        WHERE id = :markId
+                        """, new MapSqlParameterSource("markId", markId).addValue("err", err));
+            });
+            return;
+        }
+        VendorQcVerdictPayload payloadToSend = resolvedDcItemId.equals(payload.dcItemId())
+                ? payload
+                : new VendorQcVerdictPayload(
+                        payload.verdictId(),
+                        payload.requestId(),
+                        payload.passedQty(),
+                        payload.rejectedQty(),
+                        payload.remarks(),
+                        payload.qcMode(),
+                        payload.isFinal(),
+                        payload.reworkRef(),
+                        payload.parentReworkRef(),
+                        resolvedDcItemId,
+                        payload.action(),
+                        payload.quantity(),
+                        payload.rmVendorId());
+
+        Integer prevPending = txTemplate.execute(s ->
+                loadCurrentRmQcPendingQty(markId, payloadToSend.requestId(), payloadToSend.dcItemId()));
+
         // Strictly outside DB transaction
-        RemoteCallResult<VendorQcVerdictRemoteResponse> res = rmPort.sendQcVerdict(payload);
+        RemoteCallResult<VendorQcVerdictRemoteResponse> res = rmPort.sendQcVerdict(payloadToSend);
         Instant doneAt = Instant.now();
 
         txTemplate.executeWithoutResult(s -> {
             if (res.isOk()) {
-                markOutbox(row.id(), "PUBLISHED", row.attempts(), doneAt, res.httpStatus(), null);
-                jdbc.update("""
-                        UPDATE vendor_marks
-                        SET verdict_send_status = 'SENT',
-                            verdict_send_error = NULL,
-                            version = version + 1
-                        WHERE id = :markId
-                        """, new MapSqlParameterSource("markId", markId));
+                Integer rPend = res.data() != null ? toIntOrNull(res.data().qcPendingQty()) : null;
+                String pendingCheckError = null;
+                if (prevPending != null && prevPending > 0) {
+                    if (rPend == null) {
+                        pendingCheckError = truncate(
+                                "RM returned 200 but omitted qcPendingQty; could not verify drop (before: "
+                                        + prevPending + ")");
+                    } else if (rPend >= prevPending) {
+                        pendingCheckError = truncate(
+                                "RM returned 200 but qcPendingQty did not drop (before: "
+                                        + prevPending + ", after: " + rPend + ")");
+                    }
+                }
+                if (pendingCheckError != null) {
+                    log.error("Verdict {} for mark {} (dcItemId={}): {}",
+                            payloadToSend.verdictId(), markId, payloadToSend.dcItemId(), pendingCheckError);
+                    markOutbox(row.id(), "PUBLISHED", row.attempts(), doneAt, res.httpStatus(), pendingCheckError);
+                    jdbc.update("""
+                            UPDATE vendor_marks
+                            SET verdict_send_status = 'FAILED',
+                                verdict_send_error = :err,
+                                version = version + 1
+                            WHERE id = :markId
+                            """, new MapSqlParameterSource("markId", markId).addValue("err", pendingCheckError));
+                } else {
+                    markOutbox(row.id(), "PUBLISHED", row.attempts(), doneAt, res.httpStatus(), null);
+                    jdbc.update("""
+                            UPDATE vendor_marks
+                            SET verdict_send_status = 'SENT',
+                                verdict_send_error = NULL,
+                                version = version + 1
+                            WHERE id = :markId
+                            """, new MapSqlParameterSource("markId", markId));
+                }
                 // Part A fix: immediately refresh RM QC counters from the verdict response snapshot
                 if (res.data() != null) {
-                    Integer rPend = toIntOrNull(res.data().qcPendingQty());
                     Integer rPass = toIntOrNull(res.data().qcPassedQty());
                     Integer rRej = toIntOrNull(res.data().qcRejectedQty());
-                    if (payload.dcItemId() != null && !payload.dcItemId().isBlank()) {
+                    if (payloadToSend.dcItemId() != null && !payloadToSend.dcItemId().isBlank()) {
                         jdbc.update("""
                                 UPDATE vendor_request_dc_lines
                                 SET rm_qc_pending_qty = COALESCE(:pend, rm_qc_pending_qty),
@@ -1836,8 +2012,8 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                                     updated_at = NOW()
                                 WHERE request_id = :reqId AND dc_item_id = :dcItemId
                                 """, new MapSqlParameterSource()
-                                .addValue("reqId", payload.requestId())
-                                .addValue("dcItemId", payload.dcItemId())
+                                .addValue("reqId", payloadToSend.requestId())
+                                .addValue("dcItemId", payloadToSend.dcItemId())
                                 .addValue("pend", rPend)
                                 .addValue("pass", rPass)
                                 .addValue("rej", rRej)
@@ -1875,7 +2051,7 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                                 .addValue("dcStatus", res.data().dcStatus()));
                     }
                 }
-                if (payload.reworkRef() != null) {
+                if (payloadToSend.reworkRef() != null) {
                     jdbc.update("""
                             UPDATE vendor_rework_cycles
                             SET status = CASE WHEN status = 'PENDING_SEND' THEN 'SENT_TO_RM' ELSE status END,

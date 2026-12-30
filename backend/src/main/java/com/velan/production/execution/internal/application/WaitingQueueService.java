@@ -726,15 +726,15 @@ public class WaitingQueueService {
         Integer blockedCount = jdbc.queryForObject("""
                 SELECT COUNT(*) FROM piece_operations po
                 WHERE po.id = ANY(:ids)
-                  AND po.status = 'IN_PROGRESS'
+                  AND po.status IN ('QC_PENDING', 'QC_IN_PROGRESS', 'PASSED', 'FAILED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'SUPERSEDED', 'RESOLVED_BY_EXTRA', 'CANCELLED')
                 """, new MapSqlParameterSource("ids", pieceOperationIds.toArray(new UUID[0])), Integer.class);
         if (blockedCount != null && blockedCount > 0) {
             throw new com.velan.production.shared.error.ConflictException(
                     com.velan.production.shared.error.ErrorCode.ERR_CONFLICT,
-                    "Cannot unschedule: operation is IN_PROGRESS; use Reassign");
+                    "Cannot unschedule: operation has already progressed past scheduling; use Reassign");
         }
         Integer valueCount = jdbc.queryForObject("""
-                SELECT COUNT(*) FROM piece_operation_values
+                SELECT COUNT(*) FROM operator_values
                 WHERE piece_operation_id = ANY(:ids)
                 """, new MapSqlParameterSource("ids", pieceOperationIds.toArray(new UUID[0])), Integer.class);
         if (valueCount != null && valueCount > 0) {
