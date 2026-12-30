@@ -206,7 +206,8 @@ public class QcClaimReleaseService {
 
         for (UUID id : requestedIds) {
             QcExecutionRepository.QcPieceOperationRow row = rowById.get(id);
-            String targetStatus = resolveRestoredStatus(stepCtx.operationKind(), row.vendorDcTrackerId());
+            String targetStatus = resolveRestoredStatus(
+                    stepCtx.operationKind(), row.vendorDcTrackerId(), row.vendorMarkId());
             releaseUpdates.add(new QcExecutionRepository.QcPieceOperationReleaseUpdate(row.id(), targetStatus));
             events.add(new QcExecutionRepository.QcPieceEventInsert(
                     UUID.randomUUID(),
@@ -283,11 +284,11 @@ public class QcClaimReleaseService {
         return response;
     }
 
-    private static String resolveRestoredStatus(String operationKind, UUID vendorDcTrackerId) {
+    private static String resolveRestoredStatus(String operationKind, UUID vendorDcTrackerId, UUID vendorMarkId) {
         return switch (operationKind) {
             case "QC" -> QcExecutionSupport.STATUS_READY;
             case "IN_HOUSE" -> QcExecutionSupport.STATUS_QC_PENDING;
-            case "VENDOR" -> vendorDcTrackerId != null
+            case "VENDOR" -> (vendorDcTrackerId != null || vendorMarkId != null)
                     ? QcExecutionSupport.STATUS_QC_PENDING
                     : QcExecutionSupport.STATUS_PENDING;
             default -> throw new BusinessRuleException("Unsupported operationKind for QC claim release: " + operationKind);

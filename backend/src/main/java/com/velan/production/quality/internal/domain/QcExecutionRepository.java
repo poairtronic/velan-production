@@ -228,10 +228,38 @@ public interface QcExecutionRepository {
             UUID vendorDcTrackerId,
             String vendorDcStatus,
             String previousOperationStatus,
-            Set<UUID> operatorSubmitterIds) {
+            Set<UUID> operatorSubmitterIds,
+            UUID vendorMarkId) {
 
         public QcPieceOperationRow {
             operatorSubmitterIds = operatorSubmitterIds == null ? Set.of() : Set.copyOf(operatorSubmitterIds);
+        }
+
+        public QcPieceOperationRow(
+                UUID id,
+                UUID scId,
+                UUID pieceId,
+                UUID scProductId,
+                UUID snapshotStepId,
+                int stepOrder,
+                String serialNumber,
+                String status,
+                String pieceStatus,
+                UUID qcStartedBy,
+                String qcStartedByName,
+                Instant qcStartedAt,
+                UUID qcDecidedBy,
+                Instant qcDecidedAt,
+                long version,
+                UUID activeQcInspectionId,
+                UUID vendorDcTrackerId,
+                String vendorDcStatus,
+                String previousOperationStatus,
+                Set<UUID> operatorSubmitterIds) {
+            this(id, scId, pieceId, scProductId, snapshotStepId, stepOrder, serialNumber, status, pieceStatus,
+                    qcStartedBy, qcStartedByName, qcStartedAt, qcDecidedBy, qcDecidedAt, version,
+                    activeQcInspectionId, vendorDcTrackerId, vendorDcStatus, previousOperationStatus,
+                    operatorSubmitterIds, null);
         }
 
         public QcPieceOperationRow(

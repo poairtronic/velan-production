@@ -391,7 +391,7 @@ public class QcExecutionService {
         if (!newlyOpeningIds.isEmpty()) {
             if (isVendorKind) {
                 List<UUID> untrackedFallbackIds = newlyOpeningIds.stream()
-                        .filter(id -> rowById.get(id).vendorDcTrackerId() == null)
+                        .filter(id -> rowById.get(id).vendorDcTrackerId() == null && rowById.get(id).vendorMarkId() == null)
                         .toList();
                 if (!untrackedFallbackIds.isEmpty()) {
                     QcExecutionRepository.VendorFallbackCapacity cap = repository.checkUntrackedVendorFallbackCapacity(
@@ -2219,6 +2219,7 @@ public class QcExecutionService {
                 return false;
             }
             if (row.vendorDcTrackerId() == null
+                    && row.vendorMarkId() == null
                     && !isResolvedPreviousOperationStatus(row.previousOperationStatus())) {
                 ruleFailures.add(label(row) + ": previous operation status is " + row.previousOperationStatus()
                         + " (must be PASSED, CONCESSION_ACCEPTED, BYPASSED, RESOLVED_BY_EXTRA, or RESOLVED_BY_RETURN for MANUAL vendor route)");
@@ -2228,8 +2229,11 @@ public class QcExecutionService {
         }
         if (STATUS_QC_PENDING.equals(row.status())) {
             if (row.vendorDcTrackerId() == null) {
+                if (row.vendorMarkId() != null) {
+                    return true;
+                }
                 ruleFailures.add(label(row)
-                        + ": VENDOR operation in QC_PENDING requires a non-null vendor_dc_tracker_id");
+                        + ": VENDOR operation in QC_PENDING requires a non-null vendor_dc_tracker_id or vendor_mark_id");
                 return false;
             }
             if (!QcExecutionSupport.isVendorTrackerReturned(row.vendorDcStatus())) {
@@ -2243,6 +2247,11 @@ public class QcExecutionService {
             if (row.vendorDcTrackerId() != null) {
                 ruleFailures.add(label(row)
                         + ": VENDOR operation in PENDING with a DC tracker must be returned via RM before QC");
+                return false;
+            }
+            if (row.vendorMarkId() != null) {
+                ruleFailures.add(label(row)
+                        + ": VENDOR operation in PENDING with a vendor mark must be returned via RM before QC");
                 return false;
             }
             if (!isResolvedPreviousOperationStatus(row.previousOperationStatus())) {
@@ -2372,7 +2381,7 @@ public class QcExecutionService {
                                 "VENDOR piece operation " + id + " has invalid tracker status: "
                                         + row.vendorDcStatus());
                     }
-                } else if (!isResolvedPreviousOperationStatus(row.previousOperationStatus())) {
+                } else if (row.vendorMarkId() == null && !isResolvedPreviousOperationStatus(row.previousOperationStatus())) {
                     throw new BusinessRuleException(
                             "MANUAL VENDOR piece operation " + id + " previous operation status is "
                                     + row.previousOperationStatus()

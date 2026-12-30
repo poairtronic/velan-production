@@ -100,6 +100,7 @@ public class JdbcQcExecutionRepository implements QcExecutionRepository {
                                    NULL::uuid AS active_qc_inspection_id,
                                    po.vendor_dc_tracker_id,
                                    vdt.status AS vendor_dc_status,
+                                   po.vendor_mark_id,
                                    (SELECT prev_po.status
                                     FROM piece_operations prev_po
                                     JOIN sc_product_template_steps prev_spts
@@ -425,6 +426,7 @@ public class JdbcQcExecutionRepository implements QcExecutionRepository {
                        qi.id AS active_qc_inspection_id,
                        po.vendor_dc_tracker_id,
                        NULL::varchar AS vendor_dc_status,
+                       po.vendor_mark_id,
                        NULL::varchar AS previous_operation_status,
                        ARRAY[]::uuid[] AS operator_submitter_ids
                 FROM piece_operations po
@@ -474,6 +476,7 @@ public class JdbcQcExecutionRepository implements QcExecutionRepository {
                                    qi.id AS active_qc_inspection_id,
                                    po.vendor_dc_tracker_id,
                                    NULL::varchar AS vendor_dc_status,
+                                   po.vendor_mark_id,
                                    NULL::varchar AS previous_operation_status,
                                    COALESCE((SELECT ARRAY_AGG(DISTINCT ov.submitted_by)
                                              FROM operator_values ov
@@ -681,6 +684,7 @@ public class JdbcQcExecutionRepository implements QcExecutionRepository {
                        qi.id AS active_qc_inspection_id,
                        po.vendor_dc_tracker_id,
                        vdt.status AS vendor_dc_status,
+                       po.vendor_mark_id,
                        (SELECT prev_po.status
                         FROM piece_operations prev_po
                         JOIN sc_product_template_steps prev_spts
@@ -1581,7 +1585,8 @@ public class JdbcQcExecutionRepository implements QcExecutionRepository {
                 MasterDataQuerySupport.readUuid(rs, "vendor_dc_tracker_id"),
                 rs.getString("vendor_dc_status"),
                 rs.getString("previous_operation_status"),
-                readUuidSet(rs, "operator_submitter_ids"));
+                readUuidSet(rs, "operator_submitter_ids"),
+                MasterDataQuerySupport.readUuid(rs, "vendor_mark_id"));
     }
 
     private static Set<UUID> readUuidSet(ResultSet rs, String column) throws SQLException {

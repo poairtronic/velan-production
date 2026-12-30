@@ -571,10 +571,10 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
                                AND vm.status = 'RETURNED'
                                AND COALESCE(vm.pending_qty, GREATEST(0, vm.quantity - vm.cancelled_quantity - vm.dc_linked_quantity)) = 0
                                AND vm.return_anomaly IS NULL
-                               AND vm.settled_prod_passed_qty + vm.settled_prod_rejected_qty >= GREATEST(0, vm.quantity - vm.cancelled_quantity)
-                               AND vm.verdict_send_status = 'SENT'
-                               AND vm.rm_qc_pending_qty = 0
-                               AND vm.rm_dc_line_closed = TRUE
+                               AND COALESCE(vm.settled_prod_passed_qty, 0) + COALESCE(vm.settled_prod_rejected_qty, 0) >= GREATEST(0, vm.quantity - vm.cancelled_quantity)
+                               AND COALESCE(vm.verdict_send_status, '') = 'SENT'
+                               AND COALESCE(vm.rm_qc_pending_qty, -1) = 0
+                               AND COALESCE(vm.rm_dc_line_closed, FALSE) = TRUE
                                AND NOT EXISTS (
                                    SELECT 1 FROM vendor_qc_verdicts vqv
                                    WHERE vqv.vendor_mark_id = vm.id
@@ -585,49 +585,49 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
                                AND NOT EXISTS (
                                    SELECT 1 FROM vendor_rework_cycles vrc
                                    WHERE vrc.vendor_mark_id = vm.id
-                                     AND vrc.status NOT IN ('PASSED', 'MARKED_OKAY', 'CLOSED_NO_REWORK', 'CLOSED')
-                                     AND NOT (
+                                     AND COALESCE(vrc.status, '') NOT IN ('PASSED', 'MARKED_OKAY', 'CLOSED_NO_REWORK', 'CLOSED')
+                                     AND NOT COALESCE((
                                          vrc.status = 'FAILED_REWORK'
                                          AND EXISTS (
                                              SELECT 1 FROM vendor_rework_cycles child
                                              WHERE child.parent_rework_id = vrc.id
                                          )
-                                     )
+                                     ), FALSE)
                                )
                            ) AS prod_stop_met
                     FROM vendor_marks vm
                     WHERE vm.request_id IS NOT NULL
                       AND vm.status IN ('WAITING_FOR_DC', 'AT_VENDOR', 'PARTIALLY_RETURNED', 'RETURNED')
                       AND (vm.status IN ('WAITING_FOR_DC', 'AT_VENDOR') OR :returnQcEnabled = TRUE OR :v2Enabled = TRUE)
-                      AND NOT (
+                      AND NOT COALESCE((
                           vm.verification_mode = 'SINGLE'
                           AND vm.status = 'RETURNED'
                           AND vm.return_anomaly IS NULL
-                          AND vm.rm_dc_line_closed = TRUE
-                          AND vm.settled_rm_passed_qty + vm.settled_rm_rejected_qty >= GREATEST(0, vm.quantity - vm.cancelled_quantity)
-                      )
-                      AND NOT (
+                          AND COALESCE(vm.rm_dc_line_closed, FALSE) = TRUE
+                          AND COALESCE(vm.settled_rm_passed_qty, 0) + COALESCE(vm.settled_rm_rejected_qty, 0) >= GREATEST(0, vm.quantity - vm.cancelled_quantity)
+                      ), FALSE)
+                      AND NOT COALESCE((
                           :v2Enabled = TRUE
                           AND vm.verification_mode = 'RM'
-                          AND vm.rm_dc_line_closed = TRUE
+                          AND COALESCE(vm.rm_dc_line_closed, FALSE) = TRUE
                           AND vm.return_anomaly IS NULL
                           AND NOT EXISTS (
                               SELECT 1 FROM vendor_rework_cycles vrc
                               WHERE vrc.vendor_mark_id = vm.id
-                                AND vrc.status NOT IN ('PASSED', 'MARKED_OKAY', 'CLOSED_NO_REWORK', 'CLOSED')
-                                AND NOT (
+                                AND COALESCE(vrc.status, '') NOT IN ('PASSED', 'MARKED_OKAY', 'CLOSED_NO_REWORK', 'CLOSED')
+                                AND NOT COALESCE((
                                     vrc.status = 'FAILED_REWORK'
                                     AND EXISTS (
                                         SELECT 1 FROM vendor_rework_cycles child
                                         WHERE child.parent_rework_id = vrc.id
                                     )
-                                )
+                                ), FALSE)
                           )
-                      )
+                      ), FALSE)
                 )
                 SELECT id, request_id, status, send_status, last_poll_error
                 FROM candidates
-                WHERE prod_stop_met = FALSE
+                WHERE NOT COALESCE(prod_stop_met, FALSE)
                 ORDER BY created_at ASC
                 LIMIT :batchSize
                 """,
