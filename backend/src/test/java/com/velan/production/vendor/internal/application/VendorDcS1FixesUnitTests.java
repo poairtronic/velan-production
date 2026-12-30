@@ -1,6 +1,7 @@
 package com.velan.production.vendor.internal.application;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -228,7 +229,7 @@ class VendorDcS1FixesUnitTests {
 
     @SuppressWarnings("unchecked")
     @Test
-    void dispatchVerdictOutboxBatch_rm200PendingDidNotDrop_recordsVisibleFailure() {
+    void dispatchVerdictOutboxBatch_rm200PendingDidNotDrop_marksSentWithWarning() {
         UUID outboxId = UUID.randomUUID();
         UUID markId = UUID.randomUUID();
         UUID verdictId = UUID.randomUUID();
@@ -251,13 +252,19 @@ class VendorDcS1FixesUnitTests {
         verify(rmPort).sendQcVerdict(captor.capture());
         assertEquals("item-1", captor.getValue().dcItemId());
 
-        CapturedUpdate markUpdate = findUpdates("SET verdict_send_status = 'FAILED'").getFirst();
-        assertTrue(String.valueOf(markUpdate.param("err")).contains("qcPendingQty did not drop"));
+        CapturedUpdate outboxUpdate = findUpdates("UPDATE outbox_events").stream()
+                .filter(u -> u.sql.contains("sent_at")).findFirst().orElseThrow();
+        assertEquals("PUBLISHED", outboxUpdate.param("status"));
+        assertEquals(0, findUpdates("SET verdict_send_status = 'FAILED'").size());
+        CapturedUpdate markUpdate = findUpdates("SET verdict_send_status = 'SENT'").getFirst();
+        String warn = String.valueOf(markUpdate.param("warn"));
+        assertTrue(warn.contains("delivered; RM pending count not confirmed"));
+        assertTrue(warn.contains("before: 2, after: 2"));
     }
 
     @SuppressWarnings("unchecked")
     @Test
-    void dispatchVerdictOutboxBatch_rm200MissingPendingQty_recordsVisibleFailure() {
+    void dispatchVerdictOutboxBatch_rm200MissingPendingQty_marksSentWithWarning() {
         UUID outboxId = UUID.randomUUID();
         UUID markId = UUID.randomUUID();
         UUID verdictId = UUID.randomUUID();
@@ -276,13 +283,50 @@ class VendorDcS1FixesUnitTests {
 
         service.dispatchVerdictOutboxBatch();
 
-        CapturedUpdate markUpdate = findUpdates("SET verdict_send_status = 'FAILED'").getFirst();
-        assertTrue(String.valueOf(markUpdate.param("err")).contains("omitted qcPendingQty"));
+        CapturedUpdate outboxUpdate = findUpdates("UPDATE outbox_events").stream()
+                .filter(u -> u.sql.contains("sent_at")).findFirst().orElseThrow();
+        assertEquals("PUBLISHED", outboxUpdate.param("status"));
+        assertEquals(0, findUpdates("SET verdict_send_status = 'FAILED'").size());
+        CapturedUpdate markUpdate = findUpdates("SET verdict_send_status = 'SENT'").getFirst();
+        String warn = String.valueOf(markUpdate.param("warn"));
+        assertTrue(warn.contains("delivered; RM pending count not confirmed"));
+        assertTrue(warn.contains("before: 2, after: missing"));
     }
 
     @SuppressWarnings("unchecked")
     @Test
-    void dispatchVerdictOutboxBatch_rm200PendingDropped_marksSent() {
+    void dispatchVerdictOutboxBatch_retryAfterPollAlreadyUpdatedPending_marksSentWithWarning() {
+        UUID outboxId = UUID.randomUUID();
+        UUID markId = UUID.randomUUID();
+        UUID verdictId = UUID.randomUUID();
+        UUID requestId = UUID.randomUUID();
+        String json = """
+                {"verdictId":"%s","requestId":"%s","dcItemId":"item-1","passedQty":1,"rejectedQty":0,"qcMode":"PRODUCTION","isFinal":true,"action":"PASS","quantity":1}
+                """.formatted(verdictId, requestId);
+
+        stubClaimedOutbox(outboxId, markId, json);
+        when(jdbc.queryForList(anyString(), any(SqlParameterSource.class), eq(Integer.class)))
+                .thenReturn(List.of(1));
+        when(rmPort.sendQcVerdict(any())).thenReturn(RemoteCallResult.ok(
+                new VendorQcVerdictRemoteResponse(
+                        verdictId, requestId, BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ONE, "OPEN"),
+                200));
+
+        service.dispatchVerdictOutboxBatch();
+
+        CapturedUpdate outboxUpdate = findUpdates("UPDATE outbox_events").stream()
+                .filter(u -> u.sql.contains("sent_at")).findFirst().orElseThrow();
+        assertEquals("PUBLISHED", outboxUpdate.param("status"));
+        assertEquals(0, findUpdates("SET verdict_send_status = 'FAILED'").size());
+        CapturedUpdate markUpdate = findUpdates("SET verdict_send_status = 'SENT'").getFirst();
+        String warn = String.valueOf(markUpdate.param("warn"));
+        assertTrue(warn.contains("delivered; RM pending count not confirmed"));
+        assertTrue(warn.contains("before: 1, after: 1"));
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void dispatchVerdictOutboxBatch_rm200PendingDropped_marksSentWithNoWarning() {
         UUID outboxId = UUID.randomUUID();
         UUID markId = UUID.randomUUID();
         UUID verdictId = UUID.randomUUID();
@@ -301,8 +345,26 @@ class VendorDcS1FixesUnitTests {
 
         service.dispatchVerdictOutboxBatch();
 
-        assertEquals(1, findUpdates("SET verdict_send_status = 'SENT'").size());
+        CapturedUpdate outboxUpdate = findUpdates("UPDATE outbox_events").stream()
+                .filter(u -> u.sql.contains("sent_at")).findFirst().orElseThrow();
+        assertEquals("PUBLISHED", outboxUpdate.param("status"));
+        assertNull(outboxUpdate.param("error"));
+        CapturedUpdate markUpdate = findUpdates("SET verdict_send_status = 'SENT'").getFirst();
+        assertNull(markUpdate.param("warn"));
         assertEquals(0, findUpdates("SET verdict_send_status = 'FAILED'").size());
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void listAnomalies_includesSentWithPendingCountWarning() {
+        when(jdbc.query(anyString(), any(RowMapper.class))).thenReturn(List.of());
+
+        service.listAnomalies();
+
+        ArgumentCaptor<String> sqlCaptor = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).query(sqlCaptor.capture(), any(RowMapper.class));
+        assertTrue(sqlCaptor.getValue().contains(
+                "vm.verdict_send_status = 'SENT' AND vm.verdict_send_error IS NOT NULL"));
     }
 
     @SuppressWarnings("unchecked")

@@ -1965,39 +1965,30 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
         txTemplate.executeWithoutResult(s -> {
             if (res.isOk()) {
                 Integer rPend = res.data() != null ? toIntOrNull(res.data().qcPendingQty()) : null;
-                String pendingCheckError = null;
+                String pendingWarning = null;
                 if (prevPending != null && prevPending > 0) {
                     if (rPend == null) {
-                        pendingCheckError = truncate(
-                                "RM returned 200 but omitted qcPendingQty; could not verify drop (before: "
-                                        + prevPending + ")");
+                        pendingWarning = truncate(
+                                "delivered; RM pending count not confirmed (before: "
+                                        + prevPending + ", after: missing)");
                     } else if (rPend >= prevPending) {
-                        pendingCheckError = truncate(
-                                "RM returned 200 but qcPendingQty did not drop (before: "
+                        pendingWarning = truncate(
+                                "delivered; RM pending count not confirmed (before: "
                                         + prevPending + ", after: " + rPend + ")");
                     }
                 }
-                if (pendingCheckError != null) {
-                    log.error("Verdict {} for mark {} (dcItemId={}): {}",
-                            payloadToSend.verdictId(), markId, payloadToSend.dcItemId(), pendingCheckError);
-                    markOutbox(row.id(), "PUBLISHED", row.attempts(), doneAt, res.httpStatus(), pendingCheckError);
-                    jdbc.update("""
-                            UPDATE vendor_marks
-                            SET verdict_send_status = 'FAILED',
-                                verdict_send_error = :err,
-                                version = version + 1
-                            WHERE id = :markId
-                            """, new MapSqlParameterSource("markId", markId).addValue("err", pendingCheckError));
-                } else {
-                    markOutbox(row.id(), "PUBLISHED", row.attempts(), doneAt, res.httpStatus(), null);
-                    jdbc.update("""
-                            UPDATE vendor_marks
-                            SET verdict_send_status = 'SENT',
-                                verdict_send_error = NULL,
-                                version = version + 1
-                            WHERE id = :markId
-                            """, new MapSqlParameterSource("markId", markId));
+                if (pendingWarning != null) {
+                    log.warn("Verdict {} for mark {} (dcItemId={}): {}",
+                            payloadToSend.verdictId(), markId, payloadToSend.dcItemId(), pendingWarning);
                 }
+                markOutbox(row.id(), "PUBLISHED", row.attempts(), doneAt, res.httpStatus(), pendingWarning);
+                jdbc.update("""
+                        UPDATE vendor_marks
+                        SET verdict_send_status = 'SENT',
+                            verdict_send_error = :warn,
+                            version = version + 1
+                        WHERE id = :markId
+                        """, new MapSqlParameterSource("markId", markId).addValue("warn", pendingWarning));
                 // Part A fix: immediately refresh RM QC counters from the verdict response snapshot
                 if (res.data() != null) {
                     Integer rPass = toIntOrNull(res.data().qcPassedQty());
@@ -2415,6 +2406,7 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                 WHERE vm.return_anomaly IS NOT NULL
                    OR vm.last_poll_error IS NOT NULL
                    OR vm.verdict_send_status IN ('CONFLICT', 'FAILED')
+                   OR (vm.verdict_send_status = 'SENT' AND vm.verdict_send_error IS NOT NULL)
                 ORDER BY vm.created_at DESC
                 LIMIT 100
                 """, (rs, i) -> {

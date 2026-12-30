@@ -919,7 +919,11 @@ export function VendorDcTrackingPage() {
                 {an.returnAnomaly && (
                   <div className="text-rose-700 font-medium">Return anomaly: {an.returnAnomaly}</div>
                 )}
-                {an.verdictSendStatus && (
+                {an.verdictSendStatus === 'SENT' && an.verdictSendError ? (
+                  <div className="text-amber-800">
+                    Verdict warning (<strong>SENT</strong>): {an.verdictSendError}
+                  </div>
+                ) : an.verdictSendStatus && (
                   <div className="text-amber-800">
                     Verdict send: <strong>{an.verdictSendStatus}</strong>
                     {an.verdictSendError ? ` — ${an.verdictSendError}` : ''}
