@@ -215,10 +215,42 @@ public class RmScSyncReconciliationService {
                     }
                     rmItemId = rmItemId.trim();
                     String partName = item.path("partName").asString("").trim();
-                    BigDecimal qty = item.hasNonNull("quantity")
-                            ? new BigDecimal(item.get("quantity").asString("0")).setScale(0, RoundingMode.FLOOR)
-                            : BigDecimal.ZERO;
-                    rmLinesById.put(rmItemId, new RmLine(rmItemId, partName, qty.intValue()));
+                    boolean isSet = item.path("isSet").asBoolean(false);
+                    if (!item.hasNonNull("quantity")) {
+                        continue;
+                    }
+                    BigDecimal rawQty;
+                    try {
+                        rawQty = new BigDecimal(item.get("quantity").asString("0"));
+                    } catch (NumberFormatException ex) {
+                        log.warn("Skipping invalid quantity '{}' for sc={} rmItemId={}",
+                                item.get("quantity").asString(""), sc.scNumber(), rmItemId);
+                        continue;
+                    }
+                    BigDecimal normalized = rawQty.stripTrailingZeros();
+                    if (normalized.scale() > 0) {
+                        log.warn("Skipping fractional quantity {} for sc={} rmItemId={} (never floored)",
+                                rawQty.toPlainString(), sc.scNumber(), rmItemId);
+                        continue;
+                    }
+                    int totalQty;
+                    try {
+                        totalQty = normalized.intValueExact();
+                    } catch (ArithmeticException ex) {
+                        log.warn("Skipping out-of-range quantity {} for sc={} rmItemId={}",
+                                rawQty.toPlainString(), sc.scNumber(), rmItemId);
+                        continue;
+                    }
+                    if (isSet) {
+                        if (totalQty < 2 || totalQty % 2 != 0) {
+                            // Odd set totals stay rejected (handled by RmIntakeValidator attention row).
+                            continue;
+                        }
+                        int halfQty = totalQty / 2;
+                        rmLinesById.put(rmItemId, new RmLine(rmItemId, partName, halfQty, true));
+                    } else {
+                        rmLinesById.put(rmItemId, new RmLine(rmItemId, partName, totalQty, false));
+                    }
                 }
 
                 List<LocalLineRow> localLines = jdbcTemplate.query("""
@@ -279,9 +311,12 @@ public class RmScSyncReconciliationService {
                     }
                 }
 
-                // Auto-add new lines added in RM
+                // Auto-add new non-set lines added in RM (set items must split into HM/LM via intake)
                 for (RmLine rmLine : rmLinesById.values()) {
-                    if (localRmItemIds.contains(rmLine.rmItemId()) || rmLine.quantity() <= 0 || rmLine.partName().isBlank()) {
+                    if (localRmItemIds.contains(rmLine.rmItemId())
+                            || rmLine.isSet()
+                            || rmLine.quantity() <= 0
+                            || rmLine.partName().isBlank()) {
                         continue;
                     }
                     UUID productId = findOrCreateProduct(rmLine.partName());
@@ -419,6 +454,6 @@ public class RmScSyncReconciliationService {
     private record LocalLineRow(UUID id, String rmItemId, int quantity, boolean rmDeleted, int releasedCount) {
     }
 
-    private record RmLine(String rmItemId, String partName, int quantity) {
+    private record RmLine(String rmItemId, String partName, int quantity, boolean isSet) {
     }
 }

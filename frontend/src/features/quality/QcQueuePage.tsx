@@ -99,7 +99,7 @@ export function QcQueuePage() {
             )}
           </div>
           <p className="text-sm text-slate-500">
-            In-house operations awaiting QC inspection. Any QC user in the section can check them.
+            In-house and vendor operations awaiting QC inspection. Any QC user in the section can check them.
           </p>
         </div>
         <div className="flex items-center gap-2">

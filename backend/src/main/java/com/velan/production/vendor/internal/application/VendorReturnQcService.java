@@ -925,14 +925,18 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
         String verificationMode = (String) m.get("verification_mode");
         String dcNumber = (String) m.get("dc_number");
 
+        boolean hasReworkCycles = isV2Enabled()
+                && remote.reworkCycles() != null
+                && !remote.reworkCycles().isEmpty();
+
         // S2 multi-DC-line return & QC tracking
         if (remote.dcLines() != null && !remote.dcLines().isEmpty()) {
-            processMultiLineReturnAndQc(markId, scId, requestId, effectiveQty, verificationMode, remote);
+            processMultiLineReturnAndQc(markId, scId, requestId, effectiveQty, verificationMode, remote, hasReworkCycles);
             if (isV2Enabled() && remote.dcLineClosed() != null) {
                 jdbc.update("UPDATE vendor_marks SET rm_dc_line_closed = :closed, version = version + 1 WHERE id = :id",
                         new MapSqlParameterSource("id", markId).addValue("closed", remote.dcLineClosed()));
             }
-            if (isV2Enabled() && remote.reworkCycles() != null && !remote.reworkCycles().isEmpty()) {
+            if (hasReworkCycles) {
                 syncRemoteReworkCycles(markId, requestId, verificationMode, remote.reworkCycles());
             }
             return;
@@ -1007,6 +1011,9 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                             + "), but only " + candidates.size() + " AT_VENDOR piece(s) found in Production.";
                     jdbc.update("UPDATE vendor_marks SET return_anomaly = :msg, version = version + 1 WHERE id = :id",
                             new MapSqlParameterSource("id", markId).addValue("msg", msg));
+                    if (hasReworkCycles) {
+                        syncRemoteReworkCycles(markId, requestId, verificationMode, remote.reworkCycles());
+                    }
                     return;
                 }
 
@@ -1124,14 +1131,16 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
         if ("SINGLE".equals(verificationMode) && rmPassed != null && rmRejected != null) {
             evaluateSingleRmVerdicts(markId, requestId, "SINGLE", rmPassed, rmRejected,
                     ((Number) m.get("settled_rm_passed_qty")).intValue(),
-                    ((Number) m.get("settled_rm_rejected_qty")).intValue());
+                    ((Number) m.get("settled_rm_rejected_qty")).intValue(),
+                    hasReworkCycles);
         } else if (isV2Enabled() && "RM".equals(verificationMode) && rmPassed != null && rmRejected != null) {
             evaluateSingleRmVerdicts(markId, requestId, "RM", rmPassed, rmRejected,
                     ((Number) m.get("settled_rm_passed_qty")).intValue(),
-                    ((Number) m.get("settled_rm_rejected_qty")).intValue());
+                    ((Number) m.get("settled_rm_rejected_qty")).intValue(),
+                    hasReworkCycles);
         }
 
-        if (isV2Enabled() && remote.reworkCycles() != null && !remote.reworkCycles().isEmpty()) {
+        if (hasReworkCycles) {
             syncRemoteReworkCycles(markId, requestId, verificationMode, remote.reworkCycles());
         }
     }
@@ -1142,7 +1151,8 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
             UUID requestId,
             int effectiveQty,
             String verificationMode,
-            VendorDcRequestRemoteResponse remote) {
+            VendorDcRequestRemoteResponse remote,
+            boolean hasReworkCycles) {
         int aggReturned = 0;
         int aggPending = 0;
         int aggPassed = 0;
@@ -1373,7 +1383,7 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                     && (linePass != lineSettledRmPass || lineRej != lineSettledRmRej)) {
                 int[] updatedSettled = evaluateSingleRmVerdictsForLine(
                         markId, requestId, dcItemId, lineDcNo, verificationMode,
-                        linePass, lineRej, lineSettledRmPass, lineSettledRmRej);
+                        linePass, lineRej, lineSettledRmPass, lineSettledRmRej, hasReworkCycles);
                 lineSettledRmPass = updatedSettled[0];
                 lineSettledRmRej = updatedSettled[1];
             }
@@ -1421,13 +1431,18 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
             int rmPassedTotal,
             int rmRejectedTotal,
             int settledRmPassed,
-            int settledRmRejected) {
+            int settledRmRejected,
+            boolean hasReworkCycles) {
         int passDelta = rmPassedTotal - settledRmPassed;
         int rejDelta = rmRejectedTotal - settledRmRejected;
         if (passDelta == 0 && rejDelta == 0) {
             return new int[]{settledRmPassed, settledRmRejected};
         }
         if (passDelta < 0 || rejDelta < 0) {
+            if (hasReworkCycles) {
+                // Rework results come from reworkCycles; line counters shifting after rework are not an anomaly.
+                return new int[]{settledRmPassed, settledRmRejected};
+            }
             String msg = "DC " + dcNumber + ": RM QC counters decreased. No pieces moved back; Admin review required.";
             jdbc.update("UPDATE vendor_marks SET return_anomaly = :msg, version = version + 1 WHERE id = :id",
                     new MapSqlParameterSource("id", markId).addValue("msg", msg));
@@ -1455,6 +1470,11 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                 FOR UPDATE OF po
                 """, new MapSqlParameterSource("markId", markId).addValue("dcItemId", dcItemId));
         if (candidates.size() < totalDelta) {
+            if (hasReworkCycles) {
+                // Rework re-inspections can advance a line from rejected -> passed or bump RM counters
+                // past original qty; rework outcomes are driven from reworkCycles[], not flagged as anomalies.
+                return new int[]{settledRmPassed, settledRmRejected};
+            }
             String msg = "DC " + dcNumber + ": RM reported " + passDelta + " pass / " + rejDelta
                     + " reject delta, but only " + candidates.size() + " unsettled piece(s) pending.";
             jdbc.update("UPDATE vendor_marks SET return_anomaly = :msg, version = version + 1 WHERE id = :id",
@@ -1744,6 +1764,29 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
             }
             Timestamp dispatchedAt = parseTimestampOrNull(c.dispatchedAt());
 
+            List<Map<String, Object>> markVendorRows = jdbc.queryForList("""
+                    SELECT vm.rm_vendor_id, COALESCE(vm.requested_vendor_name, v.name) AS vendor_name
+                    FROM vendor_marks vm
+                    LEFT JOIN vendors v ON v.id = vm.vendor_id
+                    WHERE vm.id = :markId
+                    """, new MapSqlParameterSource("markId", markId));
+            String markRmVendorId = markVendorRows.isEmpty() ? null : blankToNull((String) markVendorRows.getFirst().get("rm_vendor_id"));
+            String markVendorName = markVendorRows.isEmpty() ? null : blankToNull((String) markVendorRows.getFirst().get("vendor_name"));
+
+            String parentVendorId = null;
+            String parentVendorName = null;
+            if (parentReworkId != null) {
+                List<Map<String, Object>> pRows = jdbc.queryForList("""
+                        SELECT rework_vendor_id, rework_vendor_name
+                        FROM vendor_rework_cycles
+                        WHERE id = :pid
+                        """, new MapSqlParameterSource("pid", parentReworkId));
+                if (!pRows.isEmpty()) {
+                    parentVendorId = blankToNull((String) pRows.getFirst().get("rework_vendor_id"));
+                    parentVendorName = blankToNull((String) pRows.getFirst().get("rework_vendor_name"));
+                }
+            }
+
             List<Map<String, Object>> existing = jdbc.queryForList("""
                     SELECT id, rm_returned_qty_seen, suggested_rm_vendor_id, suggested_vendor_name
                     FROM vendor_rework_cycles
@@ -1760,19 +1803,29 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                         Integer.class);
                 int cycleNo = (maxCycle != null ? maxCycle : 0) + 1;
                 cycleId = UUID.randomUUID();
+                String actualVendorId = blankToNull(c.reworkVendorId());
+                String actualVendorName = blankToNull(c.reworkVendorName());
+                String expectedVendorId = parentVendorId != null ? parentVendorId : markRmVendorId;
+                String expectedVendorName = parentVendorId != null ? parentVendorName : markVendorName;
+                boolean rwVendorChanged = expectedVendorId != null && actualVendorId != null
+                        && !expectedVendorId.equalsIgnoreCase(actualVendorId);
+                String rwVendorNote = rwVendorChanged
+                        ? "Vendor changed from " + (expectedVendorName != null ? expectedVendorName : expectedVendorId)
+                            + " to " + (actualVendorName != null ? actualVendorName : actualVendorId)
+                        : null;
                 jdbc.update("""
                         INSERT INTO vendor_rework_cycles (
                             id, vendor_mark_id, request_id, parent_rework_id, cycle_no, rework_ref,
                             origin, qc_mode, quantity, rm_rework_item_id, rework_dc_id, rework_dc_number,
                             rework_vendor_id, rework_vendor_name, dispatched_at,
                             rm_returned_qty_seen, rm_qc_pending_qty, rm_qc_passed_qty, rm_qc_rejected_qty,
-                            status, created_at, updated_at
+                            status, rework_vendor_changed, rework_vendor_change_note, created_at, updated_at
                         ) VALUES (
                             :id, :markId, :reqId, :parentId, :cycleNo, :reworkRef,
                             'RM', :qcMode, :qty, :rmItemId, :dcId, :dcNo,
                             :vId, :vName, :dispatchedAt,
                             :retSeen, :qcPend, :qcPass, :qcRej,
-                            :status, NOW(), NOW()
+                            :status, :rwVendorChanged, :rwVendorNote, NOW(), NOW()
                         )
                         """, new MapSqlParameterSource()
                         .addValue("id", cycleId)
@@ -1786,27 +1839,35 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                         .addValue("rmItemId", blankToNull(c.rmReworkItemId()))
                         .addValue("dcId", blankToNull(c.reworkDcId()))
                         .addValue("dcNo", blankToNull(c.reworkDcNumber()))
-                        .addValue("vId", blankToNull(c.reworkVendorId()))
-                        .addValue("vName", blankToNull(c.reworkVendorName()))
+                        .addValue("vId", actualVendorId)
+                        .addValue("vName", actualVendorName)
                         .addValue("dispatchedAt", dispatchedAt)
                         .addValue("retSeen", retSeen)
                         .addValue("qcPend", qcPend)
                         .addValue("qcPass", qcPass)
                         .addValue("qcRej", qcRej)
-                        .addValue("status", mappedStatus));
+                        .addValue("status", mappedStatus)
+                        .addValue("rwVendorChanged", rwVendorChanged)
+                        .addValue("rwVendorNote", rwVendorNote));
             } else {
                 cycleId = (UUID) existing.getFirst().get("id");
                 int prevRetSeen = existing.getFirst().get("rm_returned_qty_seen") != null
                         ? ((Number) existing.getFirst().get("rm_returned_qty_seen")).intValue()
                         : 0;
-                String suggestedVendorId = (String) existing.getFirst().get("suggested_rm_vendor_id");
-                String suggestedVendorName = (String) existing.getFirst().get("suggested_vendor_name");
+                String suggestedVendorId = blankToNull((String) existing.getFirst().get("suggested_rm_vendor_id"));
+                String suggestedVendorName = blankToNull((String) existing.getFirst().get("suggested_vendor_name"));
                 String actualVendorId = blankToNull(c.reworkVendorId());
                 String actualVendorName = blankToNull(c.reworkVendorName());
-                boolean rwVendorChanged = suggestedVendorId != null && actualVendorId != null
-                        && !suggestedVendorId.equalsIgnoreCase(actualVendorId);
+                String expectedVendorId = suggestedVendorId != null
+                        ? suggestedVendorId
+                        : (parentVendorId != null ? parentVendorId : markRmVendorId);
+                String expectedVendorName = suggestedVendorId != null
+                        ? suggestedVendorName
+                        : (parentVendorId != null ? parentVendorName : markVendorName);
+                boolean rwVendorChanged = expectedVendorId != null && actualVendorId != null
+                        && !expectedVendorId.equalsIgnoreCase(actualVendorId);
                 String rwVendorNote = rwVendorChanged
-                        ? "Vendor changed from " + (suggestedVendorName != null ? suggestedVendorName : suggestedVendorId)
+                        ? "Vendor changed from " + (expectedVendorName != null ? expectedVendorName : expectedVendorId)
                             + " to " + (actualVendorName != null ? actualVendorName : actualVendorId)
                         : null;
 
@@ -1924,6 +1985,10 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                 }
             }
 
+            // Ensure RM/SINGLE-origin rework cycles link their failed piece(s) into vendor_rework_cycle_pieces
+            if ("RM".equals(verificationMode) || "SINGLE".equals(verificationMode)) {
+                linkRmReworkCyclePiecesIfMissing(markId, cycleId, parentReworkId, qty);
+            }
             // S4.0b / S3 C5: OFF (RM/SINGLE) rework PASSED or MARKED_OKAY in RM -> advance only this rework cycle's failed pieces
             if (("RM".equals(verificationMode) || "SINGLE".equals(verificationMode))
                     && ("PASSED".equals(mappedStatus) || "MARKED_OKAY".equals(mappedStatus) || qcPass >= qty)) {
@@ -1934,6 +1999,62 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                     && "CLOSED_NO_REWORK".equals(mappedStatus)) {
                 surfaceClosedNoReworkAttention(markId, cycleId, c.reworkDcNumber());
             }
+        }
+    }
+
+    private void linkRmReworkCyclePiecesIfMissing(UUID markId, UUID reworkCycleId, UUID parentReworkId, int qty) {
+        Integer existingLinks = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM vendor_rework_cycle_pieces WHERE rework_cycle_id = :cycleId",
+                new MapSqlParameterSource("cycleId", reworkCycleId),
+                Integer.class);
+        if (existingLinks != null && existingLinks > 0) {
+            return;
+        }
+        if (parentReworkId != null) {
+            List<Map<String, Object>> parentPieces = jdbc.queryForList("""
+                    SELECT piece_operation_id, piece_id
+                    FROM vendor_rework_cycle_pieces
+                    WHERE rework_cycle_id = :parentId
+                    """, new MapSqlParameterSource("parentId", parentReworkId));
+            for (Map<String, Object> pp : parentPieces) {
+                jdbc.update("""
+                        INSERT INTO vendor_rework_cycle_pieces (rework_cycle_id, piece_operation_id, piece_id)
+                        VALUES (:cycleId, :poId, :pieceId)
+                        ON CONFLICT DO NOTHING
+                        """, new MapSqlParameterSource()
+                        .addValue("cycleId", reworkCycleId)
+                        .addValue("poId", pp.get("piece_operation_id"))
+                        .addValue("pieceId", pp.get("piece_id")));
+            }
+            if (!parentPieces.isEmpty()) {
+                return;
+            }
+        }
+        List<Map<String, Object>> failedOps = jdbc.queryForList("""
+                SELECT po.id AS piece_operation_id, po.piece_id
+                FROM piece_operations po
+                JOIN pieces p ON p.id = po.piece_id
+                WHERE po.vendor_mark_id = :markId
+                  AND po.status = 'FAILED'
+                  AND p.status = 'ON_HOLD_QC_FAILED'
+                  AND NOT EXISTS (
+                      SELECT 1 FROM vendor_rework_cycle_pieces vrcp
+                      JOIN vendor_rework_cycles vrc ON vrc.id = vrcp.rework_cycle_id
+                      WHERE vrcp.piece_operation_id = po.id
+                        AND vrc.vendor_mark_id = :markId
+                  )
+                ORDER BY p.serial_no ASC
+                LIMIT :qty
+                """, new MapSqlParameterSource("markId", markId).addValue("qty", Math.max(1, qty)));
+        for (Map<String, Object> fo : failedOps) {
+            jdbc.update("""
+                    INSERT INTO vendor_rework_cycle_pieces (rework_cycle_id, piece_operation_id, piece_id)
+                    VALUES (:cycleId, :poId, :pieceId)
+                    ON CONFLICT DO NOTHING
+                    """, new MapSqlParameterSource()
+                    .addValue("cycleId", reworkCycleId)
+                    .addValue("poId", fo.get("piece_operation_id"))
+                    .addValue("pieceId", fo.get("piece_id")));
         }
     }
 
@@ -2080,7 +2201,8 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
             int rmPassedTotal,
             int rmRejectedTotal,
             int settledRmPassed,
-            int settledRmRejected) {
+            int settledRmRejected,
+            boolean hasReworkCycles) {
         int rmPassedDelta = rmPassedTotal - settledRmPassed;
         int rmRejectedDelta = rmRejectedTotal - settledRmRejected;
 
@@ -2088,6 +2210,9 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
             return;
         }
         if (rmPassedDelta < 0 || rmRejectedDelta < 0) {
+            if (hasReworkCycles) {
+                return;
+            }
             String msg = "RM QC counters decreased (passed " + settledRmPassed + " -> " + rmPassedTotal
                     + ", rejected " + settledRmRejected + " -> " + rmRejectedTotal
                     + "). No pieces moved back; Admin review required.";
@@ -2122,6 +2247,9 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                 """, new MapSqlParameterSource("markId", markId));
 
         if (candidates.size() < totalDelta) {
+            if (hasReworkCycles) {
+                return;
+            }
             String msg = "RM reported " + rmPassedDelta + " pass / " + rmRejectedDelta
                     + " reject delta, but only " + candidates.size()
                     + " unsettled returned piece(s) are pending in Production. Admin review required.";

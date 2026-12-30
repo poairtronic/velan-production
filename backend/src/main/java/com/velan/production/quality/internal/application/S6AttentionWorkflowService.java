@@ -283,7 +283,7 @@ public class S6AttentionWorkflowService {
                       AND spts.is_extra_process = FALSE
                       AND spts.scoped_piece_id IS NULL
                       AND spts.step_order < ?
-                      AND op.kind IN ('IN_HOUSE', 'QC')
+                      AND op.kind IN ('IN_HOUSE', 'QC', 'VENDOR')
                     ORDER BY spts.step_order ASC
                     """,
                     scProductId, failedOrder);

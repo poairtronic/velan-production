@@ -56,6 +56,21 @@ import org.springframework.web.client.RestClientException;
 class RmHttpClient {
 
     private static final Logger log = LoggerFactory.getLogger(RmHttpClient.class);
+    private static final int MAX_LOGGED_INVALID_KEYS = 1000;
+    private final java.util.Set<String> loggedInvalidItemKeys =
+            java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
+
+    private void logInvalidItemOnce(String key, String message, Object... args) {
+        if (loggedInvalidItemKeys.size() >= MAX_LOGGED_INVALID_KEYS) {
+            loggedInvalidItemKeys.clear();
+        }
+        if (loggedInvalidItemKeys.add(key)) {
+            log.warn(message, args);
+        } else {
+            log.debug(message, args);
+        }
+    }
+
     private static final Duration TOKEN_SAFETY_MARGIN = Duration.ofSeconds(30);
     private static final Duration DEFAULT_TOKEN_TTL = Duration.ofMinutes(14);
 
@@ -202,7 +217,9 @@ class RmHttpClient {
                     }
                     BigDecimal rawQty = item.quantity();
                     if (rawQty.stripTrailingZeros().scale() > 0) {
-                        log.error("Rejecting fractional SC quantity {} for sc={} item={} (fractions are never floored)",
+                        logInvalidItemOnce(
+                                "frac-sc:" + sc.scNumber() + ":" + item.rmItemId() + ":" + rawQty.toPlainString(),
+                                "Rejecting fractional SC quantity {} for sc={} item={} (fractions are never floored)",
                                 rawQty.toPlainString(), sc.scNumber(), item.partName());
                         continue;
                     }
@@ -220,7 +237,9 @@ class RmHttpClient {
                                     item.rmItemId(), item.partNumber(), item.partName() + " lm",
                                     item.partName() + " lm", item.material(), item.grade(), item.size(), half));
                         } else {
-                            log.error("Rejecting odd set quantity {} for sc={} item={} (HM/LM assignment required; never floored)",
+                            logInvalidItemOnce(
+                                    "odd-set:" + sc.scNumber() + ":" + item.rmItemId() + ":" + qty,
+                                    "Rejecting odd set quantity {} for sc={} item={} (HM/LM assignment required; never floored)",
                                     qty, sc.scNumber(), item.partName());
                         }
                     } else {
@@ -274,7 +293,9 @@ class RmHttpClient {
                     BigDecimal totalIssued = item.materialIssued().totalIssuedQty();
                     if (reqQty.stripTrailingZeros().scale() > 0
                             || totalIssued.stripTrailingZeros().scale() > 0) {
-                        log.error("Rejecting fractional material issue qty (requested={}, issued={}) for sc={} item={} (fractions are never floored)",
+                        logInvalidItemOnce(
+                                "frac-mi:" + sc.scNumber() + ":" + item.rmItemId() + ":" + reqQty.toPlainString() + ":" + totalIssued.toPlainString(),
+                                "Rejecting fractional material issue qty (requested={}, issued={}) for sc={} item={} (fractions are never floored)",
                                 reqQty.toPlainString(), totalIssued.toPlainString(), sc.scNumber(), item.partName());
                         continue;
                     }

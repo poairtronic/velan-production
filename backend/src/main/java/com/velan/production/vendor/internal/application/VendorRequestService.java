@@ -614,7 +614,10 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
                           AND NOT EXISTS (
                               SELECT 1 FROM vendor_rework_cycles vrc
                               WHERE vrc.vendor_mark_id = vm.id
-                                AND COALESCE(vrc.status, '') NOT IN ('PASSED', 'MARKED_OKAY', 'CLOSED_NO_REWORK', 'CLOSED')
+                                AND (
+                                    COALESCE(vrc.status, '') NOT IN ('PASSED', 'MARKED_OKAY', 'CLOSED_NO_REWORK', 'CLOSED')
+                                    OR (vrc.status = 'MARKED_OKAY' AND vrc.rework_dc_number IS NULL)
+                                )
                                 AND NOT COALESCE((
                                     vrc.status = 'FAILED_REWORK'
                                     AND EXISTS (

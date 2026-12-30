@@ -284,29 +284,30 @@ class ReturnExecuteDbTests {
     }
 
     @Test
-    void bulkVendorInRewindRangeIsRejectedAllOrNothing() throws Exception {
+    void bulkVendorInRewindRangeIsAllowedAndRewindsAllSteps() throws Exception {
         runWithV035Schema("velan_p298_ret_vendor", ds -> {
             Fixture f = createFixture(ds, true);
             PieceCase a = f.addFailedPiece(1, 3);
             PieceCase b = f.addFailedPiece(2, 3);
 
-            ConflictException ex = assertThrows(ConflictException.class, () -> f.tx().executeWithoutResult(s ->
-                    f.service().executeBulk(List.of(
-                                    new ExceptionExecutionCommand(a.exceptionId(), ExecutionType.RETURN,
-                                            f.step1Id(), null, null, 1L),
-                                    new ExceptionExecutionCommand(b.exceptionId(), ExecutionType.RETURN,
-                                            f.step1Id(), null, null, 1L)),
-                            "ret-vendor", pm(f.pmId()))));
-            assertTrue(ex.getMessage().contains("VENDOR"), "Expected RETURN_VENDOR_IN_PATH, got: " + ex.getMessage());
+            f.tx().executeWithoutResult(s -> f.service().executeBulk(List.of(
+                            new ExceptionExecutionCommand(a.exceptionId(), ExecutionType.RETURN,
+                                    f.step1Id(), null, null, 1L),
+                            new ExceptionExecutionCommand(b.exceptionId(), ExecutionType.RETURN,
+                                    f.step1Id(), null, null, 1L)),
+                    "ret-vendor", pm(f.pmId())));
 
             for (PieceCase c : List.of(a, b)) {
-                assertEquals("DECIDED", f.jdbc().queryForObject(
+                assertEquals("EXECUTED", f.jdbc().queryForObject(
                         "SELECT status FROM qc_exceptions WHERE id = ?", String.class, c.exceptionId()));
-                assertEquals(4, f.jdbc().queryForObject(
-                        "SELECT COUNT(*) FROM piece_operations WHERE piece_id = ? AND attempt_no = 1",
-                        Integer.class, c.pieceId()));
-                assertEquals("ON_HOLD_QC_FAILED", f.jdbc().queryForObject(
+                assertEquals("IN_PRODUCTION_REWORK", f.jdbc().queryForObject(
                         "SELECT status FROM pieces WHERE id = ?", String.class, c.pieceId()));
+                assertEquals(1, f.jdbc().queryForObject(
+                        "SELECT COUNT(*) FROM piece_operations WHERE piece_id = ? AND snapshot_step_id = ? AND attempt_no = 2 AND status = 'WAITING'",
+                        Integer.class, c.pieceId(), f.step1Id()));
+                assertEquals(1, f.jdbc().queryForObject(
+                        "SELECT COUNT(*) FROM piece_operations WHERE piece_id = ? AND snapshot_step_id = ? AND attempt_no = 2 AND status = 'PENDING'",
+                        Integer.class, c.pieceId(), f.step2Id()));
             }
         });
     }

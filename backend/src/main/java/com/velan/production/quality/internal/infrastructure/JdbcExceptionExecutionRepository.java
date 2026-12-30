@@ -842,8 +842,8 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
         }
         int targetOrder = ((Number) target.get("step_order")).intValue();
         String targetKind = (String) target.get("kind");
-        if (!"IN_HOUSE".equals(targetKind) && !"QC".equals(targetKind)) {
-            throw new ConflictException("Target step must be IN_HOUSE or QC kind");
+        if (!"IN_HOUSE".equals(targetKind) && !"QC".equals(targetKind) && !"VENDOR".equals(targetKind)) {
+            throw new ConflictException("Target step must be IN_HOUSE, QC, or VENDOR kind");
         }
         if (targetOrder > minFailedOrder) {
             throw new ConflictException("Target step cannot be after the failed step");
@@ -854,28 +854,8 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
                     "Target step must be earlier than the failed step for return mode " + returnMode);
         }
 
-        // 3. Check for VENDOR step in rewind range (only for RANGE mode — SINGLE_SKIP/SINGLE_PLUS_FAILED never touch intermediate ops)
-        if (returnMode == ReturnMode.RANGE) {
-            Boolean hasVendor = jdbc.queryForObject(
-                    """
-                    SELECT EXISTS(
-                        SELECT 1 FROM sc_product_template_steps spts
-                        JOIN operations o ON o.id = spts.operation_id
-                        WHERE spts.sc_product_id = ?
-                          AND spts.scoped_piece_id IS NULL
-                          AND spts.is_extra_process = FALSE
-                          AND spts.step_order BETWEEN ? AND ?
-                          AND o.kind = 'VENDOR'
-                    )
-                    """,
-                    Boolean.class,
-                    sharedProductId,
-                    targetOrder,
-                    maxFailedOrder);
-            if (Boolean.TRUE.equals(hasVendor)) {
-                throw new ConflictException("RETURN_VENDOR_IN_PATH: VENDOR operation in rewind range");
-            }
-        }
+        // 3. All 3 return variants (RANGE, SINGLE_SKIP, SINGLE_PLUS_FAILED) now support VENDOR targets
+        // and RANGE rewinds that include VENDOR steps (BUG-06).
 
         // 4. Supersede old piece_operations (kept as history) & insert attempt_no + 1 as WAITING / PENDING
         // Never touch already PASSED intermediate operations in SINGLE_SKIP (b) or SINGLE_PLUS_FAILED (c)!

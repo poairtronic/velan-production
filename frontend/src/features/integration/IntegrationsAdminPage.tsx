@@ -114,8 +114,12 @@ export function IntegrationsAdminPage() {
       </div>
 
       <div className="bg-white p-4 rounded border border-slate-200">
-        <h2 className="font-semibold text-sm mb-2">Storage Cleanup Dead Letters ({deadLetters.length})</h2>
-        <div className="text-xs text-slate-500">{deadLetters.length === 0 ? 'No dead letters.' : JSON.stringify(deadLetters)}</div>
+        <h2 className="font-semibold text-sm mb-2">
+          Storage Cleanup Dead Letters ({Array.isArray(deadLetters) ? deadLetters.length : 0})
+        </h2>
+        <div className="text-xs text-slate-500">
+          {!Array.isArray(deadLetters) || deadLetters.length === 0 ? 'No dead letters.' : JSON.stringify(deadLetters)}
+        </div>
       </div>
     </div>
   );

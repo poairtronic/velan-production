@@ -520,7 +520,7 @@ class VendorDcS3FixesUnitTests {
     void pollStopAndClosedSemantics_requireDcLineClosedAndAllTerminalStatuses() throws Exception {
         String reqSrc = Files.readString(Path.of(
                 "src/main/java/com/velan/production/vendor/internal/application/VendorRequestService.java"));
-        assertTrue(reqSrc.contains("vm.rm_dc_line_closed = TRUE"));
+        assertTrue(reqSrc.contains("COALESCE(vm.rm_dc_line_closed, FALSE) = TRUE"));
         assertTrue(reqSrc.contains("'PASSED', 'MARKED_OKAY', 'CLOSED_NO_REWORK', 'CLOSED'"));
 
         String markCtrlSrc = Files.readString(Path.of(
