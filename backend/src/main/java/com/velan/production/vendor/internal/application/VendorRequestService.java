@@ -17,7 +17,6 @@ import com.velan.production.shared.error.NotFoundException;
 import com.velan.production.shared.error.ValidationException;
 import com.velan.production.vendor.api.VendorMarkRmAssignmentPort;
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
@@ -62,6 +61,20 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
     private final ObjectMapper objectMapper;
     private final TransactionTemplate txTemplate;
     private final VendorReturnQcService vendorReturnQcService;
+    private int pollBatchSize = 50;
+    private Duration pollTimeBudget = Duration.ofMinutes(2);
+
+    @org.springframework.beans.factory.annotation.Value("${app.integration.rm.vendor-request-poll-batch-size:50}")
+    void setPollBatchSize(int pollBatchSize) {
+        this.pollBatchSize = Math.max(1, Math.min(pollBatchSize, 200));
+    }
+
+    @org.springframework.beans.factory.annotation.Value("${app.integration.rm.vendor-request-poll-time-budget:PT2M}")
+    void setPollTimeBudget(Duration pollTimeBudget) {
+        this.pollTimeBudget = (pollTimeBudget == null || pollTimeBudget.isZero() || pollTimeBudget.isNegative())
+                ? Duration.ofMinutes(2)
+                : pollTimeBudget;
+    }
 
     public VendorRequestService(
             NamedParameterJdbcTemplate jdbc,
@@ -616,11 +629,12 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
                 FROM candidates
                 WHERE prod_stop_met = FALSE
                 ORDER BY created_at ASC
-                LIMIT 200
+                LIMIT :batchSize
                 """,
                 new MapSqlParameterSource()
                         .addValue("returnQcEnabled", isReturnQcEnabled())
-                        .addValue("v2Enabled", isV2Enabled()),
+                        .addValue("v2Enabled", isV2Enabled())
+                        .addValue("batchSize", pollBatchSize),
                 (rs, i) -> new PollTarget(
                         rs.getObject("id", UUID.class),
                         rs.getObject("request_id", UUID.class),
@@ -631,11 +645,25 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
             return 0;
         }
         int updated = 0;
-        for (PollTarget target : targets) {
+        Instant deadline = Instant.now().plus(pollTimeBudget);
+        for (int idx = 0; idx < targets.size(); idx++) {
+            if (Instant.now().isAfter(deadline)) {
+                log.warn("Vendor request poll reached time budget ({}) after {}/{} mark(s); remaining deferred to next run",
+                        pollTimeBudget, idx, targets.size());
+                break;
+            }
+            PollTarget target = targets.get(idx);
             try {
                 RemoteCallResult<VendorDcRequestRemoteResponse> res = rmPort.getRequest(target.requestId());
                 if (!res.isOk() || res.data() == null) {
-                    if (res.outcome() != RemoteCallOutcome.NOT_FOUND_REQUEST) {
+                    if (res.outcome() == RemoteCallOutcome.NOT_FOUND_REQUEST) {
+                        // S5 M5: Surface missing RM request visibly instead of silently ignoring 404.
+                        String missingMsg = truncate(
+                                "RM request not found (404): requestId=" + target.requestId()
+                                        + ". Admin review or resend required.");
+                        log.warn("Missing vendor DC request on RM: {}", missingMsg);
+                        recordPollError(target.markId(), missingMsg);
+                    } else {
                         String pollErr = truncate(
                                 (res.errorCode() != null ? res.errorCode() + ": " : "") + res.message());
                         log.warn("Poll for vendor DC request {} failed: {}", target.requestId(), pollErr);
@@ -768,7 +796,7 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
                         .addValue("rmDcId", remote.dcId())
                         .addValue("dcNumber", remote.dcNumber())
                         .addValue("dcLinkedQty", effectiveQty)
-                        .addValue("pendingQty", remote.pendingQty() != null ? remote.pendingQty().setScale(0, RoundingMode.HALF_UP).intValue() : null)
+                        .addValue("pendingQty", VendorQuantitySupport.requireNonNegativeWholeIntOrNull(remote.pendingQty(), "pendingQty"))
                         .addValue("raisedAt", raisedAt)
                         .addValue("qtyMismatch", qtyMismatch)
                         .addValue("qtyAnomaly", qtyAnomaly));
@@ -837,9 +865,23 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
                     || line.dcNumber() == null || line.dcNumber().isBlank()) {
                 continue;
             }
-            int lineQty = line.quantity() != null
-                    ? Math.max(0, line.quantity().setScale(0, RoundingMode.HALF_UP).intValue())
-                    : 0;
+            int lineQty;
+            Integer actualReceivedQty;
+            Integer adminClosedQty;
+            try {
+                lineQty = line.quantity() != null
+                        ? VendorQuantitySupport.requireNonNegativeWholeInt(line.quantity(), "dcLine.quantity")
+                        : 0;
+                actualReceivedQty = VendorQuantitySupport.requireNonNegativeWholeIntOrNull(
+                        line.actualReceivedQty(), "dcLine.actualReceivedQty");
+                adminClosedQty = VendorQuantitySupport.requireNonNegativeWholeIntOrNull(
+                        line.adminClosedQty(), "dcLine.adminClosedQty");
+            } catch (IllegalArgumentException ex) {
+                String fracMsg = truncate("DC " + line.dcNumber() + ": " + ex.getMessage());
+                log.error(fracMsg);
+                recordPollError(markId, fracMsg);
+                continue;
+            }
             if (lineQty <= 0) {
                 continue;
             }
@@ -862,12 +904,6 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
             String safeAdminClosedBy = line.adminClosedBy() != null && line.adminClosedBy().length() > 150
                     ? line.adminClosedBy().substring(0, 150)
                     : line.adminClosedBy();
-            Integer actualReceivedQty = line.actualReceivedQty() != null
-                    ? Math.max(0, line.actualReceivedQty().setScale(0, RoundingMode.HALF_UP).intValue())
-                    : null;
-            Integer adminClosedQty = line.adminClosedQty() != null
-                    ? Math.max(0, line.adminClosedQty().setScale(0, RoundingMode.HALF_UP).intValue())
-                    : null;
             Timestamp adminClosedAt = parseTimestamp(line.adminClosedAt());
             boolean adminClosed = Boolean.TRUE.equals(line.adminClosed());
 
@@ -931,7 +967,7 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
                 : null;
         int newLinked = Math.min(effectiveQty, sumLinked);
         int newPending = remote.pendingQty() != null
-                ? Math.max(0, remote.pendingQty().setScale(0, RoundingMode.HALF_UP).intValue())
+                ? VendorQuantitySupport.requireNonNegativeWholeInt(remote.pendingQty(), "pendingQty")
                 : Math.max(0, effectiveQty - newLinked);
         Timestamp raisedAt = parseTimestamp(remote.dcRaisedAt());
         boolean needsAnomalyUpdate = overLinked && !Objects.equals(existingAnomaly, overLinkedAnomaly);

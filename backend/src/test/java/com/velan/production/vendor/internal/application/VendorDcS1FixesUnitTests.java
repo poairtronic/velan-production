@@ -202,7 +202,6 @@ class VendorDcS1FixesUnitTests {
         assertTrue(String.valueOf(markUpdate.param("err")).contains("VENDOR_DC_V2_ENABLED"));
     }
 
-    @SuppressWarnings("unchecked")
     @Test
     void dispatchVerdictOutboxBatch_missingDcItemId_deadLettersAndFlagsFailureWithoutCallingRm() {
         UUID outboxId = UUID.randomUUID();
@@ -227,7 +226,6 @@ class VendorDcS1FixesUnitTests {
         assertTrue(findUpdates("UPDATE vendor_marks").getFirst().sql.contains("'FAILED'"));
     }
 
-    @SuppressWarnings("unchecked")
     @Test
     void dispatchVerdictOutboxBatch_rm200PendingDidNotDrop_marksSentWithWarning() {
         UUID outboxId = UUID.randomUUID();
@@ -262,7 +260,6 @@ class VendorDcS1FixesUnitTests {
         assertTrue(warn.contains("before: 2, after: 2"));
     }
 
-    @SuppressWarnings("unchecked")
     @Test
     void dispatchVerdictOutboxBatch_rm200MissingPendingQty_marksSentWithWarning() {
         UUID outboxId = UUID.randomUUID();
@@ -293,7 +290,6 @@ class VendorDcS1FixesUnitTests {
         assertTrue(warn.contains("before: 2, after: missing"));
     }
 
-    @SuppressWarnings("unchecked")
     @Test
     void dispatchVerdictOutboxBatch_retryAfterPollAlreadyUpdatedPending_marksSentWithWarning() {
         UUID outboxId = UUID.randomUUID();
@@ -324,7 +320,6 @@ class VendorDcS1FixesUnitTests {
         assertTrue(warn.contains("before: 1, after: 1"));
     }
 
-    @SuppressWarnings("unchecked")
     @Test
     void dispatchVerdictOutboxBatch_rm200PendingDropped_marksSentWithNoWarning() {
         UUID outboxId = UUID.randomUUID();

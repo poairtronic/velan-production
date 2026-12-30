@@ -177,7 +177,7 @@ class VendorDcS4FixesUnitTests {
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<FinalizedPieceVerdict>> finCap = ArgumentCaptor.forClass(List.class);
         verify(finalizer).finalizeApprovedPieceVerdicts(finCap.capture(), any(), any(), eq(false));
-        assertEquals(List.of(po1, po2), finCap.getValue().stream().map(FinalizedPieceVerdict::pieceOperationId).toList());
+        assertEquals(List.of(po1, po2), finCap.getValue().stream().map(v -> v.pieceOperationId()).toList());
 
         ArgumentCaptor<VendorQcVerdictPayload> payloadCap = ArgumentCaptor.forClass(VendorQcVerdictPayload.class);
         verify(rmPort).enqueueQcVerdict(payloadCap.capture(), eq(scId), eq(markId));
@@ -220,10 +220,6 @@ class VendorDcS4FixesUnitTests {
 
     @Test
     void rmAdminClosure_doesNotAutoPassUnjudgedPieces_andStoresClosureFields() {
-        UUID markId = UUID.randomUUID();
-        UUID reqId = UUID.randomUUID();
-        UUID scId = UUID.randomUUID();
-
         java.util.Map<String, Object> lineRow = new java.util.HashMap<>();
         lineRow.put("id", UUID.randomUUID());
         lineRow.put("dc_number", "SDC/200");

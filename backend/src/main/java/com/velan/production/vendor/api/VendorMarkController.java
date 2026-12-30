@@ -214,8 +214,6 @@ public class VendorMarkController {
             int settledRmPassed = rs.getInt("settled_rm_passed_qty");
             int settledRmRejected = rs.getInt("settled_rm_rejected_qty");
             Boolean rmDcLineClosed = (Boolean) rs.getObject("rm_dc_line_closed");
-            int openReworkNoDc = rs.getInt("open_rework_no_dc_count");
-            int reworkCycleCount = rs.getInt("rework_cycle_count");
             int reworkOpenCount = rs.getInt("rework_open_count");
             int effectiveQty = Math.max(0, qty - cancelled);
             int settledPassed;

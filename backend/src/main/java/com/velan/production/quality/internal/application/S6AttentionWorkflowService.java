@@ -58,7 +58,6 @@ public class S6AttentionWorkflowService {
     private final ToleranceExcelParsePort excelParsePort;
     private final PermissionService permissionService;
     private final Clock clock;
-    private final VendorReturnQcBridgePort vendorReturnQcBridgePort;
 
     @Autowired
     public S6AttentionWorkflowService(
@@ -78,9 +77,6 @@ public class S6AttentionWorkflowService {
         this.excelParsePort = excelParsePortProvider != null ? excelParsePortProvider.getIfAvailable() : null;
         this.permissionService = permissionServiceProvider != null ? permissionServiceProvider.getIfAvailable() : null;
         this.clock = clockProvider != null ? clockProvider.getIfAvailable(Clock::systemUTC) : Clock.systemUTC();
-        this.vendorReturnQcBridgePort = vendorReturnQcBridgePortProvider != null
-                ? vendorReturnQcBridgePortProvider.getIfAvailable()
-                : null;
     }
 
     private JdbcTemplate requireJdbc() {

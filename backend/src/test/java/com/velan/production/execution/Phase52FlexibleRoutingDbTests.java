@@ -44,7 +44,7 @@ class Phase52FlexibleRoutingDbTests {
             WaitingQueueService queueSvc = new WaitingQueueService(jdbc, mock(AuditService.class));
             VendorRoutingQuantityGuard guard = new VendorRoutingQuantityGuard(jdbc);
 
-            assertThat(queueSvc.listWaitingQueue(null, null, null)).isEmpty();
+            assertThat(queueSvc.listWaitingQueue(null, null, null, null, null, 0, 20).items()).isEmpty();
             assertThatThrownBy(() -> guard.assertWithinRoutedQuantity(UUID.randomUUID(), UUID.randomUUID(), 1))
                     .isInstanceOf(BusinessRuleException.class);
             assertThat(routeSvc).isNotNull();

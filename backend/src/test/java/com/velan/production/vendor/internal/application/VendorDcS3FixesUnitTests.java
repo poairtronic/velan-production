@@ -359,10 +359,11 @@ class VendorDcS3FixesUnitTests {
                 }
                 """.formatted(UUID.randomUUID(), reqId);
 
-        when(jdbc.query(anyString(), any(SqlParameterSource.class), any(RowMapper.class))).thenAnswer(inv -> {
+        when(jdbc.query(anyString(), any(SqlParameterSource.class),
+                org.mockito.ArgumentMatchers.<RowMapper<Object>>any())).thenAnswer(inv -> {
             String sql = inv.getArgument(0, String.class);
             if (sql.contains("RETURNING o.id, o.aggregate_id")) {
-                RowMapper<?> rm = inv.getArgument(2);
+                RowMapper<Object> rm = inv.getArgument(2);
                 ResultSet rs = mock(ResultSet.class);
                 when(rs.getObject("id", UUID.class)).thenReturn(rowId);
                 when(rs.getString("aggregate_id")).thenReturn(markId.toString());

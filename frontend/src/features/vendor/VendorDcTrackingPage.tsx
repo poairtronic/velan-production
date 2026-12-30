@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState } from 'react';
 import { vendorApi, VendorAttentionItem, VendorDcSummary } from '@/lib/api/types/vendor';
 import { apiRequest } from '@/lib/api/client';
+import { VendorReportsPanel } from './VendorReportsPanel';
 
 interface DcLineView {
   dcId: string;
@@ -1106,6 +1107,7 @@ export function VendorDcTrackingPage() {
           </table>
         )}
       </div>
+      <VendorReportsPanel />
     </div>
   );
 }

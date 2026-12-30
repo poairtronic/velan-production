@@ -37,7 +37,9 @@ class WaitingQueueServiceTest {
     @SuppressWarnings("unchecked")
     void listWaitingQueueDelegatesToJdbc() {
         when(jdbc.query(anyString(), any(SqlParameterSource.class), any(RowMapper.class))).thenReturn(List.of());
-        assertThat(service.listWaitingQueue(null, null, null)).isEmpty();
+        when(jdbc.queryForObject(anyString(), any(SqlParameterSource.class), org.mockito.ArgumentMatchers.eq(Long.class)))
+                .thenReturn(0L);
+        assertThat(service.listWaitingQueue(null, null, null, null, null, 0, 20).items()).isEmpty();
     }
 
     @Test

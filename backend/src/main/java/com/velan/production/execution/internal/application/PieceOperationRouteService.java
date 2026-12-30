@@ -23,7 +23,7 @@ import java.util.UUID;
 public class PieceOperationRouteService {
 
     private static final Set<String> VALID_ROUTES = Set.of("IN_HOUSE", "VENDOR");
-    private static final Set<String> NON_ROUTABLE_STATUSES = Set.of("COMPLETED", "PASSED", "BYPASSED", "VENDOR_SENT");
+    private static final Set<String> NON_ROUTABLE_STATUSES = Set.of("COMPLETED", "PASSED", "BYPASSED");
 
     private final NamedParameterJdbcTemplate jdbc;
     private final AuditService auditService;

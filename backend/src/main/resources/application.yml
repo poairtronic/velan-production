@@ -109,7 +109,10 @@ app:
       vendor-request-enabled: ${VENDOR_REQUEST_ENABLED:false}
       vendor-return-qc-enabled: ${VENDOR_RETURN_QC_ENABLED:false}
       vendor-dc-v2-enabled: ${VENDOR_DC_V2_ENABLED:false}
+      vendor-request-dispatch-interval: ${VENDOR_REQUEST_DISPATCH_INTERVAL:PT10S}
       vendor-request-poll-interval: ${VENDOR_REQUEST_POLL_INTERVAL:PT60S}
+      vendor-request-poll-batch-size: ${VENDOR_REQUEST_POLL_BATCH_SIZE:50}
+      vendor-request-poll-time-budget: ${VENDOR_REQUEST_POLL_TIME_BUDGET:PT2M}
       connect-timeout: ${RM_CONNECT_TIMEOUT:PT5S}
       read-timeout: ${RM_READ_TIMEOUT:PT15S}
       retry-attempts: ${RM_RETRY_ATTEMPTS:3}

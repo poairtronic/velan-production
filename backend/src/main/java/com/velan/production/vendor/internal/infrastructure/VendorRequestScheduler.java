@@ -26,7 +26,7 @@ public class VendorRequestScheduler {
         this.vendorReturnQcService = vendorReturnQcServiceProvider.getIfAvailable();
     }
 
-    @Scheduled(fixedDelayString = "${app.integration.ecr.poll-interval:PT10S}")
+    @Scheduled(fixedDelayString = "${app.integration.rm.vendor-request-dispatch-interval:PT10S}")
     @SchedulerLock(name = "vendorRequestOutboxDispatch", lockAtMostFor = "PT5M", lockAtLeastFor = "PT1S")
     public void dispatchOutbox() {
         if (!vendorRequestService.isVendorRequestEnabled()

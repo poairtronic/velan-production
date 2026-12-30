@@ -77,11 +77,6 @@ public class WaitingQueueService {
     }
 
     @Transactional(readOnly = true)
-    public List<WaitingQueueItem> listWaitingQueue(UUID sectionId, UUID operationId, UUID productId) {
-        return List.of();
-    }
-
-    @Transactional(readOnly = true)
     public WaitingQueuePageResponse listWaitingQueue(
             UUID operationFamilyId,
             UUID operationId,

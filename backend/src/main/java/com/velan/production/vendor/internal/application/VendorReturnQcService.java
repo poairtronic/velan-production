@@ -17,7 +17,6 @@ import com.velan.production.shared.error.NotFoundException;
 import com.velan.production.shared.error.ValidationException;
 import com.velan.production.vendor.api.VendorReturnQcBridgePort;
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
@@ -1163,23 +1162,47 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
             int lineQty = ((Number) lr.get("quantity")).intValue();
             int linePrevSeen = ((Number) lr.get("rm_returned_qty_seen")).intValue();
             String lineDcNo = String.valueOf(lr.get("dc_number"));
-            int lineRet = line.returnedQty() != null ? line.returnedQty().setScale(0, RoundingMode.HALF_UP).intValue() : linePrevSeen;
-            int linePend = line.qcPendingQty() != null ? line.qcPendingQty().setScale(0, RoundingMode.HALF_UP).intValue() : ((Number) lr.get("rm_qc_pending_qty")).intValue();
-            int linePass = line.qcPassedQty() != null ? line.qcPassedQty().setScale(0, RoundingMode.HALF_UP).intValue() : ((Number) lr.get("rm_qc_passed_qty")).intValue();
-            int lineRej = line.qcRejectedQty() != null ? line.qcRejectedQty().setScale(0, RoundingMode.HALF_UP).intValue() : ((Number) lr.get("rm_qc_rejected_qty")).intValue();
+            int lineRet;
+            int linePend;
+            int linePass;
+            int lineRej;
+            Integer lineActualReceived;
+            Integer lineAdminClosedQty;
+            try {
+                lineRet = line.returnedQty() != null
+                        ? VendorQuantitySupport.requireNonNegativeWholeInt(line.returnedQty(), "returnedQty")
+                        : linePrevSeen;
+                linePend = line.qcPendingQty() != null
+                        ? VendorQuantitySupport.requireNonNegativeWholeInt(line.qcPendingQty(), "qcPendingQty")
+                        : ((Number) lr.get("rm_qc_pending_qty")).intValue();
+                linePass = line.qcPassedQty() != null
+                        ? VendorQuantitySupport.requireNonNegativeWholeInt(line.qcPassedQty(), "qcPassedQty")
+                        : ((Number) lr.get("rm_qc_passed_qty")).intValue();
+                lineRej = line.qcRejectedQty() != null
+                        ? VendorQuantitySupport.requireNonNegativeWholeInt(line.qcRejectedQty(), "qcRejectedQty")
+                        : ((Number) lr.get("rm_qc_rejected_qty")).intValue();
+                Integer prevActualReceived = lr.get("actual_received_qty") instanceof Number n ? n.intValue() : null;
+                lineActualReceived = line.actualReceivedQty() != null
+                        ? VendorQuantitySupport.requireNonNegativeWholeInt(line.actualReceivedQty(), "actualReceivedQty")
+                        : prevActualReceived;
+                Integer prevAdminClosedQty = lr.get("admin_closed_qty") instanceof Number n ? n.intValue() : null;
+                lineAdminClosedQty = line.adminClosedQty() != null
+                        ? VendorQuantitySupport.requireNonNegativeWholeInt(line.adminClosedQty(), "adminClosedQty")
+                        : prevAdminClosedQty;
+            } catch (IllegalArgumentException ex) {
+                String fracMsg = truncate("DC " + lineDcNo + ": " + ex.getMessage());
+                log.error(fracMsg);
+                jdbc.update("UPDATE vendor_marks SET return_anomaly = :msg, version = version + 1 WHERE id = :id",
+                        new MapSqlParameterSource("id", markId).addValue("msg", fracMsg));
+                continue;
+            }
             int lineSettledRmPass = ((Number) lr.get("settled_rm_passed_qty")).intValue();
             int lineSettledRmRej = ((Number) lr.get("settled_rm_rejected_qty")).intValue();
             int prevAdminClosedApplied = lr.get("admin_closed_applied_qty") != null
                     ? ((Number) lr.get("admin_closed_applied_qty")).intValue()
                     : 0;
-            Integer lineActualReceived = line.actualReceivedQty() != null
-                    ? Math.max(0, line.actualReceivedQty().setScale(0, RoundingMode.HALF_UP).intValue())
-                    : (lr.get("actual_received_qty") != null ? ((Number) lr.get("actual_received_qty")).intValue() : null);
             boolean lineAdminClosed = Boolean.TRUE.equals(line.adminClosed())
                     || Boolean.TRUE.equals(lr.get("admin_closed"));
-            Integer lineAdminClosedQty = line.adminClosedQty() != null
-                    ? Math.max(0, line.adminClosedQty().setScale(0, RoundingMode.HALF_UP).intValue())
-                    : (lr.get("admin_closed_qty") != null ? ((Number) lr.get("admin_closed_qty")).intValue() : null);
             Timestamp lineAdminClosedAt = parseTimestampOrNull(line.adminClosedAt());
             String lineAdminClosedBy = blankToNull(line.adminClosedBy());
             if (lineAdminClosedBy != null && lineAdminClosedBy.length() > 150) {
@@ -1681,11 +1704,34 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
             }
 
             String mappedStatus = mapRemoteReworkStatus(c.status(), c.reworkDcNumber());
-            int qty = c.quantity() != null ? Math.max(1, c.quantity().setScale(0, RoundingMode.HALF_UP).intValue()) : 1;
-            int retSeen = c.totalReturnedQty() != null ? c.totalReturnedQty().setScale(0, RoundingMode.HALF_UP).intValue() : 0;
-            int qcPend = c.qcPendingQty() != null ? c.qcPendingQty().setScale(0, RoundingMode.HALF_UP).intValue() : 0;
-            int qcPass = c.qcPassedQty() != null ? c.qcPassedQty().setScale(0, RoundingMode.HALF_UP).intValue() : 0;
-            int qcRej = c.qcRejectedQty() != null ? c.qcRejectedQty().setScale(0, RoundingMode.HALF_UP).intValue() : 0;
+            int qty;
+            int retSeen;
+            int qcPend;
+            int qcPass;
+            int qcRej;
+            try {
+                qty = c.quantity() != null
+                        ? Math.max(1, VendorQuantitySupport.requireWholeInt(c.quantity(), "rework.quantity"))
+                        : 1;
+                retSeen = c.totalReturnedQty() != null
+                        ? VendorQuantitySupport.requireNonNegativeWholeInt(c.totalReturnedQty(), "rework.totalReturnedQty")
+                        : 0;
+                qcPend = c.qcPendingQty() != null
+                        ? VendorQuantitySupport.requireNonNegativeWholeInt(c.qcPendingQty(), "rework.qcPendingQty")
+                        : 0;
+                qcPass = c.qcPassedQty() != null
+                        ? VendorQuantitySupport.requireNonNegativeWholeInt(c.qcPassedQty(), "rework.qcPassedQty")
+                        : 0;
+                qcRej = c.qcRejectedQty() != null
+                        ? VendorQuantitySupport.requireNonNegativeWholeInt(c.qcRejectedQty(), "rework.qcRejectedQty")
+                        : 0;
+            } catch (IllegalArgumentException ex) {
+                String fracMsg = truncate("Rework " + reworkRef + ": " + ex.getMessage());
+                log.error(fracMsg);
+                jdbc.update("UPDATE vendor_marks SET return_anomaly = :msg, version = version + 1 WHERE id = :id",
+                        new MapSqlParameterSource("id", markId).addValue("msg", fracMsg));
+                continue;
+            }
             Timestamp dispatchedAt = parseTimestampOrNull(c.dispatchedAt());
 
             List<Map<String, Object>> existing = jdbc.queryForList("""
@@ -2976,17 +3022,17 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
 
     private static Integer resolveTotalReturnedQty(VendorDcRequestRemoteResponse r) {
         if (r.totalReturnedQty() != null) {
-            return r.totalReturnedQty().setScale(0, RoundingMode.HALF_UP).intValue();
+            return VendorQuantitySupport.requireNonNegativeWholeInt(r.totalReturnedQty(), "totalReturnedQty");
         }
         if (r.qcPendingQty() != null && r.qcPassedQty() != null && r.qcRejectedQty() != null) {
             BigDecimal sum = r.qcPendingQty().add(r.qcPassedQty()).add(r.qcRejectedQty());
-            return sum.setScale(0, RoundingMode.HALF_UP).intValue();
+            return VendorQuantitySupport.requireNonNegativeWholeInt(sum, "sum(qcPending+qcPassed+qcRejected)");
         }
         return null;
     }
 
     private static Integer toIntOrNull(BigDecimal d) {
-        return d == null ? null : d.setScale(0, RoundingMode.HALF_UP).intValue();
+        return VendorQuantitySupport.requireNonNegativeWholeIntOrNull(d, "qcCounter");
     }
 
     private static String blankToNull(String s) {
