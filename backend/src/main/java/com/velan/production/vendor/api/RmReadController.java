@@ -174,7 +174,8 @@ public class RmReadController {
                         line.qcPassedQty(),
                         line.qcRejectedQty(),
                         unlinkedProd,
-                        candidates));
+                        candidates,
+                        line.setHalf()));
             }
             enrichedDcs.add(new EnrichedRmDc(
                     dc.id(), dc.dcNumber(), dc.type(), dc.date(), dc.status(),

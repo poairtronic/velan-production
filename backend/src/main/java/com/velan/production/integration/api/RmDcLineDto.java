@@ -14,7 +14,23 @@ public record RmDcLineDto(
         int qtyReceived,
         int actualReceivedQty,
         int qcPassedQty,
-        int qcRejectedQty) {
+        int qcRejectedQty,
+        String setHalf) {
+
+    public RmDcLineDto(
+            String lineId,
+            String dcItemId,
+            String requestId,
+            String scId,
+            String scNumber,
+            String productName,
+            int qtySent,
+            int qtyReceived,
+            int actualReceivedQty,
+            int qcPassedQty,
+            int qcRejectedQty) {
+        this(lineId, dcItemId, requestId, scId, scNumber, productName, qtySent, qtyReceived, actualReceivedQty, qcPassedQty, qcRejectedQty, null);
+    }
 
     public RmDcLineDto(
             String lineId,
@@ -26,6 +42,6 @@ public record RmDcLineDto(
             int actualReceivedQty,
             int qcPassedQty,
             int qcRejectedQty) {
-        this(lineId, lineId, null, scId, scNumber, productName, qtySent, qtyReceived, actualReceivedQty, qcPassedQty, qcRejectedQty);
+        this(lineId, lineId, null, scId, scNumber, productName, qtySent, qtyReceived, actualReceivedQty, qcPassedQty, qcRejectedQty, null);
     }
 }

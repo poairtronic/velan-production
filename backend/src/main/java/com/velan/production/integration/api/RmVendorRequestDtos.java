@@ -19,7 +19,24 @@ public final class RmVendorRequestDtos {
             BigDecimal quantity,
             String verificationMode,
             String notes,
-            String qcMode) {
+            String qcMode,
+            String setHalf) {
+
+        public CreateVendorDcRequestPayload(
+                UUID requestId,
+                String vendorId,
+                String rmScId,
+                String scNumber,
+                String poNumber,
+                String productName,
+                String operationName,
+                BigDecimal quantity,
+                String verificationMode,
+                String notes,
+                String qcMode) {
+            this(requestId, vendorId, rmScId, scNumber, poNumber, productName, operationName,
+                    quantity, verificationMode, notes, qcMode, null);
+        }
 
         public CreateVendorDcRequestPayload(
                 UUID requestId,
@@ -33,7 +50,7 @@ public final class RmVendorRequestDtos {
                 String verificationMode,
                 String notes) {
             this(requestId, vendorId, rmScId, scNumber, poNumber, productName, operationName,
-                    quantity, verificationMode, notes, null);
+                    quantity, verificationMode, notes, null, null);
         }
     }
 
@@ -72,7 +89,24 @@ public final class RmVendorRequestDtos {
             BigDecimal returnedQty,
             BigDecimal qcPendingQty,
             BigDecimal qcPassedQty,
-            BigDecimal qcRejectedQty) {
+            BigDecimal qcRejectedQty,
+            String setHalf) {
+
+        public RemoteDcLine(
+                String dcId,
+                String dcNumber,
+                String dcItemId,
+                String vendorId,
+                String vendorName,
+                BigDecimal quantity,
+                String dcStatus,
+                BigDecimal returnedQty,
+                BigDecimal qcPendingQty,
+                BigDecimal qcPassedQty,
+                BigDecimal qcRejectedQty) {
+            this(dcId, dcNumber, dcItemId, vendorId, vendorName, quantity, dcStatus,
+                    returnedQty, qcPendingQty, qcPassedQty, qcRejectedQty, null);
+        }
     }
 
     public record VendorDcRequestRemoteResponse(

@@ -1,4 +1,4 @@
-import React, { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { vendorApi, VendorAttentionItem, VendorDcSummary } from '@/lib/api/types/vendor';
 import { apiRequest } from '@/lib/api/client';
 
@@ -195,12 +195,6 @@ export function VendorDcTrackingPage() {
   const [resolvingSingleMarkId, setResolvingSingleMarkId] = useState<string | null>(null);
   const [expandedMarkIds, setExpandedMarkIds] = useState<Record<string, boolean>>({});
   const [savingToggle, setSavingToggle] = useState(false);
-  const [scId, setScId] = useState('');
-  const [scProductId, setScProductId] = useState('');
-  const [snapshotStepId, setSnapshotStepId] = useState('');
-  const [vendorId, setVendorId] = useState('');
-  const [dcNumber, setDcNumber] = useState('');
-  const [quantitySent, setQuantitySent] = useState('1');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -386,30 +380,6 @@ export function VendorDcTrackingPage() {
     }
   };
 
-  const handleCreateDc = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    setMessage(null);
-    try {
-      await vendorApi.createDc(
-        {
-          scId: scId.trim(),
-          scProductId: scProductId.trim(),
-          snapshotStepId: snapshotStepId.trim(),
-          vendorId: vendorId.trim(),
-          dcNumber: dcNumber.trim(),
-          quantitySent: Number(quantitySent),
-        },
-        crypto.randomUUID(),
-      );
-      setMessage(`Created Vendor DC ${dcNumber}.`);
-      setDcNumber('');
-      await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create Vendor DC');
-    }
-  };
-
   const handleDismiss = async (attentionId: string) => {
     setError(null);
     setMessage(null);
@@ -429,10 +399,10 @@ export function VendorDcTrackingPage() {
           <h1 className="text-2xl font-semibold text-slate-900">Vendor DC Tracking</h1>
           <p className="text-sm text-slate-500">
             {configLoaded && config.enabled
-              ? 'RM Vendor DC Requests are enabled. DCs are raised in RM Vendor DC Info and linked back by requestId.'
+              ? 'RM Vendor DC Requests are enabled. DCs are raised in RM Vendor DC Info and linked back automatically by requestId.'
               : configError
-                ? 'Vendor request configuration could not be loaded. Manual DC creation is hidden until configuration loads.'
-                : 'Create manual vendor DCs with quantity blocking and track RM attention items.'}
+                ? 'Vendor request configuration could not be loaded.'
+                : 'Track vendor requests, DCs, and RM attention items.'}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
@@ -942,20 +912,6 @@ export function VendorDcTrackingPage() {
             </div>
           ))}
         </div>
-      )}
-
-      {configLoaded && !config.enabled && (
-        <form onSubmit={(e) => void handleCreateDc(e)} className="grid grid-cols-1 md:grid-cols-3 gap-3 bg-white p-4 rounded border border-slate-200">
-          <input value={scId} onChange={(e) => setScId(e.target.value)} placeholder="SC UUID" className="border rounded px-3 py-2 text-sm" required />
-          <input value={scProductId} onChange={(e) => setScProductId(e.target.value)} placeholder="SC Product UUID" className="border rounded px-3 py-2 text-sm" required />
-          <input value={snapshotStepId} onChange={(e) => setSnapshotStepId(e.target.value)} placeholder="Snapshot Step UUID" className="border rounded px-3 py-2 text-sm" required />
-          <input value={vendorId} onChange={(e) => setVendorId(e.target.value)} placeholder="Vendor UUID" className="border rounded px-3 py-2 text-sm" required />
-          <input value={dcNumber} onChange={(e) => setDcNumber(e.target.value)} placeholder="DC Number" className="border rounded px-3 py-2 text-sm" required />
-          <div className="flex gap-2">
-            <input type="number" min={1} value={quantitySent} onChange={(e) => setQuantitySent(e.target.value)} placeholder="Qty" className="border rounded px-3 py-2 text-sm w-24" required />
-            <button type="submit" className="px-4 py-2 rounded bg-indigo-600 text-white text-sm flex-1">Create DC</button>
-          </div>
-        </form>
       )}
 
       {attention.length > 0 && (

@@ -32,6 +32,7 @@ export interface RmDcLineDto {
   scId: string | null;
   scNumber: string | null;
   productName: string | null;
+  setHalf?: string | null;
   qtySent: number;
   qtyReceived: number;
   actualReceivedQty: number;

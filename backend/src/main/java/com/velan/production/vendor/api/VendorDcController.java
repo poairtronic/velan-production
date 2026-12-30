@@ -74,8 +74,8 @@ public class VendorDcController {
     }
 
     @PostMapping("/vendor-dcs")
-    @PreAuthorize("@permissions.has('VENDOR_DC_MANAGE')")
-    @Operation(summary = "Create a manual vendor DC tracker")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Admin-only manual vendor DC tracker creation")
     public VendorDcResponse create(
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @RequestBody(required = false) CreateVendorDcRequest request,

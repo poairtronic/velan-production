@@ -4,6 +4,7 @@ import { engineeringApi } from '@/lib/api/types/engineering';
 import { apiRequest } from '@/lib/api/client';
 import { PageResult } from '@/lib/api/types/common';
 import { SearchableSelect, SelectOption } from '@/components/ui/SearchableSelect';
+import { useAuth } from '@/features/iam/AuthContext';
 
 function MultiSelectDropdown({
   label,
@@ -116,6 +117,8 @@ function getTomorrowIso(): string {
 }
 
 export function WaitingQueuePage() {
+  const { user } = useAuth();
+  const canUseExistingDc = Boolean(user?.roles?.includes('ADMIN') || user?.roles?.includes('PM'));
   const [items, setItems] = useState<WaitingQueueGroupItem[]>([]);
   const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
   const [expandedKeys, setExpandedKeys] = useState<string[]>([]);
@@ -818,14 +821,16 @@ export function WaitingQueuePage() {
                               {udc.vendorName ? ` (${udc.vendorName})` : ''} — qty <strong>{udc.quantity}</strong>
                               {udc.dcStatus ? ` · ${udc.dcStatus}` : ''}
                             </span>
-                            <button
-                              type="button"
-                              disabled={usingDcItemId === udc.dcItemId || !vendorRequestEnabled}
-                              onClick={() => void handleUseExistingDc(item, udc)}
-                              className="px-3 py-1 rounded bg-amber-600 text-white font-semibold hover:bg-amber-500 disabled:opacity-50"
-                            >
-                              {usingDcItemId === udc.dcItemId ? 'Linking...' : 'Use this DC'}
-                            </button>
+                            {canUseExistingDc && (
+                              <button
+                                type="button"
+                                disabled={usingDcItemId === udc.dcItemId || !vendorRequestEnabled}
+                                onClick={() => void handleUseExistingDc(item, udc)}
+                                className="px-3 py-1 rounded bg-amber-600 text-white font-semibold hover:bg-amber-500 disabled:opacity-50"
+                              >
+                                {usingDcItemId === udc.dcItemId ? 'Linking...' : 'Use this DC'}
+                              </button>
+                            )}
                           </div>
                         ))}
                       </div>

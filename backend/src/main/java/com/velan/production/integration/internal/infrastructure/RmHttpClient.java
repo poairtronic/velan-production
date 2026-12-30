@@ -200,18 +200,29 @@ class RmHttpClient {
                     if (item.partName() == null || item.partName().isBlank() || item.quantity() == null) {
                         continue;
                     }
-                    int qty = item.quantity().setScale(0, RoundingMode.FLOOR).intValue();
+                    BigDecimal rawQty = item.quantity();
+                    if (rawQty.stripTrailingZeros().scale() > 0) {
+                        log.error("Rejecting fractional SC quantity {} for sc={} item={} (fractions are never floored)",
+                                rawQty.toPlainString(), sc.scNumber(), item.partName());
+                        continue;
+                    }
+                    int qty = rawQty.intValueExact();
                     if (qty <= 0) {
                         continue;
                     }
-                    if (Boolean.TRUE.equals(item.isSet()) && qty >= 2) {
-                        int half = qty / 2;
-                        items.add(new SizeCardIntakeNotice.SizeCardIntakeItem(
-                                item.rmItemId(), item.partNumber(), item.partName() + " hm",
-                                item.partName() + " hm", item.material(), item.grade(), item.size(), half));
-                        items.add(new SizeCardIntakeNotice.SizeCardIntakeItem(
-                                item.rmItemId(), item.partNumber(), item.partName() + " lm",
-                                item.partName() + " lm", item.material(), item.grade(), item.size(), half));
+                    if (Boolean.TRUE.equals(item.isSet())) {
+                        if (qty >= 2 && qty % 2 == 0) {
+                            int half = qty / 2;
+                            items.add(new SizeCardIntakeNotice.SizeCardIntakeItem(
+                                    item.rmItemId(), item.partNumber(), item.partName() + " hm",
+                                    item.partName() + " hm", item.material(), item.grade(), item.size(), half));
+                            items.add(new SizeCardIntakeNotice.SizeCardIntakeItem(
+                                    item.rmItemId(), item.partNumber(), item.partName() + " lm",
+                                    item.partName() + " lm", item.material(), item.grade(), item.size(), half));
+                        } else {
+                            log.error("Rejecting odd set quantity {} for sc={} item={} (HM/LM assignment required; never floored)",
+                                    qty, sc.scNumber(), item.partName());
+                        }
                     } else {
                         items.add(new SizeCardIntakeNotice.SizeCardIntakeItem(
                                 item.rmItemId(), item.partNumber(), item.partName(),
@@ -259,12 +270,23 @@ class RmHttpClient {
                             || item.quantity() == null || item.materialIssued() == null) {
                         continue;
                     }
-                    BigDecimal reqQty = item.quantity().setScale(0, RoundingMode.FLOOR);
-                    BigDecimal totalIssued = item.materialIssued().totalIssuedQty()
-                            .setScale(0, RoundingMode.FLOOR);
-                    if (Boolean.TRUE.equals(item.isSet()) && reqQty.intValue() >= 2) {
-                        BigDecimal halfReq = BigDecimal.valueOf(reqQty.intValue() / 2);
-                        BigDecimal halfIssued = BigDecimal.valueOf(totalIssued.intValue() / 2);
+                    BigDecimal reqQty = item.quantity();
+                    BigDecimal totalIssued = item.materialIssued().totalIssuedQty();
+                    if (reqQty.stripTrailingZeros().scale() > 0
+                            || totalIssued.stripTrailingZeros().scale() > 0) {
+                        log.error("Rejecting fractional material issue qty (requested={}, issued={}) for sc={} item={} (fractions are never floored)",
+                                reqQty.toPlainString(), totalIssued.toPlainString(), sc.scNumber(), item.partName());
+                        continue;
+                    }
+                    if (Boolean.TRUE.equals(item.isSet())) {
+                        BigDecimal two = BigDecimal.valueOf(2);
+                        if (reqQty.remainder(two).signum() != 0 || totalIssued.remainder(two).signum() != 0) {
+                            log.error("Rejecting odd set material issue qty (requested={}, issued={}) for sc={} item={} (HM/LM assignment required; never floored)",
+                                    reqQty.toPlainString(), totalIssued.toPlainString(), sc.scNumber(), item.partName());
+                            continue;
+                        }
+                        BigDecimal halfReq = reqQty.divide(two, 0, RoundingMode.UNNECESSARY);
+                        BigDecimal halfIssued = totalIssued.divide(two, 0, RoundingMode.UNNECESSARY);
                         boolean halfFlag = halfIssued.signum() > 0;
                         result.add(new RmMappedItem<>(new MaterialIssueNotice(
                                 sc.rmScId(), sc.scNumber(), item.rmItemId(), item.partName() + " hm",
@@ -338,6 +360,9 @@ class RmHttpClient {
             body.put("verificationMode", payload.verificationMode());
             if (payload.qcMode() != null && !payload.qcMode().isBlank()) {
                 body.put("qcMode", payload.qcMode());
+            }
+            if (payload.setHalf() != null && !payload.setHalf().isBlank()) {
+                body.put("setHalf", payload.setHalf());
             }
             if (payload.notes() != null && !payload.notes().isBlank()) {
                 body.put("notes", payload.notes());
@@ -615,7 +640,8 @@ class RmHttpClient {
                     decimalOrNull(l, "returnedQty"),
                     decimalOrNull(l, "qcPendingQty"),
                     decimalOrNull(l, "qcPassedQty"),
-                    decimalOrNull(l, "qcRejectedQty")));
+                    decimalOrNull(l, "qcRejectedQty"),
+                    textOrNull(l, "setHalf")));
         }
         return list;
     }

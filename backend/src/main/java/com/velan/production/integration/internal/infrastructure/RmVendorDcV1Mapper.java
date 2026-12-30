@@ -82,7 +82,8 @@ final class RmVendorDcV1Mapper {
                                 intOrZero(line, "qtyReceived"),
                                 intOrZero(line, "actualReceivedQty"),
                                 intOrZero(line, "qcPassedQty"),
-                                intOrZero(line, "qcRejectedQty")));
+                                intOrZero(line, "qcRejectedQty"),
+                                textOrNull(line, "setHalf")));
                     }
                 }
                 items.add(new RmDcDto(

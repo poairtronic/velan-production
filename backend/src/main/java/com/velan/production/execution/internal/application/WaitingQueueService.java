@@ -457,29 +457,31 @@ public class WaitingQueueService {
                     }
 
                     if (!freshPoIds.isEmpty()) {
-                    Integer activeCount = jdbc.queryForObject("""
-                            SELECT COUNT(*)
-                            FROM vendor_marks
-                            WHERE sc_product_id = :scProductId
-                              AND status IN ('WAITING_FOR_DC', 'AT_VENDOR', 'PARTIALLY_RETURNED')
-                            """, new MapSqlParameterSource("scProductId", alloc.scProductId()), Integer.class);
-                    if (activeCount != null && activeCount > 0) {
-                        Map<String, Object> existing = jdbc.queryForMap("""
-                                SELECT v.name AS vendor_name, vm.dc_number, vm.quantity
-                                FROM vendor_marks vm
-                                JOIN vendors v ON v.id = vm.vendor_id
-                                WHERE vm.sc_product_id = :scProductId
-                                  AND vm.status IN ('WAITING_FOR_DC', 'AT_VENDOR', 'PARTIALLY_RETURNED')
-                                ORDER BY vm.created_at DESC
-                                LIMIT 1
-                                """, new MapSqlParameterSource("scProductId", alloc.scProductId()));
+                    List<Map<String, Object>> alreadySent = jdbc.queryForList("""
+                            SELECT p.serial_number, o.name AS operation_name, v.name AS vendor_name, vm.dc_number
+                            FROM piece_operations po_target
+                            JOIN pieces p ON p.id = po_target.piece_id
+                            JOIN sc_product_template_steps s ON s.id = po_target.snapshot_step_id
+                            JOIN operations o ON o.id = s.operation_id
+                            JOIN piece_operations po_existing
+                              ON po_existing.piece_id = po_target.piece_id
+                             AND po_existing.snapshot_step_id = po_target.snapshot_step_id
+                            JOIN vendor_marks vm ON vm.id = po_existing.vendor_mark_id
+                            LEFT JOIN vendors v ON v.id = vm.vendor_id
+                            WHERE po_target.id IN (:poIds)
+                              AND vm.status IN ('WAITING_FOR_DC', 'AT_VENDOR', 'PARTIALLY_RETURNED')
+                            LIMIT 1
+                            """, new MapSqlParameterSource("poIds", freshPoIds));
+                    if (!alreadySent.isEmpty()) {
+                        Map<String, Object> existing = alreadySent.getFirst();
                         String dcInfo = existing.get("dc_number") != null && !String.valueOf(existing.get("dc_number")).isBlank()
                                 ? "DC " + existing.get("dc_number")
                                 : "Waiting for DC";
                         throw new com.velan.production.shared.error.ConflictException(
                                 com.velan.production.shared.error.ErrorCode.ERR_CONFLICT,
-                                "Product is already out / assigned to " + existing.get("vendor_name")
-                                        + " (" + dcInfo + ", qty " + existing.get("quantity") + "). Cannot assign again.");
+                                "Piece " + existing.get("serial_number") + " / " + existing.get("operation_name")
+                                        + " is already out / assigned to " + existing.get("vendor_name")
+                                        + " (" + dcInfo + "). Cannot send the same piece and operation twice.");
                     }
 
                     UUID markId = UUID.randomUUID();
@@ -560,7 +562,7 @@ public class WaitingQueueService {
                                 requestId);
                     }
 
-                    jdbc.update("""
+                    int updatedVendorOps = jdbc.update("""
                             UPDATE piece_operations
                             SET route_type = 'VENDOR',
                                 routed_by = :routedBy,
@@ -568,10 +570,17 @@ public class WaitingQueueService {
                                 vendor_mark_id = :markId,
                                 version = version + 1
                             WHERE id IN (:ids)
+                              AND vendor_mark_id IS NULL
+                              AND (route_type IS DISTINCT FROM 'VENDOR')
                             """, new MapSqlParameterSource()
                             .addValue("routedBy", actorId)
                             .addValue("markId", markId)
                             .addValue("ids", freshPoIds));
+                    if (updatedVendorOps != freshPoIds.size()) {
+                        throw new com.velan.production.shared.error.ConflictException(
+                                com.velan.production.shared.error.ErrorCode.ERR_CONFLICT,
+                                "One or more selected piece operations were already routed to a vendor.");
+                    }
 
                     vendorTotals.merge(localVendorId, freshPoIds.size(), (a, b) -> a + b);
                     totalScheduled += freshPoIds.size();
@@ -804,7 +813,7 @@ public class WaitingQueueService {
             throw new ValidationException("reason must be at least 10 characters");
         }
         Integer valueCount = jdbc.queryForObject("""
-                SELECT COUNT(*) FROM piece_operation_values
+                SELECT COUNT(*) FROM operator_values
                 WHERE piece_operation_id = ANY(:ids)
                 """, new MapSqlParameterSource("ids", pieceOperationIds.toArray(new UUID[0])), Integer.class);
         if (valueCount != null && valueCount > 0) {

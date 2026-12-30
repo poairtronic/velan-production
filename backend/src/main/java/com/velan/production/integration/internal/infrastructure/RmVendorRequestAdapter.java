@@ -91,6 +91,9 @@ class RmVendorRequestAdapter implements RmVendorRequestPort {
         if (v2Enabled && payload.qcMode() != null && !payload.qcMode().isBlank()) {
             map.put("qcMode", payload.qcMode());
         }
+        if (payload.setHalf() != null && !payload.setHalf().isBlank()) {
+            map.put("setHalf", payload.setHalf());
+        }
         if (payload.notes() != null && !payload.notes().isBlank()) {
             map.put("notes", payload.notes());
         }

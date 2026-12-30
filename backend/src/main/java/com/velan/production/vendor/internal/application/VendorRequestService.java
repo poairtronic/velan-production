@@ -341,6 +341,8 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
         } else {
             compatVerificationMode = verificationMode;
         }
+        String hmLmTag = extractHmLmTag(productName);
+        String setHalf = hmLmTag.isEmpty() ? null : hmLmTag;
         CreateVendorDcRequestPayload payload = new CreateVendorDcRequestPayload(
                 requestId,
                 rmVendorId,
@@ -352,7 +354,8 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
                 BigDecimal.valueOf(quantity),
                 compatVerificationMode,
                 null,
-                qcModeToSend);
+                qcModeToSend,
+                setHalf);
         rmPort.enqueueCreateRequest(payload, scId, markId);
     }
 
@@ -731,12 +734,18 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
             String existingDc = (String) m.get("dc_number");
             boolean needsStatusToAtVendor = "WAITING_FOR_DC".equals(currentStatus);
             boolean needsDcUpdate = !remote.dcNumber().equals(existingDc);
+            boolean overLinked = remote.quantity() != null
+                    && remote.quantity().compareTo(BigDecimal.valueOf(effectiveQty)) > 0;
             boolean qtyMismatch = remote.quantity() != null
                     && remote.quantity().compareTo(BigDecimal.valueOf(effectiveQty)) != 0;
             String qtyAnomaly = qtyMismatch
-                    ? "RM linked DC quantity (" + remote.quantity().stripTrailingZeros().toPlainString()
-                        + ") differs from Production request quantity (" + effectiveQty
-                        + "). dc_linked_quantity kept at " + effectiveQty + "; Admin review required."
+                    ? (overLinked
+                        ? "Over-linked: RM linked DC quantity (" + remote.quantity().stripTrailingZeros().toPlainString()
+                            + ") exceeds Production request quantity (" + effectiveQty
+                            + "). dc_linked_quantity kept at " + effectiveQty + "; Admin review required."
+                        : "RM linked DC quantity (" + remote.quantity().stripTrailingZeros().toPlainString()
+                            + ") differs from Production request quantity (" + effectiveQty
+                            + "). dc_linked_quantity kept at " + effectiveQty + "; Admin review required.")
                     : null;
             boolean needsAnomalyUpdate = qtyMismatch && !Objects.equals(existingAnomaly, qtyAnomaly);
             boolean vendorChangedNow = applyVendorChangeIfNeeded(
@@ -889,16 +898,25 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
                     .addValue("dcStatus", line.dcStatus()));
         }
 
+        String existingAnomaly = (String) markRow.get("return_anomaly");
+        boolean overLinked = sumLinked > effectiveQty;
+        String overLinkedAnomaly = overLinked
+                ? "Over-linked: RM linked total DC quantity (" + sumLinked
+                    + ") exceeds Production request quantity (" + effectiveQty
+                    + "). dc_linked_quantity kept at " + effectiveQty + "; Admin review required."
+                : null;
         int newLinked = Math.min(effectiveQty, sumLinked);
         int newPending = remote.pendingQty() != null
                 ? Math.max(0, remote.pendingQty().setScale(0, RoundingMode.HALF_UP).intValue())
                 : Math.max(0, effectiveQty - newLinked);
         Timestamp raisedAt = parseTimestamp(remote.dcRaisedAt());
+        boolean needsAnomalyUpdate = overLinked && !Objects.equals(existingAnomaly, overLinkedAnomaly);
         boolean changed = "WAITING_FOR_DC".equals(currentStatus)
                 || !Objects.equals(existingDc, firstDcNumber)
                 || existingLinked != newLinked
                 || !Objects.equals(existingPending, newPending)
-                || anyVendorChanged;
+                || anyVendorChanged
+                || needsAnomalyUpdate;
         if (changed) {
             jdbc.update("""
                     UPDATE vendor_marks
@@ -910,6 +928,7 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
                         dc_raised_at = COALESCE(:raisedAt, dc_raised_at, NOW()),
                         send_status = 'SENT',
                         last_error = NULL,
+                        return_anomaly = CASE WHEN :overLinked = TRUE THEN :overLinkedAnomaly ELSE return_anomaly END,
                         version = version + 1
                     WHERE id = :id
                     """, new MapSqlParameterSource()
@@ -918,7 +937,9 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
                     .addValue("dcNumber", firstDcNumber)
                     .addValue("dcLinkedQty", newLinked)
                     .addValue("pendingQty", newPending)
-                    .addValue("raisedAt", raisedAt));
+                    .addValue("raisedAt", raisedAt)
+                    .addValue("overLinked", overLinked)
+                    .addValue("overLinkedAnomaly", overLinkedAnomaly));
         }
         return changed;
     }
@@ -1013,23 +1034,51 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
                     : null;
             String productName = !localMeta.isEmpty() ? String.valueOf(localMeta.getFirst().get("product_name")) : item.productName();
 
-            List<Map<String, Object>> activeMarks = jdbc.queryForList("""
-                    SELECT vm.id, vm.dc_number, vm.quantity, vm.status, v.name AS vendor_name
-                    FROM vendor_marks vm
-                    JOIN vendors v ON v.id = vm.vendor_id
-                    WHERE vm.sc_product_id = :scProductId
-                      AND vm.status IN ('WAITING_FOR_DC', 'AT_VENDOR', 'PARTIALLY_RETURNED')
-                    ORDER BY vm.created_at DESC
-                    LIMIT 1
-                    """, new MapSqlParameterSource("scProductId", item.scProductId()));
-            if (!activeMarks.isEmpty()) {
-                Map<String, Object> m = activeMarks.getFirst();
-                String dcText = m.get("dc_number") != null && !String.valueOf(m.get("dc_number")).isBlank()
-                        ? "DC " + m.get("dc_number")
-                        : "Waiting for DC";
-                blocked = true;
-                blockReason = "Already out / assigned to " + m.get("vendor_name")
-                        + " (" + dcText + ", qty " + m.get("quantity") + ").";
+            Integer unroutedCount = jdbc.queryForObject("""
+                    SELECT COUNT(*)
+                    FROM piece_operations po
+                    JOIN pieces p ON p.id = po.piece_id
+                    WHERE p.sc_product_id = :scProductId
+                      AND po.snapshot_step_id = :snapshotStepId
+                      AND po.status IN ('WAITING', 'READY', 'PENDING')
+                      AND po.daily_priority_entry_id IS NULL
+                      AND po.vendor_mark_id IS NULL
+                      AND (po.route_type IS DISTINCT FROM 'VENDOR')
+                      AND NOT EXISTS (
+                          SELECT 1
+                          FROM piece_operations po_existing
+                          JOIN vendor_marks vm_ex ON vm_ex.id = po_existing.vendor_mark_id
+                          WHERE po_existing.piece_id = po.piece_id
+                            AND po_existing.snapshot_step_id = po.snapshot_step_id
+                            AND vm_ex.status IN ('WAITING_FOR_DC', 'AT_VENDOR', 'PARTIALLY_RETURNED')
+                      )
+                    """, new MapSqlParameterSource()
+                    .addValue("scProductId", item.scProductId())
+                    .addValue("snapshotStepId", item.snapshotStepId()), Integer.class);
+            int availableForStep = unroutedCount != null ? unroutedCount : 0;
+
+            if (availableForStep <= 0) {
+                List<Map<String, Object>> activeMarks = jdbc.queryForList("""
+                        SELECT vm.id, vm.dc_number, vm.quantity, vm.status, v.name AS vendor_name
+                        FROM vendor_marks vm
+                        JOIN vendors v ON v.id = vm.vendor_id
+                        WHERE vm.sc_product_id = :scProductId
+                          AND vm.snapshot_step_id = :snapshotStepId
+                          AND vm.status IN ('WAITING_FOR_DC', 'AT_VENDOR', 'PARTIALLY_RETURNED')
+                        ORDER BY vm.created_at DESC
+                        LIMIT 1
+                        """, new MapSqlParameterSource()
+                        .addValue("scProductId", item.scProductId())
+                        .addValue("snapshotStepId", item.snapshotStepId()));
+                if (!activeMarks.isEmpty()) {
+                    Map<String, Object> m = activeMarks.getFirst();
+                    String dcText = m.get("dc_number") != null && !String.valueOf(m.get("dc_number")).isBlank()
+                            ? "DC " + m.get("dc_number")
+                            : "Waiting for DC";
+                    blocked = true;
+                    blockReason = "All pieces for this operation are already out / assigned to " + m.get("vendor_name")
+                            + " (" + dcText + ", qty " + m.get("quantity") + ").";
+                }
             }
 
             for (RmDcDto dc : liveDcs) {
@@ -1053,7 +1102,7 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
                                     dc.status(),
                                     line.actualReceivedQty()));
                         }
-                    } else if (!dcClosed && !blocked) {
+                    } else if (!dcClosed && !blocked && availableForStep <= 0) {
                         blocked = true;
                         blockReason = "Already out on DC " + dc.dcNumber()
                                 + " (" + dc.vendorName() + ", qty " + line.qtySent() + ").";
@@ -1091,16 +1140,6 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
         }
 
         Map<String, Object> meta = txTemplate.execute(status -> {
-            Integer activeCount = jdbc.queryForObject("""
-                    SELECT COUNT(*)
-                    FROM vendor_marks
-                    WHERE sc_product_id = :scProductId
-                      AND status IN ('WAITING_FOR_DC', 'AT_VENDOR', 'PARTIALLY_RETURNED')
-                    """, new MapSqlParameterSource("scProductId", cmd.scProductId()), Integer.class);
-            if (activeCount != null && activeCount > 0) {
-                throw new ConflictException(ErrorCode.ERR_CONFLICT,
-                        "Product is already assigned / out on another DC.");
-            }
             List<Map<String, Object>> rows = jdbc.queryForList("""
                     SELECT sh.sc_number,
                            sh.rm_sc_ref,
@@ -1139,18 +1178,22 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
         String requestedRmVendorId = cmd.rmVendorId().trim();
         String requestedVendorName = cmd.rmVendorName() != null ? cmd.rmVendorName().trim() : null;
 
+        String productName = String.valueOf(meta.get("product_name"));
+        String hmLmTag = extractHmLmTag(productName);
+        String setHalf = hmLmTag.isEmpty() ? null : hmLmTag;
         CreateVendorDcRequestPayload payload = new CreateVendorDcRequestPayload(
                 requestId,
                 requestedRmVendorId,
                 rmScRef,
                 String.valueOf(meta.get("sc_number")),
                 String.valueOf(meta.get("po_number")),
-                String.valueOf(meta.get("product_name")),
+                productName,
                 String.valueOf(meta.get("operation_name")),
                 BigDecimal.valueOf(cmd.quantity()),
                 compatMode,
                 null,
-                isV2Enabled() ? qcMode : null);
+                isV2Enabled() ? qcMode : null,
+                setHalf);
 
         // Strictly outside DB transaction
         RemoteCallResult<VendorDcRequestRemoteResponse> createRes = rmPort.createRequest(payload);
@@ -1183,6 +1226,15 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
                       AND po.status IN ('WAITING', 'READY', 'PENDING')
                       AND po.daily_priority_entry_id IS NULL
                       AND po.vendor_mark_id IS NULL
+                      AND (po.route_type IS DISTINCT FROM 'VENDOR')
+                      AND NOT EXISTS (
+                          SELECT 1
+                          FROM piece_operations po_existing
+                          JOIN vendor_marks vm_ex ON vm_ex.id = po_existing.vendor_mark_id
+                          WHERE po_existing.piece_id = po.piece_id
+                            AND po_existing.snapshot_step_id = po.snapshot_step_id
+                            AND vm_ex.status IN ('WAITING_FOR_DC', 'AT_VENDOR', 'PARTIALLY_RETURNED')
+                      )
                     ORDER BY p.serial_no ASC
                     LIMIT :qty
                     FOR UPDATE OF po
@@ -1436,6 +1488,7 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
             jdbc.update("""
                     UPDATE vendor_marks
                     SET cancelled_quantity = cancelled_quantity + :unlinked,
+                        pending_qty = 0,
                         status = :status,
                         cancelled_by = :actorId,
                         cancelled_at = NOW(),
@@ -1459,7 +1512,7 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
                         FROM piece_operations po
                         JOIN pieces p ON p.id = po.piece_id
                         WHERE po.vendor_mark_id = :markId
-                          AND po.status IN ('WAITING', 'READY')
+                          AND po.status IN ('WAITING', 'READY', 'PENDING')
                         ORDER BY p.serial_no DESC
                         LIMIT :unlinked
                     )
@@ -1566,7 +1619,8 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
                 node.get("quantity").decimalValue(),
                 node.hasNonNull("verificationMode") ? node.get("verificationMode").asString() : "SINGLE",
                 node.hasNonNull("notes") ? node.get("notes").asString() : null,
-                node.hasNonNull("qcMode") ? node.get("qcMode").asString() : null);
+                node.hasNonNull("qcMode") ? node.get("qcMode").asString() : null,
+                node.hasNonNull("setHalf") ? node.get("setHalf").asString() : null);
     }
 
     private static Timestamp parseTimestamp(String iso) {

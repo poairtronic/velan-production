@@ -54,10 +54,29 @@ public final class RmReadDtos {
             int qcPassedQty,
             int qcRejectedQty,
             boolean unlinkedProductionProduct,
-            List<MatchingRequestCandidate> matchingRequests) {
+            List<MatchingRequestCandidate> matchingRequests,
+            String setHalf) {
 
         public EnrichedRmDcLine {
             matchingRequests = matchingRequests == null ? List.of() : List.copyOf(matchingRequests);
+        }
+
+        public EnrichedRmDcLine(
+                String lineId,
+                String dcItemId,
+                String requestId,
+                String scId,
+                String scNumber,
+                String productName,
+                int qtySent,
+                int qtyReceived,
+                int actualReceivedQty,
+                int qcPassedQty,
+                int qcRejectedQty,
+                boolean unlinkedProductionProduct,
+                List<MatchingRequestCandidate> matchingRequests) {
+            this(lineId, dcItemId, requestId, scId, scNumber, productName, qtySent, qtyReceived,
+                    actualReceivedQty, qcPassedQty, qcRejectedQty, unlinkedProductionProduct, matchingRequests, null);
         }
     }
 

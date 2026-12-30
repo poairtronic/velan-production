@@ -140,8 +140,8 @@ public class VendorRequestController {
     }
 
     @PostMapping("/check-assignment")
-    @PreAuthorize("@permissions.has('OPERATION_CONTROL_MANAGE')")
-    @Operation(summary = "S2 pre-assignment check: blocks products already out and returns unlinked matching RM DCs")
+    @PreAuthorize("hasAnyRole('ADMIN', 'PM')")
+    @Operation(summary = "S2 pre-assignment check: blocks when no unrouted pieces remain for step and returns unlinked matching RM DCs")
     public List<VendorRequestService.AssignmentCheckResult> checkAssignment(
             @RequestBody CheckAssignmentRequest request) {
         if (request == null || request.items() == null || request.items().isEmpty()) {
@@ -151,8 +151,8 @@ public class VendorRequestController {
     }
 
     @PostMapping("/use-existing-dc")
-    @PreAuthorize("@permissions.has('OPERATION_CONTROL_MANAGE')")
-    @Operation(summary = "S2 'Use this DC': creates request in RM and links it to an existing unlinked RM Type 1 DC line")
+    @PreAuthorize("hasAnyRole('ADMIN', 'PM')")
+    @Operation(summary = "S2 'Use this DC': creates request in RM and links it to an existing unlinked RM Type 1 DC line (PM/Admin)")
     public VendorRequestService.UseExistingDcResult useExistingDc(
             @RequestBody VendorRequestService.UseExistingDcCommand request,
             @AuthenticationPrincipal AuthenticatedUser actor) {
@@ -160,8 +160,8 @@ public class VendorRequestController {
     }
 
     @PostMapping("/{markId}/link-dc-item")
-    @PreAuthorize("@permissions.has('OPERATION_CONTROL_MANAGE')")
-    @Operation(summary = "Link an unlinked RM Type 1 DC line to an existing Production vendor mark request")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Admin-only manual link of an unlinked RM Type 1 DC line to an existing Production vendor mark request")
     public Map<String, Object> linkDcItem(
             @PathVariable UUID markId,
             @RequestBody LinkDcItemRequest request) {

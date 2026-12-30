@@ -83,5 +83,10 @@ class O1WaitingQueueUnscheduleReassignTests {
         assertThrows(ConflictException.class,
                 () -> service.reassign(List.of(UUID.randomUUID()), UUID.randomUUID(), UUID.randomUUID(),
                         "Reassigning to shift B", UUID.randomUUID()));
+
+        ArgumentCaptor<String> sqlCaptor = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).queryForObject(sqlCaptor.capture(), any(MapSqlParameterSource.class), eq(Integer.class));
+        assertTrue(sqlCaptor.getValue().contains("FROM operator_values"));
+        assertFalse(sqlCaptor.getValue().contains("piece_operation_values"));
     }
 }
