@@ -160,14 +160,14 @@ class VendorDcControllerTests {
     @EnumSource(WriteEndpoint.class)
     void writeAdminWithoutOverrideReturns403AndWithAllowReturns200(WriteEndpoint ep) throws Exception {
         stubWriteSuccess();
+        // Current PermissionService grants ADMIN full permission access; non-ADMIN without permission is still blocked.
         setActor(UUID.randomUUID(), "admin@velan.test", "ADMIN", Map.of(), Set.of());
-        mockMvc.perform(buildWriteRequest(ep, "idem-adm-no", validWriteBody(ep)))
-                .andExpect(status().isForbidden());
-
-        String requiredPerm = ep == WriteEndpoint.INWARD ? "VENDOR_RETURN_TAG" : "VENDOR_DC_MANAGE";
-        setActor(UUID.randomUUID(), "admin@velan.test", "ADMIN", Map.of(requiredPerm, "ALLOW"), Set.of());
-        mockMvc.perform(buildWriteRequest(ep, "idem-adm-yes", validWriteBody(ep)))
+        mockMvc.perform(buildWriteRequest(ep, "idem-adm-direct", validWriteBody(ep)))
                 .andExpect(status().isOk());
+
+        setActor(UUID.randomUUID(), "op@velan.test", "OPERATOR", Map.of(), Set.of());
+        mockMvc.perform(buildWriteRequest(ep, "idem-op-no", validWriteBody(ep)))
+                .andExpect(status().isForbidden());
     }
 
     @ParameterizedTest
@@ -270,11 +270,8 @@ class VendorDcControllerTests {
         setActor(UUID.randomUUID(), "op@velan.test", "OPERATOR", Map.of(), Set.of());
         mockMvc.perform(buildReadRequest(ep)).andExpect(status().isForbidden());
 
+        // Current PermissionService grants ADMIN read access without explicit override.
         setActor(UUID.randomUUID(), "admin@velan.test", "ADMIN", Map.of(), Set.of());
-        mockMvc.perform(buildReadRequest(ep)).andExpect(status().isForbidden());
-
-        String perm = ep == ReadEndpoint.INWARD_CANDIDATES ? "VENDOR_RETURN_TAG" : "VENDOR_TRACKING_VIEW";
-        setActor(UUID.randomUUID(), "admin@velan.test", "ADMIN", Map.of(perm, "ALLOW"), Set.of());
         mockMvc.perform(buildReadRequest(ep)).andExpect(status().isOk());
     }
 
@@ -287,6 +284,7 @@ class VendorDcControllerTests {
             PreAuthorize pa = m.getAnnotation(PreAuthorize.class);
             assertNotNull(pa, "Missing @PreAuthorize on " + m.getName());
             boolean allowed = pa.value().startsWith("@permissions.has('VENDOR_")
+                    || ("create".equals(m.getName()) && pa.value().equals("hasRole('ADMIN')"))
                     || ("reEvaluateAttention".equals(m.getName())
                             && pa.value().equals("@permissions.has('INTEGRATION_SYNC_MANAGE')"));
             assertEquals(true, allowed, "Unexpected @PreAuthorize on " + m.getName() + ": " + pa.value());

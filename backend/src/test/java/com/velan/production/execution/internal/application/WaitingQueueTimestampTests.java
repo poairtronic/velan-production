@@ -22,10 +22,17 @@ class WaitingQueueTimestampTests {
     void scheduleSetsScheduledAt() {
         NamedParameterJdbcTemplate jdbc = mock(NamedParameterJdbcTemplate.class);
         WaitingQueueService service = new WaitingQueueService(jdbc, mock(AuditService.class));
+        UUID poId = UUID.randomUUID();
         when(jdbc.queryForObject(anyString(), any(MapSqlParameterSource.class), eq(Integer.class))).thenReturn(0);
         when(jdbc.update(anyString(), any(MapSqlParameterSource.class))).thenReturn(1);
+        when(jdbc.queryForList(anyString(), any(MapSqlParameterSource.class))).thenReturn(List.of(
+                java.util.Map.of("piece_op_id", poId, "sc_id", UUID.randomUUID(),
+                        "sc_product_id", UUID.randomUUID(), "snapshot_step_id", UUID.randomUUID(),
+                        "operation_id", UUID.randomUUID())));
+        when(jdbc.queryForList(anyString(), any(MapSqlParameterSource.class), eq(UUID.class)))
+                .thenReturn(List.of(UUID.randomUUID()));
 
-        int scheduled = service.scheduleToPending(List.of(UUID.randomUUID()), UUID.randomUUID(), UUID.randomUUID(),
+        int scheduled = service.scheduleToPending(List.of(poId), UUID.randomUUID(), UUID.randomUUID(),
                 UUID.randomUUID());
         assertEquals(1, scheduled);
     }
@@ -34,11 +41,18 @@ class WaitingQueueTimestampTests {
     void reassignUpdatesScheduledAt() {
         NamedParameterJdbcTemplate jdbc = mock(NamedParameterJdbcTemplate.class);
         WaitingQueueService service = new WaitingQueueService(jdbc, mock(AuditService.class));
+        UUID poId = UUID.randomUUID();
         when(jdbc.queryForObject(anyString(), any(MapSqlParameterSource.class), eq(Integer.class))).thenReturn(0);
         when(jdbc.update(anyString(), any(MapSqlParameterSource.class))).thenReturn(1);
+        when(jdbc.queryForList(anyString(), any(MapSqlParameterSource.class))).thenReturn(List.of(
+                java.util.Map.of("piece_op_id", poId, "sc_id", UUID.randomUUID(),
+                        "sc_product_id", UUID.randomUUID(), "snapshot_step_id", UUID.randomUUID(),
+                        "operation_id", UUID.randomUUID())));
+        when(jdbc.queryForList(anyString(), any(MapSqlParameterSource.class), eq(UUID.class)))
+                .thenReturn(List.of(UUID.randomUUID()));
 
         int reassigned = service.reassign(
-                List.of(UUID.randomUUID()), UUID.randomUUID(), UUID.randomUUID(), "Reassigning for shift change",
+                List.of(poId), UUID.randomUUID(), UUID.randomUUID(), "Reassigning for shift change",
                 UUID.randomUUID());
         assertEquals(1, reassigned);
     }

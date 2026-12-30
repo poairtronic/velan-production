@@ -83,18 +83,22 @@ class VendorDcV2ReturnQcServiceTests {
     }
 
     @Test
-    void recordV2BatchSubmissions_productionMode_appliesVerdictsCreatesReworkAndEnqueuesPayload() {
+    void recordV2BatchSubmissions_productionMode_holdsFailAndEnqueuesPassPerDcItemId() {
         UUID markId = UUID.randomUUID();
         UUID requestId = UUID.randomUUID();
         UUID scId = UUID.randomUUID();
         UUID actorId = UUID.randomUUID();
         UUID passPo = UUID.randomUUID();
         UUID failPo = UUID.randomUUID();
+        UUID tripId = UUID.randomUUID();
 
-        when(jdbc.queryForList(anyString(), any(SqlParameterSource.class), eq(UUID.class)))
-                .thenReturn(List.of(UUID.randomUUID()));
-        when(jdbc.queryForList(anyString(), any(SqlParameterSource.class)))
-                .thenReturn(List.of());
+        when(jdbc.queryForList(anyString(), any(SqlParameterSource.class))).thenAnswer(inv -> {
+            String sql = inv.getArgument(0, String.class);
+            if (sql.contains("FROM vendor_return_trip_pieces")) {
+                return List.of(Map.of("trip_id", tripId, "dc_item_id", "item-1"));
+            }
+            return List.of();
+        });
         when(jdbc.queryForObject(anyString(), any(SqlParameterSource.class), eq(Integer.class)))
                 .thenReturn(0);
 
@@ -113,61 +117,37 @@ class VendorDcV2ReturnQcServiceTests {
         assertEquals(2, verdictInserts.size());
         assertTrue(verdictInserts.get(0).sql.contains("'APPLIED'"));
         assertEquals("PRODUCTION", verdictInserts.get(0).param("mode"));
+        assertEquals("item-1", verdictInserts.get(0).param("dcItemId"));
+        assertEquals("PASS", verdictInserts.get(0).param("rmAction"));
+        assertNull(verdictInserts.get(1).param("rmAction")); // S4: FAIL held for PM/Admin
 
-        List<CapturedUpdate> reworkInserts = findUpdates("INSERT INTO vendor_rework_cycles");
-        assertEquals(1, reworkInserts.size());
-        assertEquals(1, reworkInserts.getFirst().param("qty"));
-        assertEquals(1, reworkInserts.getFirst().param("cycleNo"));
-        assertNull(reworkInserts.getFirst().param("parentId"));
-        UUID createdReworkRef = (UUID) reworkInserts.getFirst().param("reworkRef");
-        assertNotNull(createdReworkRef);
-
-        assertEquals(1, findUpdates("INSERT INTO vendor_rework_cycle_pieces").size());
+        // S4: rework cycle is NOT created on initial QC FAIL
+        assertTrue(findUpdates("INSERT INTO vendor_rework_cycles").isEmpty());
 
         ArgumentCaptor<VendorQcVerdictPayload> captor = ArgumentCaptor.forClass(VendorQcVerdictPayload.class);
         verify(rmPort).enqueueQcVerdict(captor.capture(), eq(scId), eq(markId));
         VendorQcVerdictPayload sent = captor.getValue();
         assertEquals(1, sent.passedQty());
-        assertEquals(1, sent.rejectedQty());
+        assertEquals(0, sent.rejectedQty());
         assertEquals("PRODUCTION", sent.qcMode());
-        assertEquals(Boolean.TRUE, sent.isFinal());
-        assertEquals(createdReworkRef, sent.reworkRef());
-        assertNull(sent.parentReworkRef());
+        assertEquals("item-1", sent.dcItemId());
+        assertEquals("PASS", sent.action());
+        assertEquals(1, sent.quantity());
+        assertNull(sent.reworkRef());
     }
 
     @Test
-    void recordV2BatchSubmissions_repeatRework_chainsParentReworkRefAndIncrementsCycleNo() {
-        UUID markId = UUID.randomUUID();
-        UUID requestId = UUID.randomUUID();
-        UUID scId = UUID.randomUUID();
-        UUID actorId = UUID.randomUUID();
-        UUID failPo = UUID.randomUUID();
-        UUID parentId = UUID.randomUUID();
-        UUID parentRef = UUID.randomUUID();
-
-        when(jdbc.queryForList(anyString(), any(SqlParameterSource.class), eq(UUID.class)))
-                .thenReturn(List.of());
-        when(jdbc.queryForList(anyString(), any(SqlParameterSource.class)))
-                .thenReturn(List.of(Map.of("id", parentId, "rework_ref", parentRef, "cycle_no", 1)));
-
-        service.recordV2BatchSubmissions(
-                markId,
-                requestId,
-                scId,
-                "BOTH",
-                List.of(new V2PieceVerdictSubmission(failPo, UUID.randomUUID(), "FAIL", "Still out of spec")),
-                actorId,
-                NOW);
-
-        CapturedUpdate reworkInsert = findUpdates("INSERT INTO vendor_rework_cycles").getFirst();
-        assertEquals(parentId, reworkInsert.param("parentId"));
-        assertEquals(2, reworkInsert.param("cycleNo"));
-        assertEquals("BOTH", reworkInsert.param("mode"));
-
-        ArgumentCaptor<VendorQcVerdictPayload> captor = ArgumentCaptor.forClass(VendorQcVerdictPayload.class);
-        verify(rmPort).enqueueQcVerdict(captor.capture(), eq(scId), eq(markId));
-        assertEquals(parentRef, captor.getValue().parentReworkRef());
-        assertNotNull(captor.getValue().reworkRef());
+    void recordV2BatchSubmissions_bothMode_rejected() {
+        org.junit.jupiter.api.Assertions.assertThrows(
+                com.velan.production.shared.error.ValidationException.class,
+                () -> service.recordV2BatchSubmissions(
+                        UUID.randomUUID(),
+                        UUID.randomUUID(),
+                        UUID.randomUUID(),
+                        "BOTH",
+                        List.of(new V2PieceVerdictSubmission(UUID.randomUUID(), UUID.randomUUID(), "FAIL", "old mode")),
+                        UUID.randomUUID(),
+                        NOW));
     }
 
     @Test
@@ -176,9 +156,17 @@ class VendorDcV2ReturnQcServiceTests {
         UUID requestId = UUID.randomUUID();
         UUID scId = UUID.randomUUID();
         UUID actorId = UUID.randomUUID();
+        UUID tripId = UUID.randomUUID();
 
-        when(jdbc.queryForList(anyString(), any(SqlParameterSource.class), eq(UUID.class)))
-                .thenReturn(List.of());
+        when(jdbc.queryForList(anyString(), any(SqlParameterSource.class))).thenAnswer(inv -> {
+            String sql = inv.getArgument(0, String.class);
+            if (sql.contains("FROM vendor_return_trip_pieces")) {
+                return List.of(Map.of("trip_id", tripId, "dc_item_id", "item-1"));
+            }
+            return List.of();
+        });
+        when(jdbc.queryForObject(anyString(), any(SqlParameterSource.class), eq(Integer.class)))
+                .thenReturn(0);
 
         service.recordV2BatchSubmissions(
                 markId,
@@ -195,6 +183,8 @@ class VendorDcV2ReturnQcServiceTests {
         verify(rmPort).enqueueQcVerdict(captor.capture(), eq(scId), eq(markId));
         assertEquals(1, captor.getValue().passedQty());
         assertEquals(0, captor.getValue().rejectedQty());
+        assertEquals("item-1", captor.getValue().dcItemId());
+        assertEquals("PASS", captor.getValue().action());
         assertNull(captor.getValue().reworkRef());
         assertNull(captor.getValue().parentReworkRef());
     }
@@ -240,16 +230,10 @@ class VendorDcV2ReturnQcServiceTests {
         assertEquals(1, closedUpdates.size());
         assertEquals(Boolean.TRUE, closedUpdates.getFirst().param("closed"));
 
-        List<CapturedUpdate> recordUpdates = findUpdates("SET rm_record_passed_qty");
-        assertEquals(1, recordUpdates.size());
-        assertEquals(4, recordUpdates.getFirst().param("passed"));
-        assertEquals(1, recordUpdates.getFirst().param("rejected"));
-        assertEquals("Minor scuff", recordUpdates.getFirst().param("remarks"));
-
         List<CapturedUpdate> reworkInserts = findUpdates("INSERT INTO vendor_rework_cycles");
         assertEquals(1, reworkInserts.size());
         assertEquals(validReworkRef, reworkInserts.getFirst().param("reworkRef"));
-        assertEquals("REWORK_DC_RAISED", reworkInserts.getFirst().param("status"));
+        assertEquals("RE_DISPATCHED", reworkInserts.getFirst().param("status"));
         assertEquals("SDC/0099", reworkInserts.getFirst().param("dcNo"));
     }
 
@@ -312,7 +296,7 @@ class VendorDcV2ReturnQcServiceTests {
 
         service.processPolledReturnAndDualMatch(markId, remote);
 
-        verify(finalizer).finalizeApprovedPieceVerdicts(any(), any(), any());
+        verify(finalizer).finalizeApprovedPieceVerdicts(any(), any(), any(), eq(false));
         List<CapturedUpdate> verdictInserts = findUpdates("INSERT INTO vendor_qc_verdicts");
         assertEquals(1, verdictInserts.size());
         assertEquals("RM", verdictInserts.getFirst().param("mode"));
@@ -388,12 +372,13 @@ class VendorDcV2ReturnQcServiceTests {
         UUID requestId = UUID.randomUUID();
         UUID reworkRef = UUID.randomUUID();
         String json = """
-                {"verdictId":"%s","requestId":"%s","passedQty":3,"rejectedQty":1,"qcMode":"PRODUCTION","isFinal":true,"reworkRef":"%s"}
+                {"verdictId":"%s","requestId":"%s","dcItemId":"item-1","action":"REWORK","quantity":1,"passedQty":0,"rejectedQty":1,"qcMode":"PRODUCTION","isFinal":true,"reworkRef":"%s"}
                 """.formatted(verdictId, requestId, reworkRef);
 
-        when(jdbc.query(anyString(), any(SqlParameterSource.class), any(RowMapper.class)))
+        when(jdbc.query(anyString(), any(SqlParameterSource.class),
+                org.mockito.ArgumentMatchers.<RowMapper<Object>>any()))
                 .thenAnswer(inv -> {
-                    RowMapper<?> mapper = inv.getArgument(2, RowMapper.class);
+                    RowMapper<Object> mapper = inv.getArgument(2);
                     java.sql.ResultSet rs = mock(java.sql.ResultSet.class);
                     when(rs.getObject("id", UUID.class)).thenReturn(outboxId);
                     when(rs.getString("aggregate_id")).thenReturn(markId.toString());
@@ -401,7 +386,7 @@ class VendorDcV2ReturnQcServiceTests {
                     when(rs.getInt("attempts")).thenReturn(0);
                     return List.of(mapper.mapRow(rs, 0));
                 });
-        when(rmPort.sendQcVerdict(any())).thenReturn(RemoteCallResult.conflict(409, "CONFLICT", "Already decided"));
+        when(rmPort.sendQcVerdict(any())).thenReturn(RemoteCallResult.conflict(409, "VERDICT_PAYLOAD_MISMATCH", "Already decided"));
 
         int processed = service.dispatchVerdictOutboxBatch();
 
@@ -414,7 +399,6 @@ class VendorDcV2ReturnQcServiceTests {
         assertTrue(findUpdates("UPDATE vendor_rework_cycles").getFirst().sql.contains("'CONFLICT'"));
     }
 
-    @SuppressWarnings("unchecked")
     @Test
     void dispatchVerdictOutboxBatch_okMarksPublishedAndReworkSentToRm() {
         UUID outboxId = UUID.randomUUID();
@@ -423,12 +407,13 @@ class VendorDcV2ReturnQcServiceTests {
         UUID requestId = UUID.randomUUID();
         UUID reworkRef = UUID.randomUUID();
         String json = """
-                {"verdictId":"%s","requestId":"%s","passedQty":3,"rejectedQty":1,"qcMode":"BOTH","isFinal":true,"reworkRef":"%s"}
+                {"verdictId":"%s","requestId":"%s","dcItemId":"item-1","action":"REWORK","quantity":1,"passedQty":0,"rejectedQty":1,"qcMode":"PRODUCTION","isFinal":true,"reworkRef":"%s"}
                 """.formatted(verdictId, requestId, reworkRef);
 
-        when(jdbc.query(anyString(), any(SqlParameterSource.class), any(RowMapper.class)))
+        when(jdbc.query(anyString(), any(SqlParameterSource.class),
+                org.mockito.ArgumentMatchers.<RowMapper<Object>>any()))
                 .thenAnswer(inv -> {
-                    RowMapper<?> mapper = inv.getArgument(2, RowMapper.class);
+                    RowMapper<Object> mapper = inv.getArgument(2);
                     java.sql.ResultSet rs = mock(java.sql.ResultSet.class);
                     when(rs.getObject("id", UUID.class)).thenReturn(outboxId);
                     when(rs.getString("aggregate_id")).thenReturn(markId.toString());

@@ -50,9 +50,23 @@ class WaitingQueueServiceTest {
 
     @Test
     void scheduleUpdatesAndAudits() {
+        UUID po1 = UUID.randomUUID();
+        UUID po2 = UUID.randomUUID();
+        UUID scId = UUID.randomUUID();
+        UUID prodId = UUID.randomUUID();
+        UUID stepId = UUID.randomUUID();
+        UUID opId = UUID.randomUUID();
+        UUID entryId = UUID.randomUUID();
         when(jdbc.update(anyString(), any(SqlParameterSource.class))).thenReturn(2);
+        when(jdbc.queryForList(anyString(), any(SqlParameterSource.class))).thenReturn(List.of(
+                java.util.Map.of("piece_op_id", po1, "sc_id", scId, "sc_product_id", prodId,
+                        "snapshot_step_id", stepId, "operation_id", opId),
+                java.util.Map.of("piece_op_id", po2, "sc_id", scId, "sc_product_id", prodId,
+                        "snapshot_step_id", stepId, "operation_id", opId)));
+        when(jdbc.queryForList(anyString(), any(SqlParameterSource.class),
+                org.mockito.ArgumentMatchers.eq(UUID.class))).thenReturn(List.of(entryId));
         int count = service.scheduleToPending(
-                List.of(UUID.randomUUID(), UUID.randomUUID()),
+                List.of(po1, po2),
                 UUID.randomUUID(),
                 UUID.randomUUID(),
                 UUID.randomUUID());

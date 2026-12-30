@@ -260,6 +260,16 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
 
             subsByDcItem.computeIfAbsent(dcItemId, k -> new ArrayList<>()).add(sub);
 
+            if (isRework) {
+                // Keep prior verdict history while satisfying uq_vqv_active_piece_op (apply_status <> 'CLEARED').
+                jdbc.update("""
+                        UPDATE vendor_qc_verdicts
+                        SET apply_status = 'CLEARED'
+                        WHERE piece_operation_id = :poId
+                          AND apply_status <> 'CLEARED'
+                        """, new MapSqlParameterSource("poId", sub.pieceOperationId()));
+            }
+
             jdbc.update("""
                     INSERT INTO vendor_qc_verdicts (
                         id, piece_operation_id, piece_id, vendor_mark_id, request_id, trip_id,
@@ -1814,7 +1824,7 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                             rm_qc_passed_qty = GREATEST(rm_qc_passed_qty, :qcPass),
                             rm_qc_rejected_qty = GREATEST(rm_qc_rejected_qty, :qcRej),
                             status = :status,
-                            send_error = CASE WHEN :dcNo IS NOT NULL THEN NULL ELSE send_error END,
+                            send_error = CASE WHEN CAST(:dcNo AS text) IS NOT NULL THEN NULL ELSE send_error END,
                             rework_vendor_changed = CASE WHEN :rwVendorChanged = TRUE THEN TRUE ELSE rework_vendor_changed END,
                             rework_vendor_change_note = CASE WHEN :rwVendorChanged = TRUE THEN :rwVendorNote ELSE rework_vendor_change_note END,
                             updated_at = NOW()
