@@ -643,7 +643,13 @@ class RmHttpClient {
                     decimalOrNull(l, "qcPassedQty"),
                     decimalOrNull(l, "qcRejectedQty"),
                     textOrNull(l, "setHalf"),
-                    booleanOrNull(l, "dcLineClosed")));
+                    booleanOrNull(l, "dcLineClosed"),
+                    decimalOrNull(l, "actualReceivedQty"),
+                    booleanOrNull(l, "adminClosed"),
+                    decimalOrNull(l, "adminClosedQty"),
+                    textOrNull(l, "adminClosedAt"),
+                    textOrNull(l, "adminClosedBy"),
+                    textOrNull(l, "adminCloseReason")));
         }
         return list;
     }

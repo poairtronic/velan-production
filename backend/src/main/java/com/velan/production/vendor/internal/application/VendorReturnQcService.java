@@ -1149,7 +1149,9 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
             List<Map<String, Object>> lineRows = jdbc.queryForList("""
                     SELECT id, dc_number, quantity, rm_returned_qty_seen,
                            rm_qc_pending_qty, rm_qc_passed_qty, rm_qc_rejected_qty,
-                           settled_rm_passed_qty, settled_rm_rejected_qty
+                           settled_rm_passed_qty, settled_rm_rejected_qty,
+                           actual_received_qty, admin_closed, admin_closed_qty,
+                           admin_closed_applied_qty
                     FROM vendor_request_dc_lines
                     WHERE request_id = :reqId AND dc_item_id = :dcItemId
                     FOR UPDATE
@@ -1167,6 +1169,23 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
             int lineRej = line.qcRejectedQty() != null ? line.qcRejectedQty().setScale(0, RoundingMode.HALF_UP).intValue() : ((Number) lr.get("rm_qc_rejected_qty")).intValue();
             int lineSettledRmPass = ((Number) lr.get("settled_rm_passed_qty")).intValue();
             int lineSettledRmRej = ((Number) lr.get("settled_rm_rejected_qty")).intValue();
+            int prevAdminClosedApplied = lr.get("admin_closed_applied_qty") != null
+                    ? ((Number) lr.get("admin_closed_applied_qty")).intValue()
+                    : 0;
+            Integer lineActualReceived = line.actualReceivedQty() != null
+                    ? Math.max(0, line.actualReceivedQty().setScale(0, RoundingMode.HALF_UP).intValue())
+                    : (lr.get("actual_received_qty") != null ? ((Number) lr.get("actual_received_qty")).intValue() : null);
+            boolean lineAdminClosed = Boolean.TRUE.equals(line.adminClosed())
+                    || Boolean.TRUE.equals(lr.get("admin_closed"));
+            Integer lineAdminClosedQty = line.adminClosedQty() != null
+                    ? Math.max(0, line.adminClosedQty().setScale(0, RoundingMode.HALF_UP).intValue())
+                    : (lr.get("admin_closed_qty") != null ? ((Number) lr.get("admin_closed_qty")).intValue() : null);
+            Timestamp lineAdminClosedAt = parseTimestampOrNull(line.adminClosedAt());
+            String lineAdminClosedBy = blankToNull(line.adminClosedBy());
+            if (lineAdminClosedBy != null && lineAdminClosedBy.length() > 150) {
+                lineAdminClosedBy = lineAdminClosedBy.substring(0, 150);
+            }
+            String lineAdminCloseReason = blankToNull(line.adminCloseReason());
 
             if (lineRet < linePrevSeen) {
                 String msg = "DC " + lineDcNo + ": RM returned qty decreased from " + linePrevSeen + " to " + lineRet
@@ -1278,6 +1297,13 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                         rm_qc_pending_qty = :pend,
                         rm_qc_passed_qty = :pass,
                         rm_qc_rejected_qty = :rej,
+                        rm_dc_line_closed = COALESCE(:dcLineClosed, rm_dc_line_closed),
+                        actual_received_qty = COALESCE(:actualReceivedQty, actual_received_qty),
+                        admin_closed = :adminClosed,
+                        admin_closed_qty = COALESCE(:adminClosedQty, admin_closed_qty),
+                        admin_closed_at = COALESCE(:adminClosedAt, admin_closed_at),
+                        admin_closed_by = COALESCE(:adminClosedBy, admin_closed_by),
+                        admin_close_reason = COALESCE(:adminCloseReason, admin_close_reason),
                         updated_at = NOW()
                     WHERE request_id = :reqId AND dc_item_id = :dcItemId
                     """, new MapSqlParameterSource()
@@ -1287,7 +1313,28 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                     .addValue("ret", lineRet)
                     .addValue("pend", linePend)
                     .addValue("pass", linePass)
-                    .addValue("rej", lineRej));
+                    .addValue("rej", lineRej)
+                    .addValue("dcLineClosed", line.dcLineClosed())
+                    .addValue("actualReceivedQty", lineActualReceived)
+                    .addValue("adminClosed", lineAdminClosed)
+                    .addValue("adminClosedQty", lineAdminClosedQty)
+                    .addValue("adminClosedAt", lineAdminClosedAt)
+                    .addValue("adminClosedBy", lineAdminClosedBy)
+                    .addValue("adminCloseReason", lineAdminCloseReason));
+
+            // S4.1: PRODUCTION lines with adminClosed pass only inwarded un-judged (QC_PENDING) pieces,
+            // lowest serial_no first, once per targetQty, and send PASS per dcItemId.
+            // Failed pieces stay untouched for PM/Admin; line stays open until dcLineClosed is true.
+            if ("PRODUCTION".equals(verificationMode) && lineAdminClosed && lineAdminClosedQty != null) {
+                int targetQty = lineActualReceived != null
+                        ? Math.min(lineAdminClosedQty, lineActualReceived)
+                        : lineAdminClosedQty;
+                if (targetQty > prevAdminClosedApplied) {
+                    applyProductionAdminClosureForLine(
+                            markId, requestId, scId, dcItemId, lineDcNo,
+                            targetQty, prevAdminClosedApplied, lineAdminCloseReason);
+                }
+            }
 
             if (("SINGLE".equals(verificationMode) || "RM".equals(verificationMode))
                     && (linePass != lineSettledRmPass || lineRej != lineSettledRmRej)) {
@@ -1451,6 +1498,153 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                 .addValue("rp", rmPassedTotal)
                 .addValue("rr", rmRejectedTotal));
         return new int[]{rmPassedTotal, rmRejectedTotal};
+    }
+
+    int applyProductionAdminClosureForLine(
+            UUID markId,
+            UUID requestId,
+            UUID scId,
+            String dcItemId,
+            String dcNumber,
+            int targetQty,
+            int prevAppliedQty,
+            String adminCloseReason) {
+        int delta = targetQty - prevAppliedQty;
+        if (delta <= 0) {
+            return 0;
+        }
+        List<Map<String, Object>> candidates = jdbc.queryForList("""
+                SELECT po.id AS piece_operation_id, po.piece_id, po.sc_id,
+                       p.sc_product_id, po.snapshot_step_id, p.serial_number,
+                       po.status AS op_status, p.status AS piece_status,
+                       tp.trip_id
+                FROM vendor_return_trip_pieces tp
+                JOIN vendor_return_trips t ON t.id = tp.trip_id
+                JOIN piece_operations po ON po.id = tp.piece_operation_id
+                JOIN pieces p ON p.id = tp.piece_id
+                WHERE t.vendor_mark_id = :markId
+                  AND t.dc_item_id = :dcItemId
+                  AND po.status = 'QC_PENDING'
+                  AND NOT EXISTS (
+                      SELECT 1 FROM vendor_qc_verdicts v
+                      WHERE v.piece_operation_id = po.id
+                        AND v.apply_status <> 'CLEARED'
+                  )
+                ORDER BY p.serial_no ASC
+                LIMIT :delta
+                FOR UPDATE OF po
+                """, new MapSqlParameterSource()
+                .addValue("markId", markId)
+                .addValue("dcItemId", dcItemId)
+                .addValue("delta", delta));
+
+        int passedCount = candidates.size();
+        if (passedCount > 0) {
+            VendorQcFinalizerPort finalizer = finalizerProvider.getIfAvailable();
+            if (finalizer == null) {
+                throw new IllegalStateException("VendorQcFinalizerPort is not available");
+            }
+            Instant now = Instant.now();
+            String remark = adminCloseReason != null && !adminCloseReason.isBlank()
+                    ? "Admin Closure: " + adminCloseReason.trim()
+                    : "Admin Closure (" + dcNumber + ")";
+            List<FinalizedPieceVerdict> toFinalize = candidates.stream()
+                    .map(w -> new FinalizedPieceVerdict(
+                            (UUID) w.get("piece_operation_id"),
+                            (UUID) w.get("piece_id"),
+                            (UUID) w.get("sc_id"),
+                            (UUID) w.get("sc_product_id"),
+                            (UUID) w.get("snapshot_step_id"),
+                            String.valueOf(w.get("serial_number")),
+                            String.valueOf(w.get("op_status")),
+                            String.valueOf(w.get("piece_status")),
+                            "PASS",
+                            remark))
+                    .toList();
+            finalizer.finalizeApprovedPieceVerdicts(toFinalize, AuditService.SYSTEM_ACTOR_ID, now, false);
+
+            for (Map<String, Object> w : candidates) {
+                jdbc.update("""
+                        INSERT INTO vendor_qc_verdicts (
+                            id, piece_operation_id, piece_id, vendor_mark_id, request_id, trip_id,
+                            verification_mode, verdict, remark, rm_verdict_id,
+                            apply_status, differs_from_rm, submitted_by, submitted_at, applied_at, dc_item_id,
+                            rm_verdict_action, rm_verdict_sent_at
+                        ) VALUES (
+                            :id, :poId, :pieceId, :markId, :reqId, :tripId,
+                            'PRODUCTION', 'PASS', :remark, NULL,
+                            'APPLIED', FALSE, :actorId, :now, :now, :dcItemId,
+                            'PASS', :now
+                        )
+                        """, new MapSqlParameterSource()
+                        .addValue("id", UUID.randomUUID())
+                        .addValue("poId", w.get("piece_operation_id"))
+                        .addValue("pieceId", w.get("piece_id"))
+                        .addValue("markId", markId)
+                        .addValue("reqId", requestId)
+                        .addValue("tripId", w.get("trip_id"))
+                        .addValue("remark", remark)
+                        .addValue("actorId", AuditService.SYSTEM_ACTOR_ID)
+                        .addValue("now", Timestamp.from(now))
+                        .addValue("dcItemId", dcItemId));
+            }
+
+            jdbc.update("""
+                    UPDATE vendor_request_dc_lines
+                    SET settled_prod_passed_qty = settled_prod_passed_qty + :pp,
+                        admin_closed_applied_qty = :targetQty,
+                        updated_at = NOW()
+                    WHERE request_id = :reqId AND dc_item_id = :dcItemId
+                    """, new MapSqlParameterSource()
+                    .addValue("reqId", requestId)
+                    .addValue("dcItemId", dcItemId)
+                    .addValue("pp", passedCount)
+                    .addValue("targetQty", targetQty));
+
+            jdbc.update("""
+                    UPDATE vendor_marks
+                    SET settled_prod_passed_qty = settled_prod_passed_qty + :pp,
+                        verdict_send_status = 'PENDING',
+                        verdict_send_error = NULL,
+                        version = version + 1
+                    WHERE id = :markId
+                    """, new MapSqlParameterSource()
+                    .addValue("markId", markId)
+                    .addValue("pp", passedCount));
+
+            if (rmPort != null) {
+                rmPort.enqueueQcVerdict(
+                        new VendorQcVerdictPayload(
+                                UUID.randomUUID(),
+                                requestId,
+                                passedCount,
+                                0,
+                                remark,
+                                "PRODUCTION",
+                                Boolean.TRUE,
+                                null,
+                                null,
+                                dcItemId,
+                                "PASS",
+                                passedCount,
+                                null),
+                        scId,
+                        markId);
+            }
+        } else {
+            // Approved S4 decision: record targetQty as applied even when fewer QC_PENDING pieces exist,
+            // so later inwards go through normal QC flow instead of being auto-passed by the old closure.
+            jdbc.update("""
+                    UPDATE vendor_request_dc_lines
+                    SET admin_closed_applied_qty = :targetQty,
+                        updated_at = NOW()
+                    WHERE request_id = :reqId AND dc_item_id = :dcItemId
+                    """, new MapSqlParameterSource()
+                    .addValue("reqId", requestId)
+                    .addValue("dcItemId", dcItemId)
+                    .addValue("targetQty", targetQty));
+        }
+        return passedCount;
     }
 
     void syncRemoteReworkCycles(
@@ -1674,9 +1868,9 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                 }
             }
 
-            // S3 C5: OFF (RM/SINGLE) rework passed in RM -> advance only this rework cycle's failed pieces
+            // S4.0b / S3 C5: OFF (RM/SINGLE) rework PASSED or MARKED_OKAY in RM -> advance only this rework cycle's failed pieces
             if (("RM".equals(verificationMode) || "SINGLE".equals(verificationMode))
-                    && ("PASSED".equals(mappedStatus) || qcPass >= qty)) {
+                    && ("PASSED".equals(mappedStatus) || "MARKED_OKAY".equals(mappedStatus) || qcPass >= qty)) {
                 advanceRmReworkPassedPieces(markId, cycleId, c.reworkDcNumber());
             }
             // S3 C4: OFF (RM/SINGLE) closed without rework -> surface in Production Attention

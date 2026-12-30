@@ -91,7 +91,32 @@ public final class RmVendorRequestDtos {
             BigDecimal qcPassedQty,
             BigDecimal qcRejectedQty,
             String setHalf,
-            Boolean dcLineClosed) {
+            Boolean dcLineClosed,
+            BigDecimal actualReceivedQty,
+            Boolean adminClosed,
+            BigDecimal adminClosedQty,
+            String adminClosedAt,
+            String adminClosedBy,
+            String adminCloseReason) {
+
+        public RemoteDcLine(
+                String dcId,
+                String dcNumber,
+                String dcItemId,
+                String vendorId,
+                String vendorName,
+                BigDecimal quantity,
+                String dcStatus,
+                BigDecimal returnedQty,
+                BigDecimal qcPendingQty,
+                BigDecimal qcPassedQty,
+                BigDecimal qcRejectedQty,
+                String setHalf,
+                Boolean dcLineClosed) {
+            this(dcId, dcNumber, dcItemId, vendorId, vendorName, quantity, dcStatus,
+                    returnedQty, qcPendingQty, qcPassedQty, qcRejectedQty, setHalf, dcLineClosed,
+                    null, null, null, null, null, null);
+        }
 
         public RemoteDcLine(
                 String dcId,
@@ -107,7 +132,8 @@ public final class RmVendorRequestDtos {
                 BigDecimal qcRejectedQty,
                 String setHalf) {
             this(dcId, dcNumber, dcItemId, vendorId, vendorName, quantity, dcStatus,
-                    returnedQty, qcPendingQty, qcPassedQty, qcRejectedQty, setHalf, null);
+                    returnedQty, qcPendingQty, qcPassedQty, qcRejectedQty, setHalf, null,
+                    null, null, null, null, null, null);
         }
 
         public RemoteDcLine(
@@ -123,7 +149,8 @@ public final class RmVendorRequestDtos {
                 BigDecimal qcPassedQty,
                 BigDecimal qcRejectedQty) {
             this(dcId, dcNumber, dcItemId, vendorId, vendorName, quantity, dcStatus,
-                    returnedQty, qcPendingQty, qcPassedQty, qcRejectedQty, null, null);
+                    returnedQty, qcPendingQty, qcPassedQty, qcRejectedQty, null, null,
+                    null, null, null, null, null, null);
         }
     }
 

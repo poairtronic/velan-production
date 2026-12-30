@@ -12,6 +12,12 @@ interface DcLineView {
   quantity: number;
   dcStatus?: string | null;
   dcLineClosed?: boolean;
+  actualReceivedQty?: number | null;
+  adminClosed?: boolean;
+  adminClosedQty?: number | null;
+  adminClosedAt?: string | null;
+  adminClosedBy?: string | null;
+  adminCloseReason?: string | null;
   returnedQty: number;
   qcPendingQty: number;
   qcPassedQty: number;
@@ -704,6 +710,7 @@ export function VendorDcTrackingPage() {
                             <th className="px-2.5 py-1.5 text-right">QC Pending</th>
                             <th className="px-2.5 py-1.5 text-right">QC Passed</th>
                             <th className="px-2.5 py-1.5 text-right">QC Rejected</th>
+                            <th className="px-2.5 py-1.5 text-left">Admin Closure</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
@@ -731,10 +738,37 @@ export function VendorDcTrackingPage() {
                                   {dl.dcLineClosed === true ? 'Closed' : 'Open'}
                                 </span>
                               </td>
-                              <td className="px-2.5 py-1 text-right">{dl.returnedQty}</td>
+                              <td className="px-2.5 py-1 text-right">
+                                <div>{dl.returnedQty}</div>
+                                {dl.actualReceivedQty != null && dl.actualReceivedQty !== dl.returnedQty && (
+                                  <div className="text-[10px] text-slate-500">Act: {dl.actualReceivedQty}</div>
+                                )}
+                              </td>
                               <td className="px-2.5 py-1 text-right">{dl.qcPendingQty}</td>
                               <td className="px-2.5 py-1 text-right text-emerald-700">{dl.qcPassedQty}</td>
                               <td className="px-2.5 py-1 text-right text-rose-700">{dl.qcRejectedQty}</td>
+                              <td className="px-2.5 py-1 text-[10px]">
+                                {dl.adminClosed ? (
+                                  <div className="space-y-0.5 text-amber-900">
+                                    <span className="inline-block px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold">
+                                      Admin Closed: {dl.adminClosedQty ?? 0}
+                                    </span>
+                                    {dl.adminClosedBy && <div>By: {dl.adminClosedBy}</div>}
+                                    {dl.adminClosedAt && (
+                                      <div className="text-slate-500">
+                                        {new Date(dl.adminClosedAt).toLocaleString()}
+                                      </div>
+                                    )}
+                                    {dl.adminCloseReason && (
+                                      <div className="text-slate-700 max-w-[200px]">
+                                        Why: {dl.adminCloseReason}
+                                      </div>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <span className="text-slate-400">-</span>
+                                )}
+                              </td>
                             </tr>
                           ))}
                         </tbody>

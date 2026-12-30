@@ -96,7 +96,14 @@ public class VendorMarkController {
                            FROM vendor_rework_cycles vrc
                            WHERE vrc.vendor_mark_id = vm.id
                              AND vrc.rework_dc_number IS NULL
-                             AND vrc.status NOT IN ('CLOSED', 'PASSED')
+                             AND vrc.status NOT IN ('PASSED', 'MARKED_OKAY', 'CLOSED_NO_REWORK', 'CLOSED')
+                             AND NOT (
+                                 vrc.status = 'FAILED_REWORK'
+                                 AND EXISTS (
+                                     SELECT 1 FROM vendor_rework_cycles child
+                                     WHERE child.parent_rework_id = vrc.id
+                                 )
+                             )
                        ) AS open_rework_no_dc_count
                        , (
                            SELECT COUNT(*)
@@ -107,7 +114,14 @@ public class VendorMarkController {
                            SELECT COUNT(*)
                            FROM vendor_rework_cycles vrc
                            WHERE vrc.vendor_mark_id = vm.id
-                             AND vrc.status NOT IN ('CLOSED', 'PASSED')
+                             AND vrc.status NOT IN ('PASSED', 'MARKED_OKAY', 'CLOSED_NO_REWORK', 'CLOSED')
+                             AND NOT (
+                                 vrc.status = 'FAILED_REWORK'
+                                 AND EXISTS (
+                                     SELECT 1 FROM vendor_rework_cycles child
+                                     WHERE child.parent_rework_id = vrc.id
+                                 )
+                             )
                        ) AS rework_open_count
                        , (
                            SELECT STRING_AGG(DISTINCT vrc.rework_dc_number, ', ')
@@ -305,12 +319,15 @@ public class VendorMarkController {
                            rm_qc_pending_qty, rm_qc_passed_qty, rm_qc_rejected_qty,
                            settled_prod_passed_qty, settled_prod_rejected_qty,
                            settled_rm_passed_qty, settled_rm_rejected_qty,
-                           rm_dc_line_closed
+                           rm_dc_line_closed,
+                           actual_received_qty, admin_closed, admin_closed_qty,
+                           admin_closed_at, admin_closed_by, admin_close_reason
                     FROM vendor_request_dc_lines
                     WHERE vendor_mark_id IN (:ids)
                     ORDER BY created_at ASC, dc_number ASC
                     """, new MapSqlParameterSource("ids", markIds), rs -> {
                 UUID mId = rs.getObject("vendor_mark_id", UUID.class);
+                java.sql.Timestamp acTs = rs.getTimestamp("admin_closed_at");
                 linesByMarkId.computeIfAbsent(mId, k -> new ArrayList<>()).add(new DcLineView(
                         rs.getString("dc_id"),
                         rs.getString("dc_number"),
@@ -328,7 +345,13 @@ public class VendorMarkController {
                         rs.getInt("settled_prod_rejected_qty"),
                         rs.getInt("settled_rm_passed_qty"),
                         rs.getInt("settled_rm_rejected_qty"),
-                        Boolean.TRUE.equals(rs.getObject("rm_dc_line_closed"))));
+                        Boolean.TRUE.equals(rs.getObject("rm_dc_line_closed")),
+                        (Integer) rs.getObject("actual_received_qty"),
+                        Boolean.TRUE.equals(rs.getObject("admin_closed")),
+                        (Integer) rs.getObject("admin_closed_qty"),
+                        acTs != null ? acTs.toInstant().toString() : null,
+                        rs.getString("admin_closed_by"),
+                        rs.getString("admin_close_reason")));
             });
 
             List<VendorMarkItem> enriched = new ArrayList<>(items.size());
@@ -383,7 +406,13 @@ public class VendorMarkController {
             int settledProdRejectedQty,
             int settledRmPassedQty,
             int settledRmRejectedQty,
-            boolean dcLineClosed) {}
+            boolean dcLineClosed,
+            Integer actualReceivedQty,
+            boolean adminClosed,
+            Integer adminClosedQty,
+            String adminClosedAt,
+            String adminClosedBy,
+            String adminCloseReason) {}
 
     public record VendorMarkItem(
             UUID id,

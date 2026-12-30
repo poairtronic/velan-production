@@ -573,6 +573,13 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
                                    SELECT 1 FROM vendor_rework_cycles vrc
                                    WHERE vrc.vendor_mark_id = vm.id
                                      AND vrc.status NOT IN ('PASSED', 'MARKED_OKAY', 'CLOSED_NO_REWORK', 'CLOSED')
+                                     AND NOT (
+                                         vrc.status = 'FAILED_REWORK'
+                                         AND EXISTS (
+                                             SELECT 1 FROM vendor_rework_cycles child
+                                             WHERE child.parent_rework_id = vrc.id
+                                         )
+                                     )
                                )
                            ) AS prod_stop_met
                     FROM vendor_marks vm
@@ -595,6 +602,13 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
                               SELECT 1 FROM vendor_rework_cycles vrc
                               WHERE vrc.vendor_mark_id = vm.id
                                 AND vrc.status NOT IN ('PASSED', 'MARKED_OKAY', 'CLOSED_NO_REWORK', 'CLOSED')
+                                AND NOT (
+                                    vrc.status = 'FAILED_REWORK'
+                                    AND EXISTS (
+                                        SELECT 1 FROM vendor_rework_cycles child
+                                        WHERE child.parent_rework_id = vrc.id
+                                    )
+                                )
                           )
                       )
                 )
@@ -845,15 +859,31 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
             String safeVendorName = line.vendorName() != null && line.vendorName().length() > 150
                     ? line.vendorName().substring(0, 150)
                     : line.vendorName();
+            String safeAdminClosedBy = line.adminClosedBy() != null && line.adminClosedBy().length() > 150
+                    ? line.adminClosedBy().substring(0, 150)
+                    : line.adminClosedBy();
+            Integer actualReceivedQty = line.actualReceivedQty() != null
+                    ? Math.max(0, line.actualReceivedQty().setScale(0, RoundingMode.HALF_UP).intValue())
+                    : null;
+            Integer adminClosedQty = line.adminClosedQty() != null
+                    ? Math.max(0, line.adminClosedQty().setScale(0, RoundingMode.HALF_UP).intValue())
+                    : null;
+            Timestamp adminClosedAt = parseTimestamp(line.adminClosedAt());
+            boolean adminClosed = Boolean.TRUE.equals(line.adminClosed());
+
             jdbc.update("""
                     INSERT INTO vendor_request_dc_lines (
                         id, vendor_mark_id, request_id, dc_id, dc_number, dc_item_id,
                         vendor_id, vendor_name, vendor_changed_from, quantity, dc_status,
-                        rm_dc_line_closed, created_at, updated_at
+                        rm_dc_line_closed, actual_received_qty, admin_closed, admin_closed_qty,
+                        admin_closed_at, admin_closed_by, admin_close_reason,
+                        created_at, updated_at
                     ) VALUES (
                         :id, :markId, :reqId, :dcId, :dcNumber, :dcItemId,
                         :vendorId, :vendorName, :changedFrom, :qty, :dcStatus,
-                        :dcLineClosed, NOW(), NOW()
+                        :dcLineClosed, :actualReceivedQty, :adminClosed, :adminClosedQty,
+                        :adminClosedAt, :adminClosedBy, :adminCloseReason,
+                        NOW(), NOW()
                     )
                     ON CONFLICT (request_id, dc_item_id) DO UPDATE
                     SET dc_id = EXCLUDED.dc_id,
@@ -864,6 +894,12 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
                         quantity = EXCLUDED.quantity,
                         dc_status = EXCLUDED.dc_status,
                         rm_dc_line_closed = EXCLUDED.rm_dc_line_closed,
+                        actual_received_qty = COALESCE(EXCLUDED.actual_received_qty, vendor_request_dc_lines.actual_received_qty),
+                        admin_closed = EXCLUDED.admin_closed OR vendor_request_dc_lines.admin_closed,
+                        admin_closed_qty = COALESCE(EXCLUDED.admin_closed_qty, vendor_request_dc_lines.admin_closed_qty),
+                        admin_closed_at = COALESCE(EXCLUDED.admin_closed_at, vendor_request_dc_lines.admin_closed_at),
+                        admin_closed_by = COALESCE(EXCLUDED.admin_closed_by, vendor_request_dc_lines.admin_closed_by),
+                        admin_close_reason = COALESCE(EXCLUDED.admin_close_reason, vendor_request_dc_lines.admin_close_reason),
                         updated_at = NOW()
                     """, new MapSqlParameterSource()
                     .addValue("id", UUID.randomUUID())
@@ -877,7 +913,13 @@ public class VendorRequestService implements VendorMarkRmAssignmentPort {
                     .addValue("changedFrom", changedFrom != null ? changedFrom : lastChangedFrom)
                     .addValue("qty", lineQty)
                     .addValue("dcStatus", line.dcStatus())
-                    .addValue("dcLineClosed", line.dcLineClosed()));
+                    .addValue("dcLineClosed", line.dcLineClosed())
+                    .addValue("actualReceivedQty", actualReceivedQty)
+                    .addValue("adminClosed", adminClosed)
+                    .addValue("adminClosedQty", adminClosedQty)
+                    .addValue("adminClosedAt", adminClosedAt)
+                    .addValue("adminClosedBy", safeAdminClosedBy)
+                    .addValue("adminCloseReason", line.adminCloseReason()));
         }
 
         String existingAnomaly = (String) markRow.get("return_anomaly");
