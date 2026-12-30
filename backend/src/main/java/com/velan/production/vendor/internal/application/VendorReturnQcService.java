@@ -1193,11 +1193,11 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                         : ((Number) lr.get("rm_qc_rejected_qty")).intValue();
                 Integer prevActualReceived = lr.get("actual_received_qty") instanceof Number n ? n.intValue() : null;
                 lineActualReceived = line.actualReceivedQty() != null
-                        ? VendorQuantitySupport.requireNonNegativeWholeInt(line.actualReceivedQty(), "actualReceivedQty")
+                        ? Integer.valueOf(VendorQuantitySupport.requireNonNegativeWholeInt(line.actualReceivedQty(), "actualReceivedQty"))
                         : prevActualReceived;
                 Integer prevAdminClosedQty = lr.get("admin_closed_qty") instanceof Number n ? n.intValue() : null;
                 lineAdminClosedQty = line.adminClosedQty() != null
-                        ? VendorQuantitySupport.requireNonNegativeWholeInt(line.adminClosedQty(), "adminClosedQty")
+                        ? Integer.valueOf(VendorQuantitySupport.requireNonNegativeWholeInt(line.adminClosedQty(), "adminClosedQty"))
                         : prevAdminClosedQty;
             } catch (IllegalArgumentException ex) {
                 String fracMsg = truncate("DC " + lineDcNo + ": " + ex.getMessage());

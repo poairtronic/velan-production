@@ -363,7 +363,6 @@ class VendorDcV2ReturnQcServiceTests {
         verify(finalizer, never()).finalizeApprovedPieceVerdicts(any(), any(), any());
     }
 
-    @SuppressWarnings("unchecked")
     @Test
     void dispatchVerdictOutboxBatch_conflictStopsRetryAndMarksReworkConflict() {
         UUID outboxId = UUID.randomUUID();

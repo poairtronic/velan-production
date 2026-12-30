@@ -416,7 +416,7 @@ class VendorFlowS1S5LocalDbTests {
             assertEquals(9, ((Number) lineAfter2.get("settled_prod_passed_qty")).intValue());
             ArgumentCaptor<VendorQcVerdictPayload> cap = ArgumentCaptor.forClass(VendorQcVerdictPayload.class);
             verify(rmPort, org.mockito.Mockito.times(2)).enqueueQcVerdict(cap.capture(), any(), any());
-            assertEquals(List.of(5, 4), cap.getAllValues().stream().map(VendorQcVerdictPayload::quantity).toList());
+            assertEquals(List.of(5, 4), cap.getAllValues().stream().map(p -> p.quantity()).toList());
 
             // S5 Item 2a: fractional returnedQty rejected visibly, never rounded
             VendorDcRequestRemoteResponse fracRemote = new VendorDcRequestRemoteResponse(
