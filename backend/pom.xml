@@ -142,6 +142,13 @@
             <version>5.3.0</version>
         </dependency>
 
+        <!-- OpenPDF for Piece Traceability PDF export -->
+        <dependency>
+            <groupId>com.github.librepdf</groupId>
+            <artifactId>openpdf</artifactId>
+            <version>2.0.3</version>
+        </dependency>
+
         <!-- AWS SDK v2 S3 + synchronous URL connection client for Cloudflare R2 (Phase 20.3) -->
         <dependency>
             <groupId>software.amazon.awssdk</groupId>

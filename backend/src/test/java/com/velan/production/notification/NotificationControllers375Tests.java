@@ -7,22 +7,32 @@ import com.velan.production.notification.internal.api.NotificationPolicyControll
 import com.velan.production.notification.internal.api.NotificationSseService;
 import com.velan.production.notification.internal.application.NotificationInboxService;
 import com.velan.production.notification.internal.application.NotificationPolicyService;
+import com.velan.production.shared.error.ConflictException;
+import com.velan.production.shared.error.ErrorCode;
 import com.velan.production.shared.error.ValidationException;
+import com.velan.production.shared.idempotency.IdempotencyService;
 import com.velan.production.shared.security.AuthenticatedUser;
+import com.velan.production.shared.security.SecurityConfig;
 import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -74,5 +84,39 @@ class NotificationControllers375Tests {
 
         var emitter = sse.connect(userId);
         assertNotNull(emitter);
+    }
+
+    @Test
+    void sseStreamPathIsPermittedInSecurityConfig() {
+        assertTrue(Arrays.asList(SecurityConfig.PUBLIC_PATHS).contains("/api/v1/notifications/stream"));
+    }
+
+    @Test
+    void policyControllerEnforcesIdempotencyForRuleAndOverrides() {
+        NotificationPolicyService service = mock(NotificationPolicyService.class);
+        IdempotencyService idempotency = mock(IdempotencyService.class);
+        NotificationPolicyController controller = new NotificationPolicyController(service, idempotency, null);
+        UUID adminId = UUID.randomUUID();
+        UUID targetUserId = UUID.randomUUID();
+        AuthenticatedUser admin = new AuthenticatedUser(adminId, "admin", List.of("ADMIN"), false);
+
+        when(idempotency.begin(eq("k1"), anyString())).thenReturn(Optional.empty());
+        controller.updateRule(admin, "k1", new NotificationPolicyController.UpdateRuleRequest(
+                NotificationEventType.SC_DELIVERED, "PM", true, NotificationPriority.NORMAL));
+        verify(service).updateRule(NotificationEventType.SC_DELIVERED, "PM", true, NotificationPriority.NORMAL, adminId);
+        verify(idempotency).complete("k1", "{}");
+
+        // Replay skips service mutation
+        when(idempotency.begin(eq("k2"), anyString())).thenReturn(Optional.of("{}"));
+        controller.setOverride(admin, targetUserId, "k2",
+                new NotificationPolicyController.SetOverrideRequest(NotificationEventType.SC_DELIVERED, false));
+        verify(service, never()).setUserOverride(targetUserId, NotificationEventType.SC_DELIVERED, false, adminId);
+
+        // Key reused with different payload surfaces ConflictException
+        when(idempotency.begin(eq("k3"), anyString()))
+                .thenThrow(new ConflictException(ErrorCode.ERR_IDEMPOTENCY, "conflict"));
+        assertThrows(ConflictException.class,
+                () -> controller.clearOverride(admin, targetUserId, NotificationEventType.SC_DELIVERED, "k3"));
+        verify(service, never()).clearUserOverride(targetUserId, NotificationEventType.SC_DELIVERED, adminId);
     }
 }

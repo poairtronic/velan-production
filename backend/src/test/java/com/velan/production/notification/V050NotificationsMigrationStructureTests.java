@@ -47,8 +47,9 @@ class V050NotificationsMigrationStructureTests {
             assertTrue(sql.contains("'" + p.name() + "'"), "Missing priority in V050: " + p.name());
         }
         for (NotificationEventType e : NotificationEventType.values()) {
-            if (e == NotificationEventType.DAILY_REPORT_READY) {
-                continue; // Added in V057__phase40_3_daily_report_outbox.sql
+            if (e == NotificationEventType.DAILY_REPORT_READY
+                    || e == NotificationEventType.QC_PASSED_OPERATOR_OOT) {
+                continue; // Added in V057 / V086 migrations
             }
             assertTrue(sql.contains("'" + e.name() + "'"), "Missing event_type in V050: " + e.name());
         }

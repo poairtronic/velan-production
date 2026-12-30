@@ -69,7 +69,9 @@ public class PmControlLookupController {
                        sp.product_id,
                        COALESCE(prod.name, 'Product') AS product_name,
                        COUNT(DISTINCT p.id) AS piece_count,
-                       COUNT(DISTINCT s.id) FILTER (WHERE s.scoped_piece_id IS NULL) AS step_count
+                       COUNT(DISTINCT s.id) FILTER (
+                           WHERE s.scoped_piece_id IS NULL AND s.node_type IN ('OPERATION', 'QC')
+                       ) AS step_count
                 FROM sc_products sp
                 LEFT JOIN products prod ON prod.id = sp.product_id
                 LEFT JOIN pieces p ON p.sc_product_id = sp.id

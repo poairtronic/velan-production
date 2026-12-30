@@ -69,6 +69,13 @@ export const NAV_ITEMS: readonly NavItem[] = [
     roles: ['ADMIN', 'PM', 'DESIGNER', 'MANAGEMENT'],
   },
   {
+    label: 'Piece Traceability',
+    path: '/orders/traceability',
+    icon: 'fact_check',
+    group: '2. Intake & Orders',
+    roles: ['ADMIN', 'PM', 'MANAGEMENT', 'QC', 'DESIGNER'],
+  },
+  {
     label: 'RM Intake & Attention',
     path: '/orders/rm-intake',
     icon: 'inbox',
@@ -349,6 +356,26 @@ export const ROUTE_META: Record<string, RouteMeta> = {
     section: '2. Intake & Orders',
     title: 'SC Stage',
     navPath: '/orders/sc-stage',
+  },
+  '/orders/traceability': {
+    section: '2. Intake & Orders',
+    title: 'Piece Traceability',
+    navPath: '/orders/traceability',
+  },
+  '/orders/traceability/:scId': {
+    section: '2. Intake & Orders',
+    title: 'SC Products Traceability',
+    navPath: '/orders/traceability',
+  },
+  '/orders/traceability/:scId/products/:scProductId': {
+    section: '2. Intake & Orders',
+    title: 'Product Pieces Traceability',
+    navPath: '/orders/traceability',
+  },
+  '/orders/traceability/pieces/:pieceId': {
+    section: '2. Intake & Orders',
+    title: 'Piece Full Trace',
+    navPath: '/orders/traceability',
   },
   '/orders/rm-intake': {
     section: '2. Intake & Orders',

@@ -4,8 +4,11 @@ import com.velan.production.notification.api.domain.NotificationEventType;
 import com.velan.production.notification.api.domain.NotificationPriority;
 import com.velan.production.notification.api.NotificationRepositoryPort;
 import com.velan.production.notification.internal.application.NotificationInboxService;
+import com.velan.production.notification.internal.application.NotificationPolicyService;
 import com.velan.production.shared.error.ValidationException;
 import com.velan.production.shared.security.AuthenticatedUser;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -25,9 +28,33 @@ import java.util.UUID;
 public class NotificationInboxController {
 
     private final NotificationInboxService inboxService;
+    private final NotificationPolicyService policyService;
 
     public NotificationInboxController(NotificationInboxService inboxService) {
+        this(inboxService, (NotificationPolicyService) null);
+    }
+
+    public NotificationInboxController(
+            NotificationInboxService inboxService,
+            NotificationPolicyService policyService) {
         this.inboxService = inboxService;
+        this.policyService = policyService;
+    }
+
+    @Autowired
+    public NotificationInboxController(
+            NotificationInboxService inboxService,
+            ObjectProvider<NotificationPolicyService> policyServiceProvider) {
+        this(inboxService, policyServiceProvider != null ? policyServiceProvider.getIfAvailable() : null);
+    }
+
+    @GetMapping("/my-settings")
+    public List<NotificationPolicyService.MyAlertSettingView> mySettings(
+            @AuthenticationPrincipal AuthenticatedUser user) {
+        if (policyService == null) {
+            return List.of();
+        }
+        return policyService.listEffectiveSettingsForUser(user.userId());
     }
 
     @GetMapping

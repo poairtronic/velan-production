@@ -746,12 +746,13 @@ public class JdbcOperationControlRepository implements OperationControlRepositor
             throw new BusinessRuleException("Size Card must be ACTIVE (was " + scStatus + ")");
         }
 
-        // SQL 2: Load all sc_product_template_steps for sc_product_id
+        // SQL 2: Load product-level OPERATION/QC steps (exclude DESIGN/RM nodes so UI step list matches)
         List<TemplateStepOrderRow> allSteps = jdbc.query(
                 """
                 SELECT id, step_order, scoped_piece_id, is_extra_process
                 FROM sc_product_template_steps
                 WHERE sc_product_id = ?
+                  AND node_type IN ('OPERATION', 'QC')
                 ORDER BY step_order ASC, id ASC
                 FOR UPDATE
                 """,
@@ -764,13 +765,16 @@ public class JdbcOperationControlRepository implements OperationControlRepositor
 
         Map<UUID, TemplateStepOrderRow> productLevelSteps = new LinkedHashMap<>();
         List<TemplateStepOrderRow> anchoredSteps = new ArrayList<>();
+        List<Integer> existingOrderSlots = new ArrayList<>();
         for (TemplateStepOrderRow step : allSteps) {
             if (step.scopedPieceId() == null && !step.extraProcess()) {
                 productLevelSteps.put(step.id(), step);
+                existingOrderSlots.add(step.stepOrder());
             } else {
                 anchoredSteps.add(step);
             }
         }
+        existingOrderSlots.sort(Integer::compareTo);
 
         if (command.orderedStepIds().size() != productLevelSteps.size()) {
             throw new BusinessRuleException(
@@ -791,7 +795,8 @@ public class JdbcOperationControlRepository implements OperationControlRepositor
         for (int i = 0; i < command.orderedStepIds().size(); i++) {
             UUID stepId = command.orderedStepIds().get(i);
             TemplateStepOrderRow current = productLevelSteps.get(stepId);
-            int newOrder = i + 1;
+            // Preserve the existing step_order slots so DESIGN/RM nodes at lower orders never collide.
+            int newOrder = existingOrderSlots.get(i);
             newOrderByOldOrder.put(current.stepOrder(), newOrder);
             if (current.stepOrder() != newOrder) {
                 anyChange = true;

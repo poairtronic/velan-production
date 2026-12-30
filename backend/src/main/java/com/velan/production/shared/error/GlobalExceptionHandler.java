@@ -118,6 +118,34 @@ public class GlobalExceptionHandler {
                 "Concurrent modification or lock conflict; please retry", List.of());
     }
 
+    @ExceptionHandler(org.springframework.web.server.ResponseStatusException.class)
+    public ResponseEntity<ErrorResponse> handleResponseStatus(
+            org.springframework.web.server.ResponseStatusException ex) {
+        HttpStatus status = HttpStatus.resolve(ex.getStatusCode().value());
+        HttpStatus safeStatus = status != null ? status : HttpStatus.INTERNAL_SERVER_ERROR;
+        ErrorCode code = switch (safeStatus) {
+            case UNAUTHORIZED -> ErrorCode.ERR_UNAUTHORIZED;
+            case FORBIDDEN -> ErrorCode.ERR_FORBIDDEN;
+            case NOT_FOUND -> ErrorCode.ERR_NOT_FOUND;
+            case CONFLICT -> ErrorCode.ERR_CONFLICT;
+            case BAD_REQUEST -> ErrorCode.ERR_VALIDATION;
+            default -> ErrorCode.ERR_INTERNAL;
+        };
+        String message = ex.getReason() != null && !ex.getReason().isBlank()
+                ? ex.getReason()
+                : safeStatus.getReasonPhrase();
+        ErrorResponse body = new ErrorResponse(
+                safeStatus.value(),
+                code.name(),
+                message,
+                List.of(),
+                MDC.get(CorrelationIdFilter.MDC_KEY),
+                Instant.now());
+        return ResponseEntity.status(safeStatus)
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .body(body);
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleUnexpected(Exception ex) {
         SQLException sqlEx = findSqlException(ex);

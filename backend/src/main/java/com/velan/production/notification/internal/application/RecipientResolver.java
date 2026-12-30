@@ -68,23 +68,35 @@ public class RecipientResolver implements NotificationRecipientResolverPort {
         List<UUID> ids = jdbc.queryForList("""
                 SELECT DISTINCT u.id
                 FROM users u
-                JOIN user_roles ur ON ur.user_id = u.id
-                JOIN roles r ON r.id = ur.role_id
-                JOIN notification_policy_rules p
-                  ON p.role_code = r.name AND p.event_type = :eventType AND p.enabled = TRUE
                 WHERE u.active = TRUE
                   AND u.id <> :systemId
                   AND (
-                      CAST(:sectionId AS uuid) IS NULL
-                      OR r.name <> 'QC'
-                      OR EXISTS (
-                          SELECT 1 FROM user_sections us
-                          WHERE us.user_id = u.id AND us.section_id = CAST(:sectionId AS uuid)
+                      EXISTS (
+                          SELECT 1 FROM user_notification_overrides o
+                          WHERE o.user_id = u.id AND o.event_type = :eventType AND o.enabled = TRUE
                       )
-                  )
-                  AND NOT EXISTS (
-                      SELECT 1 FROM user_notification_overrides o
-                      WHERE o.user_id = u.id AND o.event_type = :eventType AND o.enabled = FALSE
+                      OR (
+                          EXISTS (
+                              SELECT 1
+                              FROM user_roles ur
+                              JOIN roles r ON r.id = ur.role_id
+                              JOIN notification_policy_rules p
+                                ON p.role_code = r.name AND p.event_type = :eventType AND p.enabled = TRUE
+                              WHERE ur.user_id = u.id
+                                AND (
+                                    CAST(:sectionId AS uuid) IS NULL
+                                    OR r.name <> 'QC'
+                                    OR EXISTS (
+                                        SELECT 1 FROM user_sections us
+                                        WHERE us.user_id = u.id AND us.section_id = CAST(:sectionId AS uuid)
+                                    )
+                                )
+                          )
+                          AND NOT EXISTS (
+                              SELECT 1 FROM user_notification_overrides o
+                              WHERE o.user_id = u.id AND o.event_type = :eventType AND o.enabled = FALSE
+                          )
+                      )
                   )
                   AND NOT EXISTS (
                       SELECT 1 FROM user_permission_overrides upo

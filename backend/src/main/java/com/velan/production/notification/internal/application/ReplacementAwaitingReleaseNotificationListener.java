@@ -34,7 +34,7 @@ public class ReplacementAwaitingReleaseNotificationListener {
                     NotificationEventType.REPLACEMENT_AWAITING_RELEASE,
                     NotificationPriority.HIGH,
                     "Replacement Piece Awaiting Release",
-                    "Replacement piece " + event.replacementPieceId() + " is awaiting PM release.",
+                    "A replacement piece is awaiting PM release.",
                     "SIZE_CARD",
                     event.scId(),
                     "REPLACEMENT_AWAITING_RELEASE:" + event.exceptionId(),

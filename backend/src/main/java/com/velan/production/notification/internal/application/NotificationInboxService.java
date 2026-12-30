@@ -3,6 +3,7 @@ package com.velan.production.notification.internal.application;
 import com.velan.production.notification.api.domain.NotificationEventType;
 import com.velan.production.notification.api.domain.NotificationPriority;
 import com.velan.production.notification.api.NotificationRepositoryPort;
+import com.velan.production.notification.internal.api.NotificationSseService;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -17,15 +18,30 @@ public class NotificationInboxService {
 
     private final NotificationRepositoryPort repository;
     private final Clock clock;
+    private final NotificationSseService sseService;
 
     public NotificationInboxService(NotificationRepositoryPort repository, Clock clock) {
+        this(repository, clock, null);
+    }
+
+    public NotificationInboxService(
+            NotificationRepositoryPort repository,
+            Clock clock,
+            NotificationSseService sseService) {
         this.repository = repository;
         this.clock = clock != null ? clock : Clock.systemUTC();
+        this.sseService = sseService;
     }
 
     @Autowired
-    public NotificationInboxService(NotificationRepositoryPort repository, ObjectProvider<Clock> clockProvider) {
-        this(repository, clockProvider != null ? clockProvider.getIfAvailable(Clock::systemUTC) : Clock.systemUTC());
+    public NotificationInboxService(
+            NotificationRepositoryPort repository,
+            ObjectProvider<Clock> clockProvider,
+            ObjectProvider<NotificationSseService> sseServiceProvider) {
+        this(
+                repository,
+                clockProvider != null ? clockProvider.getIfAvailable(Clock::systemUTC) : Clock.systemUTC(),
+                sseServiceProvider != null ? sseServiceProvider.getIfAvailable() : null);
     }
 
     @Transactional(readOnly = true)
@@ -47,17 +63,29 @@ public class NotificationInboxService {
 
     @Transactional
     public int markRead(UUID userId, UUID notificationId) {
-        return repository.markRead(userId, notificationId, clock.instant());
+        int updated = repository.markRead(userId, notificationId, clock.instant());
+        if (updated > 0) {
+            NotificationSseService.signalUnreadChangedAfterCommit(sseService, List.of(userId));
+        }
+        return updated;
     }
 
     @Transactional
     public int markAllRead(UUID userId) {
-        return repository.markAllRead(userId, clock.instant());
+        int updated = repository.markAllRead(userId, clock.instant());
+        if (updated > 0) {
+            NotificationSseService.signalUnreadChangedAfterCommit(sseService, List.of(userId));
+        }
+        return updated;
     }
 
     @Transactional
     public int dismiss(UUID userId, UUID notificationId) {
-        return repository.dismiss(userId, notificationId, clock.instant());
+        int updated = repository.dismiss(userId, notificationId, clock.instant());
+        if (updated > 0) {
+            NotificationSseService.signalUnreadChangedAfterCommit(sseService, List.of(userId));
+        }
+        return updated;
     }
 
     @Transactional
@@ -65,7 +93,11 @@ public class NotificationInboxService {
         if (notificationIds == null || notificationIds.isEmpty()) {
             return 0;
         }
-        return repository.dismissBatch(userId, notificationIds, clock.instant());
+        int updated = repository.dismissBatch(userId, notificationIds, clock.instant());
+        if (updated > 0) {
+            NotificationSseService.signalUnreadChangedAfterCommit(sseService, List.of(userId));
+        }
+        return updated;
     }
 
     @Transactional
@@ -73,6 +105,10 @@ public class NotificationInboxService {
         if (notificationIds == null || notificationIds.isEmpty()) {
             return 0;
         }
-        return repository.markReadBatch(userId, notificationIds, clock.instant());
+        int updated = repository.markReadBatch(userId, notificationIds, clock.instant());
+        if (updated > 0) {
+            NotificationSseService.signalUnreadChangedAfterCommit(sseService, List.of(userId));
+        }
+        return updated;
     }
 }

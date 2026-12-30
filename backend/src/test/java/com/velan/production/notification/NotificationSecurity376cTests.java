@@ -52,7 +52,10 @@ class NotificationSecurity376cTests {
     @Test
     void policyRejectsDisablingLastEnabledRoleWith422() {
         NamedParameterJdbcTemplate jdbc = mock(NamedParameterJdbcTemplate.class);
-        when(jdbc.queryForObject(anyString(), any(SqlParameterSource.class), eq(Long.class))).thenReturn(0L);
+        when(jdbc.queryForObject(org.mockito.ArgumentMatchers.contains("FROM roles"), any(SqlParameterSource.class), eq(Long.class)))
+                .thenReturn(1L);
+        when(jdbc.queryForObject(org.mockito.ArgumentMatchers.contains("FROM notification_policy_rules"), any(SqlParameterSource.class), eq(Long.class)))
+                .thenReturn(0L);
         NotificationPolicyService svc = new NotificationPolicyService(jdbc, mock(AuditService.class));
 
         assertThrows(BusinessRuleException.class, () -> svc.updateRule(

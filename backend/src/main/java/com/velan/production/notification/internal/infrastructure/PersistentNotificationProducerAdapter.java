@@ -8,7 +8,9 @@ import com.velan.production.notification.api.NotificationProducerPort;
 import com.velan.production.notification.api.NotificationProperties;
 import com.velan.production.notification.api.NotificationRecipientResolverPort;
 import com.velan.production.notification.api.NotificationRepositoryPort;
+import com.velan.production.notification.internal.api.NotificationSseService;
 import com.velan.production.notification.internal.application.NotificationPriorityResolver;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
@@ -17,6 +19,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -30,6 +33,7 @@ public class PersistentNotificationProducerAdapter implements NotificationProduc
     private final ObjectMapper objectMapper;
     private final Clock clock;
     private final EmailOutboxEnqueuePort emailOutboxEnqueuePort;
+    private final NotificationSseService sseService;
 
     public PersistentNotificationProducerAdapter(
             NotificationRecipientResolverPort recipientResolver,
@@ -37,7 +41,34 @@ public class PersistentNotificationProducerAdapter implements NotificationProduc
             NotificationProperties properties,
             ObjectMapper objectMapper,
             Clock clock) {
-        this(recipientResolver, repository, properties, objectMapper, clock, null);
+        this(recipientResolver, repository, properties, objectMapper, clock, null, (NotificationSseService) null);
+    }
+
+    public PersistentNotificationProducerAdapter(
+            NotificationRecipientResolverPort recipientResolver,
+            NotificationRepositoryPort repository,
+            NotificationProperties properties,
+            ObjectMapper objectMapper,
+            Clock clock,
+            EmailOutboxEnqueuePort emailOutboxEnqueuePort) {
+        this(recipientResolver, repository, properties, objectMapper, clock, emailOutboxEnqueuePort, (NotificationSseService) null);
+    }
+
+    public PersistentNotificationProducerAdapter(
+            NotificationRecipientResolverPort recipientResolver,
+            NotificationRepositoryPort repository,
+            NotificationProperties properties,
+            ObjectMapper objectMapper,
+            Clock clock,
+            EmailOutboxEnqueuePort emailOutboxEnqueuePort,
+            NotificationSseService sseService) {
+        this.recipientResolver = recipientResolver;
+        this.repository = repository;
+        this.properties = properties != null ? properties : NotificationProperties.defaults();
+        this.objectMapper = objectMapper;
+        this.clock = clock != null ? clock : Clock.systemUTC();
+        this.emailOutboxEnqueuePort = emailOutboxEnqueuePort;
+        this.sseService = sseService;
     }
 
     @Autowired
@@ -47,13 +78,16 @@ public class PersistentNotificationProducerAdapter implements NotificationProduc
             NotificationProperties properties,
             ObjectMapper objectMapper,
             Clock clock,
-            EmailOutboxEnqueuePort emailOutboxEnqueuePort) {
-        this.recipientResolver = recipientResolver;
-        this.repository = repository;
-        this.properties = properties != null ? properties : NotificationProperties.defaults();
-        this.objectMapper = objectMapper;
-        this.clock = clock != null ? clock : Clock.systemUTC();
-        this.emailOutboxEnqueuePort = emailOutboxEnqueuePort;
+            ObjectProvider<EmailOutboxEnqueuePort> emailOutboxEnqueuePortProvider,
+            ObjectProvider<NotificationSseService> sseServiceProvider) {
+        this(
+                recipientResolver,
+                repository,
+                properties,
+                objectMapper,
+                clock,
+                emailOutboxEnqueuePortProvider != null ? emailOutboxEnqueuePortProvider.getIfAvailable() : null,
+                sseServiceProvider != null ? sseServiceProvider.getIfAvailable() : null);
     }
 
     @Override
@@ -82,10 +116,14 @@ public class PersistentNotificationProducerAdapter implements NotificationProduc
                 expiresAt
         );
         ArrayList<UUID> recipientList = new ArrayList<>(recipients);
-        repository.insertNotification(record, recipientList);
-        if (emailOutboxEnqueuePort != null) {
-            emailOutboxEnqueuePort.enqueueForNotification(record, recipientList);
+        List<UUID> insertedRecipients = repository.insertNotificationReturningInsertedRecipients(record, recipientList);
+        if (insertedRecipients == null || insertedRecipients.isEmpty()) {
+            return;
         }
+        if (emailOutboxEnqueuePort != null) {
+            emailOutboxEnqueuePort.enqueueForNotification(record, insertedRecipients);
+        }
+        NotificationSseService.signalUnreadChangedAfterCommit(sseService, insertedRecipients);
     }
 
     private String toJson(Object metadata) {

@@ -34,7 +34,7 @@ public class ScDeliveredNotificationListener {
                     NotificationEventType.SC_DELIVERED,
                     NotificationPriority.NORMAL,
                     "Size Card Delivered",
-                    "Size Card " + event.scId() + " has been automatically marked DELIVERED.",
+                    "A Size Card has been automatically marked DELIVERED.",
                     "SIZE_CARD",
                     event.scId(),
                     "SC_DELIVERED:" + event.scId(),

@@ -38,23 +38,34 @@ export interface WaitingQueuePageResponse {
 }
 
 export interface DailyPriorityEntry {
-  entryId: string;
+  id: string;
+  entryId?: string;
   priorityDate: string;
   operatorId: string;
   operatorName?: string;
   assigneeInactive?: boolean;
   scId: string;
+  scNumber?: string;
   scCode?: string;
   scProductId: string;
   productName?: string;
+  productQuantity?: number;
   snapshotStepId: string;
+  stepOrder?: number;
   operationId: string;
+  operationCode?: string;
   operationName?: string;
+  sectionId?: string;
   priorityRank: number;
   targetQuantity: number;
   completedQuantity?: number;
   pmNote?: string | null;
   status: string;
+  removalReason?: string | null;
+  closedReason?: string | null;
+  version: number;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface DailyPriorityCandidate {

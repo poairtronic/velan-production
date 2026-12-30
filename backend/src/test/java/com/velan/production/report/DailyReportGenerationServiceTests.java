@@ -80,6 +80,14 @@ class DailyReportGenerationServiceTests {
         assertThat(filterCaptor.getValue().fromDate()).isEqualTo(LocalDate.of(2026, 12, 13));
         assertThat(filterCaptor.getValue().toDate()).isEqualTo(LocalDate.of(2026, 12, 13));
         verify(runRepository).markGenerated(eq(reportDate), any(), eq(now));
+        ArgumentCaptor<NotificationProducerPort.NotificationCommand> cmdCaptor =
+                ArgumentCaptor.forClass(NotificationProducerPort.NotificationCommand.class);
+        verify(notificationProducer).publish(cmdCaptor.capture());
+        assertThat(cmdCaptor.getValue().eventType())
+                .isEqualTo(com.velan.production.notification.api.domain.NotificationEventType.DAILY_REPORT_READY);
+        assertThat(cmdCaptor.getValue().linkType())
+                .isEqualTo(com.velan.production.notification.api.domain.NotificationLinkType.DAILY_REPORT);
+        assertThat(cmdCaptor.getValue().metadata()).containsEntry("reportDate", reportDate.toString());
     }
 
     @Test

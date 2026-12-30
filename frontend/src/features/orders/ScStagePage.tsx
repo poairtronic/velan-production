@@ -542,11 +542,19 @@ export function ScStagePage(): React.JSX.Element {
                       </td>
                       <td className="px-3 py-2.5">
                         <div className="font-semibold text-on-surface">{row.productName}</div>
-                        {row.hasReplacements && (
-                          <span className="inline-block mt-0.5 px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 text-[10px] font-medium">
-                            Includes Replacement
-                          </span>
-                        )}
+                        <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                          {row.hasReplacements && (
+                            <span className="inline-block px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 text-[10px] font-medium">
+                              Includes Replacement
+                            </span>
+                          )}
+                          <Link
+                            to={`/orders/traceability/${row.scId}/products/${row.scProductId}`}
+                            className="text-[10px] font-semibold text-primary hover:underline"
+                          >
+                            View Trace →
+                          </Link>
+                        </div>
                       </td>
                       <td className="px-3 py-2.5 text-right whitespace-nowrap">
                         <div className="font-bold text-sm text-on-surface">{row.stageQty}</div>

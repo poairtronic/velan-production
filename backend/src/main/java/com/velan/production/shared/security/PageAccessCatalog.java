@@ -52,6 +52,7 @@ public final class PageAccessCatalog {
             page("PURCHASE_ORDERS", "Purchase Orders", "Create, edit, and track purchase orders", G2, "/orders/purchase-orders", Set.of("ADMIN", "PM", "DESIGNER")),
             page("SIZE_CARDS", "Size Cards", "Manage size cards, product lines, and material gates", G2, "/orders/size-cards", Set.of("ADMIN", "PM", "DESIGNER", "MANAGEMENT")),
             page("SC_STAGE", "SC Stage", "Track size card stage progression and bottlenecks", G2, "/orders/sc-stage", Set.of("ADMIN", "PM", "DESIGNER", "MANAGEMENT")),
+            page("PIECE_TRACEABILITY", "Piece Traceability", "Full piece-level operations, parameters, and exports", G2, "/orders/traceability", Set.of("ADMIN", "PM", "MANAGEMENT", "QC", "DESIGNER")),
             page("RM_INTAKE", "RM Intake & Attention", "Raw material intake synchronization and attention items", G2, "/orders/rm-intake", Set.of("ADMIN", "PM")),
 
             // 3. Engineering & Design

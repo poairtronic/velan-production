@@ -15,6 +15,7 @@ export const PAGE_KEY_BY_ROUTE: Record<string, string> = {
   '/orders/purchase-orders': 'PURCHASE_ORDERS',
   '/orders/size-cards': 'SIZE_CARDS',
   '/orders/sc-stage': 'SC_STAGE',
+  '/orders/traceability': 'PIECE_TRACEABILITY',
   '/orders/rm-intake': 'RM_INTAKE',
 
   // 3. Engineering & Design
@@ -61,7 +62,14 @@ export const PAGE_KEY_BY_ROUTE: Record<string, string> = {
 const ALWAYS_FULL_ACCESS_ROUTES = new Set(['/profile', '/change-password', '/design-system']);
 
 export function resolveCanonicalNavPath(pathname: string): string {
-  return ROUTE_META[pathname]?.navPath ?? pathname;
+  const navPath = ROUTE_META[pathname]?.navPath;
+  if (navPath) {
+    return navPath;
+  }
+  if (pathname.startsWith('/orders/traceability/')) {
+    return '/orders/traceability';
+  }
+  return pathname;
 }
 
 export function resolvePageAccess(

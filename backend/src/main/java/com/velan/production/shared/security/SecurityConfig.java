@@ -53,7 +53,9 @@ public class SecurityConfig {
             "/actuator/health/**",
             "/api/v1/auth/login",
             "/api/v1/auth/refresh",
-            "/api/v1/auth/logout"
+            "/api/v1/auth/logout",
+            // Authenticated inside NotificationSseController via single-use short-TTL ticket
+            "/api/v1/notifications/stream"
     };
 
     public static final String[] LOCAL_OPENAPI_PATHS = {

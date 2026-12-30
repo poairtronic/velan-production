@@ -37,7 +37,7 @@ class NotificationEngine374dTests {
     void mixedPrioritiesResolveToHighest() {
         NotificationPriority resolved = NotificationPriorityResolver.resolveHighest(
                 List.of(NotificationPriority.NORMAL, NotificationPriority.CRITICAL, NotificationPriority.HIGH),
-                NotificationPriority.LOW);
+                NotificationPriority.NORMAL);
         assertEquals(NotificationPriority.CRITICAL, resolved);
     }
 
@@ -53,8 +53,8 @@ class NotificationEngine374dTests {
     void noRulePrioritiesFallsBackToEventPriority() {
         NotificationPriority resolved = NotificationPriorityResolver.resolveHighest(
                 List.of(),
-                NotificationPriority.LOW);
-        assertEquals(NotificationPriority.LOW, resolved);
+                NotificationPriority.NORMAL);
+        assertEquals(NotificationPriority.NORMAL, resolved);
     }
 
     @Test

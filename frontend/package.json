@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b --pretty",
+    "test": "node --test src/features/notification/notificationLinks.test.ts src/features/traceability/traceabilityUtils.test.ts",
     "preview": "vite preview"
   },
   "dependencies": {

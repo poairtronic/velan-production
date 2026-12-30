@@ -42,6 +42,8 @@ public class VendorDcAttentionNotificationListener {
                             "scId", event.scId().toString(),
                             "attentionCount", event.attentionCount()
                     ),
+                    // Intentionally global: vendor DC attention includes SC-level/unmatched lines
+                    // with no single sectionId; noisy QC users can be muted via admin policy/overrides.
                     NotificationRecipientResolverPort.RecipientScope.global()
             ));
         } catch (Exception ex) {

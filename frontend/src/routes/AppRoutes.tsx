@@ -5,11 +5,16 @@ import { useAuth } from '@/features/iam/AuthContext';
 import type { SystemRole } from '@/features/iam/authTypes';
 import { LoginPage } from '@/features/iam/LoginPage';
 import { ChangePasswordPage } from '@/features/iam/ChangePasswordPage';
+import { ProfilePage } from '@/features/iam/ProfilePage';
 import { UnifiedPoScCreatePage } from '@/features/orders/UnifiedPoScCreatePage';
 import { SizeCardsListPage } from '@/features/orders/SizeCardsListPage';
 import { PurchaseOrdersListPage } from '@/features/orders/PurchaseOrdersListPage';
 import { SizeCardDetailPage } from '@/features/orders/SizeCardDetailPage';
 import { ScStagePage } from '@/features/orders/ScStagePage';
+import { PieceTraceScListPage } from '@/features/traceability/PieceTraceScListPage';
+import { PieceTraceProductListPage } from '@/features/traceability/PieceTraceProductListPage';
+import { PieceTracePieceListPage } from '@/features/traceability/PieceTracePieceListPage';
+import { PieceTraceDetailPage } from '@/features/traceability/PieceTraceDetailPage';
 import { RmIntakeAttentionPage } from '@/features/orders/RmIntakeAttentionPage';
 import { WaitingQueuePage } from '@/features/execution/WaitingQueuePage';
 import { RouteDecisionPage } from '@/features/execution/RouteDecisionPage';
@@ -153,6 +158,38 @@ export function AppRoutes(): React.JSX.Element {
         <Route path="/orders/size-cards" element={<SizeCardsListPage />} />
         <Route path="/orders/size-cards/details" element={<SizeCardDetailPage />} />
         <Route path="/orders/sc-stage" element={<ScStagePage />} />
+        <Route
+          path="/orders/traceability"
+          element={
+            <RoleGuard roles={['ADMIN', 'PM', 'MANAGEMENT', 'QC', 'DESIGNER']}>
+              <PieceTraceScListPage />
+            </RoleGuard>
+          }
+        />
+        <Route
+          path="/orders/traceability/pieces/:pieceId"
+          element={
+            <RoleGuard roles={['ADMIN', 'PM', 'MANAGEMENT', 'QC', 'DESIGNER']}>
+              <PieceTraceDetailPage />
+            </RoleGuard>
+          }
+        />
+        <Route
+          path="/orders/traceability/:scId/products/:scProductId"
+          element={
+            <RoleGuard roles={['ADMIN', 'PM', 'MANAGEMENT', 'QC', 'DESIGNER']}>
+              <PieceTracePieceListPage />
+            </RoleGuard>
+          }
+        />
+        <Route
+          path="/orders/traceability/:scId"
+          element={
+            <RoleGuard roles={['ADMIN', 'PM', 'MANAGEMENT', 'QC', 'DESIGNER']}>
+              <PieceTraceProductListPage />
+            </RoleGuard>
+          }
+        />
         <Route path="/orders/rm-intake" element={<RmIntakeAttentionPage />} />
         <Route path="/execution/waiting-queue" element={<WaitingQueuePage />} />
         <Route path="/execution/route-decision" element={<RouteDecisionPage />} />
@@ -178,6 +215,7 @@ export function AppRoutes(): React.JSX.Element {
         <Route path="/reports" element={<ReportsPage />} />
         <Route path="/reconciliation" element={<ReconciliationPage />} />
         <Route path="/admin/notifications" element={<NotificationPolicyPage />} />
+        <Route path="/profile" element={<ProfilePage />} />
         <Route path="/admin/integrations" element={<IntegrationsAdminPage />} />
         <Route path="/admin/audit-logs" element={<AuditLogsPage />} />
         <Route path="/admin/roles" element={<RolesMatrixPage />} />
@@ -212,6 +250,7 @@ export function AppRoutes(): React.JSX.Element {
             s.route !== '/reports' &&
             s.route !== '/reconciliation' &&
             s.route !== '/admin/notifications' &&
+            s.route !== '/profile' &&
             s.route !== '/admin/integrations' &&
             s.route !== '/admin/audit-logs' &&
             s.route !== '/admin/roles' &&

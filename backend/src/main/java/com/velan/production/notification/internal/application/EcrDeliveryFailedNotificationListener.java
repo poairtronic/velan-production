@@ -2,6 +2,7 @@ package com.velan.production.notification.internal.application;
 
 import com.velan.production.integration.api.EcrDeliveryFailedEvent;
 import com.velan.production.notification.api.domain.NotificationEventType;
+import com.velan.production.notification.api.domain.NotificationLinkType;
 import com.velan.production.notification.api.domain.NotificationPriority;
 import com.velan.production.notification.api.NotificationProducerPort;
 import com.velan.production.notification.api.NotificationRecipientResolverPort;
@@ -30,12 +31,18 @@ public class EcrDeliveryFailedNotificationListener {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void onEcrDeliveryFailed(EcrDeliveryFailedEvent event) {
         try {
+            String linkType = event.scId() != null
+                    ? NotificationLinkType.SIZE_CARD
+                    : NotificationLinkType.INTEGRATIONS;
+            String body = event.scId() != null
+                    ? "An ECR delivery reached " + event.targetStatus() + ". Open the Size Card or Integrations to inspect."
+                    : "An ECR delivery reached " + event.targetStatus() + ". Open Integrations to inspect and retry.";
             producer.publish(new NotificationProducerPort.NotificationCommand(
                     NotificationEventType.ECR_DELIVERY_FAILED,
                     NotificationPriority.CRITICAL,
                     "ECR Delivery Failed",
-                    "ECR outbox event " + event.outboxEventId() + " reached " + event.targetStatus() + ".",
-                    "SIZE_CARD",
+                    body,
+                    linkType,
                     event.scId(),
                     "ECR_DELIVERY_FAILED:" + event.outboxEventId() + ":" + event.targetStatus(),
                     Map.of(

@@ -56,6 +56,8 @@ class NotificationEngineMatrix376bTests {
     @Test void policyUpdateRuleSucceeds() {
         NamedParameterJdbcTemplate jdbc = mock(NamedParameterJdbcTemplate.class);
         AuditService audit = mock(AuditService.class);
+        when(jdbc.queryForObject(anyString(), any(SqlParameterSource.class), org.mockito.ArgumentMatchers.eq(Long.class)))
+                .thenReturn(1L);
         when(jdbc.update(anyString(), any(SqlParameterSource.class))).thenReturn(1);
         new NotificationPolicyService(jdbc, audit)
                 .updateRule(NotificationEventType.SC_DELIVERED, "PM", true, NotificationPriority.HIGH, UUID.randomUUID());
@@ -132,7 +134,10 @@ class NotificationEngineMatrix376bTests {
 
     @Test void priorityMixedResolvesHighest() {
         assertEquals(NotificationPriority.CRITICAL, NotificationPriorityResolver.resolveHighest(
-                List.of(NotificationPriority.LOW, NotificationPriority.CRITICAL, NotificationPriority.NORMAL),
-                NotificationPriority.LOW));
+                List.of(NotificationPriority.NORMAL, NotificationPriority.CRITICAL, NotificationPriority.HIGH),
+                NotificationPriority.NORMAL));
+        assertEquals(NotificationPriority.HIGH, NotificationPriorityResolver.resolveHighest(
+                List.of(NotificationPriority.NORMAL, NotificationPriority.HIGH),
+                NotificationPriority.NORMAL));
     }
 }

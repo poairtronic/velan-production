@@ -36,7 +36,9 @@ public final class DatabaseTestSupport {
             "roles",
             "role_permissions",
             "departments",
-            "users");
+            "users",
+            "notification_policy_rules",
+            "email_event_settings");
     private static final String SYSTEM_DEPARTMENT_ID = "11111111-1111-4111-8111-111111111001";
     private static final String SYSTEM_USER_ID = "00000000-0000-0000-0000-000000000000";
     private static final ConcurrentHashMap<DbKey, SharedSchema> SHARED_SCHEMAS = new ConcurrentHashMap<>();

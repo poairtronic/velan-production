@@ -127,7 +127,7 @@ export const pmControlsApi = {
   bypass: (payload: {
     pieceIds?: string[] | undefined;
     scProductId?: string | undefined;
-    snapshotStepId: string;
+    snapshotStepId?: string | undefined;
     reason: string;
   }): Promise<OperationControlResponse> =>
     apiRequest<OperationControlResponse>('/api/v1/operations/bypass', {
@@ -139,7 +139,7 @@ export const pmControlsApi = {
   reopen: (payload: {
     pieceIds?: string[] | undefined;
     scProductId?: string | undefined;
-    snapshotStepId: string;
+    snapshotStepId?: string | undefined;
     reason: string;
   }): Promise<OperationControlResponse> =>
     apiRequest<OperationControlResponse>('/api/v1/operations/reopen', {
@@ -150,7 +150,7 @@ export const pmControlsApi = {
 
   addAdhoc: (payload: {
     pieceIds?: string[] | undefined;
-    scProductId: string;
+    scProductId?: string | undefined;
     insertPosition: number;
     masterOperationId: string;
     reason: string;

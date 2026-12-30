@@ -3,10 +3,12 @@ package com.velan.production.notification;
 import tools.jackson.databind.json.JsonMapper;
 import com.velan.production.notification.api.domain.NotificationEventType;
 import com.velan.production.notification.api.domain.NotificationPriority;
+import com.velan.production.notification.api.EmailOutboxEnqueuePort;
 import com.velan.production.notification.api.NotificationProducerPort;
 import com.velan.production.notification.api.NotificationProperties;
 import com.velan.production.notification.api.NotificationRecipientResolverPort;
 import com.velan.production.notification.api.NotificationRepositoryPort;
+import com.velan.production.notification.internal.api.NotificationSseService;
 import com.velan.production.notification.internal.application.NotificationInboxService;
 import com.velan.production.notification.internal.application.NotificationRetentionJob;
 import com.velan.production.notification.internal.infrastructure.PersistentNotificationProducerAdapter;
@@ -54,18 +56,21 @@ class NotificationEngine374Tests {
                 Map.of(),
                 NotificationRecipientResolverPort.RecipientScope.global()));
 
-        verify(repo, never()).insertNotification(any(), any());
+        verify(repo, never()).insertNotificationReturningInsertedRecipients(any(), any());
     }
 
     @Test
     void persistentAdapterSets30DayExpiryAndInsertsOnce() {
         NotificationRecipientResolverPort resolver = mock(NotificationRecipientResolverPort.class);
         NotificationRepositoryPort repo = mock(NotificationRepositoryPort.class);
+        NotificationSseService sse = mock(NotificationSseService.class);
+        EmailOutboxEnqueuePort email = mock(EmailOutboxEnqueuePort.class);
         UUID userId = UUID.randomUUID();
         when(resolver.resolveRecipients(any(), any())).thenReturn(Set.of(userId));
+        when(repo.insertNotificationReturningInsertedRecipients(any(), any())).thenReturn(List.of(userId));
 
         PersistentNotificationProducerAdapter adapter = new PersistentNotificationProducerAdapter(
-                resolver, repo, NotificationProperties.defaults(), JsonMapper.builder().build(), FIXED_CLOCK);
+                resolver, repo, NotificationProperties.defaults(), JsonMapper.builder().build(), FIXED_CLOCK, email, sse);
 
         adapter.publish(new NotificationProducerPort.NotificationCommand(
                 NotificationEventType.MATERIAL_READY,
@@ -78,26 +83,65 @@ class NotificationEngine374Tests {
                 Map.of("count", 5),
                 NotificationRecipientResolverPort.RecipientScope.global()));
 
-        verify(repo).insertNotification(
+        verify(repo).insertNotificationReturningInsertedRecipients(
                 org.mockito.ArgumentMatchers.argThat(r -> r.expiresAt().equals(NOW.plus(30, ChronoUnit.DAYS))),
                 eq(List.of(userId)));
+        verify(email).enqueueForNotification(any(), eq(List.of(userId)));
+        verify(sse).signalUnreadChanged(userId);
     }
 
     @Test
-    void inboxServiceDelegatesUnreadMarkReadAndDismiss() {
+    void persistentAdapterSkipsEmailAndSseOnDedupeReplay() {
+        NotificationRecipientResolverPort resolver = mock(NotificationRecipientResolverPort.class);
         NotificationRepositoryPort repo = mock(NotificationRepositoryPort.class);
+        NotificationSseService sse = mock(NotificationSseService.class);
+        EmailOutboxEnqueuePort email = mock(EmailOutboxEnqueuePort.class);
+        UUID userId = UUID.randomUUID();
+        when(resolver.resolveRecipients(any(), any())).thenReturn(Set.of(userId));
+        when(repo.insertNotificationReturningInsertedRecipients(any(), any())).thenReturn(List.of());
+
+        PersistentNotificationProducerAdapter adapter = new PersistentNotificationProducerAdapter(
+                resolver, repo, NotificationProperties.defaults(), JsonMapper.builder().build(), FIXED_CLOCK, email, sse);
+
+        adapter.publish(new NotificationProducerPort.NotificationCommand(
+                NotificationEventType.MATERIAL_READY,
+                NotificationPriority.NORMAL,
+                "Title",
+                "Body",
+                "SIZE_CARD",
+                UUID.randomUUID(),
+                "MATERIAL_READY:dup",
+                Map.of(),
+                NotificationRecipientResolverPort.RecipientScope.global()));
+
+        verify(email, never()).enqueueForNotification(any(), any());
+        verify(sse, never()).signalUnreadChanged(any());
+    }
+
+    @Test
+    void inboxServiceDelegatesUnreadMarkReadAndDismissAndSignalsSseOnlyWhenUpdated() {
+        NotificationRepositoryPort repo = mock(NotificationRepositoryPort.class);
+        NotificationSseService sse = mock(NotificationSseService.class);
         UUID userId = UUID.randomUUID();
         UUID notifId = UUID.randomUUID();
+        UUID missingId = UUID.randomUUID();
         when(repo.countUnread(userId)).thenReturn(3L);
         when(repo.markRead(userId, notifId, NOW)).thenReturn(1);
+        when(repo.markRead(userId, missingId, NOW)).thenReturn(0);
         when(repo.markAllRead(userId, NOW)).thenReturn(3);
         when(repo.dismiss(userId, notifId, NOW)).thenReturn(1);
+        when(repo.dismissBatch(userId, List.of(notifId), NOW)).thenReturn(1);
+        when(repo.markReadBatch(userId, List.of(notifId), NOW)).thenReturn(1);
 
-        NotificationInboxService inbox = new NotificationInboxService(repo, FIXED_CLOCK);
+        NotificationInboxService inbox = new NotificationInboxService(repo, FIXED_CLOCK, sse);
         assertEquals(3L, inbox.unreadCount(userId));
         assertEquals(1, inbox.markRead(userId, notifId));
+        assertEquals(0, inbox.markRead(userId, missingId));
         assertEquals(3, inbox.markAllRead(userId));
         assertEquals(1, inbox.dismiss(userId, notifId));
+        assertEquals(1, inbox.dismissBatch(userId, List.of(notifId)));
+        assertEquals(1, inbox.markReadBatch(userId, List.of(notifId)));
+        verify(sse, org.mockito.Mockito.times(5)).signalUnreadChanged(userId);
     }
 
     @Test
@@ -123,7 +167,7 @@ class NotificationEngine374Tests {
                 resolver, repo, NotificationProperties.defaults(), JsonMapper.builder().build(), FIXED_CLOCK);
         adapter.publish(new NotificationProducerPort.NotificationCommand(
                 NotificationEventType.VENDOR_DC_ATTENTION,
-                NotificationPriority.LOW,
+                NotificationPriority.NORMAL,
                 "Title",
                 "Body",
                 "VENDOR_DC",
@@ -132,7 +176,7 @@ class NotificationEngine374Tests {
                 Map.of(),
                 NotificationRecipientResolverPort.RecipientScope.global()));
 
-        verify(repo).insertNotification(
+        verify(repo).insertNotificationReturningInsertedRecipients(
                 org.mockito.ArgumentMatchers.argThat(r -> r.priority() == NotificationPriority.CRITICAL),
                 eq(List.of(userId)));
     }
@@ -158,7 +202,7 @@ class NotificationEngine374Tests {
                 Map.of(),
                 NotificationRecipientResolverPort.RecipientScope.global()));
 
-        verify(repo).insertNotification(
+        verify(repo).insertNotificationReturningInsertedRecipients(
                 org.mockito.ArgumentMatchers.argThat(r -> r.priority() == NotificationPriority.HIGH),
                 eq(List.of(userId)));
     }

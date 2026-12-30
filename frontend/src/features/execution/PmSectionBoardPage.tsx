@@ -160,14 +160,15 @@ export function PmSectionBoardPage({
     enabled: canControl,
   });
 
-  // Sync ordered steps whenever steps load or product changes
+  // Sync ordered steps whenever steps load or product changes (exclude extra-process anchored steps)
   useEffect(() => {
     if (!stepsQuery.data) {
       setOrderedSteps([]);
       return;
     }
-    setOrderedSteps(stepsQuery.data);
-    setInsertPosition(stepsQuery.data.length + 1);
+    setOrderedSteps(stepsQuery.data.filter((s) => !s.extraProcess));
+    const maxOrder = stepsQuery.data.reduce((max, s) => Math.max(max, s.stepOrder), 0);
+    setInsertPosition(maxOrder + 1);
   }, [stepsQuery.data]);
 
   const selectedStep = useMemo(
@@ -221,8 +222,8 @@ export function PmSectionBoardPage({
 
   const handleControlSubmit = async (): Promise<void> => {
     const reason = controlReason.trim();
-    if (reason.length < 10) {
-      setToast({ kind: 'error', message: 'Mandatory audit reason must be at least 10 characters.' });
+    if (reason.length <= 10) {
+      setToast({ kind: 'error', message: 'Mandatory audit reason must be at least 11 characters.' });
       return;
     }
     if (!scProductId) {
@@ -233,43 +234,81 @@ export function PmSectionBoardPage({
     setToast(null);
     try {
       if (mode === 'bypass') {
-        if (!snapshotStepId) {
-          setToast({ kind: 'error', message: 'Select an operation step to bypass.' });
-          return;
+        if (scopeAllPieces) {
+          if (!snapshotStepId) {
+            setToast({ kind: 'error', message: 'Select an operation step to bypass.' });
+            return;
+          }
+          const res = await pmControlsApi.bypass({
+            scProductId,
+            snapshotStepId,
+            reason,
+          });
+          setToast({
+            kind: 'success',
+            message: `Bypassed step across ${res.affectedPieceCount} piece(s).`,
+          });
+        } else {
+          // Backend bypass expects pieceOperationIds in the pieceIds field (exclusive of scProductId/snapshotStepId)
+          const selectedOpIds = eligiblePieces
+            .filter((p) => selectedPieceIds.includes(p.pieceId) && p.pieceOpId)
+            .map((p) => p.pieceOpId as string);
+          if (selectedOpIds.length === 0) {
+            setToast({ kind: 'error', message: 'Select at least one eligible piece with an active operation.' });
+            return;
+          }
+          const res = await pmControlsApi.bypass({
+            pieceIds: selectedOpIds,
+            reason,
+          });
+          setToast({
+            kind: 'success',
+            message: `Bypassed step across ${res.affectedPieceCount} piece(s).`,
+          });
         }
-        const res = await pmControlsApi.bypass({
-          snapshotStepId,
-          ...(scopeAllPieces ? { scProductId } : { pieceIds: selectedPieceIds }),
-          reason,
-        });
-        setToast({
-          kind: 'success',
-          message: `Bypassed step across ${res.affectedPieceCount} piece(s).`,
-        });
       } else if (mode === 'reopen') {
-        if (!snapshotStepId) {
-          setToast({ kind: 'error', message: 'Select a completed/bypassed step to reopen.' });
-          return;
+        if (scopeAllPieces) {
+          if (!snapshotStepId) {
+            setToast({ kind: 'error', message: 'Select a completed/bypassed step to reopen.' });
+            return;
+          }
+          const res = await pmControlsApi.reopen({
+            scProductId,
+            snapshotStepId,
+            reason,
+          });
+          setToast({
+            kind: 'success',
+            message: `Reopened step across ${res.affectedPieceCount} piece(s).`,
+          });
+        } else {
+          // Backend reopen expects pieceOperationIds in the pieceIds field (exclusive of scProductId/snapshotStepId)
+          const selectedOpIds = eligiblePieces
+            .filter((p) => selectedPieceIds.includes(p.pieceId) && p.pieceOpId)
+            .map((p) => p.pieceOpId as string);
+          if (selectedOpIds.length === 0) {
+            setToast({ kind: 'error', message: 'Select at least one eligible piece with a completed/bypassed operation.' });
+            return;
+          }
+          const res = await pmControlsApi.reopen({
+            pieceIds: selectedOpIds,
+            reason,
+          });
+          setToast({
+            kind: 'success',
+            message: `Reopened step across ${res.affectedPieceCount} piece(s).`,
+          });
         }
-        const res = await pmControlsApi.reopen({
-          snapshotStepId,
-          ...(scopeAllPieces ? { scProductId } : { pieceIds: selectedPieceIds }),
-          reason,
-        });
-        setToast({
-          kind: 'success',
-          message: `Reopened step across ${res.affectedPieceCount} piece(s).`,
-        });
       } else if (mode === 'add') {
         if (!masterOpId) {
           setToast({ kind: 'error', message: 'Select an operation to add.' });
           return;
         }
+        // Backend requires EXACTLY ONE scope: scProductId OR pieceIds
         const res = await pmControlsApi.addAdhoc({
-          scProductId,
+          ...(scopeAllPieces ? { scProductId } : { pieceIds: selectedPieceIds }),
           masterOperationId: masterOpId,
           insertPosition: Math.max(1, insertPosition),
-          ...(scopeAllPieces ? {} : { pieceIds: selectedPieceIds }),
           reason,
         });
         setToast({
@@ -592,13 +631,16 @@ export function PmSectionBoardPage({
                 <input
                   type="number"
                   min={1}
-                  max={(stepsQuery.data?.length ?? 0) + 1}
+                  max={
+                    (stepsQuery.data ?? []).reduce((max, s) => Math.max(max, s.stepOrder), 0) + 1
+                  }
                   value={insertPosition}
                   onChange={(e) => setInsertPosition(Math.max(1, Number(e.target.value)))}
                   className="h-8 w-20 rounded border border-slate-300 bg-white px-2 text-center font-semibold"
                 />
                 <span className="text-slate-500">
-                  (Current flow has {stepsQuery.data?.length ?? 0} step(s))
+                  (Current flow has {stepsQuery.data?.length ?? 0} operation step(s), max step
+                  order {(stepsQuery.data ?? []).reduce((max, s) => Math.max(max, s.stepOrder), 0)})
                 </span>
               </div>
             )}
@@ -757,14 +799,14 @@ export function PmSectionBoardPage({
               <div className="flex-1 space-y-1">
                 <div className="flex items-center justify-between text-xs">
                   <label htmlFor="pm-control-reason" className="font-bold text-slate-700">
-                    Mandatory Audit Reason (min 10 characters)
+                    Mandatory Audit Reason (min 11 characters)
                   </label>
                   <span
                     className={`font-mono text-[11px] ${
-                      controlReason.trim().length >= 10 ? 'text-emerald-700' : 'text-slate-400'
+                      controlReason.trim().length > 10 ? 'text-emerald-700' : 'text-slate-400'
                     }`}
                   >
-                    {controlReason.trim().length} / 10+
+                    {controlReason.trim().length} / 11+
                   </span>
                 </div>
                 <input
@@ -782,8 +824,14 @@ export function PmSectionBoardPage({
                 disabled={
                   submitting ||
                   !scProductId ||
-                  controlReason.trim().length < 10 ||
-                  (!scopeAllPieces && mode !== 'resequence' && selectedPieceIds.length === 0)
+                  controlReason.trim().length <= 10 ||
+                  (!scopeAllPieces && mode !== 'resequence' && selectedPieceIds.length === 0) ||
+                  (mode === 'resequence' &&
+                    orderedSteps.map((s) => s.snapshotStepId).join(',') ===
+                      (stepsQuery.data ?? [])
+                        .filter((s) => !s.extraProcess)
+                        .map((s) => s.snapshotStepId)
+                        .join(','))
                 }
                 onClick={() => void handleControlSubmit()}
                 className={`h-10 shrink-0 rounded-lg px-5 text-xs font-bold text-white shadow-sm disabled:cursor-not-allowed disabled:opacity-45 ${

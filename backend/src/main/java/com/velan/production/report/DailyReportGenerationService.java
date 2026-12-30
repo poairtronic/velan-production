@@ -9,7 +9,9 @@ import com.velan.production.dashboard.ScProgressDashboardService;
 import com.velan.production.dashboard.ShopFloorService;
 import com.velan.production.dashboard.VendorDashboardService;
 import com.velan.production.notification.api.NotificationProducerPort;
+import com.velan.production.notification.api.NotificationRecipientResolverPort.RecipientScope;
 import com.velan.production.notification.api.domain.NotificationEventType;
+import com.velan.production.notification.api.domain.NotificationLinkType;
 import com.velan.production.notification.api.domain.NotificationPriority;
 import com.velan.production.shared.security.AuthenticatedUser;
 import com.velan.production.shared.storage.FileStoragePort;
@@ -89,6 +91,16 @@ public class DailyReportGenerationService {
             String storageKey = StorageKeyBuilder.forDailyReport(reportDateIst, "xlsx");
             fileStorage.put(storageKey, new ByteArrayInputStream(xlsx), xlsx.length, XLSX_CONTENT_TYPE);
             runRepository.markGenerated(reportDateIst, storageKey, now);
+            notificationProducer.publish(new NotificationProducerPort.NotificationCommand(
+                    NotificationEventType.DAILY_REPORT_READY,
+                    NotificationPriority.NORMAL,
+                    "Daily 9 AM report ready for " + reportDateIst,
+                    "The daily Excel production report for " + reportDateIst + " is ready to download.",
+                    NotificationLinkType.DAILY_REPORT,
+                    run.id(),
+                    "daily-report-ready:" + reportDateIst,
+                    java.util.Map.of("reportDate", reportDateIst.toString()),
+                    RecipientScope.global()));
             return runRepository.findByReportDate(reportDateIst).orElse(run);
         } catch (RuntimeException ex) {
             String error = ex.getMessage() != null ? ex.getMessage() : ex.getClass().getSimpleName();

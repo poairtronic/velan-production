@@ -29,7 +29,6 @@ public final class NotificationPriorityResolver {
             case CRITICAL -> 0;
             case HIGH -> 1;
             case NORMAL -> 2;
-            case LOW -> 3;
         };
     }
 }

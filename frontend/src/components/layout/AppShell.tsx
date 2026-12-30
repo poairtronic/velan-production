@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/features/iam/AuthContext';
 import { PageAccessGuard } from '@/features/iam/PageAccessGuard';
+import { useNotifications } from '@/features/notification/NotificationContext';
 import { resolvePageAccess } from '@/lib/constants/pageAccess';
 import { NAV_ITEMS, ROUTE_META } from '@/routes/navigation';
 import { qualityApi } from '@/lib/api/types/quality';
@@ -17,6 +18,7 @@ function getInitials(name: string | undefined): string {
 
 export function AppShell(): React.JSX.Element {
   const { user, logout } = useAuth();
+  const { unreadCount, openDrawer } = useNotifications();
   const navigate = useNavigate();
   const location = useLocation();
   const [qcPendingBadge, setQcPendingBadge] = useState(0);
@@ -68,10 +70,18 @@ export function AppShell(): React.JSX.Element {
     return permMatch;
   });
   const groups = Array.from(new Set(visibleNav.map((i) => i.group)));
-  const meta = ROUTE_META[location.pathname] ?? {
-    section: 'Velan Production',
-    title: 'Workspace',
-  };
+  const meta =
+    ROUTE_META[location.pathname] ??
+    (location.pathname.startsWith('/orders/traceability/pieces/')
+      ? ROUTE_META['/orders/traceability/pieces/:pieceId']
+      : location.pathname.includes('/orders/traceability/') && location.pathname.includes('/products/')
+        ? ROUTE_META['/orders/traceability/:scId/products/:scProductId']
+        : location.pathname.startsWith('/orders/traceability/')
+          ? ROUTE_META['/orders/traceability/:scId']
+          : undefined) ?? {
+      section: 'Velan Production',
+      title: 'Workspace',
+    };
 
   const handleLogout = async (): Promise<void> => {
     await logout();
@@ -146,19 +156,21 @@ export function AppShell(): React.JSX.Element {
           <div className="flex items-center gap-3">
             <button
               id="global-bell-btn"
-              onClick={() => window.openGlobalNotifPanel?.()}
+              onClick={openDrawer}
               aria-label="Open notifications"
               title="Notifications"
               className="relative w-8 h-8 rounded-lg bg-surface-container-low border border-outline-variant/40 flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors"
               type="button"
             >
               <span className="material-symbols-outlined text-[18px]">notifications</span>
-              <span
-                id="global-bell-badge"
-                className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-error text-white text-[10px] font-bold flex items-center justify-center leading-none"
-              >
-                {window.__velanNotifUnreadCount ?? 5}
-              </span>
+              {unreadCount > 0 && (
+                <span
+                  data-testid="notification-unread-badge"
+                  className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-error text-white text-[10px] font-bold flex items-center justify-center leading-none"
+                >
+                  {unreadCount > 99 ? '99+' : unreadCount}
+                </span>
+              )}
             </button>
 
             <span className="px-2 py-0.5 rounded bg-secondary-container text-on-secondary-container text-[10px] font-bold uppercase">

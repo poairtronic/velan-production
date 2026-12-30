@@ -41,8 +41,16 @@ public class JdbcNotificationRepository implements NotificationRepositoryPort {
 
     @Override
     public UUID insertNotification(NotificationRecord n, List<UUID> recipientUserIds) {
+        List<UUID> inserted = insertNotificationReturningInsertedRecipients(n, recipientUserIds);
+        return inserted.isEmpty() ? null : n.id();
+    }
+
+    @Override
+    public List<UUID> insertNotificationReturningInsertedRecipients(
+            NotificationRecord n,
+            List<UUID> recipientUserIds) {
         if (recipientUserIds == null || recipientUserIds.isEmpty()) {
-            return null;
+            return List.of();
         }
         jdbc.update("""
                 INSERT INTO notifications (
@@ -58,27 +66,34 @@ public class JdbcNotificationRepository implements NotificationRepositoryPort {
                 .addValue("priority", n.priority().name())
                 .addValue("title", n.title())
                 .addValue("body", n.body())
-                .addValue("linkType", n.linkType())
-                .addValue("linkTargetId", n.linkTargetId())
-                .addValue("dedupeKey", n.dedupeKey())
-                .addValue("metadataJson", n.metadataJson())
+                .addValue("linkType", n.linkType(), Types.VARCHAR)
+                .addValue("linkTargetId", n.linkTargetId(), Types.OTHER)
+                .addValue("dedupeKey", n.dedupeKey(), Types.VARCHAR)
+                .addValue("metadataJson", n.metadataJson(), Types.VARCHAR)
                 .addValue("createdAt", Timestamp.from(n.createdAt()))
                 .addValue("expiresAt", n.expiresAt() != null ? Timestamp.from(n.expiresAt()) : null));
 
-        jdbc.update("""
+        List<UUID> insertedUserIds = jdbc.queryForList("""
                 INSERT INTO notification_recipients (
                     id, notification_id, user_id, dedupe_key, is_read, is_dismissed, created_at
                 )
                 SELECT gen_random_uuid(), :notificationId, u_id, :dedupeKey, FALSE, FALSE, :createdAt
                 FROM UNNEST(:userIds) AS u_id
                 ON CONFLICT (user_id, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING
+                RETURNING user_id
                 """, new MapSqlParameterSource()
                 .addValue("notificationId", n.id())
-                .addValue("dedupeKey", n.dedupeKey())
+                .addValue("dedupeKey", n.dedupeKey(), Types.VARCHAR)
                 .addValue("createdAt", Timestamp.from(n.createdAt()))
-                .addValue("userIds", recipientUserIds.toArray(new UUID[0])));
+                .addValue("userIds", recipientUserIds.toArray(new UUID[0])), UUID.class);
 
-        return n.id();
+        if (insertedUserIds.isEmpty()) {
+            // Avoid leaving an orphaned notifications row when all recipients deduped.
+            jdbc.update("DELETE FROM notifications WHERE id = :id",
+                    new MapSqlParameterSource("id", n.id()));
+            return List.of();
+        }
+        return insertedUserIds;
     }
 
     @Override

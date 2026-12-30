@@ -242,6 +242,12 @@ export function SizeCardDetailPage(): React.JSX.Element {
 
         <div className="flex items-center gap-2">
           <Link
+            to={`/orders/traceability/${scId}`}
+            className="px-3 py-2 rounded-lg border border-outline-variant/50 bg-surface-container-lowest text-xs font-semibold text-primary hover:bg-surface-container-low"
+          >
+            View Trace →
+          </Link>
+          <Link
             to={`/engineering/design-inputs?scId=${scId}`}
             className="px-3 py-2 rounded-lg bg-surface-container-high text-xs font-semibold text-on-surface"
           >
@@ -308,13 +314,19 @@ export function SizeCardDetailPage(): React.JSX.Element {
                 >
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="font-bold text-sm text-on-surface">{prod.productName}</span>
                         {prod.hasRmRevision && (
                           <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-error-container text-on-error-container">
                             RM Revision
                           </span>
                         )}
+                        <Link
+                          to={`/orders/traceability/${scId}/products/${prod.id}`}
+                          className="text-[11px] font-semibold text-primary hover:underline"
+                        >
+                          View Trace →
+                        </Link>
                       </div>
                       <div className="text-xs text-on-surface-variant mt-0.5">
                         Qty: {prod.quantity} NOS • Material:{' '}

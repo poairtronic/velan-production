@@ -13,6 +13,18 @@ public interface NotificationRepositoryPort {
 
     UUID insertNotification(NotificationRecord notification, List<UUID> recipientUserIds);
 
+    /**
+     * Inserts the notification and only non-duplicate recipient rows.
+     * Implementations must avoid leaving orphaned {@code notifications} rows when every
+     * recipient is skipped by deduplication, and return only the user IDs actually inserted.
+     */
+    default List<UUID> insertNotificationReturningInsertedRecipients(
+            NotificationRecord notification,
+            List<UUID> recipientUserIds) {
+        UUID insertedId = insertNotification(notification, recipientUserIds);
+        return insertedId != null && recipientUserIds != null ? recipientUserIds : List.of();
+    }
+
     InboxPage listInbox(
             UUID userId,
             int page,

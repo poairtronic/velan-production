@@ -13,13 +13,13 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 class NotificationDomainTests {
 
     @Test
-    void priorityHasFourLevels() {
-        assertEquals(4, NotificationPriority.values().length);
+    void priorityHasThreeLevels() {
+        assertEquals(3, NotificationPriority.values().length);
     }
 
     @Test
-    void eventTypeHasEightV1Values() {
-        assertEquals(9, NotificationEventType.values().length);
+    void eventTypeHasTenValues() {
+        assertEquals(10, NotificationEventType.values().length);
     }
 
     @Test

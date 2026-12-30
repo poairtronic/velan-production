@@ -46,6 +46,28 @@ export function clearAuthTokens(): void {
   localStorage.removeItem(REFRESH_TOKEN_KEY);
 }
 
+/**
+ * Checks locally whether a JWT access token is expired or within {@code skewMs} of expiry.
+ * Never throws; returns false for non-JWT or unparseable tokens so the server remains authoritative.
+ */
+function isJwtExpiredOrExpiring(token: string, skewMs = 30_000): boolean {
+  const parts = token.split('.');
+  if (parts.length !== 3 || !parts[1]) {
+    return false;
+  }
+  try {
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=');
+    const payload = JSON.parse(atob(padded)) as { exp?: unknown };
+    if (typeof payload.exp !== 'number') {
+      return false;
+    }
+    return payload.exp * 1000 <= Date.now() + skewMs;
+  } catch {
+    return false;
+  }
+}
+
 let refreshPromise: Promise<boolean> | null = null;
 let onAuthFailureHandler: (() => void) | null = null;
 
@@ -150,6 +172,25 @@ const AUTH_NO_REFRESH_PATHS = new Set([
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { body, skipAuth = false, skipAuthRefresh = false, headers: customHeaders, ...rest } = options;
 
+  // Proactively refresh an expired/expiring access token before calling protected endpoints
+  // so DevTools doesn't log a noisy 401 before the retry-on-401 fallback succeeds.
+  const canRefreshBeforeSend =
+    !skipAuth &&
+    !skipAuthRefresh &&
+    !AUTH_NO_REFRESH_PATHS.has(path) &&
+    Boolean(getRefreshToken());
+  if (canRefreshBeforeSend) {
+    const currentAccess = getAccessToken();
+    if (!currentAccess || isJwtExpiredOrExpiring(currentAccess)) {
+      const refreshed = await tryRefreshToken();
+      if (!refreshed) {
+        clearAuthTokens();
+        onAuthFailureHandler?.();
+        throw new ApiError(401, 'ERR_UNAUTHORIZED', 'Session expired. Please sign in again.');
+      }
+    }
+  }
+
   const buildHeaders = (): HeadersInit => {
     const h: Record<string, string> = {
       ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
@@ -208,9 +249,18 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     throw await parseError(res);
   }
 
-  if (res.status === 204) {
+  if (
+    res.status === 204 ||
+    res.status === 205 ||
+    res.headers.get('content-length') === '0'
+  ) {
     return undefined as T;
   }
 
-  return (await res.json()) as T;
+  const text = await res.text();
+  if (!text.trim()) {
+    return undefined as T;
+  }
+
+  return JSON.parse(text) as T;
 }

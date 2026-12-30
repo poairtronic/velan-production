@@ -2,11 +2,14 @@ package com.velan.production.notification.internal.api;
 
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.IOException;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -77,6 +80,34 @@ public class NotificationSseService {
             } catch (IOException ex) {
                 list.remove(emitter);
             }
+        }
+    }
+
+    /**
+     * Signals {@code unread-changed} for the given users after the current transaction commits,
+     * or immediately if no transaction synchronization is active. No-op when SSE is disabled.
+     */
+    public static void signalUnreadChangedAfterCommit(NotificationSseService sseService, Collection<UUID> userIds) {
+        if (sseService == null || userIds == null || userIds.isEmpty()) {
+            return;
+        }
+        List<UUID> snapshot = List.copyOf(userIds);
+        Runnable task = () -> {
+            for (UUID userId : snapshot) {
+                if (userId != null) {
+                    sseService.signalUnreadChanged(userId);
+                }
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    task.run();
+                }
+            });
+        } else {
+            task.run();
         }
     }
 

@@ -1,6 +1,8 @@
 package com.velan.production.notification.internal.api;
 
+import com.velan.production.notification.api.EmailProperties;
 import com.velan.production.notification.api.MailGatewayPort;
+import com.velan.production.notification.api.domain.EmailMode;
 import com.velan.production.notification.api.domain.NotificationEventType;
 import com.velan.production.notification.internal.application.EmailNotificationAdminService;
 import com.velan.production.shared.error.ValidationException;
@@ -10,6 +12,7 @@ import com.velan.production.shared.security.AuthenticatedUser;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -41,17 +44,42 @@ public class EmailNotificationAdminController {
     private final IdempotencyService idempotencyService;
     private final ObjectMapper objectMapper;
     private final TransactionTemplate txTemplate;
+    private final EmailProperties emailProperties;
 
     public EmailNotificationAdminController(
             EmailNotificationAdminService adminService,
             ObjectProvider<IdempotencyService> idempotencyServiceProvider,
             ObjectProvider<ObjectMapper> objectMapperProvider,
             ObjectProvider<PlatformTransactionManager> txManagerProvider) {
+        this(adminService, idempotencyServiceProvider, objectMapperProvider, txManagerProvider, null);
+    }
+
+    @Autowired
+    public EmailNotificationAdminController(
+            EmailNotificationAdminService adminService,
+            ObjectProvider<IdempotencyService> idempotencyServiceProvider,
+            ObjectProvider<ObjectMapper> objectMapperProvider,
+            ObjectProvider<PlatformTransactionManager> txManagerProvider,
+            ObjectProvider<EmailProperties> emailPropertiesProvider) {
         this.adminService = adminService;
         this.idempotencyService = idempotencyServiceProvider != null ? idempotencyServiceProvider.getIfAvailable() : null;
         this.objectMapper = objectMapperProvider != null ? objectMapperProvider.getIfAvailable(ObjectMapper::new) : new ObjectMapper();
         PlatformTransactionManager txManager = txManagerProvider != null ? txManagerProvider.getIfAvailable() : null;
         this.txTemplate = txManager != null ? new TransactionTemplate(txManager) : null;
+        this.emailProperties = emailPropertiesProvider != null
+                ? emailPropertiesProvider.getIfAvailable(EmailProperties::defaults)
+                : EmailProperties.defaults();
+    }
+
+    @Operation(summary = "Get current live email delivery configuration status")
+    @GetMapping("/status")
+    @PreAuthorize("@permissions.has('NOTIFICATION_SETTINGS_MANAGE')")
+    public EmailStatusView getStatus() {
+        return new EmailStatusView(
+                emailProperties.mode(),
+                emailProperties.from() != null && !emailProperties.from().isBlank(),
+                emailProperties.batchSize(),
+                emailProperties.retentionDays());
     }
 
     @Operation(summary = "List email on/off toggles per notification event type")
@@ -169,5 +197,13 @@ public class EmailNotificationAdminController {
     }
 
     public record RetryEmailRequest(String reason, Boolean confirmAmbiguous) {
+    }
+
+    public record EmailStatusView(
+            EmailMode mode,
+            boolean fromConfigured,
+            int batchSize,
+            int retentionDays
+    ) {
     }
 }
