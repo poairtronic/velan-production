@@ -152,7 +152,7 @@ public class JdbcOperatorExecutionRepository implements OperatorExecutionReposit
                   AND po.snapshot_step_id = ?
                   AND po.status <> 'SUPERSEDED'
                   AND pc.status NOT IN ('REJECTED', 'CANCELLED')
-                  AND po.status NOT IN ('PENDING', 'READY', 'CANCELLED')
+                  AND po.status NOT IN ('PENDING', 'WAITING', 'READY', 'CANCELLED')
                 """,
                 Long.class,
                 scProductId,
