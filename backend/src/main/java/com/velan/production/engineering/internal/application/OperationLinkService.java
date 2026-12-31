@@ -8,7 +8,6 @@ import com.velan.production.engineering.internal.domain.ChecklistParameterReposi
 import com.velan.production.engineering.internal.domain.ChecklistRecord;
 import com.velan.production.engineering.internal.domain.ChecklistRepository;
 import com.velan.production.engineering.internal.domain.OperationChecklistRecord;
-import com.velan.production.engineering.internal.domain.OperationKind;
 import com.velan.production.engineering.internal.domain.OperationLinkRepository;
 import com.velan.production.engineering.internal.domain.OperationMachineRecord;
 import com.velan.production.engineering.internal.domain.OperationParameterRecord;

@@ -15,7 +15,6 @@ import com.velan.production.order.internal.application.DynamicValuesTemplateGene
 import com.velan.production.order.internal.application.ExcelImportProperties;
 import com.velan.production.order.internal.infrastructure.ExcelImportPreviewCleanupJob;
 import com.velan.production.order.internal.infrastructure.JdbcImportBatchRepository;
-import com.velan.production.order.internal.infrastructure.JdbcOrderRepository;
 import com.velan.production.shared.audit.AuditEvent;
 import com.velan.production.shared.audit.AuditService;
 import com.velan.production.shared.persistence.DatabaseTestSupport;

@@ -2,7 +2,6 @@ package com.velan.production.order.internal.application;
 
 import com.velan.production.integration.api.RmScPollCompletedEvent;
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;

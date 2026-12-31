@@ -20,7 +20,6 @@ import com.velan.production.integration.api.RmDcDto;
 import com.velan.production.integration.api.RmDcLineDto;
 import com.velan.production.integration.api.RmVendorDcReadPort;
 import com.velan.production.integration.api.RmVendorRequestDtos.CreateVendorDcRequestPayload;
-import com.velan.production.integration.api.RmVendorRequestDtos.RemoteCallResult;
 import com.velan.production.integration.api.RmVendorRequestDtos.RemoteDcLine;
 import com.velan.production.integration.api.RmVendorRequestDtos.VendorDcRequestRemoteResponse;
 import com.velan.production.integration.api.RmVendorRequestPort;

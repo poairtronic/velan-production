@@ -4,7 +4,6 @@ import com.velan.production.notification.api.EmailOutboxEnqueuePort;
 import com.velan.production.notification.api.NotificationProducerPort;
 import com.velan.production.notification.api.NotificationProperties;
 import com.velan.production.notification.api.NotificationRecipientResolverPort;
-import com.velan.production.notification.api.NotificationRepositoryPort;
 import com.velan.production.notification.api.domain.NotificationEventType;
 import com.velan.production.notification.api.domain.NotificationLinkType;
 import com.velan.production.notification.api.domain.NotificationPriority;
@@ -35,7 +34,6 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
