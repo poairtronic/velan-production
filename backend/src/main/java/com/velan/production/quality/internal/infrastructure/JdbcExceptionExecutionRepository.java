@@ -1013,16 +1013,41 @@ public class JdbcExceptionExecutionRepository implements ExceptionExecutionRepos
         JdbcTemplate jdbc = requireJdbc();
         UUID[] opIds = extraPieceOperationIds.toArray(UUID[]::new);
 
+        // Walk the full chain of executed/resolved extra-process exceptions back to the original failed step
+        // (handles chains of 2, 3+ extra ops, in-house and vendor) so every earlier failed op resolves to
+        // RESOLVED_BY_EXTRA and the next main step (e.g. FQC) can open.
         jdbc.update(
                 """
+                WITH RECURSIVE extra_chain AS (
+                    SELECT qe.piece_id,
+                           qe.piece_operation_id AS failed_po_id,
+                           1 AS depth
+                    FROM qc_exceptions qe
+                    JOIN piece_operations extra_po
+                      ON extra_po.snapshot_step_id = qe.extra_step_id
+                     AND extra_po.piece_id = qe.piece_id
+                    WHERE extra_po.id = ANY(?)
+                      AND qe.status = 'EXECUTED'
+                      AND qe.extra_step_id IS NOT NULL
+                    UNION
+                    SELECT parent_qe.piece_id,
+                           parent_qe.piece_operation_id AS failed_po_id,
+                           ec.depth + 1
+                    FROM extra_chain ec
+                    JOIN piece_operations prev_po
+                      ON prev_po.id = ec.failed_po_id
+                     AND prev_po.piece_id = ec.piece_id
+                    JOIN qc_exceptions parent_qe
+                      ON parent_qe.extra_step_id = prev_po.snapshot_step_id
+                     AND parent_qe.piece_id = prev_po.piece_id
+                    WHERE parent_qe.status IN ('EXECUTED', 'RESOLVED')
+                      AND parent_qe.extra_step_id IS NOT NULL
+                      AND ec.depth < 25
+                )
                 UPDATE piece_operations failed_po
                 SET status = 'RESOLVED_BY_EXTRA', version = failed_po.version + 1
-                FROM qc_exceptions qe
-                JOIN piece_operations extra_po ON extra_po.snapshot_step_id = qe.extra_step_id
-                                               AND extra_po.piece_id = qe.piece_id
-                WHERE extra_po.id = ANY(?)
-                  AND qe.status = 'EXECUTED'
-                  AND failed_po.id = qe.piece_operation_id
+                FROM (SELECT DISTINCT failed_po_id FROM extra_chain) ec
+                WHERE failed_po.id = ec.failed_po_id
                   AND failed_po.status = 'FAILED'
                 """,
                 (Object) opIds);

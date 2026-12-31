@@ -579,6 +579,105 @@ class VendorPhase2FixesLocalDbTests {
         });
     }
 
+    @Test
+    void chainedExtraOps_chainOf2AndChainOf3_inHouseAndVendor_resolveAllEarlierFailedStepsAndOpenNextStep() throws Exception {
+        var cfg = requireLocalPgConfig();
+        DatabaseTestSupport.withMigratedSchema(cfg, "velan_extra_chain", (conn, schema) -> {
+            DataSource ds = DatabaseTestSupport.getSharedDataSource(cfg, schema);
+            JdbcTemplate jdbc = new JdbcTemplate(ds);
+            TransactionTemplate tx = new TransactionTemplate(Phase34DbTestFixtures.txManager(ds));
+
+            String suf = UUID.randomUUID().toString().substring(0, 6);
+            UUID secId = Phase34DbTestFixtures.seedSection(jdbc, suf);
+            UUID pmId = Phase34DbTestFixtures.seedUser(jdbc, secId, "pm-" + suf);
+            UUID opTurn = Phase34DbTestFixtures.seedOperation(jdbc, secId, "IH-" + suf, "IN_HOUSE");
+            UUID opHt = Phase34DbTestFixtures.seedOperation(jdbc, secId, "HT-" + suf, "VENDOR");
+            UUID opExIh = Phase34DbTestFixtures.seedOperation(jdbc, secId, "EXIH-" + suf, "IN_HOUSE");
+            UUID opExVnd = Phase34DbTestFixtures.seedOperation(jdbc, secId, "EXV-" + suf, "VENDOR");
+            UUID opFqc = Phase34DbTestFixtures.seedOperation(jdbc, secId, "FQC-" + suf, "QC");
+            UUID scId = Phase34DbTestFixtures.seedSc(jdbc, pmId, "SC-EXC-" + suf, "ACTIVE");
+            UUID scProdId = Phase34DbTestFixtures.seedScProduct(jdbc, scId, "Prod-EXC-" + suf, 3);
+
+            UUID s1 = Phase34DbTestFixtures.seedStep(jdbc, scId, scProdId, 1, opTurn, null);
+            UUID s2 = Phase34DbTestFixtures.seedStep(jdbc, scId, scProdId, 2, opHt, null);
+            UUID s3 = Phase34DbTestFixtures.seedStep(jdbc, scId, scProdId, 3, opFqc, null);
+
+            JdbcExceptionExecutionRepository exRepo = new JdbcExceptionExecutionRepository(Phase34DbTestFixtures.providerOf(jdbc));
+            com.velan.production.quality.internal.infrastructure.JdbcQcExecutionRepository qcRepo =
+                    new com.velan.production.quality.internal.infrastructure.JdbcQcExecutionRepository(Phase34DbTestFixtures.providerOf(jdbc));
+            Instant now = Instant.parse("2026-12-31T05:00:00Z");
+
+            // Case 1: chain of 2 (VENDOR -> EXV -> EXV pass)
+            // Case 2: chain of 3 in-house (VENDOR -> EXIH -> EXIH -> EXIH pass)
+            // Case 3: chain of 3 vendor (VENDOR -> EXV -> EXV -> EXV pass)
+            Object[][] cases = {
+                    {1, new UUID[]{opExVnd, opExVnd}},
+                    {2, new UUID[]{opExIh, opExIh, opExIh}},
+                    {3, new UUID[]{opExVnd, opExVnd, opExVnd}},
+            };
+
+            for (Object[] tc : cases) {
+                int serial = (int) tc[0];
+                UUID[] chainOps = (UUID[]) tc[1];
+
+                UUID pieceId = UUID.randomUUID();
+                jdbc.update("""
+                        INSERT INTO pieces (id, sc_id, sc_product_id, serial_no, serial_number, status, created_at, updated_at)
+                        VALUES (?, ?, ?, ?, ?, 'IN_PRODUCTION_EXTRA_PROCESS', NOW(), NOW())
+                        """, pieceId, scId, scProdId, serial, "EXC-" + suf + "-00" + serial);
+                Phase34DbTestFixtures.seedPieceOp(jdbc, scId, pieceId, s1, 1, "PASSED");
+                UUID origFailedPo = Phase34DbTestFixtures.seedPieceOp(jdbc, scId, pieceId, s2, 1, "FAILED");
+                UUID fqcPo = Phase34DbTestFixtures.seedPieceOp(jdbc, scId, pieceId, s3, 1, "PENDING");
+
+                List<UUID> allFailedPos = new java.util.ArrayList<>();
+                allFailedPos.add(origFailedPo);
+                UUID prevFailedPo = origFailedPo;
+                UUID lastExtraPo = null;
+
+                for (int i = 0; i < chainOps.length; i++) {
+                    boolean isLast = (i == chainOps.length - 1);
+                    UUID exStepId = UUID.randomUUID();
+                    jdbc.update("""
+                            INSERT INTO sc_product_template_steps (
+                                id, sc_id, sc_product_id, source_template_id, step_order,
+                                node_type, operation_id, is_extra_process, scoped_piece_id, source_exception_id
+                            ) VALUES (?, ?, ?, NULL, 2, 'OPERATION', ?, TRUE, ?, NULL)
+                            """, exStepId, scId, scProdId, chainOps[i], pieceId);
+                    UUID exPoId = Phase34DbTestFixtures.seedPieceOp(jdbc, scId, pieceId, exStepId, 1, isLast ? "PASSED" : "FAILED");
+                    UUID qeId = UUID.randomUUID();
+                    jdbc.update("""
+                            INSERT INTO qc_exceptions (
+                                id, sc_id, piece_id, piece_operation_id, exception_type,
+                                reason, status, extra_step_id, raised_by, attempt_no, version
+                            ) VALUES (?, ?, ?, ?, 'QC_FAIL', 'Chain test', ?, ?, ?, 1, 1)
+                            """, qeId, scId, pieceId, prevFailedPo, isLast ? "EXECUTED" : "RESOLVED", exStepId, pmId);
+                    if (!isLast) {
+                        allFailedPos.add(exPoId);
+                    }
+                    prevFailedPo = exPoId;
+                    lastExtraPo = exPoId;
+                }
+
+                UUID finalExtraPo = lastExtraPo;
+                tx.executeWithoutResult(st -> {
+                    exRepo.resolveExtraProcessOnQcPass(List.of(finalExtraPo), pmId, now);
+                    var nextRows = qcRepo.findNextPendingOperationsForPieces(List.of(pieceId));
+                    assertEquals(1, nextRows.size(), "FQC must open for case serial=" + serial);
+                    assertEquals(fqcPo, nextRows.getFirst().nextPieceOperationId());
+                    qcRepo.markPieceOperationsReady(List.of(fqcPo));
+                });
+
+                for (UUID fp : allFailedPos) {
+                    assertEquals("RESOLVED_BY_EXTRA",
+                            jdbc.queryForObject("SELECT status FROM piece_operations WHERE id = ?", String.class, fp),
+                            "Earlier failed op must be RESOLVED_BY_EXTRA for case serial=" + serial);
+                }
+                assertEquals("PASSED", jdbc.queryForObject("SELECT status FROM piece_operations WHERE id = ?", String.class, finalExtraPo));
+                assertEquals("WAITING", jdbc.queryForObject("SELECT status FROM piece_operations WHERE id = ?", String.class, fqcPo));
+            }
+        });
+    }
+
     private record SeedMark(UUID scId, String scNumber, UUID scProdId, UUID markId, UUID reqId, List<UUID> pieceIds, List<UUID> poIds) {
     }
 
