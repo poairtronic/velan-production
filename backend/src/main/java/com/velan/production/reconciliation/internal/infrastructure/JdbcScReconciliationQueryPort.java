@@ -141,13 +141,19 @@ public class JdbcScReconciliationQueryPort implements ScReconciliationQueryPort 
         }
         try {
             JsonNode root = objectMapper.readTree(json);
-            JsonNode items = root.path("items");
+            JsonNode items = root.path("rmItems");
+            if (!items.isArray()) {
+                items = root.path("items");
+            }
             if (!items.isArray()) {
                 return List.of();
             }
             List<RmScItemSnapshot> result = new ArrayList<>();
             for (JsonNode item : items) {
-                String rmItemId = item.path("rmItemId").asString(null);
+                String rmItemId = item.path("id").asString(null);
+                if (rmItemId == null || rmItemId.isBlank()) {
+                    rmItemId = item.path("rmItemId").asString(null);
+                }
                 BigDecimal qty = item.hasNonNull("quantity") ? new BigDecimal(item.get("quantity").asString("0")) : BigDecimal.ZERO;
                 if (rmItemId != null && !rmItemId.isBlank()) {
                     result.add(new RmScItemSnapshot(rmItemId.trim(), qty));

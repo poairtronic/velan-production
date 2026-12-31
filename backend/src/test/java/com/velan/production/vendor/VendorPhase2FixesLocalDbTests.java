@@ -678,6 +678,131 @@ class VendorPhase2FixesLocalDbTests {
         });
     }
 
+    @Test
+    void rmSyncReconciliation_usesIdWithRmItemIdFallback_skipsUnparsedAndInvalidLines_autoHealsAndAllowsAutoStart() throws Exception {
+        var cfg = requireLocalPgConfig();
+        DatabaseTestSupport.withMigratedSchema(cfg, "velan_rm_del_fix", (conn, schema) -> {
+            DataSource ds = DatabaseTestSupport.getSharedDataSource(cfg, schema);
+            JdbcTemplate jdbc = new JdbcTemplate(ds);
+            NamedParameterJdbcTemplate named = new NamedParameterJdbcTemplate(ds);
+            var mapper = JsonMapper.builder().build();
+
+            String suf = UUID.randomUUID().toString().substring(0, 6);
+            UUID secId = Phase34DbTestFixtures.seedSection(jdbc, suf);
+            UUID pmId = Phase34DbTestFixtures.seedUser(jdbc, secId, "pm-" + suf);
+            UUID opTurn = Phase34DbTestFixtures.seedOperation(jdbc, secId, "OP-" + suf, "IN_HOUSE");
+
+            // SC 1: live shape rmItems[].id + odd set + fractional + genuinely removed line
+            UUID sc1 = Phase34DbTestFixtures.seedSc(jdbc, pmId, "SC-HEAL-" + suf, "DRAFT_INTAKE");
+            jdbc.update("UPDATE sc_headers SET source = 'RM', rm_sc_ref = 'rm-sc-heal-1' WHERE id = ?", sc1);
+
+            UUID spLive = Phase34DbTestFixtures.seedScProduct(jdbc, sc1, "Live Part", 4);
+            UUID spOdd = Phase34DbTestFixtures.seedScProduct(jdbc, sc1, "Odd Set Part", 3);
+            UUID spFrac = Phase34DbTestFixtures.seedScProduct(jdbc, sc1, "Frac Part", 2);
+            UUID spGone = Phase34DbTestFixtures.seedScProduct(jdbc, sc1, "Gone Part", 1);
+            Phase34DbTestFixtures.seedStep(jdbc, sc1, spLive, 1, opTurn, null);
+
+            jdbc.update("""
+                    UPDATE sc_products
+                    SET rm_item_id = 'id-live-1', rm_deleted_at = NOW(), design_confirmed = TRUE,
+                        rm_requested_qty = 4, rm_issued_qty = 4
+                    WHERE id = ?
+                    """, spLive);
+            jdbc.update("UPDATE sc_products SET rm_item_id = 'id-odd-1' WHERE id = ?", spOdd);
+            jdbc.update("UPDATE sc_products SET rm_item_id = 'id-frac-1' WHERE id = ?", spFrac);
+            jdbc.update("UPDATE sc_products SET rm_item_id = 'id-gone-1' WHERE id = ?", spGone);
+
+            // Seed pre-existing OPEN ITEM_DELETED_IN_RM attention row matching RmScSyncReconciliationService fingerprint
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            String fpLive = java.util.HexFormat.of().formatHex(
+                    md.digest(("ITEM_DELETED_IN_RM:" + spLive).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+            jdbc.update("""
+                    INSERT INTO rm_intake_attention (id, reason_code, severity, rm_sc_id, sc_id, rm_item_id, sc_number, detail_json, fingerprint, status, created_at)
+                    VALUES (?, 'ITEM_DELETED_IN_RM', 'WARN', 'rm-sc-heal-1', ?, 'id-live-1', ?, '{}'::jsonb, ?, 'OPEN', NOW())
+                    """, UUID.randomUUID(), sc1, "SC-HEAL-" + suf, fpLive);
+
+            String rawSc1 = """
+                    {
+                      "id": "rm-sc-heal-1",
+                      "createdAt": "2026-12-31T05:00:00Z",
+                      "rmItems": [
+                        {"id": "id-live-1", "partName": "Live Part", "quantity": "4.000", "isSet": false},
+                        {"id": "id-odd-1", "partName": "Odd Set Part", "quantity": "3.000", "isSet": true},
+                        {"id": "id-frac-1", "partName": "Frac Part", "quantity": "2.500", "isSet": false}
+                      ]
+                    }
+                    """;
+            String normSc1 = """
+                    {
+                      "items": [
+                        {"rmItemId": "id-legacy-norm", "quantity": 7}
+                      ]
+                    }
+                    """;
+            jdbc.update("""
+                    INSERT INTO rm_inbox_events (id, entity_type, external_id, payload_hash, normalized_payload, raw_payload, status, first_seen_at, last_seen_at, retry_count)
+                    VALUES (?, 'SC', 'rm-sc-heal-1', ?, ?::jsonb, ?::jsonb, 'CONSUMED', NOW(), NOW(), 0)
+                    """, UUID.randomUUID(), "b".repeat(64), normSc1, rawSc1);
+
+            // SC 2: non-empty rmItems where zero items parse (missing both id and rmItemId) -> must NOT mark deleted
+            UUID sc2 = Phase34DbTestFixtures.seedSc(jdbc, pmId, "SC-SKIP-" + suf, "DRAFT_INTAKE");
+            jdbc.update("UPDATE sc_headers SET source = 'RM', rm_sc_ref = 'rm-sc-skip-2' WHERE id = ?", sc2);
+            UUID spSkip = Phase34DbTestFixtures.seedScProduct(jdbc, sc2, "Skip Part", 2);
+            jdbc.update("UPDATE sc_products SET rm_item_id = 'id-skip-1' WHERE id = ?", spSkip);
+            String rawSc2 = """
+                    {
+                      "id": "rm-sc-skip-2",
+                      "createdAt": "2026-12-31T05:00:00Z",
+                      "rmItems": [
+                        {"unknownIdField": "xyz", "partName": "Skip Part", "quantity": "2.000", "isSet": false}
+                      ]
+                    }
+                    """;
+            String normSc2 = """
+                    {
+                      "rmItems": [
+                        {"id": "id-raw-norm", "quantity": 5}
+                      ]
+                    }
+                    """;
+            jdbc.update("""
+                    INSERT INTO rm_inbox_events (id, entity_type, external_id, payload_hash, normalized_payload, raw_payload, status, first_seen_at, last_seen_at, retry_count)
+                    VALUES (?, 'SC', 'rm-sc-skip-2', ?, ?::jsonb, ?::jsonb, 'CONSUMED', NOW(), NOW(), 0)
+                    """, UUID.randomUUID(), "c".repeat(64), normSc2, rawSc2);
+
+            RmScSyncReconciliationService recon = new RmScSyncReconciliationService(named, mapper, null, "");
+            recon.onRmScPollCompleted(new RmScPollCompletedEvent(
+                    Instant.parse("2026-12-31T05:00:00Z"), Instant.parse("2026-12-31T05:00:05Z"),
+                    true, List.of("rm-sc-heal-1", "rm-sc-skip-2"), List.of()));
+
+            // Auto-healed live line + resolved attention
+            assertEquals(true, jdbc.queryForObject("SELECT rm_deleted_at IS NULL FROM sc_products WHERE id = ?", Boolean.class, spLive));
+            assertEquals("RESOLVED", jdbc.queryForObject("SELECT status FROM rm_intake_attention WHERE fingerprint = ?", String.class, fpLive));
+            // Odd-set and fractional lines NOT flagged deleted
+            assertEquals(true, jdbc.queryForObject("SELECT rm_deleted_at IS NULL FROM sc_products WHERE id = ?", Boolean.class, spOdd));
+            assertEquals(true, jdbc.queryForObject("SELECT rm_deleted_at IS NULL FROM sc_products WHERE id = ?", Boolean.class, spFrac));
+            // Genuinely removed line IS flagged deleted
+            assertEquals(true, jdbc.queryForObject("SELECT rm_deleted_at IS NOT NULL FROM sc_products WHERE id = ?", Boolean.class, spGone));
+            // Unparseable non-empty rmItems SC NOT flagged deleted
+            assertEquals(true, jdbc.queryForObject("SELECT rm_deleted_at IS NULL FROM sc_products WHERE id = ?", Boolean.class, spSkip));
+
+            // Auto-start can now release pieces on the healed live line
+            var autoStart = new com.velan.production.order.internal.application.AutoStartProductionService(
+                    named, Phase34DbTestFixtures.txManager(ds));
+            int released = autoStart.autoStartForSizeCard(sc1);
+            assertEquals(4, released);
+            assertEquals(4, jdbc.queryForObject("SELECT COUNT(*) FROM pieces WHERE sc_product_id = ?", Integer.class, spLive));
+
+            // JdbcScReconciliationQueryPort parses both legacy normalized (items[].rmItemId) and live (rmItems[].id)
+            var queryPort = new com.velan.production.reconciliation.internal.infrastructure.JdbcScReconciliationQueryPort(named, mapper);
+            var snap = queryPort.loadSnapshot();
+            assertEquals(1, snap.rmScItemsByRmScId().get("rm-sc-heal-1").size());
+            assertEquals("id-legacy-norm", snap.rmScItemsByRmScId().get("rm-sc-heal-1").getFirst().rmItemId());
+            assertEquals(1, snap.rmScItemsByRmScId().get("rm-sc-skip-2").size());
+            assertEquals("id-raw-norm", snap.rmScItemsByRmScId().get("rm-sc-skip-2").getFirst().rmItemId());
+        });
+    }
+
     private record SeedMark(UUID scId, String scNumber, UUID scProdId, UUID markId, UUID reqId, List<UUID> pieceIds, List<UUID> poIds) {
     }
 

@@ -223,8 +223,12 @@ public class RmScSyncReconciliationService {
                     continue;
                 }
                 Map<String, RmLine> rmLinesById = new HashMap<>();
+                Set<String> skippedRmItemIds = new HashSet<>();
                 for (JsonNode item : rmItems) {
-                    String rmItemId = item.path("rmItemId").asString(null);
+                    String rmItemId = item.path("id").asString(null);
+                    if (rmItemId == null || rmItemId.isBlank()) {
+                        rmItemId = item.path("rmItemId").asString(null);
+                    }
                     if (rmItemId == null || rmItemId.isBlank()) {
                         continue;
                     }
@@ -232,6 +236,7 @@ public class RmScSyncReconciliationService {
                     String partName = item.path("partName").asString("").trim();
                     boolean isSet = item.path("isSet").asBoolean(false);
                     if (!item.hasNonNull("quantity")) {
+                        skippedRmItemIds.add(rmItemId);
                         continue;
                     }
                     BigDecimal rawQty;
@@ -240,12 +245,14 @@ public class RmScSyncReconciliationService {
                     } catch (NumberFormatException ex) {
                         log.warn("Skipping invalid quantity '{}' for sc={} rmItemId={}",
                                 item.get("quantity").asString(""), sc.scNumber(), rmItemId);
+                        skippedRmItemIds.add(rmItemId);
                         continue;
                     }
                     BigDecimal normalized = rawQty.stripTrailingZeros();
                     if (normalized.scale() > 0) {
                         log.warn("Skipping fractional quantity {} for sc={} rmItemId={} (never floored)",
                                 rawQty.toPlainString(), sc.scNumber(), rmItemId);
+                        skippedRmItemIds.add(rmItemId);
                         continue;
                     }
                     int totalQty;
@@ -254,11 +261,13 @@ public class RmScSyncReconciliationService {
                     } catch (ArithmeticException ex) {
                         log.warn("Skipping out-of-range quantity {} for sc={} rmItemId={}",
                                 rawQty.toPlainString(), sc.scNumber(), rmItemId);
+                        skippedRmItemIds.add(rmItemId);
                         continue;
                     }
                     if (isSet) {
                         if (totalQty < 2 || totalQty % 2 != 0) {
                             // Odd set totals stay rejected (handled by RmIntakeValidator attention row).
+                            skippedRmItemIds.add(rmItemId);
                             continue;
                         }
                         int halfQty = totalQty / 2;
@@ -267,6 +276,8 @@ public class RmScSyncReconciliationService {
                         rmLinesById.put(rmItemId, new RmLine(rmItemId, partName, totalQty, false));
                     }
                 }
+                // Guard against false mass-deletion when rmItems is non-empty but zero lines parsed.
+                boolean skipLineDeletion = !rmItems.isEmpty() && rmLinesById.isEmpty();
 
                 List<LocalLineRow> localLines = jdbcTemplate.query("""
                         SELECT sp.id, sp.rm_item_id, sp.quantity, sp.rm_deleted_at IS NOT NULL AS rm_deleted,
@@ -291,6 +302,9 @@ public class RmScSyncReconciliationService {
                     localRmItemIds.add(line.rmItemId());
                     RmLine rmLine = rmLinesById.get(line.rmItemId());
                     if (rmLine == null) {
+                        if (skipLineDeletion || skippedRmItemIds.contains(line.rmItemId())) {
+                            continue;
+                        }
                         jdbcTemplate.update(
                                 "UPDATE sc_products SET rm_deleted_at = COALESCE(rm_deleted_at, NOW()), updated_at = NOW() WHERE id = :id",
                                 new MapSqlParameterSource("id", line.id()));
