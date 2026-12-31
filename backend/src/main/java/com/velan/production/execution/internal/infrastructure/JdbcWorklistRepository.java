@@ -17,6 +17,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -24,9 +25,15 @@ import org.springframework.stereotype.Repository;
 public class JdbcWorklistRepository implements WorklistRepository {
 
     private final JdbcTemplate jdbcTemplate;
+    private boolean vendorRequestEnabled;
 
     public JdbcWorklistRepository(ObjectProvider<JdbcTemplate> jdbcTemplateProvider) {
         this.jdbcTemplate = jdbcTemplateProvider.getIfAvailable();
+    }
+
+    @Value("${app.integration.rm.vendor-request-enabled:false}")
+    void setVendorRequestEnabled(boolean vendorRequestEnabled) {
+        this.vendorRequestEnabled = vendorRequestEnabled;
     }
 
     @Override
@@ -310,8 +317,10 @@ public class JdbcWorklistRepository implements WorklistRepository {
                        (po.status IN ('QC_PENDING', 'QC_IN_PROGRESS')
                         AND (po.vendor_dc_tracker_id IS NOT NULL OR po.status = 'QC_IN_PROGRESS'))
                        OR (
-                           po.status = 'PENDING'
+                           ? = FALSE
+                           AND po.status = 'PENDING'
                            AND po.vendor_dc_tracker_id IS NULL
+                           AND po.vendor_mark_id IS NULL
                            AND pc.status IN ('IN_PRODUCTION', 'IN_PRODUCTION_REWORK', 'IN_PRODUCTION_EXTRA_PROCESS')
                            AND COALESCE((
                                SELECT prev_po.status
@@ -358,6 +367,7 @@ public class JdbcWorklistRepository implements WorklistRepository {
                   JOIN operations op ON op.id = spts.operation_id
                 """).append(QC_WORKLIST_WHERE_CLAUSE);
         List<Object> params = new ArrayList<>();
+        params.add(vendorRequestEnabled);
         appendQcFilters(sql, params, date, scId, scProductId, snapshotStepId, status, restrictedSectionIds);
         Long cnt = requireJdbc().queryForObject(sql.toString(), Long.class, params.toArray());
         return cnt == null ? 0L : cnt;
@@ -433,6 +443,7 @@ public class JdbcWorklistRepository implements WorklistRepository {
                   LEFT JOIN users qca ON qca.id = po.qc_assigned_to
                 """).append(QC_WORKLIST_WHERE_CLAUSE);
         List<Object> params = new ArrayList<>();
+        params.add(vendorRequestEnabled);
         appendQcFilters(sql, params, date, scId, scProductId, snapshotStepId, status, restrictedSectionIds);
         sql.append(" ORDER BY sh.created_at ASC, spts.step_order ASC, pc.serial_no ASC LIMIT ? OFFSET ?");
         params.add(limit);
@@ -528,6 +539,7 @@ public class JdbcWorklistRepository implements WorklistRepository {
         List<Object> params = new ArrayList<>();
         params.add(actorUserId);
         params.add(actorUserId);
+        params.add(vendorRequestEnabled);
         appendQcFilters(sql, params, date, null, null, null, null, restrictedSectionIds);
         sql.append("""
                  GROUP BY sh.id, sh.sc_number, sh.created_at, sp.id, p.name,
