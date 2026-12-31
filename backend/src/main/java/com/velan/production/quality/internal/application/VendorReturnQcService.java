@@ -103,8 +103,8 @@ public class VendorReturnQcService implements VendorReturnQcPort {
                 ruleFailures.add(label + ": piece status is " + row.pieceStatus());
                 continue;
             }
-            if (!"VENDOR".equals(row.operationKind())) {
-                ruleFailures.add(label + ": operation kind is " + row.operationKind() + " (expected VENDOR)");
+            if ("QC".equals(row.operationKind())) {
+                ruleFailures.add(label + ": operation kind is " + row.operationKind() + " (cannot be vendor-returned)");
                 continue;
             }
             if (!QcExecutionSupport.STATUS_PENDING.equals(row.status())) {

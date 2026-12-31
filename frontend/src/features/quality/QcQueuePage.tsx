@@ -156,6 +156,7 @@ export function QcQueuePage() {
             <tbody className="divide-y divide-slate-200">
               {items.map((item) => {
                 const isInHouseOrQc = item.operationKind !== 'VENDOR';
+                const isMixed = item.operationKind === 'MIXED';
                 const assignedToMe = (item.assignedToMeCount ?? 0) > 0;
                 return (
                   <tr
@@ -166,7 +167,13 @@ export function QcQueuePage() {
                     <td className="px-4 py-2">{item.productName}</td>
                     <td className="px-4 py-2 font-medium">{item.operationName}</td>
                     <td className="px-4 py-2 text-xs text-slate-600">{item.sectionCode}</td>
-                    <td className="px-4 py-2 text-xs">{item.operationKind}</td>
+                    <td className="px-4 py-2 text-xs">
+                      {isMixed ? (
+                        <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold">MIXED</span>
+                      ) : (
+                        item.operationKind
+                      )}
+                    </td>
                     <td className="px-4 py-2">
                       <span className="font-semibold">{item.qcPendingCount}</span> / {item.qcInProgressCount}
                     </td>
@@ -192,7 +199,7 @@ export function QcQueuePage() {
                           }
                           className="px-3 py-1 rounded bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-500"
                         >
-                          {isInHouseOrQc ? 'Inspect' : 'Inspect (Vendor)'}
+                          {isMixed ? 'Inspect (Mixed)' : isInHouseOrQc ? 'Inspect' : 'Inspect (Vendor)'}
                         </button>
                         {canAssign && isInHouseOrQc && (
                           <button

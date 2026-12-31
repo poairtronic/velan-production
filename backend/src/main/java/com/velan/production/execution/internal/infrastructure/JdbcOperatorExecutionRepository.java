@@ -42,7 +42,19 @@ public class JdbcOperatorExecutionRepository implements OperatorExecutionReposit
                        dpe.target_quantity,
                        sh.status AS sc_status,
                        COALESCE(spm.status, 'NOT_ISSUED') AS material_status,
-                       o.kind AS operation_kind,
+                       CASE
+                           WHEN o.kind = 'QC' THEN 'QC'
+                           WHEN EXISTS (
+                               SELECT 1 FROM piece_operations po
+                               WHERE po.daily_priority_entry_id = dpe.id
+                                 AND po.route_type = 'VENDOR'
+                           ) AND NOT EXISTS (
+                               SELECT 1 FROM piece_operations po
+                               WHERE po.daily_priority_entry_id = dpe.id
+                                 AND (po.route_type IS DISTINCT FROM 'VENDOR')
+                           ) THEN 'VENDOR'
+                           ELSE 'IN_HOUSE'
+                       END AS operation_kind,
                        (
                            SELECT om.machine_id
                            FROM operation_machines om
@@ -314,7 +326,19 @@ public class JdbcOperatorExecutionRepository implements OperatorExecutionReposit
                        dpe.target_quantity,
                        sh.status AS sc_status,
                        COALESCE(spm.status, 'NOT_ISSUED') AS material_status,
-                       o.kind AS operation_kind,
+                       CASE
+                           WHEN o.kind = 'QC' THEN 'QC'
+                           WHEN EXISTS (
+                               SELECT 1 FROM piece_operations po
+                               WHERE po.daily_priority_entry_id = dpe.id
+                                 AND po.route_type = 'VENDOR'
+                           ) AND NOT EXISTS (
+                               SELECT 1 FROM piece_operations po
+                               WHERE po.daily_priority_entry_id = dpe.id
+                                 AND (po.route_type IS DISTINCT FROM 'VENDOR')
+                           ) THEN 'VENDOR'
+                           ELSE 'IN_HOUSE'
+                       END AS operation_kind,
                        NULL::uuid AS default_machine_id
                 FROM daily_priority_entries dpe
                 JOIN sc_headers sh ON sh.id = dpe.sc_id

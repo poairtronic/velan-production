@@ -297,20 +297,32 @@ public class WaitingQueueService {
 
     @Transactional(readOnly = true)
     public List<EligibleUserItem> listEligibleUsers(UUID sectionId, String operationKind) {
-        String roleName = "QC".equalsIgnoreCase(operationKind) ? "QC" : "OPERATOR";
+        if ("QC".equalsIgnoreCase(operationKind)) {
+            return jdbc.query("""
+                    SELECT DISTINCT u.id, u.name
+                    FROM users u
+                    JOIN user_sections us ON us.user_id = u.id
+                    JOIN user_roles ur ON ur.user_id = u.id
+                    JOIN roles r ON r.id = ur.role_id
+                    WHERE u.active = TRUE
+                      AND us.section_id = :sectionId
+                      AND r.name = 'QC'
+                    ORDER BY u.name ASC
+                    """, new MapSqlParameterSource()
+                    .addValue("sectionId", sectionId),
+                    (rs, i) -> new EligibleUserItem(
+                            rs.getObject("id", UUID.class),
+                            rs.getString("name")));
+        }
         return jdbc.query("""
                 SELECT DISTINCT u.id, u.name
                 FROM users u
-                JOIN user_sections us ON us.user_id = u.id
                 JOIN user_roles ur ON ur.user_id = u.id
                 JOIN roles r ON r.id = ur.role_id
                 WHERE u.active = TRUE
-                  AND us.section_id = :sectionId
-                  AND r.name = :roleName
+                  AND r.name IN ('OPERATOR', 'QC')
                 ORDER BY u.name ASC
-                """, new MapSqlParameterSource()
-                .addValue("sectionId", sectionId)
-                .addValue("roleName", roleName),
+                """, new MapSqlParameterSource(),
                 (rs, i) -> new EligibleUserItem(
                         rs.getObject("id", UUID.class),
                         rs.getString("name")));
@@ -622,16 +634,30 @@ public class WaitingQueueService {
 
                     if (pieceEntryLinker != null) {
                         pieceEntryLinker.linkSpecificUnfinishedPieces(entryId, slice, alloc.userId(), true);
+                        jdbc.update("""
+                                UPDATE piece_operations
+                                SET route_type = 'IN_HOUSE',
+                                    routed_by = :routedBy,
+                                    routed_at = NOW()
+                                WHERE id IN (:ids)
+                                  AND route_type IS DISTINCT FROM 'IN_HOUSE'
+                                """, new MapSqlParameterSource()
+                                .addValue("routedBy", actorId)
+                                .addValue("ids", slice));
                     } else {
                         jdbc.update("""
                                 UPDATE piece_operations
                                 SET status = 'READY',
+                                    route_type = 'IN_HOUSE',
+                                    routed_by = :routedBy,
+                                    routed_at = NOW(),
                                     scheduled_at = NOW(),
                                     scheduled_operator_id = :operatorId,
                                     daily_priority_entry_id = :entryId,
                                     version = version + 1
                                 WHERE id IN (:ids)
                                 """, new MapSqlParameterSource()
+                                .addValue("routedBy", actorId)
                                 .addValue("operatorId", alloc.userId())
                                 .addValue("entryId", entryId)
                                 .addValue("ids", slice));
@@ -680,7 +706,12 @@ public class WaitingQueueService {
                 JOIN sc_product_template_steps s ON s.id = po.snapshot_step_id
                 JOIN operations o ON o.id = s.operation_id
                 WHERE po.id = ANY(:ids)
-                  AND COALESCE(po.route_type, o.kind) = 'VENDOR'
+                  AND (CASE
+                           WHEN po.route_type IS NOT NULL THEN po.route_type
+                           WHEN po.vendor_mark_id IS NOT NULL OR po.vendor_dc_tracker_id IS NOT NULL THEN 'VENDOR'
+                           WHEN po.daily_priority_entry_id IS NOT NULL OR po.scheduled_operator_id IS NOT NULL THEN 'IN_HOUSE'
+                           ELSE o.kind
+                       END) = 'VENDOR'
                 """, new MapSqlParameterSource("ids", pieceOperationIds.toArray(new UUID[0])), Integer.class);
         if (vendorCount != null && vendorCount > 0) {
             throw new ValidationException("Vendor-routed operations cannot be scheduled to operators");

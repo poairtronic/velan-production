@@ -108,14 +108,8 @@ class VendorReturnQcServiceTests {
 
     @Test
     void markReturnedRejectsWrongKind() {
-        UUID poInHouse = addRow("SC1/P1/001", "PENDING", "IN_PRODUCTION", "ACTIVE", "IN_HOUSE",
-                UUID.randomUUID(), "RECEIVED");
         UUID poQc = addRow("SC1/P1/002", "PENDING", "IN_PRODUCTION", "ACTIVE", "QC",
                 UUID.randomUUID(), "RECEIVED");
-
-        BusinessRuleException ex1 = assertThrows(BusinessRuleException.class,
-                () -> port.markReturned(List.of(poInHouse), "RM", actorId, OCCURRED_AT));
-        assertTrue(ex1.getMessage().contains("IN_HOUSE"));
 
         BusinessRuleException ex2 = assertThrows(BusinessRuleException.class,
                 () -> port.markReturned(List.of(poQc), "RM", actorId, OCCURRED_AT));

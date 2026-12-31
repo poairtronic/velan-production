@@ -545,16 +545,14 @@ public class QcExecutionService {
                 .anyMatch(v -> v2VendorQcEnabled && "PRODUCTION".equals(v.verificationMode()));
 
         List<QcExecutionRepository.QcPieceOperationRow> claimedRows;
-        if (isVendorKind && !hasDualVendorOp) {
-            claimedRows = repository.findQcInProgressPieceOperations(scProductId, snapshotStepId, actor.userId());
-        } else if (isVendorKind) {
-            claimedRows = repository.findQcPieceOperationsForStep(
-                    scProductId, snapshotStepId, Set.of(STATUS_QC_PENDING, STATUS_QC_IN_PROGRESS, STATUS_PASSED, STATUS_FAILED));
+        if (isQcKind) {
+            Set<String> visibleStatuses = !hasDualVendorOp
+                    ? Set.of(STATUS_READY, STATUS_QC_IN_PROGRESS, STATUS_PASSED, STATUS_FAILED)
+                    : Set.of(STATUS_READY, STATUS_QC_PENDING, STATUS_QC_IN_PROGRESS, STATUS_PASSED, STATUS_FAILED);
+            claimedRows = repository.findQcPieceOperationsForStep(scProductId, snapshotStepId, visibleStatuses);
         } else {
-            Set<String> visibleStatuses = isQcKind
-                    ? (!hasDualVendorOp
-                            ? Set.of(STATUS_READY, STATUS_QC_IN_PROGRESS, STATUS_PASSED, STATUS_FAILED)
-                            : Set.of(STATUS_READY, STATUS_QC_PENDING, STATUS_QC_IN_PROGRESS, STATUS_PASSED, STATUS_FAILED))
+            Set<String> visibleStatuses = isVendorKind
+                    ? Set.of(STATUS_PENDING, STATUS_QC_PENDING, STATUS_QC_IN_PROGRESS, STATUS_PASSED, STATUS_FAILED)
                     : Set.of(STATUS_QC_PENDING, STATUS_QC_IN_PROGRESS, STATUS_PASSED, STATUS_FAILED);
             claimedRows = repository.findQcPieceOperationsForStep(scProductId, snapshotStepId, visibleStatuses);
         }
@@ -573,9 +571,9 @@ public class QcExecutionService {
             openedIds.add(op.id());
         }
 
-        // Vendor stays blind; IN_HOUSE exposes read-only operator submitted values (R3) only for non-vendor-routed ops
+        // Vendor stays blind; non-vendor-routed ops expose read-only operator submitted values (R3)
         Map<UUID, Map<UUID, QcExecutionRepository.OperatorSubmittedValueRow>> opValuesByOpAndParam = new HashMap<>();
-        if ("IN_HOUSE".equals(stepCtx.operationKind()) && !openedIds.isEmpty()) {
+        if (!isQcKind && !openedIds.isEmpty()) {
             List<UUID> nonVendorOpIds = d3VendorInfoByOpId.isEmpty()
                     ? openedIds
                     : openedIds.stream().filter(id -> !d3VendorInfoByOpId.containsKey(id)).toList();
@@ -737,24 +735,19 @@ public class QcExecutionService {
         boolean isQcKind = "QC".equals(stepCtx.operationKind());
         Set<String> allowedFromStatuses = isQcKind
                 ? Set.of(STATUS_READY, STATUS_QC_IN_PROGRESS)
-                : Set.of(STATUS_QC_PENDING, STATUS_QC_IN_PROGRESS);
+                : (isVendorKind
+                        ? Set.of(STATUS_PENDING, STATUS_QC_PENDING, STATUS_QC_IN_PROGRESS)
+                        : Set.of(STATUS_QC_PENDING, STATUS_QC_IN_PROGRESS));
 
         List<UUID> orderedOpIds = new ArrayList<>(expectedVersions.keySet());
-        Map<UUID, QcExecutionRepository.QcPieceOperationRow> lockedById = isVendorKind
-                ? validateGridPieceOperations(
-                        repository.lockPieceOperationsForQcGrid(orderedOpIds),
-                        orderedOpIds,
-                        stepCtx,
-                        actor,
-                        expectedVersions)
-                : validateDirectSubmitPieceOperations(
-                        repository.lockPieceOperationsForQcGrid(orderedOpIds),
-                        orderedOpIds,
-                        stepCtx,
-                        allowedFromStatuses,
-                        expectedVersions);
+        Map<UUID, QcExecutionRepository.QcPieceOperationRow> lockedById = validateDirectSubmitPieceOperations(
+                repository.lockPieceOperationsForQcGrid(orderedOpIds),
+                orderedOpIds,
+                stepCtx,
+                allowedFromStatuses,
+                expectedVersions);
 
-        if ("IN_HOUSE".equals(stepCtx.operationKind())) {
+        if (!isQcKind) {
             for (UUID id : orderedOpIds) {
                 QcExecutionRepository.QcPieceOperationRow row = lockedById.get(id);
                 if (row.operatorSubmitterIds().contains(actor.userId())) {
@@ -1318,9 +1311,6 @@ public class QcExecutionService {
                         "Step not found for scProductId=" + request.scProductId()
                                 + " and snapshotStepId=" + request.snapshotStepId()));
         QcExecutionSupport.requireSupportedActiveStep(stepCtx);
-        if ("VENDOR".equals(stepCtx.operationKind())) {
-            throw new BusinessRuleException("Vendor QC operations cannot be assigned via in-house QC assignment");
-        }
         if (request.assigneeUserId() != null
                 && !repository.isEligibleQcUserForSection(request.assigneeUserId(), stepCtx.sectionId())) {
             throw new BusinessRuleException(
@@ -1329,7 +1319,9 @@ public class QcExecutionService {
 
         Set<String> allowedStatuses = "QC".equals(stepCtx.operationKind())
                 ? Set.of(STATUS_READY, STATUS_QC_IN_PROGRESS)
-                : Set.of(STATUS_QC_PENDING, STATUS_QC_IN_PROGRESS);
+                : ("VENDOR".equals(stepCtx.operationKind())
+                        ? Set.of(STATUS_PENDING, STATUS_QC_PENDING, STATUS_QC_IN_PROGRESS)
+                        : Set.of(STATUS_QC_PENDING, STATUS_QC_IN_PROGRESS));
         List<UUID> targetIds = (request.pieceOperationIds() == null || request.pieceOperationIds().isEmpty())
                 ? repository.findAssignableQcPieceOperationIds(
                         request.scProductId(), request.snapshotStepId(), allowedStatuses)
@@ -1454,23 +1446,18 @@ public class QcExecutionService {
                 ? (useD3DirectVendor
                         ? Set.of(STATUS_READY, STATUS_QC_PENDING, STATUS_QC_IN_PROGRESS)
                         : Set.of(STATUS_READY, STATUS_QC_IN_PROGRESS))
-                : Set.of(STATUS_QC_PENDING, STATUS_QC_IN_PROGRESS);
+                : (isVendorKind
+                        ? Set.of(STATUS_PENDING, STATUS_QC_PENDING, STATUS_QC_IN_PROGRESS)
+                        : Set.of(STATUS_QC_PENDING, STATUS_QC_IN_PROGRESS));
 
-        Map<UUID, QcExecutionRepository.QcPieceOperationRow> lockedById = (isVendorKind && !useD3DirectVendor)
-                ? validateGridPieceOperations(
-                        repository.lockPieceOperationsForQcGrid(orderedOpIds),
-                        orderedOpIds,
-                        stepCtx,
-                        actor,
-                        expectedVersions)
-                : validateDirectSubmitPieceOperations(
-                        repository.lockPieceOperationsForQcGrid(orderedOpIds),
-                        orderedOpIds,
-                        stepCtx,
-                        allowedFromStatuses,
-                        expectedVersions);
+        Map<UUID, QcExecutionRepository.QcPieceOperationRow> lockedById = validateDirectSubmitPieceOperations(
+                repository.lockPieceOperationsForQcGrid(orderedOpIds),
+                orderedOpIds,
+                stepCtx,
+                allowedFromStatuses,
+                expectedVersions);
 
-        if (isInHouseKind) {
+        if (!isQcKind) {
             for (UUID id : orderedOpIds) {
                 if (d3VendorInfoByOpId.containsKey(id)) {
                     // D3 vendor-routed ops skip "own work" check

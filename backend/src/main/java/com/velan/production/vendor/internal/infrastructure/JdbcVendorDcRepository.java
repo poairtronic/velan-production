@@ -97,9 +97,9 @@ public class JdbcVendorDcRepository implements VendorDcRepository {
         if (ctx.scopedPieceId() != null) {
             throw new BusinessRuleException("Vendor DC step must be a product-level step (not piece-scoped)");
         }
-        if (!"VENDOR".equals(ctx.operationKind())) {
+        if ("QC".equalsIgnoreCase(ctx.operationKind())) {
             throw new BusinessRuleException(
-                    "Step must be a VENDOR operation (was " + ctx.operationKind() + ")");
+                    "Step must be an OPERATION step (was " + ctx.operationKind() + ")");
         }
         if (ctx.vendorId() == null || !Boolean.TRUE.equals(ctx.vendorActive())) {
             throw new BusinessRuleException("Vendor " + command.vendorId() + " not found or inactive");

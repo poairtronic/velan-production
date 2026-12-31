@@ -459,7 +459,7 @@ public class DailyPriorityService {
         if (!"OPERATION".equals(step.nodeType()) || step.operationId() == null) {
             throw new BusinessRuleException("NOT_AN_OPERATION_STEP");
         }
-        if (!"IN_HOUSE".equals(step.operationKind())) {
+        if (!"IN_HOUSE".equals(step.operationKind()) && !"VENDOR".equals(step.operationKind())) {
             throw new BusinessRuleException("NON_IN_HOUSE_OPERATION");
         }
         if (!step.operationActive()) {
@@ -678,7 +678,7 @@ public class DailyPriorityService {
                         src.id(), src.priorityDate(), src.scProductId(), src.snapshotStepId(), "SIZE_CARD_NOT_ACTIVE"));
                 continue;
             }
-            if (!"IN_HOUSE".equals(step.operationKind()) || !step.operationActive()) {
+            if ((!"IN_HOUSE".equals(step.operationKind()) && !"VENDOR".equals(step.operationKind())) || !step.operationActive()) {
                 skipped.add(new ReassignFromInactiveResponse.SkippedReassignItem(
                         src.id(), src.priorityDate(), src.scProductId(), src.snapshotStepId(), "OPERATION_INELIGIBLE"));
                 continue;
@@ -993,7 +993,7 @@ public class DailyPriorityService {
         if (!"OPERATION".equals(step.nodeType()) || step.operationId() == null) {
             return "NOT_AN_OPERATION_STEP";
         }
-        if (!"IN_HOUSE".equals(step.operationKind())) {
+        if (!"IN_HOUSE".equals(step.operationKind()) && !"VENDOR".equals(step.operationKind())) {
             return "NON_IN_HOUSE_OPERATION";
         }
         if (!step.operationActive()) {
@@ -1009,7 +1009,7 @@ public class DailyPriorityService {
         if (row.alreadyPrioritized()) {
             return "ALREADY_PRIORITIZED";
         }
-        if (!"IN_HOUSE".equals(row.operationKind())) {
+        if (!"IN_HOUSE".equals(row.operationKind()) && !"VENDOR".equals(row.operationKind())) {
             return "NON_IN_HOUSE_OPERATION";
         }
         if (!row.operationActive()) {

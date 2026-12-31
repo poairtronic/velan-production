@@ -125,7 +125,12 @@ public class JdbcDashboardVendorRepository implements DashboardVendorRepository 
                 JOIN sc_product_template_steps pts ON pts.id = po.snapshot_step_id AND pts.sc_id = po.sc_id
                 JOIN operations o ON o.id = pts.operation_id
                 JOIN vendor_dc_trackers vdt ON vdt.id = po.vendor_dc_tracker_id AND vdt.sc_id = po.sc_id
-                WHERE COALESCE(po.route_type, o.kind) = 'VENDOR'
+                WHERE (CASE
+    WHEN po.route_type IS NOT NULL THEN po.route_type
+    WHEN po.vendor_mark_id IS NOT NULL OR po.vendor_dc_tracker_id IS NOT NULL THEN 'VENDOR'
+    WHEN po.daily_priority_entry_id IS NOT NULL OR po.scheduled_operator_id IS NOT NULL THEN 'IN_HOUSE'
+    ELSE o.kind
+END) = 'VENDOR'
                   AND po.status IN ('QC_PENDING', 'QC_IN_PROGRESS')
                   AND (CAST(:scId AS uuid) IS NULL OR p.sc_id = :scId)
                   AND (CAST(:productId AS uuid) IS NULL OR sp.product_id = :productId)

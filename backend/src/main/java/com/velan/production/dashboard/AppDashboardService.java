@@ -66,7 +66,12 @@ public class AppDashboardService {
     private AppDashboardResponse computeAppDashboard() {
         int activeScs = queryInt("SELECT COUNT(*) FROM sc_headers WHERE status = 'ACTIVE'");
         int waitingMaterialPieces = queryInt("SELECT COUNT(*) FROM pieces p JOIN sc_headers sh ON sh.id = p.sc_id WHERE sh.status = 'DRAFT_INTAKE'");
-        int waitingHallCount = queryInt("SELECT COUNT(*) FROM piece_operations po JOIN sc_product_template_steps s ON s.id = po.snapshot_step_id JOIN operations o ON o.id = s.operation_id WHERE po.status = 'WAITING' AND COALESCE(po.route_type, o.kind) <> 'VENDOR'");
+        int waitingHallCount = queryInt("SELECT COUNT(*) FROM piece_operations po JOIN sc_product_template_steps s ON s.id = po.snapshot_step_id JOIN operations o ON o.id = s.operation_id WHERE po.status = 'WAITING' AND (CASE
+    WHEN po.route_type IS NOT NULL THEN po.route_type
+    WHEN po.vendor_mark_id IS NOT NULL OR po.vendor_dc_tracker_id IS NOT NULL THEN 'VENDOR'
+    WHEN po.daily_priority_entry_id IS NOT NULL OR po.scheduled_operator_id IS NOT NULL THEN 'IN_HOUSE'
+    ELSE o.kind
+END) <> 'VENDOR'");
         int openExceptions = queryInt("SELECT COUNT(*) FROM qc_exceptions WHERE status = 'OPEN'");
         int vendorAtVendor = queryInt("SELECT COUNT(*) FROM vendor_dc_trackers WHERE status IN ('NOT_RECEIVED', 'PARTIAL')");
         int overdueVendorDcs = queryInt("SELECT COUNT(*) FROM vendor_dc_trackers WHERE status IN ('NOT_RECEIVED', 'PARTIAL') AND (DATE(NOW() AT TIME ZONE 'Asia/Kolkata') - DATE(created_at AT TIME ZONE 'Asia/Kolkata')) > :days",
@@ -81,7 +86,12 @@ public class AppDashboardService {
                 FROM piece_operations po
                 JOIN sc_product_template_steps s ON s.id = po.snapshot_step_id
                 JOIN operations o ON o.id = s.operation_id
-                WHERE po.status = 'WAITING' AND COALESCE(po.route_type, o.kind) <> 'VENDOR'
+                WHERE po.status = 'WAITING' AND (CASE
+    WHEN po.route_type IS NOT NULL THEN po.route_type
+    WHEN po.vendor_mark_id IS NOT NULL OR po.vendor_dc_tracker_id IS NOT NULL THEN 'VENDOR'
+    WHEN po.daily_priority_entry_id IS NOT NULL OR po.scheduled_operator_id IS NOT NULL THEN 'IN_HOUSE'
+    ELSE o.kind
+END) <> 'VENDOR'
                 GROUP BY o.name
                 ORDER BY cnt DESC
                 LIMIT 5

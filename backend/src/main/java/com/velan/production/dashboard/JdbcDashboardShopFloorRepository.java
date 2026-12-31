@@ -49,7 +49,12 @@ public class JdbcDashboardShopFloorRepository implements DashboardShopFloorRepos
                        o.id AS operation_id,
                        o.code AS operation_code,
                        o.name AS operation_name,
-                       COALESCE(po.route_type, o.kind) AS effective_route,
+                       CASE
+    WHEN po.route_type IS NOT NULL THEN po.route_type
+    WHEN po.vendor_mark_id IS NOT NULL OR po.vendor_dc_tracker_id IS NOT NULL THEN 'VENDOR'
+    WHEN po.daily_priority_entry_id IS NOT NULL OR po.scheduled_operator_id IS NOT NULL THEN 'IN_HOUSE'
+    ELSE o.kind
+END AS effective_route,
                        po.status AS op_status,
                        po.scheduled_operator_id
                 FROM pieces p

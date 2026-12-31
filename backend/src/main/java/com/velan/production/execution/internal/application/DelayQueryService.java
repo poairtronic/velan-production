@@ -92,7 +92,12 @@ public class DelayQueryService {
                        p.serial_number,
                        o.id AS operation_id,
                        o.name AS operation_name,
-                       COALESCE(po.route_type, o.kind) AS route_type,
+                       CASE
+    WHEN po.route_type IS NOT NULL THEN po.route_type
+    WHEN po.vendor_mark_id IS NOT NULL OR po.vendor_dc_tracker_id IS NOT NULL THEN 'VENDOR'
+    WHEN po.daily_priority_entry_id IS NOT NULL OR po.scheduled_operator_id IS NOT NULL THEN 'IN_HOUSE'
+    ELSE o.kind
+END AS route_type,
                        po.waiting_room_entered_at,
                        po.scheduled_operator_id,
                        COALESCE(u.name, u.employee_id, '') AS operator_name,

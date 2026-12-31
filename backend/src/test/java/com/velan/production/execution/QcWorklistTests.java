@@ -108,9 +108,9 @@ class QcWorklistTests {
         ArgumentCaptor<String> sqlCaptor = ArgumentCaptor.forClass(String.class);
         verify(jdbc).query(sqlCaptor.capture(), anyRowMapper(), any(Object[].class));
         String sql = sqlCaptor.getValue();
-        assertTrue(sql.contains("op.kind = 'IN_HOUSE'"));
+        assertTrue(sql.contains("= 'IN_HOUSE'"));
         assertTrue(sql.contains("op.kind = 'QC'"));
-        assertTrue(sql.contains("op.kind = 'VENDOR'"));
+        assertTrue(sql.contains("= 'VENDOR'"));
         assertTrue(sql.contains("sh.id = ?"));
         assertTrue(sql.contains("pc.sc_product_id = ?"));
         assertTrue(sql.contains("po.snapshot_step_id = ?"));
@@ -154,12 +154,12 @@ class QcWorklistTests {
         ArgumentCaptor<String> sqlCaptor = ArgumentCaptor.forClass(String.class);
         verify(jdbc, times(1)).query(sqlCaptor.capture(), anySummaryMapper(), any(Object[].class));
         String sql = sqlCaptor.getValue();
-        assertTrue(sql.contains("op.kind = 'IN_HOUSE'"));
+        assertTrue(sql.contains("= 'IN_HOUSE'"));
         assertTrue(sql.contains("op.kind = 'QC'"));
         assertTrue(sql.contains("po.status IN ('READY', 'QC_IN_PROGRESS')"));
         assertTrue(sql.contains("po.status IN ('QC_PENDING', 'QC_IN_PROGRESS')"));
         assertTrue(sql.contains("po.status IN ('QC_PENDING', 'READY')"));
-        assertTrue(sql.contains("op.kind = 'VENDOR'"));
+        assertTrue(sql.contains("= 'VENDOR'"));
         assertTrue(sql.contains("op.section_id IN (?)"));
         assertTrue(sql.contains("po.qc_started_by = ?"));
         assertTrue(sql.contains("GROUP BY"));
@@ -253,7 +253,7 @@ class QcWorklistTests {
         assertTrue(itemsSql.contains("op.section_id IN (?)"));
 
         String sumSql = sqlCaptor.getAllValues().get(1);
-        assertTrue(sumSql.contains("op.kind = 'VENDOR'"));
+        assertTrue(sumSql.contains("= 'VENDOR'"));
         assertTrue(sumSql.contains("AS inactive_claim_count"));
         assertTrue(sumSql.contains("qcu.active = FALSE"));
     }

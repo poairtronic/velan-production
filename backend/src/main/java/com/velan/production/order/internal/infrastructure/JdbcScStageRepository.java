@@ -38,7 +38,12 @@ public class JdbcScStageRepository implements ScStageRepository {
                        s.is_extra_process,
                        o.name AS op_name,
                        o.kind AS op_kind,
-                       COALESCE(po.route_type, o.kind) AS effective_route,
+                       CASE
+                           WHEN po.route_type IS NOT NULL THEN po.route_type
+                           WHEN po.vendor_mark_id IS NOT NULL OR po.vendor_dc_tracker_id IS NOT NULL THEN 'VENDOR'
+                           WHEN po.daily_priority_entry_id IS NOT NULL OR po.scheduled_operator_id IS NOT NULL THEN 'IN_HOUSE'
+                           ELSE o.kind
+                       END AS effective_route,
                        po.status AS op_status,
                        po.daily_priority_entry_id,
                        po.vendor_mark_id,
@@ -540,7 +545,12 @@ public class JdbcScStageRepository implements ScStageRepository {
                            po.status,
                            po.daily_priority_entry_id,
                            po.vendor_mark_id,
-                           COALESCE(po.route_type, o.kind) AS effective_route,
+                           CASE
+                           WHEN po.route_type IS NOT NULL THEN po.route_type
+                           WHEN po.vendor_mark_id IS NOT NULL OR po.vendor_dc_tracker_id IS NOT NULL THEN 'VENDOR'
+                           WHEN po.daily_priority_entry_id IS NOT NULL OR po.scheduled_operator_id IS NOT NULL THEN 'IN_HOUSE'
+                           ELSE o.kind
+                       END AS effective_route,
                            po.started_at,
                            po.submitted_at,
                            po.completed_at,

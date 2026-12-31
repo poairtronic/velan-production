@@ -311,11 +311,21 @@ public class JdbcWorklistRepository implements WorklistRepository {
              WHERE sh.status = 'ACTIVE'
                AND pc.status NOT IN ('REJECTED', 'CANCELLED', 'AWAITING_REPLACEMENT_RELEASE')
                AND (
-                   (op.kind = 'IN_HOUSE' AND po.status IN ('QC_PENDING', 'QC_IN_PROGRESS'))
+                   ((CASE
+                        WHEN po.route_type IS NOT NULL THEN po.route_type
+                        WHEN po.vendor_mark_id IS NOT NULL OR po.vendor_dc_tracker_id IS NOT NULL THEN 'VENDOR'
+                        WHEN po.daily_priority_entry_id IS NOT NULL OR po.scheduled_operator_id IS NOT NULL THEN 'IN_HOUSE'
+                        ELSE op.kind
+                    END) = 'IN_HOUSE' AND po.status IN ('QC_PENDING', 'QC_IN_PROGRESS'))
                    OR (op.kind = 'QC' AND po.status IN ('READY', 'QC_IN_PROGRESS'))
-                   OR (op.kind = 'VENDOR' AND (
+                   OR ((CASE
+                        WHEN po.route_type IS NOT NULL THEN po.route_type
+                        WHEN po.vendor_mark_id IS NOT NULL OR po.vendor_dc_tracker_id IS NOT NULL THEN 'VENDOR'
+                        WHEN po.daily_priority_entry_id IS NOT NULL OR po.scheduled_operator_id IS NOT NULL THEN 'IN_HOUSE'
+                        ELSE op.kind
+                    END) = 'VENDOR' AND (
                        (po.status IN ('QC_PENDING', 'QC_IN_PROGRESS')
-                        AND (po.vendor_dc_tracker_id IS NOT NULL OR po.status = 'QC_IN_PROGRESS'))
+                        AND (po.vendor_dc_tracker_id IS NOT NULL OR po.vendor_mark_id IS NOT NULL OR po.status = 'QC_IN_PROGRESS'))
                        OR (
                            ? = FALSE
                            AND po.status = 'PENDING'
@@ -412,14 +422,29 @@ public class JdbcWorklistRepository implements WorklistRepository {
                        po.submitted_at,
                        po.qc_started_by,
                        po.qc_started_at,
-                       op.kind AS operation_kind,
+                       CASE
+                           WHEN po.route_type IS NOT NULL THEN po.route_type
+                           WHEN po.vendor_mark_id IS NOT NULL OR po.vendor_dc_tracker_id IS NOT NULL THEN 'VENDOR'
+                           WHEN po.daily_priority_entry_id IS NOT NULL OR po.scheduled_operator_id IS NOT NULL THEN 'IN_HOUSE'
+                           ELSE op.kind
+                       END AS operation_kind,
                        po.vendor_dc_tracker_id,
                        COALESCE(NULLIF(vm.dc_number, ''), vdt.dc_number) AS dc_number,
                        COALESCE(vmv.name, v.name) AS vendor_name,
                        CASE
                            WHEN vm.request_id IS NOT NULL THEN 'RM'
-                           WHEN op.kind = 'VENDOR' AND po.vendor_dc_tracker_id IS NOT NULL THEN 'RM'
-                           WHEN op.kind = 'VENDOR' THEN 'MANUAL'
+                           WHEN (CASE
+                               WHEN po.route_type IS NOT NULL THEN po.route_type
+                               WHEN po.vendor_mark_id IS NOT NULL OR po.vendor_dc_tracker_id IS NOT NULL THEN 'VENDOR'
+                               WHEN po.daily_priority_entry_id IS NOT NULL OR po.scheduled_operator_id IS NOT NULL THEN 'IN_HOUSE'
+                               ELSE op.kind
+                           END) = 'VENDOR' AND po.vendor_dc_tracker_id IS NOT NULL THEN 'RM'
+                           WHEN (CASE
+                               WHEN po.route_type IS NOT NULL THEN po.route_type
+                               WHEN po.vendor_mark_id IS NOT NULL OR po.vendor_dc_tracker_id IS NOT NULL THEN 'VENDOR'
+                               WHEN po.daily_priority_entry_id IS NOT NULL OR po.scheduled_operator_id IS NOT NULL THEN 'IN_HOUSE'
+                               ELSE op.kind
+                           END) = 'VENDOR' THEN 'MANUAL'
                            ELSE NULL
                        END AS qc_route,
                        qcu.name AS qc_started_by_name,
@@ -510,12 +535,30 @@ public class JdbcWorklistRepository implements WorklistRepository {
                        sec.code AS section_code,
                        SUM(CASE
                                WHEN po.status IN ('QC_PENDING', 'READY')
-                                 OR (op.kind = 'VENDOR' AND po.status = 'PENDING')
+                                 OR ((CASE
+                                     WHEN po.route_type IS NOT NULL THEN po.route_type
+                                     WHEN po.vendor_mark_id IS NOT NULL OR po.vendor_dc_tracker_id IS NOT NULL THEN 'VENDOR'
+                                     WHEN po.daily_priority_entry_id IS NOT NULL OR po.scheduled_operator_id IS NOT NULL THEN 'IN_HOUSE'
+                                     ELSE op.kind
+                                 END) = 'VENDOR' AND po.status = 'PENDING')
                                THEN 1 ELSE 0
                            END) AS qc_pending_count,
                        SUM(CASE WHEN po.status = 'QC_IN_PROGRESS' THEN 1 ELSE 0 END) AS qc_in_progress_count,
                        SUM(CASE WHEN po.status = 'QC_IN_PROGRESS' AND po.qc_started_by = ? THEN 1 ELSE 0 END) AS claimed_by_me_count,
-                       op.kind AS operation_kind,
+                       CASE
+                           WHEN COUNT(DISTINCT (CASE
+                               WHEN po.route_type IS NOT NULL THEN po.route_type
+                               WHEN po.vendor_mark_id IS NOT NULL OR po.vendor_dc_tracker_id IS NOT NULL THEN 'VENDOR'
+                               WHEN po.daily_priority_entry_id IS NOT NULL OR po.scheduled_operator_id IS NOT NULL THEN 'IN_HOUSE'
+                               ELSE op.kind
+                           END)) > 1 THEN 'MIXED'
+                           ELSE MIN(CASE
+                               WHEN po.route_type IS NOT NULL THEN po.route_type
+                               WHEN po.vendor_mark_id IS NOT NULL OR po.vendor_dc_tracker_id IS NOT NULL THEN 'VENDOR'
+                               WHEN po.daily_priority_entry_id IS NOT NULL OR po.scheduled_operator_id IS NOT NULL THEN 'IN_HOUSE'
+                               ELSE op.kind
+                           END)
+                       END AS operation_kind,
                        SUM(CASE WHEN po.status = 'QC_IN_PROGRESS' AND qcu.active = FALSE THEN 1 ELSE 0 END) AS inactive_claim_count,
                        SUM(CASE WHEN po.qc_assigned_to = ? THEN 1 ELSE 0 END) AS assigned_to_me_count,
                        SUM(CASE WHEN po.qc_assigned_to IS NOT NULL THEN 1 ELSE 0 END) AS assigned_piece_count,
@@ -543,7 +586,7 @@ public class JdbcWorklistRepository implements WorklistRepository {
         appendQcFilters(sql, params, date, null, null, null, null, restrictedSectionIds);
         sql.append("""
                  GROUP BY sh.id, sh.sc_number, sh.created_at, sp.id, p.name,
-                          spts.id, spts.step_order, op.id, op.code, op.name, op.kind, sec.id, sec.code
+                          spts.id, spts.step_order, op.id, op.code, op.name, sec.id, sec.code
                  ORDER BY (SUM(CASE WHEN po.qc_assigned_to = ? THEN 1 ELSE 0 END) > 0) DESC,
                           sh.created_at ASC, sp.id ASC, spts.step_order ASC
                 """);
@@ -602,7 +645,12 @@ public class JdbcWorklistRepository implements WorklistRepository {
         String inHouseWhere = """
                 WHERE d.priority_date BETWEEN :fromDate AND :toDate
                   AND d.status IN ('ACTIVE', 'DONE')
-                  AND COALESCE(po.route_type, op.kind) = 'IN_HOUSE'
+                  AND (CASE
+    WHEN po.route_type IS NOT NULL THEN po.route_type
+    WHEN po.vendor_mark_id IS NOT NULL OR po.vendor_dc_tracker_id IS NOT NULL THEN 'VENDOR'
+    WHEN po.daily_priority_entry_id IS NOT NULL OR po.scheduled_operator_id IS NOT NULL THEN 'IN_HOUSE'
+    ELSE op.kind
+END) = 'IN_HOUSE'
                   AND po.status NOT IN ('SUPERSEDED', 'CANCELLED')
                   AND (CAST(:sectionId AS uuid) IS NULL OR op.section_id = CAST(:sectionId AS uuid))
                   AND (CAST(:userId AS uuid) IS NULL OR d.operator_id = CAST(:userId AS uuid))
@@ -741,7 +789,7 @@ public class JdbcWorklistRepository implements WorklistRepository {
                  WHERE sh.status = 'ACTIVE'
                    AND spts.node_type = 'OPERATION'
                    AND spts.scoped_piece_id IS NULL
-                   AND op.kind = 'IN_HOUSE'
+                   AND op.kind IN ('IN_HOUSE', 'VENDOR')
                 """);
         List<Object> params = new ArrayList<>();
         params.add(Date.valueOf(date));
@@ -787,7 +835,12 @@ public class JdbcWorklistRepository implements WorklistRepository {
                   JOIN sc_product_template_steps spts ON spts.id = po.snapshot_step_id AND spts.sc_id = po.sc_id
                   JOIN operations op ON op.id = spts.operation_id
                  WHERE sh.status = 'ACTIVE'
-                   AND COALESCE(po.route_type, op.kind) = 'IN_HOUSE'
+                   AND (CASE
+    WHEN po.route_type IS NOT NULL THEN po.route_type
+    WHEN po.vendor_mark_id IS NOT NULL OR po.vendor_dc_tracker_id IS NOT NULL THEN 'VENDOR'
+    WHEN po.daily_priority_entry_id IS NOT NULL OR po.scheduled_operator_id IS NOT NULL THEN 'IN_HOUSE'
+    ELSE op.kind
+END) = 'IN_HOUSE'
                    AND pc.status NOT IN ('REJECTED', 'CANCELLED', 'AWAITING_REPLACEMENT_RELEASE')
                 """);
         List<Object> params = new ArrayList<>();
@@ -836,7 +889,12 @@ public class JdbcWorklistRepository implements WorklistRepository {
                    AND d.status = 'ACTIVE'
                   LEFT JOIN users u ON u.id = d.operator_id
                  WHERE sh.status = 'ACTIVE'
-                   AND COALESCE(po.route_type, op.kind) = 'IN_HOUSE'
+                   AND (CASE
+    WHEN po.route_type IS NOT NULL THEN po.route_type
+    WHEN po.vendor_mark_id IS NOT NULL OR po.vendor_dc_tracker_id IS NOT NULL THEN 'VENDOR'
+    WHEN po.daily_priority_entry_id IS NOT NULL OR po.scheduled_operator_id IS NOT NULL THEN 'IN_HOUSE'
+    ELSE op.kind
+END) = 'IN_HOUSE'
                    AND pc.status NOT IN ('REJECTED', 'CANCELLED', 'AWAITING_REPLACEMENT_RELEASE')
                 """);
         List<Object> params = new ArrayList<>();

@@ -618,7 +618,7 @@ export function QcOperationPage() {
                   </div>
                 </div>
 
-                {!isBlindVendorScreen && !row.vendorRouted && viewOnlyParams.length > 0 && (
+                {!row.vendorRouted && viewOnlyParams.length > 0 && (
                   <div>
                     <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-2">
                       Operator Static Values &amp; Checklists (View-Only)
