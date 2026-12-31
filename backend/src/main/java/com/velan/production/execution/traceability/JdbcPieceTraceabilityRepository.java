@@ -373,7 +373,7 @@ public class JdbcPieceTraceabilityRepository {
         });
 
         if (Boolean.TRUE.equals(issuesOnly)) {
-            return rows.stream().filter(PieceTraceSummary::hasAnyIssue).toList();
+            return rows.stream().filter(p -> p.hasAnyIssue()).toList();
         }
         return rows;
     }
@@ -966,7 +966,7 @@ public class JdbcPieceTraceabilityRepository {
 
             List<TemplateStepRow> allSteps = stepsByProduct.getOrDefault(h.scProductId(), List.of()).stream()
                     .filter(s -> s.scopedPieceId() == null || s.scopedPieceId().equals(pieceId))
-                    .sorted(Comparator.comparingInt(TemplateStepRow::stepOrder))
+                    .sorted(Comparator.comparingInt(s -> s.stepOrder()))
                     .toList();
 
             Map<UUID, List<PieceOpRow>> opsForPiece = opsByPieceThenStep.getOrDefault(pieceId, Map.of());

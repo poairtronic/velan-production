@@ -774,7 +774,7 @@ public class JdbcOperationControlRepository implements OperationControlRepositor
                 anchoredSteps.add(step);
             }
         }
-        existingOrderSlots.sort(Integer::compareTo);
+        existingOrderSlots.sort((a, b) -> Integer.compare(a, b));
 
         if (command.orderedStepIds().size() != productLevelSteps.size()) {
             throw new BusinessRuleException(

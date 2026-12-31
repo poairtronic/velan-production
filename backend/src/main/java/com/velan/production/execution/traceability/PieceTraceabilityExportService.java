@@ -123,7 +123,7 @@ public class PieceTraceabilityExportService {
                         piece.hasExtraOrAdhoc() ? "YES" : "NO",
                         piece.originalPiece() != null ? piece.originalPiece().serialNumber() : "",
                         piece.replacementPieces().stream()
-                                .map(TraceabilityDtos.ReplacementLink::serialNumber)
+                                .map(r -> r.serialNumber())
                                 .collect(Collectors.joining(", "))
                 };
                 CellStyle rowTint = (piece.hasFail() || piece.hasException()) ? failStyle
@@ -414,7 +414,7 @@ public class PieceTraceabilityExportService {
             excText = step.exceptions().stream()
                     .map(e -> {
                         String d = e.dispositions().stream()
-                                .map(PmDispositionTraceItem::disposition)
+                                .map(disp -> disp.disposition())
                                 .collect(Collectors.joining("/"));
                         return e.exceptionType() + "[" + e.status() + "]" + (d.isEmpty() ? "" : "→" + d) + ": " + nvl(e.reason());
                     })

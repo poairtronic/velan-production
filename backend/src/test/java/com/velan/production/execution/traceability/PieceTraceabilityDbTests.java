@@ -45,7 +45,7 @@ class PieceTraceabilityDbTests {
             UUID scProductId = insertScProduct(conn, scId, productId, 2);
 
             UUID step1 = insertStep(conn, scId, scProductId, 1, "OPERATION", op1, false, null);
-            UUID step2 = insertStep(conn, scId, scProductId, 2, "OPERATION", op2, false, null);
+            insertStep(conn, scId, scProductId, 2, "OPERATION", op2, false, null);
             UUID param1 = insertStepParam(conn, scId, scProductId, step1, "DIA", "Outer Dia", "DYNAMIC", "NUMERIC", "mm", 1);
             insertDynamicVal(conn, scId, scProductId, step1, param1, new BigDecimal("9.90"), new BigDecimal("10.10"), new BigDecimal("10.00"));
 

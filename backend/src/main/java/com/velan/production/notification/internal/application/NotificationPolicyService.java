@@ -230,7 +230,7 @@ public class NotificationPolicyService {
             }
             Boolean override = overrides.get(eventType);
             boolean overridden = override != null;
-            boolean effectiveEnabled = overridden ? override : roleEnabled;
+            boolean effectiveEnabled = override != null ? Boolean.TRUE.equals(override) : roleEnabled;
             NotificationPriority priority = NotificationPriorityResolver.resolveHighest(
                     enabledPriorities, NotificationPriority.NORMAL);
             boolean emailEnabled = Boolean.TRUE.equals(emailSettings.get(eventType));

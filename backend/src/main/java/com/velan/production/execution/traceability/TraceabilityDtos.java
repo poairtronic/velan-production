@@ -152,7 +152,7 @@ public final class TraceabilityDtos {
                     || "SUPERSEDED".equalsIgnoreCase(status)
                     || "CONCESSION_ACCEPTED".equalsIgnoreCase(status)
                     || "BYPASSED".equalsIgnoreCase(status);
-            boolean paramIssue = parameters.stream().anyMatch(ParameterTraceRow::hasIssue);
+            boolean paramIssue = parameters.stream().anyMatch(p -> p.hasIssue());
             boolean excIssue = !exceptions.isEmpty();
             boolean reworkIssue = !reworkCycles.isEmpty();
             boolean vendorIssue = "FAIL".equalsIgnoreCase(vendorVerdict) || vendorDiffersFromRm;
