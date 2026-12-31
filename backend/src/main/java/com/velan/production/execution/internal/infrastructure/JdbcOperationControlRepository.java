@@ -1034,7 +1034,12 @@ public class JdbcOperationControlRepository implements OperationControlRepositor
                                    sh.status AS sc_status,
                                    spts.step_order,
                                    spts.is_extra_process,
-                                   op.kind AS operation_kind
+                                   (CASE
+    WHEN po.route_type IS NOT NULL THEN po.route_type
+    WHEN po.vendor_mark_id IS NOT NULL OR po.vendor_dc_tracker_id IS NOT NULL THEN 'VENDOR'
+    WHEN po.daily_priority_entry_id IS NOT NULL OR po.scheduled_operator_id IS NOT NULL THEN 'IN_HOUSE'
+    ELSE op.kind
+END) AS operation_kind
                             """ + laterSelect + """
                             FROM piece_operations po
                             JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id
@@ -1098,7 +1103,12 @@ public class JdbcOperationControlRepository implements OperationControlRepositor
                        sh.status AS sc_status,
                        spts.step_order,
                        spts.is_extra_process,
-                       op.kind AS operation_kind
+                       (CASE
+    WHEN po.route_type IS NOT NULL THEN po.route_type
+    WHEN po.vendor_mark_id IS NOT NULL OR po.vendor_dc_tracker_id IS NOT NULL THEN 'VENDOR'
+    WHEN po.daily_priority_entry_id IS NOT NULL OR po.scheduled_operator_id IS NOT NULL THEN 'IN_HOUSE'
+    ELSE op.kind
+END) AS operation_kind
                 """ + laterSelect + """
                 FROM piece_operations po
                 JOIN pieces pc ON pc.id = po.piece_id AND pc.sc_id = po.sc_id

@@ -296,7 +296,7 @@ public class S6AttentionWorkflowService {
                        kind AS operation_kind
                 FROM operations
                 WHERE active = TRUE
-                  AND kind IN ('IN_HOUSE', 'QC')
+                  AND kind IN ('IN_HOUSE', 'QC', 'VENDOR')
                 ORDER BY name ASC
                 """);
         Map<String, Object> res = new LinkedHashMap<>();
@@ -522,7 +522,7 @@ public class S6AttentionWorkflowService {
                   ON dv.snapshot_step_id = po.snapshot_step_id AND dv.step_parameter_id = sp.id
                 WHERE po.piece_id = ?
                   AND po.status = 'PENDING'
-                  AND op.kind IN ('IN_HOUSE', 'QC')
+                  AND op.kind IN ('IN_HOUSE', 'QC', 'VENDOR')
                 GROUP BY spts.step_order, op.code, op.name
                 ORDER BY spts.step_order ASC
                 """,

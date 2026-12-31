@@ -328,7 +328,7 @@ public class JdbcVendorDcReadRepository implements VendorDcReadRepository {
                             ) dc_agg ON dc_agg.snapshot_step_id = spts.id
                             WHERE spts.sc_product_id = ?
                               AND spts.scoped_piece_id IS NULL
-                              AND op.kind = 'VENDOR'
+                              AND op.kind IN ('IN_HOUSE', 'VENDOR')
                             ORDER BY spts.step_order ASC
                             """);
                     ps.setObject(1, scProductId);

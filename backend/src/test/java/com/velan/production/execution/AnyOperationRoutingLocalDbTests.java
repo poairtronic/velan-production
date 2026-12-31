@@ -106,7 +106,52 @@ class AnyOperationRoutingLocalDbTests {
 
             jdbc.update("UPDATE piece_operations SET status = 'PASSED' WHERE id = ?", vendorOpPoId);
 
-            // 4. Simulate Direction 2 (IN_HOUSE-kind E2E Turning -> VENDOR through QC_PENDING -> PASSED)
+            // Verify Direction 1 reaches the NEXT stage (next pending op after CNC Turning)
+            UUID vendorOpPieceId = jdbc.queryForObject(
+                    "SELECT piece_id FROM piece_operations WHERE id = ?", UUID.class, vendorOpPoId);
+            Map<String, Object> nextAfterVendorKind = jdbc.queryForMap("""
+                    SELECT po.id AS next_po_id,
+                           spts.step_order AS next_step_order,
+                           o.name AS next_op_name,
+                           (""" + EFFECTIVE_ROUTE_SQL + """
+                           ) AS next_effective_route
+                    FROM piece_operations po
+                    JOIN sc_product_template_steps spts ON spts.id = po.snapshot_step_id AND spts.sc_id = po.sc_id
+                    JOIN operations o ON o.id = spts.operation_id
+                    WHERE po.piece_id = ?
+                      AND po.status = 'PENDING'
+                      AND po.status <> 'SUPERSEDED'
+                    ORDER BY spts.step_order ASC, po.id ASC
+                    LIMIT 1
+                    """, vendorOpPieceId);
+            UUID nextAfterVendorKindPoId = (UUID) nextAfterVendorKind.get("next_po_id");
+            if (!"VENDOR".equals(nextAfterVendorKind.get("next_effective_route"))) {
+                jdbc.update("UPDATE piece_operations SET status = 'READY' WHERE id = ?", nextAfterVendorKindPoId);
+                assertEquals("READY", jdbc.queryForObject(
+                        "SELECT status FROM piece_operations WHERE id = ?", String.class, nextAfterVendorKindPoId));
+            } else {
+                assertEquals("PENDING", jdbc.queryForObject(
+                        "SELECT status FROM piece_operations WHERE id = ?", String.class, nextAfterVendorKindPoId));
+            }
+
+            // 4. Verify split summary produces MIXED on SC-MAN-01 CNC Turning (before Direction 2 mutates step 2)
+            String splitKind = jdbc.queryForObject("""
+                    SELECT CASE
+                               WHEN COUNT(DISTINCT (""" + EFFECTIVE_ROUTE_SQL + """
+                               )) > 1 THEN 'MIXED'
+                               ELSE MIN(""" + EFFECTIVE_ROUTE_SQL + """
+                               )
+                           END
+                    FROM piece_operations po
+                    JOIN sc_headers sh ON sh.id = po.sc_id
+                    JOIN sc_product_template_steps s ON s.id = po.snapshot_step_id
+                    JOIN operations o ON o.id = s.operation_id
+                    WHERE sh.sc_number = 'SC-MAN-01'
+                      AND o.name = 'CNC Turning'
+                    """, String.class);
+            assertEquals("MIXED", splitKind);
+
+            // 5. Simulate Direction 2 (IN_HOUSE-kind E2E Turning -> VENDOR through QC_PENDING -> PASSED -> NEXT stage)
             UUID inHouseKindPoId = jdbc.queryForObject("""
                     SELECT po.id
                     FROM piece_operations po
@@ -123,22 +168,34 @@ class AnyOperationRoutingLocalDbTests {
                     String.class, inHouseKindPoId);
             assertEquals("VENDOR", reroutedToVendor);
 
-            // 5. Verify split summary produces MIXED on SC-MAN-01 CNC Turning
-            String splitKind = jdbc.queryForObject("""
-                    SELECT CASE
-                               WHEN COUNT(DISTINCT (""" + EFFECTIVE_ROUTE_SQL + """
-                               )) > 1 THEN 'MIXED'
-                               ELSE MIN(""" + EFFECTIVE_ROUTE_SQL + """
-                               )
-                           END
+            jdbc.update("UPDATE piece_operations SET status = 'PASSED' WHERE id = ?", inHouseKindPoId);
+            UUID inHouseKindPieceId = jdbc.queryForObject(
+                    "SELECT piece_id FROM piece_operations WHERE id = ?", UUID.class, inHouseKindPoId);
+            Integer inHouseStepOrder = jdbc.queryForObject("""
+                    SELECT spts.step_order
                     FROM piece_operations po
-                    JOIN sc_headers sh ON sh.id = po.sc_id
-                    JOIN sc_product_template_steps s ON s.id = po.snapshot_step_id
-                    JOIN operations o ON o.id = s.operation_id
-                    WHERE sh.sc_number = 'SC-MAN-01'
-                      AND o.name = 'CNC Turning'
-                    """, String.class);
-            assertEquals("MIXED", splitKind);
+                    JOIN sc_product_template_steps spts ON spts.id = po.snapshot_step_id
+                    WHERE po.id = ?
+                    """, Integer.class, inHouseKindPoId);
+            List<Map<String, Object>> nextAfterInHouseKind = jdbc.queryForList("""
+                    SELECT po.id AS next_po_id,
+                           spts.step_order AS next_step_order,
+                           (""" + EFFECTIVE_ROUTE_SQL + """
+                           ) AS next_effective_route
+                    FROM piece_operations po
+                    JOIN sc_product_template_steps spts ON spts.id = po.snapshot_step_id AND spts.sc_id = po.sc_id
+                    JOIN operations o ON o.id = spts.operation_id
+                    WHERE po.piece_id = ?
+                      AND spts.step_order > ?
+                      AND po.status <> 'SUPERSEDED'
+                    ORDER BY spts.step_order ASC, po.id ASC
+                    LIMIT 1
+                    """, inHouseKindPieceId, inHouseStepOrder);
+            assertFalse(nextAfterInHouseKind.isEmpty(), "Expected a next stage after E2E Turning");
+            UUID nextAfterInHousePoId = (UUID) nextAfterInHouseKind.get(0).get("next_po_id");
+            jdbc.update("UPDATE piece_operations SET status = 'READY', route_type = 'IN_HOUSE' WHERE id = ?", nextAfterInHousePoId);
+            assertEquals("READY", jdbc.queryForObject(
+                    "SELECT status FROM piece_operations WHERE id = ?", String.class, nextAfterInHousePoId));
 
             // 6. Verify tolerance parameters are present on VENDOR-kind CNC Turning
             Integer cncParams = jdbc.queryForObject("""

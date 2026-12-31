@@ -240,9 +240,6 @@ public class OperationLinkService {
     @Transactional
     public OperationMachineResponse addMachine(UUID operationId, UUID machineId) {
         OperationRecord operation = requireOperation(operationId);
-        if (operation.kind() == OperationKind.VENDOR) {
-            throw MasterDataErrors.businessRule("VENDOR operations cannot have machines linked");
-        }
         OperationLinkRepository.MachineSummary machine = linkRepository.findMachineSummary(machineId)
                 .orElseThrow(() -> MasterDataErrors.notFound("Machine", machineId));
         if (!machine.active()) {

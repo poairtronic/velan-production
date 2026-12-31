@@ -135,7 +135,7 @@ public class JdbcRmVendorDcConsumerRepository implements RmVendorDcConsumerRepos
                             JOIN operations op ON op.id = spts.operation_id
                             WHERE spts.sc_id = ANY(?)
                               AND spts.scoped_piece_id IS NULL
-                              AND op.kind = 'VENDOR'
+                              AND op.kind IN ('IN_HOUSE', 'VENDOR')
                             """);
                     ps.setArray(1, con.createArrayOf("uuid", scIds));
                     return ps;

@@ -187,8 +187,8 @@ public class ExtraProcessExecutionService {
             if (!op.active()) {
                 throw new ValidationException("Extra operation must be active");
             }
-            if (!"IN_HOUSE".equals(op.kind()) && !"QC".equals(op.kind())) {
-                throw new ValidationException("Extra operation must be IN_HOUSE or QC kind");
+            if (!"IN_HOUSE".equals(op.kind()) && !"QC".equals(op.kind()) && !"VENDOR".equals(op.kind())) {
+                throw new ValidationException("Extra operation must be IN_HOUSE, QC, or VENDOR kind");
             }
             if (!command.customToleranceRows().isEmpty()) {
                 validateCustomToleranceRows(command.customToleranceRows());
@@ -290,8 +290,8 @@ public class ExtraProcessExecutionService {
             if (!op.active()) {
                 throw new ValidationException("Extra operation must be active");
             }
-            if (!"IN_HOUSE".equals(op.kind()) && !"QC".equals(op.kind())) {
-                throw new ValidationException("Extra operation must be IN_HOUSE or QC kind");
+            if (!"IN_HOUSE".equals(op.kind()) && !"QC".equals(op.kind()) && !"VENDOR".equals(op.kind())) {
+                throw new ValidationException("Extra operation must be IN_HOUSE, QC, or VENDOR kind");
             }
             if (!sharedCustomRows.isEmpty()) {
                 validateCustomToleranceRows(sharedCustomRows);

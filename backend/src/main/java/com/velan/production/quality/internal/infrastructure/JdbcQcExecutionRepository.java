@@ -1236,7 +1236,12 @@ public class JdbcQcExecutionRepository implements QcExecutionRepository {
                                    po.status,
                                    pc.status AS piece_status,
                                    sh.status AS sc_status,
-                                   o.kind AS operation_kind,
+                                   (CASE
+                                       WHEN po.route_type IS NOT NULL THEN po.route_type
+                                       WHEN po.vendor_mark_id IS NOT NULL OR po.vendor_dc_tracker_id IS NOT NULL THEN 'VENDOR'
+                                       WHEN po.daily_priority_entry_id IS NOT NULL OR po.scheduled_operator_id IS NOT NULL THEN 'IN_HOUSE'
+                                       ELSE o.kind
+                                   END) AS operation_kind,
                                    po.vendor_dc_tracker_id,
                                    vdt.status AS vendor_dc_status,
                                    po.version
@@ -1447,7 +1452,12 @@ public class JdbcQcExecutionRepository implements QcExecutionRepository {
                                    po.id AS next_piece_operation_id,
                                    po.snapshot_step_id AS next_snapshot_step_id,
                                    spts.step_order AS next_step_order,
-                                   o.kind AS next_operation_kind
+                                   (CASE
+                                       WHEN po.route_type IS NOT NULL THEN po.route_type
+                                       WHEN po.vendor_mark_id IS NOT NULL OR po.vendor_dc_tracker_id IS NOT NULL THEN 'VENDOR'
+                                       WHEN po.daily_priority_entry_id IS NOT NULL OR po.scheduled_operator_id IS NOT NULL THEN 'IN_HOUSE'
+                                       ELSE o.kind
+                                   END) AS next_operation_kind
                             FROM piece_operations po
                             JOIN sc_product_template_steps spts ON spts.id = po.snapshot_step_id AND spts.sc_id = po.sc_id
                             JOIN operations o ON o.id = spts.operation_id
@@ -1456,7 +1466,12 @@ public class JdbcQcExecutionRepository implements QcExecutionRepository {
                               AND (spts.scoped_piece_id IS NULL OR spts.scoped_piece_id = po.piece_id)
                               AND po.status = 'PENDING'
                               AND (
-                                  o.kind = 'VENDOR'
+                                  (CASE
+                                      WHEN po.route_type IS NOT NULL THEN po.route_type
+                                      WHEN po.vendor_mark_id IS NOT NULL OR po.vendor_dc_tracker_id IS NOT NULL THEN 'VENDOR'
+                                      WHEN po.daily_priority_entry_id IS NOT NULL OR po.scheduled_operator_id IS NOT NULL THEN 'IN_HOUSE'
+                                      ELSE o.kind
+                                  END) = 'VENDOR'
                                   OR NOT EXISTS (
                                       SELECT 1
                                       FROM piece_operations prev_po

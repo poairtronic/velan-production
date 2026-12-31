@@ -187,11 +187,6 @@ public class OperationService {
                         ErrorCode.ERR_CONFLICT,
                         "Cannot change operation kind while used by process templates");
             }
-            if (request.kind() == OperationKind.VENDOR && existing.machineCount() > 0) {
-                throw new ConflictException(
-                        ErrorCode.ERR_CONFLICT,
-                        "Cannot change operation kind to VENDOR while machines are linked; unlink machines first");
-            }
         }
 
         if (!Objects.equals(existing.sectionId(), request.sectionId())) {
