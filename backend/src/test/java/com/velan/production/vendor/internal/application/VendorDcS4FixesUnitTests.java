@@ -81,11 +81,12 @@ class VendorDcS4FixesUnitTests {
                 "src/main/java/com/velan/production/vendor/api/VendorMarkController.java"));
         assertTrue(ctrlSrc.contains("vrc.status = 'FAILED_REWORK'"));
         assertTrue(ctrlSrc.contains("child.parent_rework_id = vrc.id"));
-        assertTrue(ctrlSrc.contains("'PASSED', 'MARKED_OKAY', 'CLOSED_NO_REWORK', 'CLOSED'"));
+        assertTrue(ctrlSrc.contains("'PASSED', 'CLOSED_NO_REWORK', 'CLOSED'"));
+        assertTrue(!ctrlSrc.contains("'MARKED_OKAY'"));
     }
 
     @Test
-    void markedOkayInOffMode_advancesReworkCyclePiece() {
+    void markedOkayInOffMode_doesNotAdvanceReworkCyclePiece() {
         UUID markId = UUID.randomUUID();
         UUID reqId = UUID.randomUUID();
         UUID cycleId = UUID.randomUUID();
@@ -123,16 +124,8 @@ class VendorDcS4FixesUnitTests {
 
         service.syncRemoteReworkCycles(markId, reqId, "RM", List.of(markedOkay));
 
-        assertTrue(queries.stream().anyMatch(q ->
-                q.contains("FROM vendor_rework_cycle_pieces vrcp")
-                        && q.contains("vrcp.rework_cycle_id = :cycleId")
-                        && q.contains("ON_HOLD_QC_FAILED")));
-        @SuppressWarnings("unchecked")
-        ArgumentCaptor<List<FinalizedPieceVerdict>> cap = ArgumentCaptor.forClass(List.class);
-        verify(finalizer).finalizeApprovedPieceVerdicts(cap.capture(), any(), any(), eq(false));
-        assertEquals(1, cap.getValue().size());
-        assertEquals(poId, cap.getValue().getFirst().pieceOperationId());
-        assertEquals("PASS", cap.getValue().getFirst().verdict());
+        // R2-BUG-14: MARKED_OKAY alone must NOT advance failed pieces or finalize as PASS.
+        verify(finalizer, org.mockito.Mockito.never()).finalizeApprovedPieceVerdicts(any(), any(), any(), any(Boolean.class));
     }
 
     @Test

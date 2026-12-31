@@ -226,7 +226,7 @@ public class VendorReportService {
                            SELECT COUNT(*)
                            FROM vendor_rework_cycles vrc
                            WHERE vrc.vendor_mark_id = vm.id
-                             AND vrc.status NOT IN ('PASSED', 'MARKED_OKAY', 'CLOSED_NO_REWORK', 'CLOSED')
+                             AND vrc.status NOT IN ('PASSED', 'CLOSED_NO_REWORK', 'CLOSED')
                              AND NOT (
                                  vrc.status = 'FAILED_REWORK'
                                  AND EXISTS (

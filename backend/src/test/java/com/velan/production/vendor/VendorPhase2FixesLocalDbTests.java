@@ -336,6 +336,249 @@ class VendorPhase2FixesLocalDbTests {
         });
     }
 
+    @Test
+    void r2Bug13_optionBCompletion_transitionsReworkPieceToInProductionWithoutNullEventType() throws Exception {
+        var cfg = requireLocalPgConfig();
+        DatabaseTestSupport.withMigratedSchema(cfg, "velan_r2_bug13", (conn, schema) -> {
+            DataSource ds = DatabaseTestSupport.getSharedDataSource(cfg, schema);
+            JdbcTemplate jdbc = new JdbcTemplate(ds);
+            TransactionTemplate tx = new TransactionTemplate(Phase34DbTestFixtures.txManager(ds));
+
+            String suf = UUID.randomUUID().toString().substring(0, 6);
+            UUID secId = Phase34DbTestFixtures.seedSection(jdbc, suf);
+            UUID pmId = Phase34DbTestFixtures.seedUser(jdbc, secId, "pm-" + suf);
+            UUID opIh = Phase34DbTestFixtures.seedOperation(jdbc, secId, "IH-" + suf, "IN_HOUSE");
+            UUID opV1 = Phase34DbTestFixtures.seedOperation(jdbc, secId, "V1-" + suf, "VENDOR");
+            UUID opV2 = Phase34DbTestFixtures.seedOperation(jdbc, secId, "V2-" + suf, "VENDOR");
+            UUID opQc = Phase34DbTestFixtures.seedOperation(jdbc, secId, "QC-" + suf, "QC");
+            UUID scId = Phase34DbTestFixtures.seedSc(jdbc, pmId, "SC-B13-" + suf, "ACTIVE");
+            UUID scProdId = Phase34DbTestFixtures.seedScProduct(jdbc, scId, "Prod-B13-" + suf, 2);
+
+            UUID s1 = Phase34DbTestFixtures.seedStep(jdbc, scId, scProdId, 1, opIh, null);
+            UUID s2 = Phase34DbTestFixtures.seedStep(jdbc, scId, scProdId, 2, opV1, null);
+            UUID s3 = Phase34DbTestFixtures.seedStep(jdbc, scId, scProdId, 3, opV2, null);
+            UUID s4 = Phase34DbTestFixtures.seedStep(jdbc, scId, scProdId, 4, opQc, null);
+
+            UUID pRework = UUID.randomUUID();
+            UUID pExtra = UUID.randomUUID();
+            jdbc.update("""
+                    INSERT INTO pieces (id, sc_id, sc_product_id, serial_no, serial_number, status, created_at, updated_at)
+                    VALUES (?, ?, ?, 1, ?, 'IN_PRODUCTION_REWORK', NOW(), NOW()),
+                           (?, ?, ?, 2, ?, 'IN_PRODUCTION_EXTRA_PROCESS', NOW(), NOW())
+                    """, pRework, scId, scProdId, "B13-" + suf + "-001", pExtra, scId, scProdId, "B13-" + suf + "-002");
+            Phase34DbTestFixtures.seedPieceOp(jdbc, scId, pRework, s1, 2, "PASSED");
+            Phase34DbTestFixtures.seedPieceOp(jdbc, scId, pRework, s2, 2, "PENDING");
+            Phase34DbTestFixtures.seedPieceOp(jdbc, scId, pRework, s3, 2, "PENDING");
+            Phase34DbTestFixtures.seedPieceOp(jdbc, scId, pRework, s4, 1, "PENDING");
+            Phase34DbTestFixtures.seedPieceOp(jdbc, scId, pExtra, s1, 1, "PASSED");
+            Phase34DbTestFixtures.seedPieceOp(jdbc, scId, pExtra, s4, 1, "PENDING");
+
+            var publisher = mock(org.springframework.context.ApplicationEventPublisher.class);
+            var completion = new com.velan.production.execution.internal.application.OptionBCompletionService(jdbc, publisher);
+
+            tx.executeWithoutResult(st -> completion.recalculateForPieces(List.of(pRework, pExtra), pmId));
+
+            assertEquals("IN_PRODUCTION", jdbc.queryForObject("SELECT status FROM pieces WHERE id = ?", String.class, pRework));
+            assertEquals("IN_PRODUCTION", jdbc.queryForObject("SELECT status FROM pieces WHERE id = ?", String.class, pExtra));
+            assertEquals(2, jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM piece_events WHERE sc_id = ? AND event_type = 'PIECE_RESUMED' AND to_status = 'IN_PRODUCTION'",
+                    Integer.class, scId));
+        });
+    }
+
+    @Test
+    void r2Bug14_markedOkayAloneDoesNotAdvancePieceOrStopPolling() throws Exception {
+        var cfg = requireLocalPgConfig();
+        DatabaseTestSupport.withMigratedSchema(cfg, "velan_r2_bug14", (conn, schema) -> {
+            DataSource ds = DatabaseTestSupport.getSharedDataSource(cfg, schema);
+            JdbcTemplate jdbc = new JdbcTemplate(ds);
+            NamedParameterJdbcTemplate named = new NamedParameterJdbcTemplate(ds);
+            PlatformTransactionManager tm = Phase34DbTestFixtures.txManager(ds);
+
+            SeedMark s = seedRmMark(jdbc, "Vendor A", "rm-v-a", 1);
+            jdbc.update("UPDATE vendor_marks SET status = 'RETURNED', returned_quantity = 1, rm_returned_qty_seen = 1, rm_dc_line_closed = FALSE, settled_rm_rejected_qty = 1 WHERE id = ?", s.markId);
+            jdbc.update("UPDATE piece_operations SET status = 'FAILED', vendor_mark_id = ? WHERE id = ?", s.markId, s.poIds.get(0));
+            jdbc.update("UPDATE pieces SET status = 'ON_HOLD_QC_FAILED' WHERE id = ?", s.pieceIds.get(0));
+
+            UUID rwRef = UUID.randomUUID();
+            RmVendorRequestPort rmPort = mock(RmVendorRequestPort.class);
+            when(rmPort.isEnabled()).thenReturn(true);
+            when(rmPort.isV2Enabled()).thenReturn(true);
+            when(rmPort.isReturnQcEnabled()).thenReturn(true);
+            when(rmPort.getRequest(eq(s.reqId))).thenReturn(RemoteCallResult.ok(
+                    new VendorDcRequestRemoteResponse(
+                            s.reqId, "DC_RAISED", "SINGLE", "rm-v-a", "Vendor A", null, s.scNumber, "PO-1",
+                            "Prod", "Op", BigDecimal.ONE, null, "dc-1", "SDC/1", "line-1", "PARTIALLY_RETURNED",
+                            null, null, null, BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ONE,
+                            BigDecimal.ONE, "RM", false, null,
+                            List.of(new RmReworkCycleRemote(
+                                    rwRef.toString(), null, "rw-item-1", "MARKED_OKAY", BigDecimal.ONE,
+                                    null, null, null, null, null,
+                                    BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO)),
+                            BigDecimal.ZERO, List.of()), 200));
+
+            VendorQcFinalizerPort finalizer = mock(VendorQcFinalizerPort.class);
+            VendorReturnQcService returnQcSvc = new VendorReturnQcService(
+                    named, Phase34DbTestFixtures.providerOf(rmPort), Phase34DbTestFixtures.providerOf(finalizer),
+                    JsonMapper.builder().build(), Phase34DbTestFixtures.providerOf(tm));
+            VendorRequestService reqSvc = new VendorRequestService(
+                    named, Phase34DbTestFixtures.providerOf(rmPort),
+                    Phase34DbTestFixtures.providerOf(null),
+                    JsonMapper.builder().build(),
+                    Phase34DbTestFixtures.providerOf(tm),
+                    Phase34DbTestFixtures.providerOf(returnQcSvc));
+
+            assertEquals(1, reqSvc.pollStatusOnce());
+            assertEquals("FAILED", jdbc.queryForObject("SELECT status FROM piece_operations WHERE id = ?", String.class, s.poIds.get(0)));
+            assertEquals("ON_HOLD_QC_FAILED", jdbc.queryForObject("SELECT status FROM pieces WHERE id = ?", String.class, s.pieceIds.get(0)));
+            assertEquals(Boolean.FALSE, jdbc.queryForObject("SELECT rm_dc_line_closed FROM vendor_marks WHERE id = ?", Boolean.class, s.markId));
+            // Must keep polling on next cycle too (even if rm_dc_line_closed were somehow true)
+            jdbc.update("UPDATE vendor_marks SET rm_dc_line_closed = TRUE WHERE id = ?", s.markId);
+            reqSvc.pollStatusOnce();
+            verify(rmPort, org.mockito.Mockito.times(2)).getRequest(eq(s.reqId));
+        });
+    }
+
+    @Test
+    void r2Bug16_reworkReturnUsesActualDcItemIdAndPassVerdictIncludesReworkRef() throws Exception {
+        var cfg = requireLocalPgConfig();
+        DatabaseTestSupport.withMigratedSchema(cfg, "velan_r2_bug16", (conn, schema) -> {
+            DataSource ds = DatabaseTestSupport.getSharedDataSource(cfg, schema);
+            JdbcTemplate jdbc = new JdbcTemplate(ds);
+            NamedParameterJdbcTemplate named = new NamedParameterJdbcTemplate(ds);
+            PlatformTransactionManager tm = Phase34DbTestFixtures.txManager(ds);
+
+            SeedMark s = seedRmMark(jdbc, "Vendor P", "rm-v-p", 1);
+            jdbc.update("UPDATE vendor_marks SET verification_mode = 'PRODUCTION', status = 'RETURNED', returned_quantity = 1, rm_returned_qty_seen = 1, settled_prod_rejected_qty = 1 WHERE id = ?", s.markId);
+            jdbc.update("""
+                    INSERT INTO vendor_request_dc_lines (
+                        id, vendor_mark_id, request_id, dc_id, dc_number, dc_item_id,
+                        quantity, dc_status, rm_returned_qty_seen, rm_qc_pending_qty,
+                        rm_qc_passed_qty, rm_qc_rejected_qty
+                    ) VALUES (?, ?, ?, 'dc-orig', 'SDC/100', 'dci-real-100', 1, 'PARTIALLY_RETURNED', 1, 1, 0, 0)
+                    """, UUID.randomUUID(), s.markId, s.reqId);
+            jdbc.update("UPDATE piece_operations SET status = 'WAITING', vendor_mark_id = ? WHERE id = ?", s.markId, s.poIds.get(0));
+
+            UUID rwRef = UUID.randomUUID();
+            UUID rwId = UUID.randomUUID();
+            jdbc.update("""
+                    INSERT INTO vendor_rework_cycles (id, vendor_mark_id, request_id, cycle_no, rework_ref, origin, qc_mode, quantity, status, rework_dc_id, rework_dc_number, rm_returned_qty_seen)
+                    VALUES (?, ?, ?, 1, ?, 'PRODUCTION', 'PRODUCTION', 1, 'RE_DISPATCHED', 'dc-orig', 'SDC/100', 0)
+                    """, rwId, s.markId, s.reqId, rwRef);
+            jdbc.update("""
+                    INSERT INTO vendor_rework_cycle_pieces (rework_cycle_id, piece_operation_id, piece_id)
+                    VALUES (?, ?, ?)
+                    """, rwId, s.poIds.get(0), s.pieceIds.get(0));
+
+            RmVendorRequestPort rmPort = mock(RmVendorRequestPort.class);
+            when(rmPort.isEnabled()).thenReturn(true);
+            when(rmPort.isV2Enabled()).thenReturn(true);
+            when(rmPort.isReturnQcEnabled()).thenReturn(true);
+            VendorReturnQcService svc = new VendorReturnQcService(
+                    named, Phase34DbTestFixtures.providerOf(rmPort),
+                    Phase34DbTestFixtures.providerOf(mock(VendorQcFinalizerPort.class)),
+                    JsonMapper.builder().build(), Phase34DbTestFixtures.providerOf(tm));
+
+            // Simulate RM returning rework item with rmReworkItemId != delivery_challan_items.id
+            VendorDcRequestRemoteResponse remote = new VendorDcRequestRemoteResponse(
+                    s.reqId, "DC_RAISED", "DUAL", "rm-v-p", "Vendor P", null, s.scNumber, "PO-1",
+                    "Prod", "Op", BigDecimal.ONE, null, "dc-orig", "SDC/100", "dci-real-100", "PARTIALLY_RETURNED",
+                    null, null, null, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ZERO,
+                    BigDecimal.ONE, "PRODUCTION", false, null,
+                    List.of(new RmReworkCycleRemote(
+                            rwRef.toString(), null, "rm-rework-pk-NOT-dc-item", "QC_PENDING", BigDecimal.ONE,
+                            "dc-orig", "SDC/100", "rm-v-p", "Vendor P", "2026-12-30T12:00:00Z",
+                            BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ZERO)),
+                    BigDecimal.ZERO,
+                    List.of(new RemoteDcLine(
+                            "dc-orig", "SDC/100", "dci-real-100", "rm-v-p", "Vendor P", BigDecimal.ONE,
+                            "PARTIALLY_RETURNED", BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ZERO,
+                            null, false, BigDecimal.ONE, false, null, null, null, null)));
+
+            svc.processPolledReturnAndDualMatch(s.markId, remote);
+
+            String tripDcItemId = jdbc.queryForObject(
+                    "SELECT dc_item_id FROM vendor_return_trips WHERE vendor_mark_id = ? ORDER BY trip_no DESC LIMIT 1",
+                    String.class, s.markId);
+            assertEquals("dci-real-100", tripDcItemId, "Must store delivery_challan_items.id, never rmReworkItemId");
+
+            UUID actorId = jdbc.queryForObject("SELECT created_by FROM vendor_marks WHERE id = ?", UUID.class, s.markId);
+            svc.recordV2BatchSubmissions(
+                    s.markId, s.reqId, s.scId, "PRODUCTION",
+                    List.of(new com.velan.production.vendor.api.VendorReturnQcBridgePort.V2PieceVerdictSubmission(
+                            s.poIds.get(0), s.pieceIds.get(0), "PASS", "Rework passed")),
+                    actorId, Instant.parse("2026-12-30T12:05:00Z"));
+
+            ArgumentCaptor<com.velan.production.integration.api.RmVendorRequestDtos.VendorQcVerdictPayload> payloadCap =
+                    ArgumentCaptor.forClass(com.velan.production.integration.api.RmVendorRequestDtos.VendorQcVerdictPayload.class);
+            verify(rmPort).enqueueQcVerdict(payloadCap.capture(), eq(s.scId), eq(s.markId));
+            assertEquals("PASS", payloadCap.getValue().action());
+            assertEquals("dci-real-100", payloadCap.getValue().dcItemId());
+            assertEquals(rwRef, payloadCap.getValue().reworkRef());
+            assertEquals(1, payloadCap.getValue().quantity());
+        });
+    }
+
+    @Test
+    void r2Bug16_newVendorReworkPass_resolvesDistinctReworkDcItemIdViaIntegrationDcs() throws Exception {
+        var cfg = requireLocalPgConfig();
+        DatabaseTestSupport.withMigratedSchema(cfg, "velan_r2_bug16_newv", (conn, schema) -> {
+            DataSource ds = DatabaseTestSupport.getSharedDataSource(cfg, schema);
+            JdbcTemplate jdbc = new JdbcTemplate(ds);
+            NamedParameterJdbcTemplate named = new NamedParameterJdbcTemplate(ds);
+            PlatformTransactionManager tm = Phase34DbTestFixtures.txManager(ds);
+
+            SeedMark s = seedRmMark(jdbc, "Old Vendor", "rm-v-old", 1);
+            jdbc.update("UPDATE vendor_marks SET verification_mode = 'PRODUCTION', status = 'RETURNED', returned_quantity = 1, rm_returned_qty_seen = 1, settled_prod_rejected_qty = 1 WHERE id = ?", s.markId);
+            jdbc.update("""
+                    INSERT INTO vendor_request_dc_lines (
+                        id, vendor_mark_id, request_id, dc_id, dc_number, dc_item_id,
+                        quantity, dc_status, rm_returned_qty_seen, rm_qc_pending_qty,
+                        rm_qc_passed_qty, rm_qc_rejected_qty
+                    ) VALUES (?, ?, ?, 'dc-orig', 'SDC/100', 'dci-orig-100', 1, 'PARTIALLY_RETURNED', 1, 0, 0, 1)
+                    """, UUID.randomUUID(), s.markId, s.reqId);
+
+            UUID rwRef = UUID.randomUUID();
+            UUID rwId = UUID.randomUUID();
+            jdbc.update("""
+                    INSERT INTO vendor_rework_cycles (id, vendor_mark_id, request_id, cycle_no, rework_ref, origin, qc_mode, quantity, status, rework_dc_id, rework_dc_number, rm_returned_qty_seen)
+                    VALUES (?, ?, ?, 1, ?, 'PRODUCTION', 'PRODUCTION', 1, 'QC_PENDING', 'dc-new-999', 'SDC/999', 1)
+                    """, rwId, s.markId, s.reqId, rwRef);
+
+            UUID verdictId = UUID.randomUUID();
+            String payloadJson = """
+                    {"verdictId":"%s","requestId":"%s","dcItemId":"dci-orig-100","action":"PASS","quantity":1,"passedQty":1,"rejectedQty":0,"qcMode":"PRODUCTION","isFinal":true,"reworkRef":"%s"}
+                    """.formatted(verdictId, s.reqId, rwRef);
+            jdbc.update("""
+                    INSERT INTO outbox_events (id, aggregate_type, aggregate_id, event_type, payload, status, attempts, next_retry_at, sc_id)
+                    VALUES (?, 'VENDOR_MARK', ?, 'RM_VENDOR_QC_VERDICT', CAST(? AS jsonb), 'PENDING', 0, NOW(), ?)
+                    """, UUID.randomUUID(), s.markId.toString(), payloadJson, s.scId);
+
+            RmVendorRequestPort rmPort = mock(RmVendorRequestPort.class);
+            when(rmPort.isEnabled()).thenReturn(true);
+            when(rmPort.isV2Enabled()).thenReturn(true);
+            when(rmPort.isReturnQcEnabled()).thenReturn(true);
+            when(rmPort.findReworkDcItemId(eq("dc-new-999"), eq("SDC/999"), any(), any()))
+                    .thenReturn(java.util.Optional.of("dci-new-999"));
+            when(rmPort.sendQcVerdict(any())).thenReturn(RemoteCallResult.ok(
+                    new com.velan.production.integration.api.RmVendorRequestDtos.VendorQcVerdictRemoteResponse(
+                            verdictId, s.reqId, BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ZERO, "PARTIALLY_RETURNED"), 200));
+
+            VendorReturnQcService svc = new VendorReturnQcService(
+                    named, Phase34DbTestFixtures.providerOf(rmPort),
+                    Phase34DbTestFixtures.providerOf(mock(VendorQcFinalizerPort.class)),
+                    JsonMapper.builder().build(), Phase34DbTestFixtures.providerOf(tm));
+
+            int sent = svc.dispatchVerdictOutboxBatch();
+            assertEquals(1, sent);
+            ArgumentCaptor<com.velan.production.integration.api.RmVendorRequestDtos.VendorQcVerdictPayload> sentCap =
+                    ArgumentCaptor.forClass(com.velan.production.integration.api.RmVendorRequestDtos.VendorQcVerdictPayload.class);
+            verify(rmPort).sendQcVerdict(sentCap.capture());
+            assertEquals("dci-new-999", sentCap.getValue().dcItemId());
+            assertEquals(rwRef, sentCap.getValue().reworkRef());
+        });
+    }
+
     private record SeedMark(UUID scId, String scNumber, UUID scProdId, UUID markId, UUID reqId, List<UUID> pieceIds, List<UUID> poIds) {
     }
 

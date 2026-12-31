@@ -1,6 +1,8 @@
 package com.velan.production.integration.internal.infrastructure;
 
 import com.velan.production.integration.api.IntegrationResult;
+import com.velan.production.integration.api.RmDcDto;
+import com.velan.production.integration.api.RmDcLineDto;
 import com.velan.production.integration.api.RmVendorDto;
 import com.velan.production.integration.api.RmVendorRequestDtos.CreateVendorDcRequestPayload;
 import com.velan.production.integration.api.RmVendorRequestDtos.RemoteCallResult;
@@ -14,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
@@ -69,6 +72,44 @@ class RmVendorRequestAdapter implements RmVendorRequestPort {
             return IntegrationResult.failed("RM_API_BASE_URL is not configured");
         }
         return client.fetchVendorsWithKeyDirect();
+    }
+
+    @Override
+    public Optional<String> findReworkDcItemId(
+            String reworkDcId, String reworkDcNumber, String scNumber, String productName) {
+        if (!enabled || (reworkDcId == null && reworkDcNumber == null)) {
+            return Optional.empty();
+        }
+        RmHttpClient client = resolveClient();
+        if (client == null) {
+            return Optional.empty();
+        }
+        IntegrationResult<List<RmDcDto>> dcsRes = client.fetchType1DcsWithKeyDirect();
+        if (!dcsRes.isAvailable() || dcsRes.data() == null) {
+            return Optional.empty();
+        }
+        RmDcDto matchedDc = dcsRes.data().stream()
+                .filter(dc -> (reworkDcId != null && reworkDcId.equalsIgnoreCase(dc.id()))
+                        || (reworkDcNumber != null && reworkDcNumber.equalsIgnoreCase(dc.dcNumber())))
+                .findFirst()
+                .orElse(null);
+        if (matchedDc == null || matchedDc.items().isEmpty()) {
+            return Optional.empty();
+        }
+        List<RmDcLineDto> scMatches = matchedDc.items().stream()
+                .filter(it -> scNumber == null || scNumber.equalsIgnoreCase(it.scNumber()))
+                .toList();
+        List<RmDcLineDto> pool = scMatches.isEmpty() ? matchedDc.items() : scMatches;
+        if (productName != null && !productName.isBlank() && pool.size() > 1) {
+            for (RmDcLineDto it : pool) {
+                if (productName.equalsIgnoreCase(it.productName())) {
+                    return Optional.ofNullable(it.dcItemId() != null ? it.dcItemId() : it.lineId());
+                }
+            }
+        }
+        RmDcLineDto first = pool.getFirst();
+        String itemId = first.dcItemId() != null && !first.dcItemId().isBlank() ? first.dcItemId() : first.lineId();
+        return Optional.ofNullable(itemId);
     }
 
     @Override

@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -39,11 +40,13 @@ public class RmScSyncReconciliationService {
     private static final String REASON_SC_DELETED = "SC_DELETED_IN_RM";
     private static final String REASON_ITEM_DELETED = "ITEM_DELETED_IN_RM";
     private static final String REASON_SC_CHANGED = "SC_CHANGED_IN_RM";
+    private static final int MAX_LOGGED_IMPORT_FAILURES = 2_000;
 
     private final NamedParameterJdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
     private final RmOnDemandImportService importService;
     private final Instant rmFromDate;
+    private final Map<String, String> loggedAutoImportFailures = new ConcurrentHashMap<>();
 
     @Autowired
     public RmScSyncReconciliationService(
@@ -106,9 +109,21 @@ public class RmScSyncReconciliationService {
             }
             try {
                 importService.importByRmScId(rmScId, null);
+                loggedAutoImportFailures.remove(rmScId);
                 log.info("Background auto-imported RM SC rmScId={}", rmScId);
             } catch (Exception ex) {
-                log.warn("Background auto-import failed for rmScId={}: {}", rmScId, ex.getMessage());
+                String msg = ex.getMessage() != null ? ex.getMessage() : ex.getClass().getSimpleName();
+                String prev = loggedAutoImportFailures.get(rmScId);
+                if (!msg.equals(prev)) {
+                    if (loggedAutoImportFailures.size() >= MAX_LOGGED_IMPORT_FAILURES) {
+                        loggedAutoImportFailures.clear();
+                    }
+                    loggedAutoImportFailures.put(rmScId, msg);
+                    log.warn("Background auto-import failed for rmScId={}: {} (suppressing repeats until error changes or clears)",
+                            rmScId, msg);
+                } else {
+                    log.debug("Background auto-import still failing for rmScId={}: {}", rmScId, msg);
+                }
             }
         }
     }

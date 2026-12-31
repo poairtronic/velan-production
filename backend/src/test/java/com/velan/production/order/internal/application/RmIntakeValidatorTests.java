@@ -141,6 +141,39 @@ class RmIntakeValidatorTests {
                                 RmAttentionReasonCode.PRODUCT_CAP_EXCEEDED);
         }
 
+        @Test
+        void doesNotAddPhantomUnsplitRowForEvenSetScs() {
+                RmScContractPayload exactNameSet = new RmScContractPayload(
+                                "rm-set-6", "SC-R2-SET-6", "PO-1", "po-uuid", "SUBMITTED", 1L,
+                                Instant.parse("2026-12-30T10:00:00Z"),
+                                Instant.parse("2026-12-30T10:00:00Z"),
+                                "R2 Valve Set Six", null, null, 6, null, null,
+                                List.of(item("item-s6", "R2 Valve Set Six", new BigDecimal("6"), true, false)));
+                RmIntakeValidator.ValidationResult res1 = validator.validate(exactNameSet);
+                assertTrue(res1.accepted());
+                assertEquals(2, res1.expandedLines().size());
+                assertEquals("R2 Valve Set Six hm", res1.expandedLines().get(0).productName());
+                assertEquals(3, res1.expandedLines().get(0).quantity());
+                assertEquals(SetHalf.HM, res1.expandedLines().get(0).setHalf());
+                assertEquals("R2 Valve Set Six lm", res1.expandedLines().get(1).productName());
+                assertEquals(3, res1.expandedLines().get(1).quantity());
+                assertEquals(SetHalf.LM, res1.expandedLines().get(1).setHalf());
+
+                RmScContractPayload labeledHeaderSet = new RmScContractPayload(
+                                "rm-set-even", "SC-E2E-SET-EVEN-001", "PO-1", "po-uuid", "SUBMITTED", 1L,
+                                Instant.parse("2026-12-30T10:00:00Z"),
+                                Instant.parse("2026-12-30T10:00:00Z"),
+                                "5/8 Body Set (Even)", null, null, 2, null, null,
+                                List.of(item("item-se", "5/8 Body Set", new BigDecimal("4"), true, false)));
+                RmIntakeValidator.ValidationResult res2 = validator.validate(labeledHeaderSet);
+                assertTrue(res2.accepted());
+                assertEquals(2, res2.expandedLines().size());
+                assertEquals("5/8 Body Set hm", res2.expandedLines().get(0).productName());
+                assertEquals(2, res2.expandedLines().get(0).quantity());
+                assertEquals("5/8 Body Set lm", res2.expandedLines().get(1).productName());
+                assertEquals(2, res2.expandedLines().get(1).quantity());
+        }
+
         private void assertFlag(RmScContractPayload payload, RmAttentionReasonCode expected) {
                 RmIntakeValidator.ValidationResult res = validator.validate(payload);
                 assertFalse(res.accepted());

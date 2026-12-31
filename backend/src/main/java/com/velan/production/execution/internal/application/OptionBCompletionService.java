@@ -126,6 +126,8 @@ public class OptionBCompletionService implements CompletionRecalculationPort {
                                    THEN 'PIECE_COMPLETED'
                                WHEN e.from_status = 'COMPLETED' AND e.to_status = 'IN_PRODUCTION'
                                    THEN 'PIECE_REOPENED'
+                               WHEN e.from_status IN ('IN_PRODUCTION_REWORK', 'IN_PRODUCTION_EXTRA_PROCESS') AND e.to_status = 'IN_PRODUCTION'
+                                   THEN 'PIECE_RESUMED'
                            END,
                            e.from_status, e.to_status, ?::uuid, NOW(), NULL
                     FROM unnest(?::uuid[], ?::uuid[], ?::text[], ?::text[])

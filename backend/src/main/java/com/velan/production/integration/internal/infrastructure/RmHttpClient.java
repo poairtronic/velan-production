@@ -751,6 +751,13 @@ class RmHttpClient {
         if (properties.contract() != RmContractVersion.V1) {
             return IntegrationResult.disabled();
         }
+        return fetchType1DcsWithKeyDirect();
+    }
+
+    IntegrationResult<List<RmDcDto>> fetchType1DcsWithKeyDirect() {
+        if (properties.integrationKey() == null || properties.integrationKey().isBlank()) {
+            return IntegrationResult.failed("RM_INTEGRATION_KEY is not configured");
+        }
         List<RmDcDto> result = new ArrayList<>();
         String cursor = null;
         int pageGuard = 0;
@@ -758,7 +765,7 @@ class RmHttpClient {
             String path = cursor == null
                     ? "/api/integration/dcs"
                     : "/api/integration/dcs?cursor=" + URLEncoder.encode(cursor, StandardCharsets.UTF_8);
-            IntegrationResult<JsonNode> raw = getJsonWithRetry(path);
+            IntegrationResult<JsonNode> raw = getJsonWithKeyDirect(path);
             if (!raw.isAvailable()) {
                 return IntegrationResult.failed(sanitizeMessage(raw.message()));
             }

@@ -96,7 +96,7 @@ public class VendorMarkController {
                            FROM vendor_rework_cycles vrc
                            WHERE vrc.vendor_mark_id = vm.id
                              AND vrc.rework_dc_number IS NULL
-                             AND vrc.status NOT IN ('PASSED', 'MARKED_OKAY', 'CLOSED_NO_REWORK', 'CLOSED')
+                             AND vrc.status NOT IN ('PASSED', 'CLOSED_NO_REWORK', 'CLOSED')
                              AND NOT (
                                  vrc.status = 'FAILED_REWORK'
                                  AND EXISTS (
@@ -114,7 +114,7 @@ public class VendorMarkController {
                            SELECT COUNT(*)
                            FROM vendor_rework_cycles vrc
                            WHERE vrc.vendor_mark_id = vm.id
-                             AND vrc.status NOT IN ('PASSED', 'MARKED_OKAY', 'CLOSED_NO_REWORK', 'CLOSED')
+                             AND vrc.status NOT IN ('PASSED', 'CLOSED_NO_REWORK', 'CLOSED')
                              AND NOT (
                                  vrc.status = 'FAILED_REWORK'
                                  AND EXISTS (

@@ -335,26 +335,47 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                     .addValue("ep", enqueuedPassCount));
         }
 
-        // S4: Enqueue PASS verdict event(s) immediately per DC line (action=PASS, quantity=grpPass)
+        // S4: Enqueue PASS verdict event(s) immediately per DC line (action=PASS, quantity=grpPass).
+        // R2-BUG-16: Send rework PASS verdicts individually with reworkRef so RM settles the exact cycle.
         for (Map.Entry<String, List<V2PieceVerdictSubmission>> entry : subsByDcItem.entrySet()) {
             String dcItemId = entry.getKey().isEmpty() ? null : entry.getKey();
-            int grpPass = 0;
             int origGrpPass = 0;
             for (V2PieceVerdictSubmission sub : entry.getValue()) {
                 if (duplicateReworkPoIds.contains(sub.pieceOperationId())) {
                     continue;
                 }
-                if ("PASS".equalsIgnoreCase(sub.verdict())) {
-                    grpPass++;
-                    if (!reworkPoIds.contains(sub.pieceOperationId())) {
-                        origGrpPass++;
+                if (!"PASS".equalsIgnoreCase(sub.verdict())) {
+                    continue;
+                }
+                if (reworkPoIds.contains(sub.pieceOperationId())) {
+                    UUID reworkRef = findLatestReworkRefForPieceOp(sub.pieceOperationId());
+                    if (rmPort != null) {
+                        rmPort.enqueueQcVerdict(
+                                new VendorQcVerdictPayload(
+                                        UUID.randomUUID(),
+                                        requestId,
+                                        1,
+                                        0,
+                                        blankToNull(sub.remark()),
+                                        mode,
+                                        Boolean.TRUE,
+                                        reworkRef,
+                                        null,
+                                        dcItemId,
+                                        "PASS",
+                                        1,
+                                        null),
+                                scId,
+                                vendorMarkId);
                     }
+                } else {
+                    origGrpPass++;
                 }
             }
-            if (grpPass <= 0) {
+            if (origGrpPass <= 0) {
                 continue;
             }
-            if (dcItemId != null && origGrpPass > 0) {
+            if (dcItemId != null) {
                 jdbc.update("""
                         UPDATE vendor_request_dc_lines
                         SET settled_prod_passed_qty = settled_prod_passed_qty + :pp,
@@ -370,7 +391,7 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                         new VendorQcVerdictPayload(
                                 UUID.randomUUID(),
                                 requestId,
-                                grpPass,
+                                origGrpPass,
                                 0,
                                 null,
                                 mode,
@@ -379,7 +400,7 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                                 null,
                                 dcItemId,
                                 "PASS",
-                                grpPass,
+                                origGrpPass,
                                 null),
                         scId,
                         vendorMarkId);
@@ -462,7 +483,9 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                     new MapSqlParameterSource("poId", pieceOperationId),
                     Integer.class);
             boolean isReworkPiece = rwCount != null && rwCount > 0;
+            UUID continueReworkRef = null;
             if (isReworkPiece) {
+                continueReworkRef = findLatestReworkRefForPieceOp(pieceOperationId);
                 jdbc.update("""
                         UPDATE vendor_rework_cycle_pieces vrcp
                         SET verdict = 'PASS',
@@ -527,7 +550,7 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                 rmPort.enqueueQcVerdict(
                         new VendorQcVerdictPayload(
                                 UUID.randomUUID(), requestId, 1, 0, trimmedReason,
-                                "PRODUCTION", Boolean.TRUE, null, null, dcItemId, "PASS", 1, null),
+                                "PRODUCTION", Boolean.TRUE, continueReworkRef, null, dcItemId, "PASS", 1, null),
                         scId, markId);
             }
         } else if ("REJECT_AND_RESTART".equals(normDisp)) {
@@ -1935,7 +1958,9 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                                 new MapSqlParameterSource("markId", markId), Integer.class);
                         int prevGlobal = maxGlobalSeen != null ? maxGlobalSeen : 0;
                         UUID tripId = UUID.randomUUID();
-                        String rwDcItemId = blankToNull(c.rmReworkItemId());
+                        // R2-BUG-16: Store the actual delivery_challan_items.id (never dc_rework_items.id / rmReworkItemId)
+                        // so subsequent PASS verdicts target a valid RM DC line instead of failing with HTTP 409.
+                        String rwDcItemId = resolveReworkReturnDcItemId(requestId, cycleId, c.reworkDcId());
                         jdbc.update("""
                                 INSERT INTO vendor_return_trips (
                                     id, vendor_mark_id, request_id, trip_no, prev_qty_seen, new_qty_seen, returned_qty, dc_item_id
@@ -1989,9 +2014,10 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
             if ("RM".equals(verificationMode) || "SINGLE".equals(verificationMode)) {
                 linkRmReworkCyclePiecesIfMissing(markId, cycleId, parentReworkId, qty);
             }
-            // S4.0b / S3 C5: OFF (RM/SINGLE) rework PASSED or MARKED_OKAY in RM -> advance only this rework cycle's failed pieces
+            // S4.0b / R2-BUG-14: OFF (RM/SINGLE) rework advances ONLY on PASSED (or qcPass >= qty).
+            // MARKED_OKAY alone never moves pieces or closes the line.
             if (("RM".equals(verificationMode) || "SINGLE".equals(verificationMode))
-                    && ("PASSED".equals(mappedStatus) || "MARKED_OKAY".equals(mappedStatus) || qcPass >= qty)) {
+                    && ("PASSED".equals(mappedStatus) || qcPass >= qty)) {
                 advanceRmReworkPassedPieces(markId, cycleId, c.reworkDcNumber());
             }
             // S3 C4: OFF (RM/SINGLE) closed without rework -> surface in Production Attention
@@ -2000,6 +2026,66 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                 surfaceClosedNoReworkAttention(markId, cycleId, c.reworkDcNumber());
             }
         }
+    }
+
+    private String resolveReworkReturnDcItemId(UUID requestId, UUID cycleId, String reworkDcId) {
+        String trimmedDcId = blankToNull(reworkDcId);
+        if (requestId != null && trimmedDcId != null) {
+            List<String> dcLineIds = jdbc.queryForList("""
+                    SELECT dc_item_id
+                    FROM vendor_request_dc_lines
+                    WHERE request_id = :reqId
+                      AND dc_id = :dcId
+                      AND dc_item_id IS NOT NULL
+                    ORDER BY created_at ASC
+                    LIMIT 1
+                    """, new MapSqlParameterSource()
+                    .addValue("reqId", requestId)
+                    .addValue("dcId", trimmedDcId), String.class);
+            if (dcLineIds != null && !dcLineIds.isEmpty()) {
+                String found = blankToNull(dcLineIds.getFirst());
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        if (cycleId != null) {
+            List<String> verdictLineIds = jdbc.queryForList("""
+                    SELECT vqv.dc_item_id
+                    FROM vendor_rework_cycle_pieces vrcp
+                    JOIN vendor_qc_verdicts vqv ON vqv.piece_id = vrcp.piece_id
+                    WHERE vrcp.rework_cycle_id = :cycleId
+                      AND vqv.request_id = :reqId
+                      AND vqv.dc_item_id IS NOT NULL
+                    ORDER BY vqv.submitted_at DESC
+                    LIMIT 1
+                    """, new MapSqlParameterSource()
+                    .addValue("cycleId", cycleId)
+                    .addValue("reqId", requestId), String.class);
+            if (verdictLineIds != null && !verdictLineIds.isEmpty()) {
+                String found = blankToNull(verdictLineIds.getFirst());
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return resolveDcItemIdForVerdict(requestId, null);
+    }
+
+    private UUID findLatestReworkRefForPieceOp(UUID pieceOperationId) {
+        if (pieceOperationId == null) {
+            return null;
+        }
+        List<UUID> refs = jdbc.queryForList("""
+                SELECT vrc.rework_ref
+                FROM vendor_rework_cycle_pieces vrcp
+                JOIN vendor_rework_cycles vrc ON vrc.id = vrcp.rework_cycle_id
+                WHERE vrcp.piece_operation_id = :poId
+                  AND vrc.rework_ref IS NOT NULL
+                ORDER BY vrc.cycle_no DESC, vrc.created_at DESC
+                LIMIT 1
+                """, new MapSqlParameterSource("poId", pieceOperationId), UUID.class);
+        return (refs != null && !refs.isEmpty()) ? refs.getFirst() : null;
     }
 
     private void linkRmReworkCyclePiecesIfMissing(UUID markId, UUID reworkCycleId, UUID parentReworkId, int qty) {
@@ -2439,6 +2525,45 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
 
         String resolvedDcItemId = txTemplate.execute(s ->
                 resolveDcItemIdForVerdict(payload.requestId(), payload.dcItemId()));
+        // R2-BUG-16: For verdicts against a distinct new-vendor rework DC (whose items are not in
+        // vendor_request_dc_lines because RM leaves requestId=null on the new rework DC line),
+        // resolve the actual delivery_challan_items.id via GET /api/integration/dcs outside the DB tx.
+        UUID targetCycleRef = "REWORK".equalsIgnoreCase(payload.action())
+                ? payload.parentReworkRef()
+                : payload.reworkRef();
+        if (targetCycleRef != null) {
+            Map<String, Object> distinctRwDc = txTemplate.execute(s -> {
+                List<Map<String, Object>> rwRows = jdbc.queryForList("""
+                        SELECT vrc.rework_dc_id, vrc.rework_dc_number, sh.sc_number, pr.name AS product_name
+                        FROM vendor_rework_cycles vrc
+                        JOIN vendor_marks vm ON vm.id = vrc.vendor_mark_id
+                        JOIN sc_headers sh ON sh.id = vm.sc_id
+                        JOIN sc_products sp ON sp.id = vm.sc_product_id
+                        JOIN products pr ON pr.id = sp.product_id
+                        WHERE vrc.rework_ref = :rwRef
+                          AND vrc.rework_dc_id IS NOT NULL
+                          AND NOT EXISTS (
+                              SELECT 1 FROM vendor_request_dc_lines vrdl
+                              WHERE vrdl.request_id = :reqId
+                                AND vrdl.dc_id = vrc.rework_dc_id
+                          )
+                        LIMIT 1
+                        """, new MapSqlParameterSource()
+                        .addValue("rwRef", targetCycleRef)
+                        .addValue("reqId", payload.requestId()));
+                return rwRows.isEmpty() ? null : rwRows.getFirst();
+            });
+            if (distinctRwDc != null && rmPort != null) {
+                var rwDcItemId = rmPort.findReworkDcItemId(
+                        blankToNull((String) distinctRwDc.get("rework_dc_id")),
+                        blankToNull((String) distinctRwDc.get("rework_dc_number")),
+                        blankToNull((String) distinctRwDc.get("sc_number")),
+                        blankToNull((String) distinctRwDc.get("product_name")));
+                if (rwDcItemId.isPresent() && !rwDcItemId.get().isBlank()) {
+                    resolvedDcItemId = rwDcItemId.get();
+                }
+            }
+        }
         if (resolvedDcItemId == null) {
             String err = "Missing required dcItemId on QC verdict payload; cannot send to RM.";
             log.error("Verdict {} for mark {} (request {}) rejected before send: {}",

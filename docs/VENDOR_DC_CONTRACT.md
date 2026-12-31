@@ -229,7 +229,7 @@ Semantics:
 - **`dcLineClosed` is `true` ONLY when ALL of the following hold:**
   1. `actualReceivedQty >= line.quantity` *(`adminClosedQty` never counts toward this)*, **AND**
   2. `qcPendingQty == 0`, **AND**
-  3. Every rework cycle on that line is in `{ PASSED, MARKED_OKAY, CLOSED_NO_REWORK }`, **OR** is `FAILED_REWORK` with a later chained cycle (via `parentReworkRef`) that itself satisfies this rule.
+  3. Every rework cycle on that line is in `{ PASSED, CLOSED_NO_REWORK }`, **OR** is `FAILED_REWORK` with a later chained cycle (via `parentReworkRef`) that itself satisfies this rule. *(On Production-linked lines, `MARKED_OKAY` alone does NOT settle a rework cycle, does NOT advance pieces, and does NOT close the line.)*
 
 ---
 

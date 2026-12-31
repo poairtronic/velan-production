@@ -279,10 +279,23 @@ class VendorFlowS1S5LocalDbTests {
             svc.processPolledReturnAndDualMatch(s.markId, rwRemote);
             svc.processPolledReturnAndDualMatch(s.markId, rwRemote);
 
-            // C5 + S4.0b: MARKED_OKAY advanced cycle 1 piece ONLY; cycle 2 piece stayed FAILED & got 1 qc_exception
-            assertEquals("QC_PENDING", jdbc.queryForObject("SELECT status FROM piece_operations WHERE id = ?", String.class, s.poIds.get(1)));
+            // R2-BUG-14: MARKED_OKAY alone must NOT advance cycle 1 piece; cycle 2 piece stayed FAILED & got 1 qc_exception
+            assertEquals("FAILED", jdbc.queryForObject("SELECT status FROM piece_operations WHERE id = ?", String.class, s.poIds.get(1)));
             assertEquals("FAILED", jdbc.queryForObject("SELECT status FROM piece_operations WHERE id = ?", String.class, s.poIds.get(3)));
             assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM qc_exceptions WHERE piece_id = ? AND status = 'OPEN'", Integer.class, s.pieceIds.get(3)));
+
+            // Once cycle 1 actually reaches PASSED, cycle 1 piece advances to QC_PENDING
+            VendorDcRequestRemoteResponse rwPassed = new VendorDcRequestRemoteResponse(
+                    s.requestId, "DC_RAISED", "SINGLE", "v-1", "Vendor A", null, s.scNumber, "PO-1",
+                    "Prod", "Op", BigDecimal.valueOf(4), null, "dc-A", "SDC/A", "line-A", "OPEN",
+                    null, null, null, null, null, null, null, null, "RM", false, null,
+                    List.of(
+                            new RmReworkCycleRemote(c1Ref.toString(), null, "rw-1", "PASSED", BigDecimal.ONE,
+                                    "dc-rw1", "RW/1", "v-1", "Vendor A", null, BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ONE, BigDecimal.ZERO),
+                            new RmReworkCycleRemote(c2Ref.toString(), null, "rw-2", "CLOSED_NO_REWORK", BigDecimal.ONE,
+                                    null, null, null, null, null, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO)));
+            svc.processPolledReturnAndDualMatch(s.markId, rwPassed);
+            assertEquals("QC_PENDING", jdbc.queryForObject("SELECT status FROM piece_operations WHERE id = ?", String.class, s.poIds.get(1)));
 
             // C4 read-only RM rework view works even when V2 switch is OFF
             when(rmPort.isV2Enabled()).thenReturn(false);

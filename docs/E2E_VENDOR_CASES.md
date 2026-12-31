@@ -142,3 +142,149 @@ Two **P0 Critical Blockers** prevent unmodified end-to-end completion of both mo
 - **BUG-10 (`DONE`):** `RmHttpClient.java:30-45,204-230,275-285` — bounded deduplication suppresses repeated odd-set / fractional-qty logs after first warning.
 - **BUG-12 (`DONE` in Velan Production):** `QcQueuePage.tsx:102` (updated subtitle for in-house and vendor ops), `IntegrationsAdminPage.tsx:117-121` (defensive numeric count for `Storage Cleanup Dead Letters`).
 - **RM-side defects (`NOT DONE` — separate repo `rm-workflow-system`):** BUG-03 (`qty=1` rework rows), BUG-04 (same-vendor rework double-counting), BUG-05 (`QC_PENDING_EXISTS`), BUG-07 (`qcMode: "BOTH"` on `qc-verdict`), BUG-11 (`dc_rework_items.rework_status`), RM `setHalf` handling, and RM UI quirks.
+
+---
+
+## 8. Round 2 (R2) Re-Verification Report — 2026-12-30
+
+> **Date:** 2026-12-30  
+> **Code under test:** Velan Production `11b5a11` (pushed `origin/main`) ↔ RM `859c9e5` (local `http://localhost:3002` / `http://localhost:5174`, `rm_workflow_db`).  
+> **Isolated test environment:** Velan Production backend `http://localhost:8085`, frontend `http://localhost:5175`, fresh local Postgres DB `velan_prod_e2e_r2` (Flyway `v099`).  
+> **Strict compliance:** **Zero code changes, zero DB workarounds/probes** (no manual `UPDATE vendor_marks`, no manual `vendor_dc_trackers` inserts), fresh `SC-R2-*` SCs, **zero Neon / live Render traffic**, user's `.env` untouched.
+
+### 8.1 Earlier Bugs (`BUG-01` – `BUG-12`) Re-Test Verdict
+
+| Bug ID | R2 Status | R2 Evidence |
+| --- | --- | --- |
+| **BUG-01** | **FIXED** | `RM-R2-C1` (`SDC/2627/0037`) polled cleanly with **zero** DB updates: `status=RETURNED`, `rm_dc_line_closed=t`, `settled_rm_passed_qty=10`, `E2E-FQC WAITING 10`. `vm_stuck_null_closed = 0`. |
+| **BUG-02** | **FIXED** | `PROD-R2-C1` (`SDC/2627/0047`) opened and submitted Production QC **unmodified** (no `vendor_dc_trackers` probe): `200`, `rm_dc_line_closed=t`, `settled_prod_passed_qty=10`, `E2E-FQC WAITING 10`. |
+| **BUG-03** | **FIXED** | `RM-R2-C2-5PC-SAME` (`SC-R2-RM-5SAME`) and `RM-R2-C2-5PC-NEW` (`SC-R2-RM-5NEW`) created **5** separate `dc_rework_items` rows of `rejected_qty = 1.000` each; `RM-R2-C3` created **2** rows of `1.000` each. |
+| **BUG-04** | **FIXED** | Zero bogus `return_anomaly` rows across the entire R2 database (`vm_anomalies = 0`), including 5-piece batch same-vendor rework (`SDC/2627/0040`), 5-piece batch new-vendor rework (`SDC/2627/0042`), and RM 2nd failure (`SDC/2627/0044` → `0045`). |
+| **BUG-05** | **FIXED** | In `PROD-R2-C2-EXTRA-VND` (`SDC/2627/0050`), same-vendor re-dispatch returned **`201`** even while piece 2 still had `qcPendingQty > 0`; new-vendor re-dispatch (`SDC/2627/0051`) also returned **`201`**. |
+| **BUG-06** | **PARTIAL** | All 6 Return variants now return **`200`** on `decide-and-execute` (no longer blocked by target kind or `RETURN_VENDOR_IN_PATH`), **and** `SINGLE_SKIP` (`VENDOR` & `IN_HOUSE`) completed to `E2E-FQC WAITING`. **However, `RANGE` (`VENDOR` & `IN_HOUSE`) and `SINGLE_PLUS_FAILED` (`VENDOR` & `IN_HOUSE`) fail on QC PASS of the returned step** with `409 ERR_CONFLICT: Data integrity violation` (**new defect `R2-BUG-13`**). |
+| **BUG-07** | **FIXED** | `EXT-R2-BOTH-REJECT`: `qcMode: "BOTH"` rejected with `400` on create AND `400 INVALID_QC_MODE` on `POST .../qc-verdict` against a real request (`SDC/2627/0070`). |
+| **BUG-08** | **FIXED** | In `RM-R2-MARK-OKAY-CHECK` (`SDC/2627/0038` → `0039`), after `MARKED_OKAY` polling continued and picked up `RE_DISPATCHED`, `rework_dc_number=SDC/2627/0039`, `rework_vendor_name=E2E Heat Treat Works`, `rework_vendor_changed=true`, and final `PASSED` (`closed=true`). In 5-pc batch new vendor (`SDC/2627/0042`), all 5 cycles had `rework_vendor_changed=true`. *(See `R2-BUG-14` for premature piece advancement on Mark Okay only.)* |
+| **BUG-09** | **PARTIAL** | Odd set `SC-R2-SET-3` stays rejected (`SET_QUANTITY_INVALID`), valid even set `SC-R2-SET-6` splits into `HM=3` + `LM=3`, and RM creates/prints `6 NOS`. **However, `sc_products` also gets a phantom 3rd unsplit row (`quantity=6, set_half=NULL, rm_item_id=NULL`)** yielding `12` total instead of `6` (**new defect `R2-BUG-15`**). |
+| **BUG-10** | **PARTIAL** | `RmHttpClient` deduped its warning to **3** lines (1 per odd-set SC), **but `RmScSyncReconciliationService` still logs `WARN Background auto-import failed ... Set total quantity must be even ...` every poll cycle (274 lines in R2)** (**new defect `R2-BUG-16`**). |
+| **BUG-11** | **FIXED** | In `rm_workflow_db`, `dc_rework_items.rework_status` transitions cleanly to `PASSED` (all 5 rows in `SC-R2-RM-5SAME`, all 5 in `SC-R2-RM-5NEW`, `SC-R2-RM-MOCHK`, and cycle 2 of `SC-R2-RM-2NDFAIL`), `FAILED_REWORK` (cycle 1 of `SC-R2-RM-2NDFAIL`), and `CLOSED_NO_REWORK` (`SC-R2-RM-CLNR`, `SC-R2-P-EXIH`, etc.). |
+| **BUG-12** | **NOT VERIFIED** | Verified in code/build previously, but R2 browser verification could not connect (Chrome remote debugging dialog timed out). |
+
+### 8.2 New Defects Found in Round 2 (Report Only — No Code Changes)
+
+| ID | Severity | Location | Summary & Evidence |
+| --- | --- | --- | --- |
+| **R2-BUG-13** | **P1 High** | Velan Production `OptionBCompletionService.java:117-132` | **4 of 6 Return variants fail with `409 ERR_CONFLICT: Data integrity violation` on QC PASS of the returned target step.** The `CASE` expression setting `piece_events.event_type` has no branch for `from_status = 'IN_PRODUCTION_REWORK'` → `to_status = 'IN_PRODUCTION'`, producing `NULL` into `NOT NULL` column `piece_events.event_type` and rolling back the QC submission. Hit on `SC-R2-P-RRV3` (`RANGE → VENDOR`), `SC-R2-P-RRI3` (`RANGE → IN_HOUSE`), `SC-R2-P-RPFV3` (`SINGLE_PLUS_FAILED → VENDOR`), and `SC-R2-P-RPFI3` (`SINGLE_PLUS_FAILED → IN_HOUSE`). `SINGLE_SKIP` passes only because `QcExecutionService.java:2022` already updated `pieces.status` to `IN_PRODUCTION` before `OptionBCompletionService` runs. |
+| **R2-BUG-14** | **P1 High** | Velan Production `VendorReturnQcService.java:1992-1995` | **RM-mode `Mark Okay` ONLY immediately advances pieces to `PASSED` / `E2E-FQC WAITING` before any rework DC is created.** In `RM-R2-MARK-OKAY-CHECK` (`SC-R2-RM-MOCHK`, `SDC/2627/0038`), calling `PATCH .../mark-okay` alone (`reworkDcNumber=null`, `qcPassedQty=0`) caused `vendor_marks.rm_dc_line_closed=true`, `E2E-V-HT=PASSED`, and `E2E-FQC=WAITING` within 14s because line 1994 triggers `advanceRmReworkPassedPieces(...)` on `"MARKED_OKAY".equals(mappedStatus)`. Polling **did** continue and later picked up `RE_DISPATCHED` (`SDC/2627/0039`, `rework_vendor_changed=true`) and `PASSED`, so the piece only moved prematurely. |
+| **R2-BUG-15** | **P1 High** | Velan Production `RmIntakeValidator.java:240-258` | **Even set SCs create a phantom 3rd unsplit `sc_products` row (doubling total qty).** After splitting `isSet=true, quantity=6` into `HM=3` and `LM=3`, `RmIntakeValidator` checks exact normalized name equality against `payload.productName()` (`"r2valvesetsix"`), which fails to match `"r2valvesetsixhm"` / `"r2valvesetsixlm"`, and prepends `("R2 Valve Set Six", qty=6, set_half=NULL, rm_item_id=NULL)`. Seen on `SC-R2-SET-6` (`3+3+6=12`), `SC-E2E-SET-6` (`3+3+6=12`), and `SC-E2E-SET-EVEN-001` (`2+2+2=6`). |
+| **R2-BUG-16** | **P2 Medium** | Velan Production `RmScSyncReconciliationService` & RM `dc_rework_items` | **Repeated WARN log loop for odd sets + 2 minor sync notes:** (1) `RmScSyncReconciliationService` logged `WARN Background auto-import failed ... Set total quantity must be even ...` **274 times** during R2 (`RmHttpClient` logged only 3 times). (2) On `SC-R2-P-RSV3` (`SINGLE_SKIP → VENDOR`), Production passed `E2E-V-CNC` rework and unlocked `E2E-FQC WAITING`, but RM's `dc_rework_items.rework_status` remained `QC_PENDING`. (3) `SC-R2-EXT-CANCB` (cancelled before DC) retained 1 transient `last_poll_error = HTTP_404: RM returned HTTP 404`. |
+
+### 8.3 Case-by-Case R2 Results
+
+#### RM QC Mode (`qcMode = "RM"`, Zero DB Workarounds)
+
+| Case ID | Mode | SC / Request ID | DC Number(s) | Expected | Actual — RM | Actual — Velan Production | Result | Severity |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| **RM-R2-C1** | RM | `SC-R2-RM-C1` / `b297d9a6-...` (mark) | `SDC/2627/0037` | Unmodified poll closes (`10/10` pass), unlocks `E2E-FQC` | `CLOSED`, 10 pass | `RETURNED`, `rm_dc_line_closed=true`, `settled_rm_passed_qty=10`, `anomaly=None`, `E2E-FQC WAITING 10` | **PASS** | — |
+| **RM-R2-MARK-OKAY-CHECK** *(New Req #1)* | RM | `SC-R2-RM-MOCHK` / `df09c702-...` | `SDC/2627/0038` → `0039` | After Mark Okay only: record piece movement & polling. Then rework DC (new vendor) → pass | `mo=200` (`MARKED_OKAY`, `reworkDc=null`, `qcPassed=0`), then `rd=201` (`SDC/2627/0039`, `VND-E2E-02`), pass → `PASSED` | **After MO only:** piece **prematurely** moved to `E2E-V-HT PASSED` / `E2E-FQC WAITING`; `closed=true`; **polling did NOT stop**. **After rework DC:** `closed=false`, `RE_DISPATCHED`, `SDC/2627/0039`, `E2E Heat Treat Works`, `rework_vendor_changed=true`. **After pass:** `closed=true`, `PASSED`, `anomaly=None` | **FAIL** *(premature piece advance on MO only)* | **P1** (`R2-BUG-14`) |
+| **RM-R2-C2-5PC-SAME** *(New Req #2a)* | RM | `SC-R2-RM-5SAME` | `SDC/2627/0040` (rework DC, 1 item qty 5) | 5 rework rows of qty 1; batch mark-okay & batch re-dispatch into 1 DC (same vendor); pass all 5; no anomalies | 5 rows `qty=1.0`, `mark-okay-batch=200`, `re-dispatch-batch=201` (1 DC, 1 item), all 5 DB `rework_status='PASSED'` | 5 `vendor_rework_cycles`, `rework_vendor_changed=[False]*5`, `closed=true`, `anomaly=None`, `E2E-FQC WAITING 5` | **PASS** | — |
+| **RM-R2-C2-5PC-NEW** *(New Req #2b)* | RM | `SC-R2-RM-5NEW` | `SDC/2627/0042` (rework DC, 1 item qty 5) | Same as above with new vendor `VND-E2E-02` | 5 rows `qty=1.0`, `mark-okay-batch=200`, `re-dispatch-batch=201` (1 DC, 1 item), all 5 DB `rework_status='PASSED'` | 5 `vendor_rework_cycles`, `rework_vendor_changed=[True]*5`, `closed=true`, `anomaly=None`, `E2E-FQC WAITING 5` | **PASS** | — |
+| **RM-R2-C2-CLOSE-NO-REWORK** | RM | `SC-R2-RM-CLNR` | `CLOSED_NO_REWORK` | Creates `OPEN` `qc_exceptions` in Attention (`/quality/attention`) | `close=200`, `rework_status='CLOSED_NO_REWORK'` | `openExcs=1`, `attApi=1`, `closed=true`, `anomaly=None`, `E2E-V-HT FAILED 1`, `E2E-FQC PENDING 1` | **PASS** | — |
+| **RM-R2-C2-2ND-FAIL** | RM | `SC-R2-RM-2NDFAIL` | `SDC/2627/0044` → `0045` | 2 chained cycles, no double-count, pass advances piece | `c2f=201`, 2 rows (`FAILED_REWORK`, `PASSED`) | `prodCycles=2`, `closed=true`, `anomaly=None`, `E2E-FQC WAITING 1` | **PASS** | — |
+| **RM-R2-C3** | RM | `SC-R2-RM-C3` / `b4058326-...` | `SDC/2627/0046` | Mixed batch held; resolve 8 pass / 2 fail; 2 rework rows of qty 1 | 2 `PENDING_ACK` rows (`1.0`, `1.0`) | `resolve=200` (`passedApplied=8, rejectedApplied=2, RESOLVED`), `E2E-V-HT`: `8 PASSED / 2 FAILED`, `E2E-FQC`: `8 WAITING / 2 PENDING`, `closed=false`, `anomaly=None` | **PASS** | — |
+
+#### Production QC Mode (`qcMode = "PRODUCTION"`, Zero DB Workarounds)
+
+| Case ID | Mode | SC / Request ID | DC Number(s) | Expected | Actual — RM | Actual — Velan Production | Result | Severity |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| **PROD-R2-C1 + GUARD-API** | PRODUCTION | `SC-R2-P-C1` | `SDC/2627/0047` | RM blocks QC (`409`); Prod QC opens/submits unmodified and closes | `rmBlk=409` | `prodQc=200`, `closed=true`, `settled_prod_passed_qty=10`, `E2E-FQC WAITING 10` | **PASS** | — |
+| **PROD-R2-C2-ACCEPT** | PRODUCTION | `SC-R2-P-ACC` | `SDC/2627/0048` | Accept as is (`CONTINUE`) passes & closes | `rmPassed=2` | `dec=200`, `closed=true`, `CONCESSION_ACCEPTED 2`, `E2E-FQC WAITING 2` | **PASS** | — |
+| **PROD-R2-C2-REJECT-REMAKE** | PRODUCTION | `SC-R2-P-REJ` | `SDC/2627/0049` | Reject & remake creates replacement pieces & closes | `CLOSED_NO_REWORK` (2 rows) | `dec=200`, `closed=true`, 2 `REJECTED` + 2 `-R1` `AWAITING_REPLACEMENT_RELEASE` | **PASS** | — |
+| **PROD-R2-C2-EXTRA-VND** | PRODUCTION | `SC-R2-P-EXV` | `SDC/2627/0050` → `0051` | Mark Okay blocked (`409`); same & new vendor re-dispatch allowed even with `qcPendingQty > 0` | `moBlk=409`, `rdSame=201` (`0050`), `rdNew=201` (`0051`) | `dec=200`, `rwCount=2`, `prodRw`: cycle 1 `QC_PENDING` (`0050`), cycle 2 `RE_DISPATCHED` (`0051`, `E2E Heat Treat Works`). *(2nd fail re-dispatch not re-executed after script stop.)* | **PASS** *(2nd fail NOT VERIFIED)* | — |
+| **PROD-R2-C2-EXTRA-IH** | PRODUCTION | `SC-R2-P-EXIH` | `CLOSED_NO_REWORK` | Both per-piece extra in-house steps execute & pass; `CLOSE_NO_REWORK` applied | 2 `CLOSED_NO_REWORK` rows | `dec=200`, grid save + submit + QC pass on both steps, `closed=true`, `E2E-EX-IH PASSED 2`, `E2E-V-HT RESOLVED_BY_EXTRA 2`, `E2E-FQC WAITING 2`, 2× `CLOSE_NO_REWORK APPLIED` | **PASS** | — |
+| **PROD-R2-RET-RANGE-VND** *(New Req #3)* | PRODUCTION | `SC-R2-P-RRV3` | `SDC/2627/0057` (rework) | Execute `RANGE → E2E-V-CNC` through to `E2E-FQC WAITING` | Rework DC `0057` dispatched & inwarded | `dec=200`, `E2E-V-CNC` attempt 2 reached `QC_IN_PROGRESS`; **`qc/submit` failed `409 Data integrity violation`** (`OptionBCompletionService.java:117-132`) | **FAIL** | **P1** (`R2-BUG-13`) |
+| **PROD-R2-RET-RANGE-IH** *(New Req #3)* | PRODUCTION | `SC-R2-P-RRI3` | `SDC/2627/0058` / `0059` | Execute `RANGE → E2E-TURN` through to `E2E-FQC WAITING` | `CLOSED_NO_REWORK` | `dec=200`, `E2E-TURN` attempt 2 reached `QC_IN_PROGRESS`; **`qc/submit` failed `409 Data integrity violation`** (`OptionBCompletionService.java:117-132`) | **FAIL** | **P1** (`R2-BUG-13`) |
+| **PROD-R2-RET-SKIP-VND** *(New Req #3)* | PRODUCTION | `SC-R2-P-RSV3` | Rework DC | Execute `SINGLE_SKIP → E2E-V-CNC` through to `E2E-FQC WAITING` | Rework DC inwarded *(DB `rework_status` stayed `QC_PENDING` — see `R2-BUG-16`)* | `dec=200`, `E2E-V-CNC` attempt 2 `PASSED`, `E2E-V-HT RESOLVED_BY_RETURN`, **`E2E-FQC WAITING 1`** | **PASS** *(minor RM status note)* | — |
+| **PROD-R2-RET-SKIP-IH** *(New Req #3)* | PRODUCTION | `SC-R2-P-RSI3` | `CLOSED_NO_REWORK` | Execute `SINGLE_SKIP → E2E-TURN` through to `E2E-FQC WAITING` | `CLOSED_NO_REWORK` | `dec=200`, `E2E-TURN` attempt 2 `PASSED`, `E2E-V-HT RESOLVED_BY_RETURN`, **`E2E-FQC WAITING 1`** | **PASS** | — |
+| **PROD-R2-RET-SPF-VND** *(New Req #3)* | PRODUCTION | `SC-R2-P-RPFV3` | Rework DC | Execute `SINGLE_PLUS_FAILED → E2E-V-CNC` through to `E2E-FQC WAITING` | Rework DC inwarded | `dec=200`, `E2E-V-CNC` attempt 2 reached `QC_IN_PROGRESS`; **`qc/submit` failed `409 Data integrity violation`** (`OptionBCompletionService.java:117-132`) | **FAIL** | **P1** (`R2-BUG-13`) |
+| **PROD-R2-RET-SPF-IH** *(New Req #3)* | PRODUCTION | `SC-R2-P-RPFI3` | `CLOSED_NO_REWORK` | Execute `SINGLE_PLUS_FAILED → E2E-TURN` through to `E2E-FQC WAITING` | `CLOSED_NO_REWORK` | `dec=200`, `E2E-TURN` attempt 2 reached `QC_IN_PROGRESS`; **`qc/submit` failed `409 Data integrity violation`** (`OptionBCompletionService.java:117-132`) | **FAIL** | **P1** (`R2-BUG-13`) |
+| **PROD-R2-C3** | PRODUCTION | `SC-R2-P-C3` | Partial 6/10 → 4/10 | Mid-way open; closes after final 4 pass | `CLOSED_NO_REWORK` (1 row) | `d1=200`, `d2=200`, `midClosed=false`, `endClosed=true`, `E2E-FQC`: `9 WAITING`, `1 CANCELLED`, `1 PENDING` replacement | **PASS** | — |
+
+#### Extras & Edge Cases (R2)
+
+| Case ID | Request / SC | DC Number(s) | Result | Evidence |
+| --- | --- | --- | --- | --- |
+| **EXT-R2-BOTH-REJECT** | `SC-R2-EXT-IDEM` | `SDC/2627/0070` | **PASS** | Create with `BOTH` → `400`; `qc-verdict` with `BOTH` on real request → `400 INVALID_QC_MODE`. |
+| **EXT-R2-IDEMPOTENCY-CONFLICT** | `SC-R2-EXT-IDEM` | `SDC/2627/0070` | **PASS** | Inwarded 2, sent `PASS qty=1` → `200`, replay → `200`, altered `qty=2` → `409 VERDICT_PAYLOAD_MISMATCH`. |
+| **EXT-R2-SETS** | `SC-R2-SET-6`, `SC-R2-SET-3` | `s6dc=201` (`6.000 NOS`) | **FAIL** (`R2-BUG-15`, `R2-BUG-16`) | Odd set `3` rejected (`SET_QUANTITY_INVALID`). Even set `6` printable collapsed to `6 NOS`, **but** Prod created 3 rows: `HM=3`, `LM=3`, and phantom unsplit `NULL=6`. |
+| **EXT-R2-MULTI-REQ-DC** | `SC-R2-EXT-MR1` / `MR2` | `SDC/2627/0071` | **PASS** | `req1Closed=True`, `req2Closed=False` (independent closure). |
+| **EXT-R2-EXCESS-QTY** | `SC-R2-EXT-EXD` / `EXA` | `SDC/2627/0072`, `0073` | **PASS** | Both direct (`0072`) and auto-link (`0073`) split cleanly into `5.000` linked + `2.000` unlinked. |
+| **EXT-R2-CANCEL** | `SC-R2-EXT-CANCB` / `CANCA` | Before & after DC | **PASS** | Before DC: `200 / rm=CANCELLED` *(1 transient `HTTP_404` poll note)*. After DC: `409 / rm=409`. |
+| **EXT-R2-ADMIN-CLOSURE** | `SC-R2-EXT-AC` | `SDC/2627/0074` | **PASS** | Blank reason `400`; valid reason `200` (`adminClosed=True, adminClosedQty=6, dcLineClosed=False`); `failsWaitingForPm=2`; remaining 4 inwarded cleanly (`201, actualReceivedQty=10`). |
+| **EXT-R2-RM-RESTART** | `SC-R2-RM-RESTART` (`82363d0d-...`) | — | **PASS** | Stopped RM (`PID 15396`) → `RETRY_SCHEDULED` (`Connection refused`) → restarted (`PID 2560`) → auto-recovered to `SENT`, `rmRows=1`, zero duplicates. |
+
+### 8.4 Browser UI Verification (R2)
+
+- **ALL R2 browser screens: `NOT VERIFIED`** — `chrome_devtools` `list_pages` timed out after 60s waiting for Chrome's `"Allow remote debugging?"` dialog. Per instructions, the connection was not retried. Unverified screens include: Velan Production `/quality/qc-queue` (`BUG-12` subtitle), `/admin/integrations` (`BUG-12` Dead Letters count), `/vendor/rm-dcs`, `/vendor/dc-tracking`, `/orders/rm-intake`, `/quality/attention`, and RM `/dispatch/returns` (batch checkboxes / `859c9e5` rework queue / `"Do QC in Production"` banner) & printable set DC.
+
+### 8.5 Cross-DB Audit Summary (R2)
+
+- **`velan_prod_e2e_r2`:** `vm_dups=0`, `vm_failed_send=0`, **`vm_anomalies=0`**, **`vm_stuck_null_closed=0`**, `vrc_send_errors=0`, `rm_inbox_dead=0`, `ecr_dead=0`, `att_open=3` (`SC-E2E-SET-1`, `SC-E2E-SET-ODD-001`, `SC-R2-SET-3`), `last_poll_error=1` (`SC-R2-EXT-CANCB` cancelled `HTTP_404`).
+- **`rm_workflow_db`:** `req_dups=0`, `r2_reqs=37`, `r2_rework_rows=30`.
+- **Backend log (`8085`):** `deadlock/40P01 = 0`, `status=500 = 0`, `status=409 = 5` (4× `R2-BUG-13` Return QC submit + 1× expected cancel-after-DC), `RmHttpClient` odd-set WARN = `3`, `RmScSyncReconciliationService` odd-set WARN = **`274`** (`R2-BUG-16`).
+
+---
+
+## 9. Round 3 (R3) Fixes & Re-Verification — 2026-12-31
+
+> **Scope:** Fixed `R2-BUG-13`, `R2-BUG-14`, `R2-BUG-15`, and `R2-BUG-16` in Velan Production, updated `VENDOR_DC_CONTRACT.md` §7.2, added local Postgres tests, and retested live against local RM (`http://localhost:3002`, commit `b30cd00`) using fresh isolated DB `velan_prod_e2e_r3` (`http://localhost:8085` / `http://localhost:5175`) with **zero DB workarounds/probes** and **zero Neon traffic**.
+
+### 9.1 Fixes Applied
+
+- **`R2-BUG-13` (`DONE`):** `OptionBCompletionService.java` — added `WHEN e.from_status IN ('IN_PRODUCTION_REWORK', 'IN_PRODUCTION_EXTRA_PROCESS') AND e.to_status = 'IN_PRODUCTION' THEN 'PIECE_RESUMED'` so `piece_events.event_type` is never `NULL` on QC PASS of returned steps (`RANGE` / `SINGLE_PLUS_FAILED`).
+- **`R2-BUG-14` (`DONE`):**
+  - `VendorReturnQcService.java` — removed `"MARKED_OKAY".equals(mappedStatus)` from the RM-mode rework piece-advancement check; only `PASSED` (or `qcPass >= qty`) advances pieces.
+  - `VendorRequestService.java`, `VendorMarkController.java`, `VendorReportService.java` — removed `'MARKED_OKAY'` from settled rework statuses so polling never stops and open rework counts stay accurate while only `MARKED_OKAY`.
+  - `docs/VENDOR_DC_CONTRACT.md` §7.2 rule 3 — updated to `{ PASSED, CLOSED_NO_REWORK }` (or chained `FAILED_REWORK`); explicitly noted `MARKED_OKAY` alone does not settle a rework cycle on Production-linked lines.
+- **`R2-BUG-15` (`DONE`):** `RmIntakeValidator.java` — suppressed prepending a phantom unsplit `payload.productName()` row when a set item splits into `HM`/`LM` (handles both exact-name matches and single-set SCs whose header label includes parenthetical text like `(Even)`). **Existing dev data was NOT modified** (reported below).
+- **`R2-BUG-16` (`DONE`):**
+  - **Odd-set log loop:** `RmScSyncReconciliationService.java` — bounded `ConcurrentHashMap<String, String>` deduplicates repeated `Background auto-import failed` `WARN` logs until the message changes or clears.
+  - **Passed vendor rework `PASS` verdict delivery:**
+    - `VendorReturnQcService.java` — stopped storing `c.rmReworkItemId()` (`dc_rework_items.id`) in `vendor_return_trips.dc_item_id`; added `resolveReworkReturnDcItemId(...)` to store the real `delivery_challan_items.id` (from `vendor_request_dc_lines` or prior `vendor_qc_verdicts`).
+    - `VendorReturnQcService.java` — `recordV2BatchSubmissions(...)` and `onPmDispositionExecuted(CONTINUE)` now send rework `PASS` verdicts individually with `reworkRef` so RM settles the exact rework cycle.
+    - `RmHttpClient.java`, `RmVendorRequestPort.java`, `RmVendorRequestAdapter.java`, `VendorReturnQcService.java` — for distinct **new-vendor** rework DCs (where RM leaves `delivery_challan_items.request_id = NULL` and omits `reworkDcItemId` from `reworkCycles[]`), outbox dispatch resolves the actual `delivery_challan_items.id` via `GET /api/integration/dcs` outside the DB transaction.
+
+### 9.2 Automated Tests & Build
+
+- Unit + local Postgres suites (`RmIntakeValidatorTests`, `VendorDcS3FixesUnitTests`, `VendorDcS4FixesUnitTests`, `VendorDcS5FixesUnitTests`, `VendorDcV2ReturnQcServiceTests`, `Phase36OptionBCompletionTests`, `VendorBug01And02LocalDbTests`, `VendorFlowS1S5LocalDbTests`, `VendorPhase2FixesLocalDbTests`): **`102/102` passed**, `0` failures, `0` errors.
+- Repackaged JAR build (`mvnw package`): **`BUILD SUCCESS`**.
+
+### 9.3 Live R3 Results (`velan_prod_e2e_r3` ↔ local RM `3002`, Zero Workarounds)
+
+| Case ID | Status | Evidence |
+| --- | --- | --- |
+| **EXT-R3-SETS** (`R2-BUG-15`) | **PASS** | `SC-E2E-SET-6` (`HM=3,LM=3`), `SC-E2E-SET-EVEN-001` (`HM=2,LM=2`), `SC-R2-SET-6` (`HM=3,LM=3`), fresh `SC-R3-SET-6` (`HM=3,LM=3`) — **exact 2 rows each**, zero phantom unsplit rows. |
+| **RM-R3-MARK-OKAY-CHECK** (`R2-BUG-14`) | **PASS** | After `MARKED_OKAY` only (+10s / 3 poll cycles): `rm_dc_line_closed=false`, `E2E-V-HT=FAILED`, `piece=ON_HOLD_QC_FAILED`, `E2E-FQC=PENDING`. After new-vendor rework DC (`SDC/2627/0078`) + pass: `rework_vendor_changed=true`, RM `PASSED`, `rm_dc_line_closed=true`, `E2E-FQC=WAITING`. |
+| **PROD-R3-RET-RANGE-VND** (`R2-BUG-13`, `R2-BUG-16`) | **PASS** | `RANGE → E2E-V-CNC`: rework PASS sent (`SENT`), RM `dc_rework_items.rework_status=PASSED`, `rm_dc_line_closed=true`, `E2E-FQC=WAITING`, `deadOutbox=0`. |
+| **PROD-R3-RET-RANGE-IH** (`R2-BUG-13`) | **PASS** | `RANGE → E2E-TURN`: completed cleanly through `E2E-FQC=WAITING`, `rmRw=CLOSED_NO_REWORK`, `deadOutbox=0`. |
+| **PROD-R3-RET-SKIP-VND** (`R2-BUG-13`, `R2-BUG-16`) | **PASS** | `SINGLE_SKIP → E2E-V-CNC`: rework PASS sent (`SENT`), RM `dc_rework_items.rework_status=PASSED`, `rm_dc_line_closed=true`, `E2E-FQC=WAITING`, `deadOutbox=0`. |
+| **PROD-R3-RET-SKIP-IH** (`R2-BUG-13`) | **PASS** | `SINGLE_SKIP → E2E-TURN`: completed cleanly through `E2E-FQC=WAITING`, `rmRw=CLOSED_NO_REWORK`, `deadOutbox=0`. |
+| **PROD-R3-RET-SPF-VND** (`R2-BUG-13`, `R2-BUG-16`) | **PASS** | `SINGLE_PLUS_FAILED → E2E-V-CNC`: rework PASS sent (`SENT`), RM `dc_rework_items.rework_status=PASSED`, `rm_dc_line_closed=true`, `E2E-FQC=WAITING`, `deadOutbox=0`. |
+| **PROD-R3-RET-SPF-IH** (`R2-BUG-13`) | **PASS** | `SINGLE_PLUS_FAILED → E2E-TURN`: completed cleanly through `E2E-FQC=WAITING`, `rmRw=CLOSED_NO_REWORK`, `deadOutbox=0`. |
+| **PROD-R3-EXTRA-VND-2NDFAIL** (new-vendor rework PASS + 2nd fail) | **PASS** *(rm/outbox/rework)* — **Note:** `E2E-FQC` progression gap | Cycle 1 (`SDC/2627/0092`, same vendor) failed 2nd time → `FAILED_REWORK`. Cycle 2 (`SDC/2627/0098`, new vendor) chained `parentReworkRef` (`b3391a7b-...`). Initial PASS hit `409` before the distinct-DC lookup fix; after restart + `retry-verdict`, all 3 outbox verdicts `PUBLISHED (200)`, RM `SDC/2627/0098` `qc_passed_qty=1.000`, `rw2=PASSED`, `rm_dc_line_closed=true`. **Separate follow-up noted:** in `velan_prod_e2e_r3`, after extra op 2 passed, `E2E-V-HT` stayed `FAILED`, extra op 1 was `RESOLVED_BY_EXTRA`, extra op 2 was `PASSED`, and `E2E-FQC` stayed `PENDING`. |
+| **Odd-set log dedup** (`R2-BUG-16`) | **PASS** | `Set total quantity must be even` logged **`3` times** total (1 per odd-set SC, down from `274` in R2) across both backend runs. |
+| **R3 Cross-DB Health Audit** | **PASS** | `vm_anomalies=0`, `dead_letters=0`, `verdict_conflicts=0`, `poll_errors=0`. |
+| **Browser UI Screens (`5175` & `5174`)** | **NOT VERIFIED** | Chrome remote debugging dialog (`list_pages`) timed out after 1m0s; not retried per protocol. |
+
+### 9.4 Existing Bad Set Rows in Local Dev Databases (Read-Only Report — Nothing Modified)
+
+- **`velan_prod_e2e_r2`** (phantom rows have `piece_count = 0`):
+  - `SC-E2E-SET-6`: `3/4 Set Six` (`qty=6, set_half=NULL, rm_item_id=NULL`, id `ddc3b6d0-0282-4b8e-97cd-17066ab510d5`) alongside valid `HM=3` / `LM=3`
+  - `SC-E2E-SET-EVEN-001`: `5/8 Body Set (Even)` (`qty=2, set_half=NULL, rm_item_id=NULL`, id `7d141ca9-0758-42db-8653-89b5fd63af43`) alongside valid `HM=2` / `LM=2`
+  - `SC-R2-SET-6`: `R2 Valve Set Six` (`qty=6, set_half=NULL, rm_item_id=NULL`, id `1a859ce6-4c31-45d0-a5a3-792e7dcc4745`) alongside valid `HM=3` / `LM=3`
+- **`velan_prod_e2e_test`** (phantom rows + pre-BUG-09 doubled halves, all `piece_count = 0`):
+  - `SC-E2E-SET-6`: `3/4 Set Six` (`qty=6, set_half=NULL, rm_item_id=NULL`, id `57ec2fea-24a5-4a9b-b92a-1421849bb14e`) alongside pre-BUG-09 `HM=6` / `LM=6`
+  - `SC-E2E-SET-EVEN-001`: `5/8 Body Set (Even)` (`qty=2, set_half=NULL, rm_item_id=NULL`, id `cbe41980-d9da-4e78-88dd-8f32dec1e62e`) alongside pre-BUG-09 `HM=4` / `LM=4`
+- **`velan_ci`**: `0` bad set rows.
+- **`ecr_dual_flow_local` / `ecr_test_audit`**: no `sc_products` table.
+- **`velan_prod_e2e_r3`** (fresh R3 DB): **`0` bad set rows**.
+- **Neon / remote dev DBs**: not queried or modified (strict local-only rule).

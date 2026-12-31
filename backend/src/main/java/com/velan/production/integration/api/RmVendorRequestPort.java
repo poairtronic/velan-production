@@ -6,6 +6,7 @@ import com.velan.production.integration.api.RmVendorRequestDtos.VendorDcRequestR
 import com.velan.production.integration.api.RmVendorRequestDtos.VendorQcVerdictPayload;
 import com.velan.production.integration.api.RmVendorRequestDtos.VendorQcVerdictRemoteResponse;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 public interface RmVendorRequestPort {
@@ -13,6 +14,11 @@ public interface RmVendorRequestPort {
     boolean isEnabled();
 
     IntegrationResult<List<RmVendorDto>> listVendors();
+
+    default Optional<String> findReworkDcItemId(
+            String reworkDcId, String reworkDcNumber, String scNumber, String productName) {
+        return Optional.empty();
+    }
 
     UUID enqueueCreateRequest(CreateVendorDcRequestPayload payload, UUID scId, UUID markId);
 
