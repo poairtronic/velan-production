@@ -183,10 +183,8 @@ public class ProcessTemplateService implements TemplateSelectionService, Product
         List<ProcessTemplateStepViewRecord> steps = repository.findStepsByTemplateId(id);
         Set<UUID> opIds = steps.stream().map(s -> s.operationId()).collect(Collectors.toSet());
         Map<UUID, OperationValidationInfo> opInfos = repository.findOperationValidationInfos(opIds);
-        boolean allValid = steps.stream().allMatch(s -> {
-            OperationValidationInfo info = opInfos.get(s.operationId());
-            return info != null && info.active() && info.effectiveParameterCount() > 0;
-        });
+        validateTemplateOperations(steps, opInfos, "activate");
+        boolean allValid = true;
 
         Instant now = utcClock.instant();
         ProcessTemplate activated = current.activate(steps.size(), allValid, now);
@@ -239,10 +237,8 @@ public class ProcessTemplateService implements TemplateSelectionService, Product
         Set<UUID> opIds = steps.stream().map(s -> s.operationId())
                 .collect(Collectors.toSet());
         Map<UUID, OperationValidationInfo> opInfos = repository.findOperationValidationInfos(opIds);
-        boolean allValid = steps.stream().allMatch(s -> {
-            OperationValidationInfo info = opInfos.get(s.operationId());
-            return info != null && info.active() && info.effectiveParameterCount() > 0;
-        });
+        validateTemplateOperations(steps, opInfos, "reactivate");
+        boolean allValid = true;
 
         Instant now = utcClock.instant();
         ProcessTemplate reactivated = current.reactivate(steps.size(), allValid, now);
@@ -259,6 +255,39 @@ public class ProcessTemplateService implements TemplateSelectionService, Product
                 null);
 
         return toDetailResponse(requireSummary(id), steps);
+    }
+
+    private static void validateTemplateOperations(
+            List<ProcessTemplateStepViewRecord> steps,
+            Map<UUID, OperationValidationInfo> opInfos,
+            String action) {
+        List<String> inactiveOps = new ArrayList<>();
+        List<String> missingParamOps = new ArrayList<>();
+        Set<UUID> seen = new java.util.LinkedHashSet<>();
+        for (ProcessTemplateStepViewRecord s : steps) {
+            if (!seen.add(s.operationId())) {
+                continue;
+            }
+            OperationValidationInfo info = opInfos.get(s.operationId());
+            String label = s.operationCode() != null && !s.operationCode().isBlank()
+                    ? s.operationCode()
+                    : s.operationName();
+            if (info == null || !info.active()) {
+                inactiveOps.add(label);
+            } else if (info.effectiveParameterCount() <= 0) {
+                missingParamOps.add(label);
+            }
+        }
+        if (!inactiveOps.isEmpty()) {
+            throw MasterDataErrors.businessRule(
+                    "Cannot " + action + " a process template that references inactive operations: "
+                            + String.join(", ", inactiveOps));
+        }
+        if (!missingParamOps.isEmpty()) {
+            throw MasterDataErrors.businessRule(
+                    "Cannot " + action + " a process template because these operations have no parameters or checklists: "
+                            + String.join(", ", missingParamOps));
+        }
     }
 
     @Transactional
