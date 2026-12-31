@@ -549,7 +549,10 @@ export function WaitingQueuePage() {
         ...res.byVendor.map((v) => `${v.vendorName} (Vendor): ${v.markedCount}`),
       ];
       const remaining = selectedTotalQty - res.totalScheduled;
-      setMessage(`Allocated ${res.totalScheduled} piece(s) (${parts.join(', ')}). Remaining in selected lines: ${remaining}.`);
+      const vendorWarn = res.byVendor.length > 0 && !vendorRequestEnabled
+        ? ' WARNING: VENDOR_REQUEST_ENABLED is OFF — vendor assignment was saved locally only and NOT sent to RM.'
+        : '';
+      setMessage(`Allocated ${res.totalScheduled} piece(s) (${parts.join(', ')}). Remaining in selected lines: ${remaining}.${vendorWarn}`);
       setModalOpen(false);
       setSelectedKeys([]);
       await loadQueue(page);
@@ -880,13 +883,18 @@ export function WaitingQueuePage() {
                               </div>
                             </>
                           ) : (
-                            <div className="md:col-span-7">
+                            <div className="md:col-span-7 space-y-1">
                               <SearchableSelect
                                 value={row.vendorId}
                                 onChange={(val) => updateSplitRow(item.groupKey, row.id, { vendorId: val })}
                                 options={vendorOptions}
                                 placeholder="Select Vendor"
                               />
+                              {!vendorRequestEnabled && (
+                                <p className="text-[11px] text-amber-700">
+                                  RM vendor request sending is OFF (VENDOR_REQUEST_ENABLED=false) — will not send to RM.
+                                </p>
+                              )}
                             </div>
                           )}
                           <div className="md:col-span-1 flex justify-end">
