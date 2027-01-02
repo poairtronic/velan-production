@@ -3,6 +3,7 @@ package com.velan.production.execution.internal.application;
 import com.velan.production.shared.audit.AuditAction;
 import com.velan.production.shared.audit.AuditEvent;
 import com.velan.production.shared.audit.AuditService;
+import com.velan.production.shared.error.BusinessRuleException;
 import com.velan.production.shared.error.ValidationException;
 import com.velan.production.vendor.api.VendorMarkRmAssignmentPort;
 import org.springframework.beans.factory.ObjectProvider;
@@ -349,6 +350,17 @@ public class WaitingQueueService {
                 }
             } else if ("VENDOR".equalsIgnoreCase(a.type())) {
                 if (vendorRequestMode) {
+                    if (a.scId() != null) {
+                        List<String> sources = jdbc.queryForList(
+                                "SELECT source FROM sc_headers WHERE id = :scId",
+                                new MapSqlParameterSource("scId", a.scId()),
+                                String.class);
+                        if (!sources.isEmpty() && "MANUAL".equalsIgnoreCase(sources.getFirst())) {
+                            throw new BusinessRuleException(
+                                    "Cannot mark vendor operation on a manually created Size Card while "
+                                            + "VENDOR_REQUEST_ENABLED is ON. Route this step in-house or create the Size Card in RM first.");
+                        }
+                    }
                     if (a.rmVendorId() == null || a.rmVendorId().isBlank()) {
                         throw new ValidationException("rmVendorId is required for VENDOR allocation when VENDOR_REQUEST_ENABLED is ON");
                     }

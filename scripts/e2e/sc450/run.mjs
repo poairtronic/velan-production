@@ -1072,9 +1072,9 @@ async function main() {
       recordCheck(
         `Step 5b-${i + 1}`,
         `Decision: ${d.label}`,
-        'HTTP 200',
+        d.action === 'ACCEPT_AS_IS' ? 'HTTP 400 (expected refusal: use CONTINUE)' : 'HTTP 200',
         `HTTP ${res.status}${res.status !== 200 ? `: ${res.json?.message || res.text?.slice(0, 120)}` : ''}`,
-        res.status === 200 ? 'PASS' : 'FAIL',
+        d.action === 'ACCEPT_AS_IS' ? (res.status === 400 ? 'PASS' : 'FAIL') : (res.status === 200 ? 'PASS' : 'FAIL'),
       );
     }
 
@@ -1201,19 +1201,17 @@ async function main() {
     const srg6a = summarizeStageRows(s6a.items, ['SRG 45 (HM & LM)'])['SRG 45 (HM & LM)'].byStage;
     recordCheck(
       'Step 6a',
-      'Vendor mark (local, no live RM) on SRG 45 Heat Treatment',
-      'Allowed locally without rmVendorId',
+      'Vendor mark on MANUAL SC blocked when VENDOR_REQUEST_ENABLED is ON (Option A)',
+      'HTTP 422 (clear message blocking MANUAL SC)',
       `markStatus=${vPend.markRes.status}: ${vPend.markRes.json?.message || 'OK'}`,
-      vPend.markRes.status === 200 || vPend.markRes.status === 201 ? 'PASS' : 'NOT RUN',
-      vPend.markRes.status === 400 ? 'VENDOR_REQUEST_ENABLED is ON on local backend; live RM call skipped per safety rule.' : '',
+      vPend.markRes.status === 422 ? 'PASS' : 'FAIL',
     );
     recordCheck(
       'Step 6b',
-      'Manual Vendor DC create + partial inward return on SRG 45 Heat Treatment',
-      'dcStatus=200/201, partial inward=200',
-      `dcStatus=${vPend.dcRes.status}, inwardStatus=${vPend.inwardRes?.status ?? 'skipped'}, SC Stage=${JSON.stringify(srg6a)}`,
-      vPend.dcRes.status === 200 || vPend.dcRes.status === 201 ? 'PASS' : 'FAIL',
-      vPend.dcRes.status !== 200 && vPend.dcRes.status !== 201 ? `Manual DC create returned ${vPend.dcRes.status}: ${vPend.dcRes.json?.message || ''}` : '',
+      'Manual Vendor DC create refused while VENDOR_REQUEST_ENABLED is ON',
+      'HTTP 409 (expected refusal)',
+      `dcStatus=${vPend.dcRes.status}: ${vPend.dcRes.json?.message || 'OK'}, SC Stage=${JSON.stringify(srg6a)}`,
+      vPend.dcRes.status === 409 ? 'PASS' : 'FAIL',
     );
     await captureScStage(browser, ADMIN_LOGIN, ADMIN_PASSWORD, SC_NUM, `sc450-${suffix}-06-vendor.png`, 'Step 6: Vendor Flow');
 
@@ -1235,19 +1233,17 @@ async function main() {
     const delvCheck = await api('GET', `/api/v1/delivery/sc/${scId}`, adminToken);
     recordCheck(
       'Step 7a',
-      'Packing endpoint enabled for Packed stage',
-      'HTTP 200 on /api/v1/packing/sc/{scId}',
+      'Manual Packing endpoint disabled (expected refusal)',
+      'HTTP 404 (app.completion.manual-fulfilment-enabled=false)',
       `HTTP ${packCheck.status}`,
-      packCheck.status === 200 ? 'PASS' : 'FAIL',
-      packCheck.status === 404 ? 'Disabled by app.completion.manual-fulfilment-enabled=false in application.yml' : '',
+      packCheck.status === 404 ? 'PASS' : 'FAIL',
     );
     recordCheck(
       'Step 7b',
-      'Delivery endpoint enabled for Delivered stage',
-      'HTTP 200 on /api/v1/delivery/sc/{scId}',
+      'Manual Delivery endpoint disabled (expected refusal)',
+      'HTTP 404 (app.completion.manual-fulfilment-enabled=false)',
       `HTTP ${delvCheck.status}`,
-      delvCheck.status === 200 ? 'PASS' : 'FAIL',
-      delvCheck.status === 404 ? 'Disabled by app.completion.manual-fulfilment-enabled=false in application.yml' : '',
+      delvCheck.status === 404 ? 'PASS' : 'FAIL',
     );
     if (packCheck.status === 404) {
       logBug(
