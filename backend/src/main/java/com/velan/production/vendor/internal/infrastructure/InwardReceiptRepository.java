@@ -111,7 +111,7 @@ public class InwardReceiptRepository {
         jdbc.query("""
                 SELECT r.id, r.vendor_dc_tracker_id, r.vendor_challan_number, r.received_date,
                        r.receipt_condition, r.condition_remarks, r.carrier_gate_ref,
-                       r.piece_count, r.received_by, u.full_name AS received_by_name, r.received_at
+                       r.piece_count, r.received_by, u.name AS received_by_name, r.received_at
                 FROM vendor_return_inward_receipts r
                 LEFT JOIN users u ON u.id = r.received_by
                 WHERE r.vendor_dc_tracker_id = ?

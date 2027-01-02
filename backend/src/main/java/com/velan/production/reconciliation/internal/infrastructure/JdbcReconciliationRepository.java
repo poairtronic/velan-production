@@ -261,7 +261,7 @@ public class JdbcReconciliationRepository implements ReconciliationRepository {
                     ra.note AS ack_note,
                     ra.linked_reference_id,
                     ra.acknowledged_by,
-                    u.full_name AS acknowledged_by_name,
+                    u.name AS acknowledged_by_name,
                     ra.acknowledged_at,
                     ra.reopened_at,
                     ri.created_at
