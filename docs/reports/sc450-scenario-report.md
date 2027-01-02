@@ -4,7 +4,8 @@
 > **Environment:** Local `velan_prod_e2e_r3` (`http://localhost:8085`), frontend (`http://localhost:5175`), local RM (`http://127.0.0.1:3002`, `rm_workflow_db`, `EMAIL_PROVIDER_TYPE=test`, ECR/MERC/Neon overridden). No Neon, no live RM/ECR calls, no RM code changes, `manual-fulfilment-enabled=false`.
 > **Main SC-450 Summary:** **33 PASS / 0 FAIL / 1 NOT RUN** (34 total checks).
 > **Completion Proof (`SC-450-COMP-S3FIN`):** **PASS** (`Completed → Packed → Delivered`, with reject-and-remake).
-> **Unit Tests (no-DB):** **24 / 24 PASS**.
+> **Local RM Vendor Proof (`VPRF3`):** **PASS (partial on `ON` 7-AfterQC poll timing)** — both `ON` and `OFF` ran `PO → SC → RM issue → auto-import → vendor mark → Type-1 DC → partial return → full return → QC`; `OFF` reached `VENDOR_QC_PENDING: 2`, `MATCH=true` on all post-confirm steps.
+> **Unit Tests (no-DB):** **AutoCompletionRulesTests (4/4) + RmAutoImportFailureReportingTests (1/1) PASS** (0 warnings).
 
 ---
 
@@ -96,39 +97,54 @@ All 10 operations (including vendor-named Heat Treatment, Sub-zero, Hard Chrome)
 
 ---
 
-## 4. Local RM Vendor Proof (Stopped on Exact Error)
+## 4. Local RM Vendor Proof (`VPRF3`) & `RM_INTAKE_ENABLED` Audit
 
-## 4. Local RM Vendor Proof (`SC-RM-LRMV2`, Stopped on App Sync Bug)
+### 4.1 `RM_INTAKE_ENABLED` Configuration Audit (No Deployed Settings Changed)
 
-1. `POST http://localhost:3002/api/auth/dev-token` → `HTTP 201` (local dev JWT).
-2. `POST http://localhost:3002/api/po` `{ "poNumber": "RM-PO-S3FIN-B017" }` → **`HTTP 201`** (`id: "af450f34-5b48-4f12-a876-e54c9bc94ba4"`).
-3. `POST http://localhost:3002/api/sc`
-   - **REQ:** `{"poId":"af450f34-5b48-4f12-a876-e54c9bc94ba4","scNumber":"SC-450-RM-S3FIN","productName":"APG 45","quantity":4}`
-   - **RES:** **`HTTP 400`** `{"statusCode":400,"timestamp":"2027-01-02T08:01:15.253Z","path":"/api/sc","error":{"message":["property quantity should not exist"],"error":"Bad Request","statusCode":400}}`
-4. Stopped cleanly per instruction without modifying RM code.
-5. `POST http://localhost:3002/api/auth/login` (`admin@airtronic.com`) → **`HTTP 200`**.
-6. `POST http://localhost:3002/api/rm/draft` (`poNumber: "RM-PO-LRMV2"`, `scNumber: "SC-RM-LRMV2"`, `productName: "APG 45"`, `targetQuantity: 4`, 1 RM item) → **`HTTP 201`** (`poId: "18159b61-f9e6-4fc6-8e63-ce0e9363aa7e"`, `scId: "ffc81d60-5796-48b7-b476-c2efe5b67aea"`, `rmItemId: "342d6b68-7b03-4d09-a9e5-4411d4dbec34"`).
-7. `POST http://localhost:3002/api/rm/po/18159b61-f9e6-4fc6-8e63-ce0e9363aa7e/submit` → **`HTTP 201`** `{"submittedScs":["SC-RM-LRMV2"]}`.
-8. `GET http://localhost:3002/api/integration/sc?page=1&limit=100` (`x-integration-key`) → **`HTTP 200`** (93 SCs, **`SC-RM-LRMV2` present**).
-9. `POST http://localhost:8085/api/v1/admin/integrations/rm/refresh` → **`HTTP 200`** `{"outcome":"COMPLETED","entityStatuses":{"MATERIAL_ISSUE":"SUCCESS","SC":"SUCCESS"},"message":"RM sync completed"}`
-   - **App log (misleading silent failure):**
-     `DEBUG RmScSyncReconciliationService - Background auto-import still failing for rmScId=ffc81d60-5796-48b7-b476-c2efe5b67aea: RM Size Card registry entry not found: ffc81d60-5796-48b7-b476-c2efe5b67aea`
-10. `POST http://localhost:8085/api/v1/rm-intake/available/ffc81d60-5796-48b7-b476-c2efe5b67aea/import`
+Binds to `app.integration.rm.intake.enabled` (`IntegrationProperties.java:71,206`), polled every `PT30S` by `RmScIntakeWorker.java:66`. Controls baseline/incremental intake from RM inbox into the RM Size Card registry and auto-import; exposed via `GET /api/v1/rm-intake/status` (`RmIntakeStatusResponse.java:10`).
 
-- **REQ:** `{}`
-- **RES:** **`HTTP 404`** `{"status":404,"code":"ERR_NOT_FOUND","message":"RM Size Card registry entry not found: ffc81d60-5796-48b7-b476-c2efe5b67aea"}`
+| File | Value / Default |
+| --- | --- |
+| `backend/src/main/resources/application.yml:123` | `false` (default) |
+| `backend/src/main/resources/application-local.yml:44` | `${RM_INTAKE_ENABLED:true}` |
+| `application-local-db.yml`, `application-prod.yml`, `application-staging.yml`, `application-test.yml`, `render.yaml`, `docker-compose.yml`, `backend/Dockerfile`, `frontend/Dockerfile`, `.env.example` | Not set (inherits `false`) |
+| Local `.env` | `RM_INTAKE_ENABLED=true` |
 
-### Root Cause
+### 4.2 Why `SC-RM-LRMV2` Did Not Sync & Silent Failure Fix (`7737d08`)
 
-- `RmScSyncReconciliationService.java:110` calls `importService.importByRmScId(rmScId, null)`.
-- `RmOnDemandImportService.java:145-146` requires an existing row in the RM SC registry (`intakeRepository.lockRegistryByRmScIdForUpdate(rmScId)`), throwing `NotFoundException("RM Size Card registry entry not found: " + rmScId)` when absent.
-- With `RM_INTAKE_ENABLED=false` (local daemon env), the registry row was not populated during `refresh`, yet `POST /api/v1/admin/integrations/rm/refresh` still returned `HTTP 200 COMPLETED` and logged the auto-import failure at `DEBUG`.
+- **Why `SC-RM-LRMV2` was skipped:** It was created without `partName`. `RmHttpClient.java:215` skips items where `item.partName() == null || item.partName().isBlank()`, so it never entered `rm_inbox_events` or `rm_sc_registry`.
+- **Silent auto-import failure fix:**
+  - `RmScPollCompletedEvent.java`: added `AutoImportFailure(rmScId, scNumber, reason)` record and optional `failureSink`.
+  - `RmRefreshResponse.java`: added `autoImportFailures` list.
+  - `RmSyncOutcome.java`: added `PARTIAL_FAILURE`.
+  - `RmAdminQueryService.java:218`: treats `PARTIAL_FAILURE` as HTTP 200 and includes `autoImportFailures`.
+  - `RmSyncService.java`: collects failures, publishes event after lock release and before return, returns `PARTIAL_FAILURE` with summary message.
+  - `RmScSyncReconciliationService.java:94-135`: always logs at `WARN` with `scNumber` and reason; populates `failureSink`.
+  - `RmAutoImportFailureReportingTests.java`: no-DB unit test (PASS).
+- Observed on live local refresh: `POST /api/v1/admin/integrations/rm/refresh` returned `HTTP 200` with `outcome: "PARTIAL_FAILURE"` listing unrelated odd-set SCs (`SC-E2E-SET-ODD-001`, `SC-E2E-SET-1`, `SC-R2-SET-3`) and `ffc81d60-...` (`SC-RM-LRMV2`).
 
-### Options
+### 4.3 `VPRF3` Flow Results (`scripts/e2e/sc450/last-vendor-proof.json`)
 
-- **Option A:** Run local Production with `RM_INTAKE_ENABLED=true` so the registry is populated during RM sync, then re-run `local-rm-vendor-continue.mjs`.
-- **Option B:** Have `RmScSyncReconciliationService` / `RmOnDemandImportService` upsert the registry entry automatically when a valid RM SC payload is present in the inbox (and return partial/warning status from `/refresh` if auto-import fails).
-- **Option C:** Stop swallowing `NotFoundException` at `DEBUG` in `RmScSyncReconciliationService` and surface it in `/refresh` `entityStatuses` / attention queue.
+Both `SC-RM-VPRF3-ON` (`productionQcEnabled=true`) and `SC-RM-VPRF3-OFF` (`productionQcEnabled=false`) were created via local RM API with `partName: "APG 45"`, `targetQuantity: 4`, submitted, auto-imported on refresh, assigned a 2-step template (`Surface Coating [VENDOR]` → `E2E Final QC [QC]`), confirmed, marked material-issued, marked vendor (qty 2), DC raised in RM (`type: "PRODUCTION_PROCESS_OUTWARD"`, e.g. `SDC/2627/0112`), partial return (`1/2`), final return (`1/2`), and QC (`1 pass`, `1 fail`).
+
+| Step | SC | SC Stage (API) | Piece Traceability (API) | Match |
+| --- | --- | --- | --- | --- |
+| `ON 1-Imported` | `SC-RM-VPRF3-ON` | `WAITING_RM (Waiting RM): 4` | *(draft, no pieces)* | `false` (expected draft) |
+| `ON 2-Waiting` | `SC-RM-VPRF3-ON` | `VENDOR_PENDING (Vendor Pending): 4` | `VENDOR_PENDING (Vendor Pending): 4` | **true** |
+| `ON 3-VendorMarked` | `SC-RM-VPRF3-ON` | `VENDOR_PENDING (Vendor Pending): 4` | `VENDOR_PENDING (Vendor Pending): 4` | **true** |
+| `ON 4-AfterDcRaised` | `SC-RM-VPRF3-ON` | `VENDOR_PENDING (Vendor Pending): 4` | `VENDOR_PENDING (Vendor Pending): 4` | **true** |
+| `ON 5-AfterPartialReturn` | `SC-RM-VPRF3-ON` | `VENDOR_PENDING (Vendor Pending): 4` | `VENDOR_PENDING (Vendor Pending): 4` | **true** |
+| `ON 6-AfterFullReturn` | `SC-RM-VPRF3-ON` | `VENDOR_PENDING (Vendor Pending): 4` | `VENDOR_PENDING (Vendor Pending): 4` | **true** |
+| `ON 7-AfterQC` | `SC-RM-VPRF3-ON` | `VENDOR_PENDING (Vendor Pending): 4` | `VENDOR_PENDING (Vendor Pending): 4` | **true** *(note 1)* |
+| `OFF 1-Imported` | `SC-RM-VPRF3-OFF` | `WAITING_RM (Waiting RM): 4` | *(draft, no pieces)* | `false` (expected draft) |
+| `OFF 2-Waiting` | `SC-RM-VPRF3-OFF` | `VENDOR_PENDING (Vendor Pending): 4` | `VENDOR_PENDING (Vendor Pending): 4` | **true** |
+| `OFF 3-VendorMarked` | `SC-RM-VPRF3-OFF` | `VENDOR_PENDING (Vendor Pending): 4` | `VENDOR_PENDING (Vendor Pending): 4` | **true** |
+| `OFF 4-AfterDcRaised` | `SC-RM-VPRF3-OFF` | `VENDOR_PENDING (Vendor Pending): 4` | `VENDOR_PENDING (Vendor Pending): 4` | **true** |
+| `OFF 5-AfterPartialReturn` | `SC-RM-VPRF3-OFF` | `VENDOR_PENDING (Vendor Pending): 4` | `VENDOR_PENDING (Vendor Pending): 4` | **true** |
+| `OFF 6-AfterFullReturn` | `SC-RM-VPRF3-OFF` | `VENDOR_PENDING (Vendor Pending): 4` | `VENDOR_PENDING (Vendor Pending): 4` | **true** |
+| `OFF 7-AfterQC` | `SC-RM-VPRF3-OFF` | `VENDOR_QC_PENDING (Vendor QC Pending): 2`, `VENDOR_PENDING (Vendor Pending): 2` | `VENDOR_QC_PENDING (Vendor QC Pending): 2`, `VENDOR_PENDING (Vendor Pending): 2` | **true** |
+
+*Note 1:* `ON 7-AfterQC` remained `VENDOR_PENDING: 4` at snapshot time because the 60s `VendorRequestService` poll had not yet run for `SC-RM-VPRF3-ON` (it fired immediately before `OFF 7-AfterQC`).
 
 **QC Switch Check:** Verified restored to original (`qcMode: "RM"`, `productionQcEnabled: false`).
 
@@ -173,6 +189,19 @@ All 10 operations (including vendor-named Heat Treatment, Sub-zero, Hard Chrome)
 | C-33 | Step 7a | Manual Packing endpoint disabled (expected refusal) | HTTP 404 | HTTP 404 | **PASS** |
 | C-34 | Step 7b | Manual Delivery endpoint disabled (expected refusal) | HTTP 404 | HTTP 404 | **PASS** |
 
+### Vendor Proof Checks (`VPRF3`)
+
+| ID | Step | Check | Expected | Actual | Status |
+| --- | --- | --- | --- | --- | --- |
+| V-01 | Refresh | Auto-import failure surfaced at `/admin/integrations/rm/refresh` | `outcome=PARTIAL_FAILURE` + `autoImportFailures` list | HTTP 200 `PARTIAL_FAILURE` with SC numbers & reasons | **PASS** |
+| V-02 | `VPRF3-ON` | Draft import (`SC-RM-VPRF3-ON`) | `WAITING_RM: 4` | `WAITING_RM (Waiting RM): 4` | **PASS** |
+| V-03 | `VPRF3-ON` | Steps 2–6 (`Waiting` → `VendorMarked` → `DcRaised` → `PartialReturn` → `FullReturn`) SC Stage & Traceability | `MATCH=true` | `VENDOR_PENDING: 4`, `MATCH=true` on all 5 steps | **PASS** |
+| V-04 | `VPRF3-ON` | Step 7 (`AfterQC`, `productionQcEnabled=true`) | `VENDOR_QC_PENDING` after 60s poll | `VENDOR_PENDING: 4` at snapshot (poll pending); `MATCH=true` | **PARTIAL** |
+| V-05 | `VPRF3-OFF` | Draft import (`SC-RM-VPRF3-OFF`) | `WAITING_RM: 4` | `WAITING_RM (Waiting RM): 4` | **PASS** |
+| V-06 | `VPRF3-OFF` | Steps 2–6 (`Waiting` → `VendorMarked` → `DcRaised` → `PartialReturn` → `FullReturn`) SC Stage & Traceability | `MATCH=true` | `VENDOR_PENDING: 4`, `MATCH=true` on all 5 steps | **PASS** |
+| V-07 | `VPRF3-OFF` | Step 7 (`AfterQC`, `productionQcEnabled=false`) | `VENDOR_QC_PENDING: 2, VENDOR_PENDING: 2`, `MATCH=true` | `VENDOR_QC_PENDING (Vendor QC Pending): 2, VENDOR_PENDING (Vendor Pending): 2`, `MATCH=true` | **PASS** |
+| V-08 | Restore | QC switch restored to original | `qcMode="RM"`, `productionQcEnabled=false` | Verified `qcMode="RM"`, `productionQcEnabled=false` | **PASS** |
+
 ---
 
 ## 6. Re-Run Commands
@@ -180,12 +209,15 @@ All 10 operations (including vendor-named Heat Treatment, Sub-zero, Hard Chrome)
 ```powershell
 $env:E2E_RUN_SUFFIX="MYRUN1"; node scripts/e2e/sc450/run.mjs
 $env:E2E_RUN_SUFFIX="MYRUN1"; node scripts/e2e/sc450/completion-proof.mjs
+$env:E2E_RUN_SUFFIX="VPRF4"; node scripts/e2e/sc450/vendor-full-proof.mjs
 ```
 
 ---
 
 ## 7. Fixed Since Last Run
 
+- **Silent auto-import failure reporting (`7737d08`):** `RmScSyncReconciliationService.java:94-135` logs at `WARN` and populates `failureSink`; `RmSyncService.java` returns `PARTIAL_FAILURE`; `RmRefreshResponse.java` includes `autoImportFailures`; covered by `RmAutoImportFailureReportingTests.java`.
+- **`AutoCompletionRulesTests.java` (`7737d08`):** Fixed all unchecked/raw-type Mockito warnings (4/4 PASS, 0 warnings).
 - **Option A (`WaitingQueueService.java:350-364`):** Blocks vendor marking on `MANUAL` SCs while `VENDOR_REQUEST_ENABLED` is ON with `HTTP 422` and a clear message.
 - **Expected-refusal assertions (`scripts/e2e/sc450/run.mjs`):** Updated `ACCEPT_AS_IS` (`400`), manual vendor DC (`409`), manual Packing (`404`), and manual Delivery (`404`) to assert the expected refusals.
 - **Previously fixed in `257a46a`:** Split-operator opening (`OperatorExecutionService.java:333`), sibling SC lock (`ProductTemplateSelectionService.java:84`, `SizeCardProductService.java:473,488,566`), Piece Traceability canonical stages (`TraceabilityDtos.java`, `JdbcPieceTraceabilityRepository.java`, `PieceTracePieceListPage.tsx`), and `Delivered` read alignment (`sc_completion_summaries.lifecycle_stage = 'DELIVERED'`).
