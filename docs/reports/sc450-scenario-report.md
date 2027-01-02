@@ -88,14 +88,30 @@ All 10 operations (including vendor-named Heat Treatment, Sub-zero, Hard Chrome)
 
 ---
 
-## 4. Local RM Vendor Proof (Stopped on Exact Error)
+## 4. Local RM Vendor Proof (`SC-RM-LRMV2`, Stopped on App Sync Bug)
 
-1. `POST http://localhost:3002/api/auth/dev-token` → `HTTP 201` (local dev JWT).
-2. `POST http://localhost:3002/api/po` `{ "poNumber": "RM-PO-S3FIN-B017" }` → **`HTTP 201`** (`id: "af450f34-5b48-4f12-a876-e54c9bc94ba4"`).
-3. `POST http://localhost:3002/api/sc`
-   - **REQ:** `{"poId":"af450f34-5b48-4f12-a876-e54c9bc94ba4","scNumber":"SC-450-RM-S3FIN","productName":"APG 45","quantity":4}`
-   - **RES:** **`HTTP 400`** `{"statusCode":400,"timestamp":"2027-01-02T08:01:15.253Z","path":"/api/sc","error":{"message":["property quantity should not exist"],"error":"Bad Request","statusCode":400}}`
-4. Stopped cleanly per instruction without modifying RM code.
+1. `POST http://localhost:3002/api/auth/login` (`admin@airtronic.com`) → **`HTTP 200`**.
+2. `POST http://localhost:3002/api/rm/draft` (`poNumber: "RM-PO-LRMV2"`, `scNumber: "SC-RM-LRMV2"`, `productName: "APG 45"`, `targetQuantity: 4`, 1 RM item) → **`HTTP 201`** (`poId: "18159b61-f9e6-4fc6-8e63-ce0e9363aa7e"`, `scId: "ffc81d60-5796-48b7-b476-c2efe5b67aea"`, `rmItemId: "342d6b68-7b03-4d09-a9e5-4411d4dbec34"`).
+3. `POST http://localhost:3002/api/rm/po/18159b61-f9e6-4fc6-8e63-ce0e9363aa7e/submit` → **`HTTP 201`** `{"submittedScs":["SC-RM-LRMV2"]}`.
+4. `GET http://localhost:3002/api/integration/sc?page=1&limit=100` (`x-integration-key`) → **`HTTP 200`** (93 SCs, **`SC-RM-LRMV2` present**).
+5. `POST http://localhost:8085/api/v1/admin/integrations/rm/refresh` → **`HTTP 200`** `{"outcome":"COMPLETED","entityStatuses":{"MATERIAL_ISSUE":"SUCCESS","SC":"SUCCESS"},"message":"RM sync completed"}`
+   - **App log (misleading silent failure):**
+     `DEBUG RmScSyncReconciliationService - Background auto-import still failing for rmScId=ffc81d60-5796-48b7-b476-c2efe5b67aea: RM Size Card registry entry not found: ffc81d60-5796-48b7-b476-c2efe5b67aea`
+6. `POST http://localhost:8085/api/v1/rm-intake/available/ffc81d60-5796-48b7-b476-c2efe5b67aea/import`
+   - **REQ:** `{}`
+   - **RES:** **`HTTP 404`** `{"status":404,"code":"ERR_NOT_FOUND","message":"RM Size Card registry entry not found: ffc81d60-5796-48b7-b476-c2efe5b67aea"}`
+
+### Root Cause
+- `RmScSyncReconciliationService.java:110` calls `importService.importByRmScId(rmScId, null)`.
+- `RmOnDemandImportService.java:145-146` requires an existing row in the RM SC registry (`intakeRepository.lockRegistryByRmScIdForUpdate(rmScId)`), throwing `NotFoundException("RM Size Card registry entry not found: " + rmScId)` when absent.
+- With `RM_INTAKE_ENABLED=false` (local daemon env), the registry row was not populated during `refresh`, yet `POST /api/v1/admin/integrations/rm/refresh` still returned `HTTP 200 COMPLETED` and logged the auto-import failure at `DEBUG`.
+
+### Options
+- **Option A:** Run local Production with `RM_INTAKE_ENABLED=true` so the registry is populated during RM sync, then re-run `local-rm-vendor-continue.mjs`.
+- **Option B:** Have `RmScSyncReconciliationService` / `RmOnDemandImportService` upsert the registry entry automatically when a valid RM SC payload is present in the inbox (and return partial/warning status from `/refresh` if auto-import fails).
+- **Option C:** Stop swallowing `NotFoundException` at `DEBUG` in `RmScSyncReconciliationService` and surface it in `/refresh` `entityStatuses` / attention queue.
+
+**QC Switch Check:** Verified restored to original (`qcMode: "RM"`, `productionQcEnabled: false`).
 
 ---
 
