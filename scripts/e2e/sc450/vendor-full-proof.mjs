@@ -32,24 +32,35 @@ async function req(name, method, url, headers = {}, body = undefined) {
   return { status: res.status, json, text };
 }
 
-async function checkStageAndTrace(prodH, label, scId, scNum) {
-  const stRes = await fetch(`${PROD_BASE}/api/v1/sc-stages?q=${encodeURIComponent(scNum)}&page=0&size=100`, { headers: prodH }).then((r) => r.json());
-  const rows = (stRes.items || []).filter((i) => i.scNumber === scNum);
-  const stageMap = {};
-  for (const r of rows) stageMap[`${r.stageStatus} (${r.currentStage})`] = (stageMap[`${r.stageStatus} (${r.currentStage})`] || 0) + r.stageQty;
-  const tr = await fetch(`${PROD_BASE}/api/v1/traceability/scs/${scId}`, { headers: prodH }).then((r) => r.json());
-  const traceMap = {};
-  for (const p of tr.products || []) {
-    const pieces = await fetch(`${PROD_BASE}/api/v1/traceability/sc-products/${p.scProductId}/pieces`, { headers: prodH }).then((r) => r.json());
-    for (const pc of Array.isArray(pieces) ? pieces : []) {
-      const k = `${pc.stageStatus} (${pc.stageLabel})`;
-      traceMap[k] = (traceMap[k] || 0) + 1;
+async function waitForExpectedStage(prodH, label, scId, scNum, expected, timeoutMs = 80000) {
+  const deadline = Date.now() + timeoutMs;
+  let last = null;
+  const expKey = JSON.stringify(Object.entries(expected).sort());
+  while (true) {
+    const stRes = await fetch(`${PROD_BASE}/api/v1/sc-stages?q=${encodeURIComponent(scNum)}&page=0&size=100`, { headers: prodH }).then((r) => r.json());
+    const rows = (stRes.items || []).filter((i) => i.scNumber === scNum);
+    const stageMap = {};
+    for (const r of rows) stageMap[`${r.stageStatus} (${r.currentStage})`] = (stageMap[`${r.stageStatus} (${r.currentStage})`] || 0) + r.stageQty;
+    const tr = await fetch(`${PROD_BASE}/api/v1/traceability/scs/${scId}`, { headers: prodH }).then((r) => r.json());
+    const traceMap = {};
+    for (const p of tr.products || []) {
+      const pieces = await fetch(`${PROD_BASE}/api/v1/traceability/sc-products/${p.scProductId}/pieces`, { headers: prodH }).then((r) => r.json());
+      for (const pc of Array.isArray(pieces) ? pieces : []) {
+        const k = `${pc.stageStatus} (${pc.stageLabel})`;
+        traceMap[k] = (traceMap[k] || 0) + 1;
+      }
     }
+    const traceMatch = JSON.stringify(Object.entries(stageMap).sort()) === JSON.stringify(Object.entries(traceMap).sort());
+    const expMatch = JSON.stringify(Object.entries(stageMap).sort()) === expKey;
+    last = { label, scNum, expected, stageMap, traceMap, traceMatch, expMatch, pass: traceMatch && expMatch, rows };
+    if (last.pass || Date.now() >= deadline) {
+      break;
+    }
+    await new Promise((r) => setTimeout(r, 5000));
   }
-  const match = JSON.stringify(Object.entries(stageMap).sort()) === JSON.stringify(Object.entries(traceMap).sort());
-  console.log(`  [STAGE ${label}] SC Stage=${JSON.stringify(stageMap)} | Trace=${JSON.stringify(traceMap)} | MATCH=${match}`);
-  log.push({ label, scNum, stageMap, traceMap, match });
-  return { stageMap, traceMap, match, rows };
+  console.log(`  [STAGE ${label}] EXP=${JSON.stringify(expected)} | SC=${JSON.stringify(last.stageMap)} | TR=${JSON.stringify(last.traceMap)} | TRACE_MATCH=${last.traceMatch} | PASS=${last.pass}`);
+  log.push({ label, scNum, expected, stageMap: last.stageMap, traceMap: last.traceMap, traceMatch: last.traceMatch, expMatch: last.expMatch, pass: last.pass });
+  return last;
 }
 
 const rmAuth = await req('RM login', 'POST', `${RM_BASE}/auth/login`, {}, {
@@ -134,7 +145,7 @@ async function runOneMode(modeTag, productionQcEnabled) {
   if (!prodScRow) throw new Error(`${modeTag}: ${scNum} not found in Production after refresh (ref=${JSON.stringify(ref.json)})`);
   const prodSc = (await req(`${modeTag} PROD get SC`, 'GET', `${PROD_BASE}/api/v1/size-cards/${prodScRow.id}`, prodH)).json;
   const prodItem = prodSc.products[0];
-  await checkStageAndTrace(prodH, `${modeTag} 1-Imported`, prodSc.id, scNum);
+  await waitForExpectedStage(prodH, `${modeTag} 1-Imported`, prodSc.id, scNum, { 'WAITING_RM (Waiting RM)': 4 }, 5000);
 
   // 3. Attach template, confirm design, mark material issued in Production
   await req(`${modeTag} attach tpl`, 'PUT', `${PROD_BASE}/api/v1/size-cards/${prodSc.id}/products/${prodItem.id}/template`, prodH, {
@@ -146,7 +157,7 @@ async function runOneMode(modeTag, productionQcEnabled) {
   if (scAfterMat.status !== 'ACTIVE') {
     await req(`${modeTag} start SC`, 'POST', `${PROD_BASE}/api/v1/size-cards/${prodSc.id}/start`, prodH, { version: scAfterMat.version });
   }
-  await checkStageAndTrace(prodH, `${modeTag} 2-Waiting`, prodSc.id, scNum);
+  await waitForExpectedStage(prodH, `${modeTag} 2-Waiting`, prodSc.id, scNum, { 'WAITING (Waiting)': 4 }, 10000);
 
   // 4. Mark 2 pieces to vendor with real local rmVendorId
   const steps = (await fetch(`${PROD_BASE}/api/v1/worklists/sc-steps?scId=${prodSc.id}`, { headers: prodH }).then((r) => r.json())).steps || [];
@@ -157,11 +168,11 @@ async function runOneMode(modeTag, productionQcEnabled) {
       operationId: vStep.operationId, type: 'VENDOR', quantity: 2, rmVendorId: rmVendor.id, date: null,
     }],
   });
-  await checkStageAndTrace(prodH, `${modeTag} 3-VendorMarked`, prodSc.id, scNum);
+  await waitForExpectedStage(prodH, `${modeTag} 3-VendorMarked`, prodSc.id, scNum, { 'VENDOR_PENDING (Vendor Pending)': 2, 'WAITING (Waiting)': 2 }, 15000);
 
-  // Wait for async dispatch to local RM (up to 15s)
+  // Wait for async dispatch to local RM (up to 25s)
   let matchReq = null;
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 8; i++) {
     await new Promise((r) => setTimeout(r, 3000));
     const rr = await fetch(`${RM_BASE}/vendor-dc-requests?vendorId=${rmVendor.id}`, { headers: rmH }).then((r) => r.json());
     const arr = Array.isArray(rr) ? rr : rr.items || rr.data || [];
@@ -183,10 +194,8 @@ async function runOneMode(modeTag, productionQcEnabled) {
   const dcId = dcRes.json.id;
   const dcItemId = dcRes.json.items?.[0]?.id;
 
-  // Poll Production for AT_VENDOR
-  await new Promise((r) => setTimeout(r, 4000));
-  await req(`${modeTag} RM refresh after DC`, 'POST', `${PROD_BASE}/api/v1/admin/integrations/rm/refresh`, prodH, {});
-  await checkStageAndTrace(prodH, `${modeTag} 4-AfterDcRaised`, prodSc.id, scNum);
+  // Wait up to 80s for the 60s VendorRequestService poll -> AT_VENDOR 2, WAITING 2
+  await waitForExpectedStage(prodH, `${modeTag} 4-AfterDcRaised`, prodSc.id, scNum, { 'AT_VENDOR (At Vendor)': 2, 'WAITING (Waiting)': 2 }, 80000);
 
   // 6. Partial return (1 of 2) in local RM
   const retRes = await req(`${modeTag} RM partial return 1/2`, 'POST', `${RM_BASE}/delivery-challans/${dcId}/return`, rmH, {
@@ -194,8 +203,7 @@ async function runOneMode(modeTag, productionQcEnabled) {
     items: [{ itemId: dcItemId, quantityToReturn: 1 }],
   });
   if (retRes.status >= 300) throw new Error(`${modeTag}: RM partial return failed`);
-  await new Promise((r) => setTimeout(r, 4000));
-  await checkStageAndTrace(prodH, `${modeTag} 5-AfterPartialReturn`, prodSc.id, scNum);
+  await waitForExpectedStage(prodH, `${modeTag} 5-AfterPartialReturn`, prodSc.id, scNum, { 'AT_VENDOR (At Vendor)': 1, 'VENDOR_QC_PENDING (Vendor QC Pending)': 1, 'WAITING (Waiting)': 2 }, 80000);
 
   // 7. Return remaining 1/2 in local RM so we can test QC pass AND fail!
   const ret2 = await req(`${modeTag} RM return remaining 1/2`, 'POST', `${RM_BASE}/delivery-challans/${dcId}/return`, rmH, {
@@ -203,8 +211,7 @@ async function runOneMode(modeTag, productionQcEnabled) {
     items: [{ itemId: dcItemId, quantityToReturn: 1 }],
   });
   if (ret2.status >= 300) throw new Error(`${modeTag}: RM final return failed`);
-  await new Promise((r) => setTimeout(r, 4000));
-  await checkStageAndTrace(prodH, `${modeTag} 6-AfterFullReturn`, prodSc.id, scNum);
+  await waitForExpectedStage(prodH, `${modeTag} 6-AfterFullReturn`, prodSc.id, scNum, { 'VENDOR_QC_PENDING (Vendor QC Pending)': 2, 'WAITING (Waiting)': 2 }, 80000);
 
   if (productionQcEnabled) {
     // QC switch ON: inspect in Production QC queue (1 PASS, 1 FAIL)
@@ -223,15 +230,24 @@ async function runOneMode(modeTag, productionQcEnabled) {
         scProductId: prodItem.id, snapshotStepId: vStep.snapshotStepId, pieceOperations: subRows,
       });
     }
+    const afterOn = await waitForExpectedStage(prodH, `${modeTag} 7-AfterQC`, prodSc.id, scNum, { 'QC_FAILED (QC Failed)': 1, 'WAITING (Waiting)': 3 }, 20000);
+    const attn = await req(`${modeTag} PROD attention`, 'GET', `${PROD_BASE}/api/v1/pm/attention?scId=${prodSc.id}`, prodH);
+    log[log.length - 1].attentionCount = Array.isArray(attn.json?.items) ? attn.json.items.length : (Array.isArray(attn.json) ? attn.json.length : null);
+    console.log(`  [${modeTag}] Attention after QC fail:`, attn.text.slice(0, 500));
+    void afterOn;
   } else {
     // QC switch OFF (RM mode): inspect in local RM (1 PASS, 1 FAIL)
     await req(`${modeTag} RM qc-inspect (1 PASS, 1 FAIL)`, 'POST', `${RM_BASE}/delivery-challans/${dcId}/qc-inspect`, rmH, {
       inspectionDate: new Date().toISOString(), remarks: `RM QC 1 pass 1 fail ${modeTag}`,
       items: [{ itemId: dcItemId, passedQty: 1, rejectedQty: 1, qcRemarks: '1 passed, 1 rejected' }],
     });
+    // Wait up to 80s for the 60s poll to apply RM QC outcome; capture whatever Production shows!
+    const afterOff = await waitForExpectedStage(prodH, `${modeTag} 7-AfterQC`, prodSc.id, scNum, { 'WAITING (Waiting)': 3, 'VENDOR_QC_PENDING (Vendor QC Pending)': 1 }, 80000);
+    const marksAfter = await req(`${modeTag} vendor-marks after RM QC`, 'GET', `${PROD_BASE}/api/v1/vendor-marks?scNumber=${encodeURIComponent(scNum)}`, prodH);
+    console.log(`  [${modeTag}] vendor-marks after RM QC:`, marksAfter.text.slice(0, 600));
+    log[log.length - 1].marksSummary = marksAfter.json;
+    void afterOff;
   }
-  await new Promise((r) => setTimeout(r, 4000));
-  await checkStageAndTrace(prodH, `${modeTag} 7-AfterQC`, prodSc.id, scNum);
 }
 
 try {

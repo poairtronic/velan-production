@@ -173,6 +173,7 @@ class RmHttpClient {
     private IntegrationResult<com.velan.production.integration.internal.application.RmLiveFetchPort.RmSizeCardSnapshot> fetchSizeCardsV1Snapshot() {
         List<RmMappedItem<SizeCardIntakeNotice>> result = new ArrayList<>();
         java.util.LinkedHashSet<String> seenIds = new java.util.LinkedHashSet<>();
+        List<com.velan.production.integration.api.RmScPollCompletedEvent.AutoImportFailure> skippedItems = new ArrayList<>();
         boolean fullSnapshot = true;
         String cursor = null;
         int pageGuard = 0;
@@ -192,6 +193,12 @@ class RmHttpClient {
                     if (issue.rmScId() != null && !issue.rmScId().isBlank()) {
                         seenIds.add(issue.rmScId().trim());
                     }
+                    String itemPart = issue.rmItemId() != null && !issue.rmItemId().isBlank()
+                            ? " (item=" + issue.rmItemId() + ")" : "";
+                    skippedItems.add(new com.velan.production.integration.api.RmScPollCompletedEvent.AutoImportFailure(
+                            issue.rmScId(),
+                            issue.scNumber(),
+                            "Skipped: " + issue.detail() + itemPart));
                 }
             }
             java.util.Map<String, JsonNode> rawScById = new java.util.HashMap<>();
@@ -212,7 +219,17 @@ class RmHttpClient {
                 }
                 List<SizeCardIntakeNotice.SizeCardIntakeItem> items = new ArrayList<>();
                 for (RmScContractItem item : sc.rmItems()) {
-                    if (item.partName() == null || item.partName().isBlank() || item.quantity() == null) {
+                    if (item.partName() == null || item.partName().isBlank()) {
+                        String reason = "Skipped RM item " + item.rmItemId() + ": missing partName";
+                        logInvalidItemOnce(
+                                "missing-part:" + sc.scNumber() + ":" + item.rmItemId(),
+                                "Skipping RM item with missing partName for sc={} rmScId={} item={}",
+                                sc.scNumber(), sc.rmScId(), item.rmItemId());
+                        skippedItems.add(new com.velan.production.integration.api.RmScPollCompletedEvent.AutoImportFailure(
+                                sc.rmScId(), sc.scNumber(), reason));
+                        continue;
+                    }
+                    if (item.quantity() == null) {
                         continue;
                     }
                     BigDecimal rawQty = item.quantity();
@@ -269,7 +286,7 @@ class RmHttpClient {
         }
         return IntegrationResult.available(
                 new com.velan.production.integration.internal.application.RmLiveFetchPort.RmSizeCardSnapshot(
-                        result, List.copyOf(seenIds), fullSnapshot));
+                        result, List.copyOf(seenIds), fullSnapshot, skippedItems));
     }
 
     private IntegrationResult<List<RmMappedItem<MaterialIssueNotice>>> fetchMaterialIssuesV1() {

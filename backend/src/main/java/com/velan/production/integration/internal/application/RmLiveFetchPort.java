@@ -17,7 +17,18 @@ public interface RmLiveFetchPort {
     record RmSizeCardSnapshot(
             List<RmMappedItem<SizeCardIntakeNotice>> items,
             List<String> seenRmScIds,
-            boolean fullSnapshot) {
+            boolean fullSnapshot,
+            List<com.velan.production.integration.api.RmScPollCompletedEvent.AutoImportFailure> skippedItems) {
+        public RmSizeCardSnapshot {
+            skippedItems = skippedItems == null ? List.of() : List.copyOf(skippedItems);
+        }
+
+        public RmSizeCardSnapshot(
+                List<RmMappedItem<SizeCardIntakeNotice>> items,
+                List<String> seenRmScIds,
+                boolean fullSnapshot) {
+            this(items, seenRmScIds, fullSnapshot, List.of());
+        }
     }
 
     RmConnectorMode effectiveMode();

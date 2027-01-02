@@ -41,8 +41,7 @@ public class JdbcScStageRepository implements ScStageRepository {
                        CASE
                            WHEN po.route_type IS NOT NULL THEN po.route_type
                            WHEN po.vendor_mark_id IS NOT NULL OR po.vendor_dc_tracker_id IS NOT NULL THEN 'VENDOR'
-                           WHEN po.daily_priority_entry_id IS NOT NULL OR po.scheduled_operator_id IS NOT NULL THEN 'IN_HOUSE'
-                           ELSE o.kind
+                           ELSE 'IN_HOUSE'
                        END AS effective_route,
                        po.status AS op_status,
                        po.daily_priority_entry_id,
@@ -591,8 +590,7 @@ public class JdbcScStageRepository implements ScStageRepository {
                            CASE
                            WHEN po.route_type IS NOT NULL THEN po.route_type
                            WHEN po.vendor_mark_id IS NOT NULL OR po.vendor_dc_tracker_id IS NOT NULL THEN 'VENDOR'
-                           WHEN po.daily_priority_entry_id IS NOT NULL OR po.scheduled_operator_id IS NOT NULL THEN 'IN_HOUSE'
-                           ELSE o.kind
+                           ELSE 'IN_HOUSE'
                        END AS effective_route,
                            po.started_at,
                            po.submitted_at,

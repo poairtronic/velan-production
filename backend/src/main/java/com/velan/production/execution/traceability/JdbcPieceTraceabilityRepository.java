@@ -343,7 +343,11 @@ public class JdbcPieceTraceabilityRepository {
                             ELSE COALESCE(op.name, s.node_type)
                         END AS op_name,
                         po.status AS op_status,
-                        COALESCE(po.route_type, CASE WHEN op.kind = 'VENDOR' THEN 'VENDOR' ELSE 'IN_HOUSE' END) AS effective_route,
+                        CASE
+                            WHEN po.route_type IS NOT NULL THEN po.route_type
+                            WHEN po.vendor_mark_id IS NOT NULL OR po.vendor_dc_tracker_id IS NOT NULL THEN 'VENDOR'
+                            ELSE 'IN_HOUSE'
+                        END AS effective_route,
                         (po.daily_priority_entry_id IS NOT NULL) AS has_priority_entry,
                         COALESCE(dpe.is_released, FALSE) AS priority_released,
                         dpe.priority_date AS priority_date,
