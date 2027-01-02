@@ -470,7 +470,7 @@ public class SizeCardProductService {
 
     @Transactional
     public void confirmDesign(UUID scId, UUID scProductId) {
-        lockAndRequireEditable(scId);
+        lockAndRequireProductEditable(scId, scProductId);
         repository.findSizeCardProduct(scId, scProductId)
                 .orElseThrow(() -> MasterDataErrors.notFound("SizeCardProduct", scProductId));
         if (repository.findSelectedTemplateIdForProduct(scProductId).isEmpty()) {
@@ -485,7 +485,7 @@ public class SizeCardProductService {
 
     @Transactional
     public void reopenDesign(UUID scId, UUID scProductId) {
-        lockAndRequireEditable(scId);
+        lockAndRequireProductEditable(scId, scProductId);
         repository.findSizeCardProduct(scId, scProductId)
                 .orElseThrow(() -> MasterDataErrors.notFound("SizeCardProduct", scProductId));
         repository.clearScProductDesignConfirmed(scId, scProductId, Instant.now(clock));
@@ -561,6 +561,20 @@ public class SizeCardProductService {
         for (OrderRepository.ScProductLockItem sp : products) {
             repository.clearScProductDesignConfirmed(scId, sp.scProductId(), now);
         }
+    }
+
+    private SizeCardHeader lockAndRequireProductEditable(UUID scId, UUID scProductId) {
+        SizeCardHeader sc = repository.lockSizeCardForUpdate(scId)
+                .orElseThrow(() -> MasterDataErrors.notFound("SizeCard", scId));
+        if (sc.status() == ScStatus.CANCELLED || sc.status() == ScStatus.ARCHIVED) {
+            throw MasterDataErrors.businessRule(
+                    "Size Card in status " + sc.status() + " is read-only");
+        }
+        if (sc.status() == ScStatus.ACTIVE && repository.hasPiecesForProduct(scProductId)) {
+            throw MasterDataErrors.businessRule(
+                    "Product cannot be edited once pieces exist");
+        }
+        return sc;
     }
 
     private SizeCardHeader lockAndRequireEditable(UUID scId) {

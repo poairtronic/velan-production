@@ -662,6 +662,7 @@ class OperatorGridTests {
 
         @Override public List<PieceOperationExecutionRow> lockPieceOperationsForStart(List<UUID> ids) { return List.of(); }
         @Override public long countStartedOrCompletedForStep(UUID p, UUID s) { return 0; }
+        @Override public long countStartedOrCompletedForEntry(UUID entryId) { return 0; }
         @Override public boolean isMachineAllowedForOperation(UUID o, UUID m) { return false; }
         @Override public boolean operationHasMachines(UUID o) { return false; }
         @Override public int markPieceOperationsOpened(List<UUID> ids, UUID m, UUID a, Instant n) { return 0; }

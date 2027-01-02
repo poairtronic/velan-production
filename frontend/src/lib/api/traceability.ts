@@ -50,6 +50,8 @@ export interface PieceTraceSummary {
   serialNumber: string;
   displayLabel: string;
   status: string;
+  stageStatus?: string | null;
+  stageLabel?: string | null;
   isReplacement: boolean;
   currentStepName: string | null;
   currentOpStatus: string | null;

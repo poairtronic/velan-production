@@ -188,6 +188,7 @@ export function PieceTracePieceListPage(): React.JSX.Element {
             <thead className="bg-surface-container-low text-on-surface-variant uppercase tracking-wide text-[10px]">
               <tr>
                 <th className="px-4 py-3 text-left">Piece</th>
+                <th className="px-4 py-3 text-left">Stage</th>
                 <th className="px-4 py-3 text-left">Status</th>
                 <th className="px-4 py-3 text-center">Steps</th>
                 <th className="px-4 py-3 text-left">Current Step</th>
@@ -227,6 +228,15 @@ export function PieceTracePieceListPage(): React.JSX.Element {
                       </div>
                       {p.displayLabel !== p.serialNumber && (
                         <div className="text-[10px] font-mono text-on-surface-variant">{p.serialNumber}</div>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      {p.stageLabel ? (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-surface-container text-on-surface border border-outline-variant/50">
+                          {p.stageLabel}
+                        </span>
+                      ) : (
+                        <span className="text-on-surface-variant">—</span>
                       )}
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">

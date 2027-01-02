@@ -47,6 +47,13 @@ public class JdbcScStageRepository implements ScStageRepository {
                        po.status AS op_status,
                        po.daily_priority_entry_id,
                        po.vendor_mark_id,
+                       po.attempt_no,
+                       dpe.is_released AS dpe_is_released,
+                       dpe.priority_date AS dpe_priority_date,
+                       dpe.status AS dpe_status,
+                       dpe_u.name AS operator_name,
+                       vm.status AS vm_status,
+                       vnd.name AS vendor_name,
                        po.started_at,
                        po.submitted_at,
                        po.completed_at,
@@ -68,6 +75,10 @@ public class JdbcScStageRepository implements ScStageRepository {
                 FROM piece_operations po
                 JOIN sc_product_template_steps s ON s.id = po.snapshot_step_id
                 JOIN operations o ON o.id = s.operation_id
+                LEFT JOIN daily_priority_entries dpe ON dpe.id = po.daily_priority_entry_id AND dpe.status = 'ACTIVE'
+                LEFT JOIN users dpe_u ON dpe_u.id = dpe.operator_id
+                LEFT JOIN vendor_marks vm ON vm.id = po.vendor_mark_id
+                LEFT JOIN vendors vnd ON vnd.id = vm.vendor_id
                 WHERE po.status <> 'SUPERSEDED'
                   AND (s.scoped_piece_id IS NULL OR s.scoped_piece_id = po.piece_id)
             ),
@@ -97,6 +108,13 @@ public class JdbcScStageRepository implements ScStageRepository {
                        ao.op_status,
                        ao.daily_priority_entry_id,
                        ao.vendor_mark_id,
+                       ao.attempt_no,
+                       ao.dpe_is_released,
+                       ao.dpe_priority_date,
+                       ao.dpe_status,
+                       ao.operator_name,
+                       ao.vm_status,
+                       ao.vendor_name,
                        ao.started_at,
                        ao.submitted_at,
                        ao.completed_at,
@@ -140,6 +158,17 @@ public class JdbcScStageRepository implements ScStageRepository {
                       OR (ao.step_order = co.step_order AND ao.is_extra_process = FALSE AND co.is_extra_process = TRUE)
                   )
                 ORDER BY ao.piece_id, ao.step_order DESC, ao.is_extra_process DESC
+            ),
+            sc_delivery_status AS (
+                SELECT sp2.sc_id,
+                       (
+                           EXISTS (
+                               SELECT 1 FROM sc_completion_summaries scs
+                               WHERE scs.sc_id = sp2.sc_id AND scs.lifecycle_stage = 'DELIVERED'
+                           )
+                       ) AS all_sc_delivered
+                  FROM sc_products sp2
+                 GROUP BY sp2.sc_id
             ),
             piece_rows AS (
                 SELECT sh.id AS sc_id,
@@ -201,50 +230,70 @@ public class JdbcScStageRepository implements ScStageRepository {
                            ELSE 'Material Issued'
                        END AS previous_stage,
                        CASE
-                           WHEN p.status = 'AWAITING_MATERIAL' THEN 'Waiting Material'
-                           WHEN p.status = 'COMPLETED' THEN
-                               CASE WHEN sp.packed_at IS NOT NULL THEN 'Completed (Packed)' ELSE 'Completed' END
-                           WHEN p.status = 'ON_HOLD_QC_FAILED' THEN
-                               CASE
-                                   WHEN curr.op_name IS NOT NULL THEN
-                                       (CASE
-                                           WHEN curr.op_kind = 'QC' OR UPPER(TRIM(curr.op_name)) LIKE '% QC' THEN curr.op_name
-                                           ELSE curr.op_name || ' QC'
-                                       END) || ' (Failed)'
-                                   ELSE 'QC Failed (Hold)'
-                               END
-                           WHEN p.status = 'SCRAPPED' THEN 'Scrapped'
-                           WHEN p.status = 'REJECTED' THEN 'Rejected'
-                           WHEN p.status = 'AWAITING_REPLACEMENT_RELEASE' THEN 'Awaiting Replacement Release'
+                           WHEN p.status = 'AWAITING_MATERIAL' THEN 'Waiting RM'
                            WHEN p.status = 'CANCELLED' THEN 'Cancelled'
-                           WHEN curr.piece_id IS NULL THEN
-                               CASE WHEN sp.packed_at IS NOT NULL THEN 'Completed (Packed)' ELSE 'Completed' END
-                           WHEN curr.op_status IN ('QC_PENDING', 'QC_IN_PROGRESS') THEN
+                           WHEN p.status = 'AWAITING_REPLACEMENT_RELEASE' THEN 'Rejected – Waiting RM'
+                           WHEN p.status IN ('REJECTED', 'SCRAPPED') THEN 'Rejected'
+                           WHEN p.status = 'COMPLETED' OR curr.piece_id IS NULL THEN
                                CASE
-                                   WHEN curr.op_kind = 'QC' OR UPPER(TRIM(curr.op_name)) LIKE '% QC' THEN curr.op_name
-                                   ELSE curr.op_name || ' QC'
+                                   WHEN COALESCE(sds.all_sc_delivered, FALSE) THEN 'Delivered'
+                                   WHEN sp.packed_at IS NOT NULL THEN 'Packed'
+                                   ELSE 'Completed'
                                END
-                           WHEN curr.effective_route = 'VENDOR' THEN curr.op_name || ' (Vendor)'
-                           ELSE curr.op_name
+                           WHEN p.status = 'ON_HOLD_QC_FAILED'
+                             OR (curr.op_status = 'FAILED'
+                                 AND p.status NOT IN ('IN_PRODUCTION_EXTRA_PROCESS', 'IN_PRODUCTION_REWORK')) THEN
+                               'QC Failed'
+                           WHEN curr.effective_route = 'VENDOR' THEN
+                               CASE
+                                   WHEN curr.op_status = 'QC_IN_PROGRESS' THEN 'Vendor QC In Progress'
+                                   WHEN curr.op_status = 'QC_PENDING' THEN 'Vendor QC Pending'
+                                   WHEN curr.vm_status IN ('AT_VENDOR', 'PARTIALLY_RETURNED') THEN 'At Vendor'
+                                   ELSE 'Vendor Pending'
+                               END
+                           WHEN curr.op_status = 'QC_IN_PROGRESS' THEN 'QC In Progress'
+                           WHEN curr.op_status = 'QC_PENDING' THEN 'QC Pending'
+                           WHEN curr.op_status IN ('OPENED', 'IN_PROGRESS') THEN 'In Progress'
+                           WHEN curr.daily_priority_entry_id IS NOT NULL AND curr.dpe_status = 'ACTIVE' THEN
+                               CASE
+                                   WHEN COALESCE(curr.dpe_is_released, FALSE) = FALSE THEN 'Assigned'
+                                   WHEN curr.dpe_priority_date > (NOW() AT TIME ZONE 'Asia/Kolkata')::date THEN 'Scheduled'
+                                   ELSE 'Today'
+                               END
+                           ELSE 'Waiting'
                        END AS current_stage,
                        CASE
-                           WHEN p.status = 'AWAITING_MATERIAL' THEN 'WAITING_MATERIAL'
-                           WHEN p.status = 'COMPLETED' THEN 'COMPLETED'
-                           WHEN p.status IN ('ON_HOLD_QC_FAILED', 'SCRAPPED', 'REJECTED', 'AWAITING_REPLACEMENT_RELEASE') THEN 'QC_FAILED'
-                           WHEN p.status = 'CANCELLED' THEN 'DRAFT_INTAKE'
-                           WHEN curr.piece_id IS NULL THEN 'COMPLETED'
+                           WHEN p.status = 'AWAITING_MATERIAL' THEN 'WAITING_RM'
+                           WHEN p.status = 'CANCELLED' THEN 'CANCELLED'
+                           WHEN p.status = 'AWAITING_REPLACEMENT_RELEASE' THEN 'REJECTED_WAITING_RM'
+                           WHEN p.status IN ('REJECTED', 'SCRAPPED') THEN 'REJECTED'
+                           WHEN p.status = 'COMPLETED' OR curr.piece_id IS NULL THEN
+                               CASE
+                                   WHEN COALESCE(sds.all_sc_delivered, FALSE) THEN 'DELIVERED'
+                                   WHEN sp.packed_at IS NOT NULL THEN 'PACKED'
+                                   ELSE 'COMPLETED'
+                               END
+                           WHEN p.status = 'ON_HOLD_QC_FAILED'
+                             OR (curr.op_status = 'FAILED'
+                                 AND p.status NOT IN ('IN_PRODUCTION_EXTRA_PROCESS', 'IN_PRODUCTION_REWORK')) THEN
+                               'QC_FAILED'
+                           WHEN curr.effective_route = 'VENDOR' THEN
+                               CASE
+                                   WHEN curr.op_status = 'QC_IN_PROGRESS' THEN 'VENDOR_QC_IN_PROGRESS'
+                                   WHEN curr.op_status = 'QC_PENDING' THEN 'VENDOR_QC_PENDING'
+                                   WHEN curr.vm_status IN ('AT_VENDOR', 'PARTIALLY_RETURNED') THEN 'AT_VENDOR'
+                                   ELSE 'VENDOR_PENDING'
+                               END
                            WHEN curr.op_status = 'QC_IN_PROGRESS' THEN 'QC_IN_PROGRESS'
                            WHEN curr.op_status = 'QC_PENDING' THEN 'QC_PENDING'
-                           WHEN curr.effective_route = 'VENDOR' THEN 'AT_VENDOR'
                            WHEN curr.op_status IN ('OPENED', 'IN_PROGRESS') THEN 'IN_PROGRESS'
-                           WHEN curr.op_status IN ('WAITING', 'READY', 'PENDING')
-                                AND curr.daily_priority_entry_id IS NULL
-                                AND curr.vendor_mark_id IS NULL
-                                AND sh.status = 'ACTIVE'
-                                AND p.status IN ('IN_PRODUCTION', 'IN_PRODUCTION_REWORK', 'IN_PRODUCTION_EXTRA_PROCESS')
-                               THEN 'WAITING_HALL'
-                           WHEN curr.daily_priority_entry_id IS NOT NULL THEN 'SCHEDULED'
-                           ELSE 'WAITING_HALL'
+                           WHEN curr.daily_priority_entry_id IS NOT NULL AND curr.dpe_status = 'ACTIVE' THEN
+                               CASE
+                                   WHEN COALESCE(curr.dpe_is_released, FALSE) = FALSE THEN 'ASSIGNED'
+                                   WHEN curr.dpe_priority_date > (NOW() AT TIME ZONE 'Asia/Kolkata')::date THEN 'SCHEDULED'
+                                   ELSE 'TODAY'
+                               END
+                           ELSE 'WAITING'
                        END AS stage_status,
                        CASE
                            WHEN p.status = 'AWAITING_MATERIAL' THEN
@@ -275,6 +324,7 @@ public class JdbcScStageRepository implements ScStageRepository {
                 JOIN sc_headers sh ON sh.id = sp.sc_id
                 JOIN products pr ON pr.id = sp.product_id
                 LEFT JOIN sc_product_material pm ON pm.sc_product_id = sp.id AND pm.sc_id = sp.sc_id
+                LEFT JOIN sc_delivery_status sds ON sds.sc_id = sh.id
                 LEFT JOIN piece_step_summary pss ON pss.piece_id = p.id
                 LEFT JOIN curr_op curr ON curr.piece_id = p.id
                 LEFT JOIN prev_op prev ON prev.piece_id = p.id
@@ -305,27 +355,17 @@ public class JdbcScStageRepository implements ScStageRepository {
                        '—' AS previous_stage,
                        CASE
                            WHEN sh.status = 'CANCELLED' THEN 'Cancelled'
-                           WHEN NOT EXISTS (
-                               SELECT 1 FROM sc_product_template_steps s
-                               WHERE s.sc_product_id = sp.id AND s.node_type = 'OPERATION'
-                           ) THEN 'Draft Intake (Template Pending)'
-                           WHEN COALESCE(sp.design_confirmed, FALSE) = FALSE THEN 'Design Pending'
                            WHEN COALESCE(sp.is_stock, FALSE) = FALSE
                                 AND COALESCE(pm.status, 'NOT_ISSUED') = 'NOT_ISSUED'
-                               THEN 'Waiting Material'
-                           ELSE 'Ready to Start'
+                               THEN 'Waiting RM'
+                           ELSE 'Design Pending'
                        END AS current_stage,
                        CASE
-                           WHEN sh.status = 'CANCELLED' THEN 'DRAFT_INTAKE'
+                           WHEN sh.status = 'CANCELLED' THEN 'CANCELLED'
                            WHEN COALESCE(sp.is_stock, FALSE) = FALSE
                                 AND COALESCE(pm.status, 'NOT_ISSUED') = 'NOT_ISSUED'
-                                AND EXISTS (
-                                    SELECT 1 FROM sc_product_template_steps s
-                                    WHERE s.sc_product_id = sp.id AND s.node_type = 'OPERATION'
-                                )
-                                AND COALESCE(sp.design_confirmed, FALSE) = TRUE
-                               THEN 'WAITING_MATERIAL'
-                           ELSE 'DRAFT_INTAKE'
+                               THEN 'WAITING_RM'
+                           ELSE 'DESIGN_PENDING'
                        END AS stage_status,
                        GREATEST(sh.updated_at, sp.updated_at, COALESCE(pm.updated_at, sp.updated_at)) AS moved_at
                 FROM sc_products sp
@@ -354,8 +394,8 @@ public class JdbcScStageRepository implements ScStageRepository {
                        ar.previous_stage,
                        ar.current_stage,
                        ar.stage_status,
-                       (ar.stage_status = 'WAITING_HALL') AS in_waiting_hall,
-                       (ar.stage_status = 'COMPLETED') AS is_completed,
+                       (ar.stage_status = 'WAITING') AS in_waiting_hall,
+                       (ar.stage_status IN ('COMPLETED', 'PACKED', 'DELIVERED')) AS is_completed,
                        CASE
                            WHEN COUNT(ar.piece_id) > 0 THEN COUNT(ar.piece_id)::int
                            ELSE MAX(ar.product_total_qty)
@@ -393,7 +433,10 @@ public class JdbcScStageRepository implements ScStageRepository {
     private static final String STAGE_STATUS_FILTER = """
             WHERE (
                 CAST(:stageStatus AS text) IS NULL
-                OR (CAST(:stageStatus AS text) = 'AT_QC' AND gr.stage_status IN ('QC_PENDING', 'QC_IN_PROGRESS'))
+                OR (CAST(:stageStatus AS text) = 'AT_QC' AND gr.stage_status IN ('QC_PENDING', 'QC_IN_PROGRESS', 'VENDOR_QC_PENDING', 'VENDOR_QC_IN_PROGRESS'))
+                OR (CAST(:stageStatus AS text) = 'WAITING_HALL' AND gr.stage_status = 'WAITING')
+                OR (CAST(:stageStatus AS text) = 'WAITING_MATERIAL' AND gr.stage_status = 'WAITING_RM')
+                OR (CAST(:stageStatus AS text) = 'DRAFT_INTAKE' AND gr.stage_status IN ('WAITING_RM', 'DESIGN_PENDING'))
                 OR gr.stage_status = CAST(:stageStatus AS text)
             )
             """;
@@ -425,14 +468,14 @@ public class JdbcScStageRepository implements ScStageRepository {
                 STAGE_CTE + """
                         SELECT COUNT(*) AS total_line_items,
                                COALESCE(SUM(gr.stage_qty), 0) AS total_pieces,
-                               COALESCE(SUM(CASE WHEN gr.stage_status = 'COMPLETED' THEN gr.stage_qty ELSE 0 END), 0) AS completed_pieces,
-                               COALESCE(SUM(CASE WHEN gr.stage_status = 'WAITING_HALL' THEN gr.stage_qty ELSE 0 END), 0) AS waiting_hall_pieces,
-                               COALESCE(SUM(CASE WHEN gr.stage_status IN ('QC_PENDING', 'QC_IN_PROGRESS') THEN gr.stage_qty ELSE 0 END), 0) AS at_qc_pieces,
+                               COALESCE(SUM(CASE WHEN gr.stage_status IN ('COMPLETED', 'PACKED', 'DELIVERED') THEN gr.stage_qty ELSE 0 END), 0) AS completed_pieces,
+                               COALESCE(SUM(CASE WHEN gr.stage_status = 'WAITING' THEN gr.stage_qty ELSE 0 END), 0) AS waiting_hall_pieces,
+                               COALESCE(SUM(CASE WHEN gr.stage_status IN ('QC_PENDING', 'QC_IN_PROGRESS', 'VENDOR_QC_PENDING', 'VENDOR_QC_IN_PROGRESS') THEN gr.stage_qty ELSE 0 END), 0) AS at_qc_pieces,
                                COALESCE(SUM(CASE WHEN gr.stage_status = 'IN_PROGRESS' THEN gr.stage_qty ELSE 0 END), 0) AS in_progress_pieces,
-                               COALESCE(SUM(CASE WHEN gr.stage_status = 'SCHEDULED' THEN gr.stage_qty ELSE 0 END), 0) AS scheduled_pieces,
-                               COALESCE(SUM(CASE WHEN gr.stage_status = 'QC_FAILED' THEN gr.stage_qty ELSE 0 END), 0) AS qc_failed_pieces,
-                               COALESCE(SUM(CASE WHEN gr.stage_status = 'AT_VENDOR' THEN gr.stage_qty ELSE 0 END), 0) AS at_vendor_pieces,
-                               COALESCE(SUM(CASE WHEN gr.stage_status IN ('DRAFT_INTAKE', 'WAITING_MATERIAL') THEN gr.stage_qty ELSE 0 END), 0) AS draft_or_material_pieces
+                               COALESCE(SUM(CASE WHEN gr.stage_status IN ('ASSIGNED', 'SCHEDULED', 'TODAY') THEN gr.stage_qty ELSE 0 END), 0) AS scheduled_pieces,
+                               COALESCE(SUM(CASE WHEN gr.stage_status IN ('QC_FAILED', 'REJECTED_WAITING_RM', 'REJECTED') THEN gr.stage_qty ELSE 0 END), 0) AS qc_failed_pieces,
+                               COALESCE(SUM(CASE WHEN gr.stage_status IN ('VENDOR_PENDING', 'AT_VENDOR') THEN gr.stage_qty ELSE 0 END), 0) AS at_vendor_pieces,
+                               COALESCE(SUM(CASE WHEN gr.stage_status IN ('WAITING_RM', 'DESIGN_PENDING') THEN gr.stage_qty ELSE 0 END), 0) AS draft_or_material_pieces
                         FROM grouped_rows gr
                         """,
                 params,

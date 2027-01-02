@@ -40,7 +40,8 @@ import org.springframework.stereotype.Repository;
 public class JdbcPieceTraceabilityRepository {
 
     private static final int MAX_EXPORT_PIECES = 500;
-    private static final Set<String> TERMINAL_OP_STATUSES = Set.of("PASSED", "CONCESSION_ACCEPTED", "BYPASSED", "RESOLVED_BY_EXTRA");
+    private static final Set<String> TERMINAL_OP_STATUSES =
+            com.velan.production.shared.persistence.StageClassification.TERMINAL_OP_STATUSES;
 
     private final NamedParameterJdbcTemplate jdbc;
 
@@ -112,7 +113,7 @@ public class JdbcPieceTraceabilityRepository {
                         p.sc_id,
                         COUNT(*) AS piece_count,
                         COUNT(*) FILTER (WHERE p.status = 'COMPLETED') AS completed_pieces,
-                        COUNT(*) FILTER (WHERE p.status IN ('ON_HOLD_QC_FAILED', 'REJECTED', 'SCRAPPED')) AS failed_or_hold_pieces,
+                        COUNT(*) FILTER (WHERE p.status IN ('ON_HOLD_QC_FAILED', 'REJECTED', 'SCRAPPED', 'AWAITING_REPLACEMENT_RELEASE')) AS failed_or_hold_pieces,
                         COUNT(*) FILTER (WHERE
                             p.status IN ('ON_HOLD_QC_FAILED', 'IN_PRODUCTION_REWORK', 'IN_PRODUCTION_EXTRA_PROCESS', 'REJECTED', 'SCRAPPED')
                             OR p.is_replacement = TRUE
@@ -146,7 +147,7 @@ public class JdbcPieceTraceabilityRepository {
                     COALESCE((SELECT COUNT(*) FROM sc_products sp WHERE sp.sc_id = sh.id), 0) AS product_count,
                     COALESCE((SELECT COUNT(*) FROM pieces p WHERE p.sc_id = sh.id), 0) AS piece_count,
                     COALESCE((SELECT COUNT(*) FROM pieces p WHERE p.sc_id = sh.id AND p.status = 'COMPLETED'), 0) AS completed_pieces,
-                    COALESCE((SELECT COUNT(*) FROM pieces p WHERE p.sc_id = sh.id AND p.status IN ('ON_HOLD_QC_FAILED', 'REJECTED', 'SCRAPPED')), 0) AS failed_or_hold_pieces,
+                    COALESCE((SELECT COUNT(*) FROM pieces p WHERE p.sc_id = sh.id AND p.status IN ('ON_HOLD_QC_FAILED', 'REJECTED', 'SCRAPPED', 'AWAITING_REPLACEMENT_RELEASE')), 0) AS failed_or_hold_pieces,
                     COALESCE((SELECT COUNT(*) FROM pieces p WHERE p.sc_id = sh.id AND (
                         p.status IN ('ON_HOLD_QC_FAILED', 'IN_PRODUCTION_REWORK', 'IN_PRODUCTION_EXTRA_PROCESS', 'REJECTED', 'SCRAPPED')
                         OR p.is_replacement = TRUE
@@ -191,7 +192,7 @@ public class JdbcPieceTraceabilityRepository {
                         COUNT(*) AS piece_count,
                         COUNT(*) FILTER (WHERE p.status = 'COMPLETED') AS completed_pieces,
                         COUNT(*) FILTER (WHERE p.status IN ('IN_PRODUCTION', 'IN_PRODUCTION_REWORK', 'IN_PRODUCTION_EXTRA_PROCESS')) AS in_progress_pieces,
-                        COUNT(*) FILTER (WHERE p.status IN ('ON_HOLD_QC_FAILED', 'REJECTED')) AS failed_or_hold_pieces,
+                        COUNT(*) FILTER (WHERE p.status IN ('ON_HOLD_QC_FAILED', 'REJECTED', 'AWAITING_REPLACEMENT_RELEASE')) AS failed_or_hold_pieces,
                         COUNT(*) FILTER (WHERE p.status = 'SCRAPPED') AS scrapped_pieces,
                         COUNT(*) FILTER (WHERE p.is_replacement = TRUE) AS replacement_pieces,
                         COUNT(*) FILTER (WHERE
@@ -268,10 +269,21 @@ public class JdbcPieceTraceabilityRepository {
                         SELECT COUNT(DISTINCT po.snapshot_step_id)
                         FROM piece_operations po
                         WHERE po.piece_id = p.id
-                          AND po.status IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'RESOLVED_BY_EXTRA')
+                          AND po.status IN ('PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'RESOLVED_BY_EXTRA', 'RESOLVED_BY_RETURN', 'COMPLETED')
                     ) AS completed_steps,
                     curr.op_name AS current_step_name,
                     curr.op_status AS current_op_status,
+                    curr.has_curr_op,
+                    curr.effective_route,
+                    curr.has_priority_entry,
+                    curr.priority_released,
+                    curr.priority_date,
+                    curr.vendor_mark_status,
+                    (sp_hdr.packed_at IS NOT NULL) AS product_packed,
+                    EXISTS (
+                        SELECT 1 FROM sc_completion_summaries scs
+                        WHERE scs.sc_id = sh_hdr.id AND scs.lifecycle_stage = 'DELIVERED'
+                    ) AS sc_all_delivered,
                     (
                         p.status IN ('ON_HOLD_QC_FAILED', 'REJECTED', 'SCRAPPED')
                         OR EXISTS (SELECT 1 FROM piece_operations po WHERE po.piece_id = p.id AND po.status IN ('FAILED', 'SUPERSEDED', 'CONCESSION_ACCEPTED'))
@@ -321,26 +333,32 @@ public class JdbcPieceTraceabilityRepository {
                         COALESCE((SELECT MAX(pe.occurred_at) FROM piece_events pe WHERE pe.piece_id = p.id), p.updated_at)
                     ) AS last_activity_at
                 FROM pieces p
+                JOIN sc_products sp_hdr ON sp_hdr.id = p.sc_product_id
+                JOIN sc_headers sh_hdr ON sh_hdr.id = p.sc_id
                 LEFT JOIN LATERAL (
                     SELECT
+                        TRUE AS has_curr_op,
                         CASE
                             WHEN s.node_type = 'QC' AND op.name IS NULL THEN 'QC Inspection'
                             ELSE COALESCE(op.name, s.node_type)
                         END AS op_name,
-                        po.status AS op_status
+                        po.status AS op_status,
+                        COALESCE(po.route_type, CASE WHEN op.kind = 'VENDOR' THEN 'VENDOR' ELSE 'IN_HOUSE' END) AS effective_route,
+                        (po.daily_priority_entry_id IS NOT NULL) AS has_priority_entry,
+                        COALESCE(dpe.is_released, FALSE) AS priority_released,
+                        dpe.priority_date AS priority_date,
+                        vm.status AS vendor_mark_status
                     FROM piece_operations po
                     JOIN sc_product_template_steps s ON s.id = po.snapshot_step_id
                     LEFT JOIN operations op ON op.id = s.operation_id
+                    LEFT JOIN daily_priority_entries dpe ON dpe.id = po.daily_priority_entry_id
+                    LEFT JOIN vendor_marks vm ON vm.id = po.vendor_mark_id
                     WHERE po.piece_id = p.id
-                      AND po.status NOT IN ('SUPERSEDED', 'CANCELLED')
+                      AND po.status NOT IN ('SUPERSEDED', 'CANCELLED', 'PASSED', 'CONCESSION_ACCEPTED', 'BYPASSED', 'RESOLVED_BY_EXTRA', 'RESOLVED_BY_RETURN', 'COMPLETED')
                     ORDER BY
-                        CASE
-                            WHEN po.status IN ('OPENED', 'QC_IN_PROGRESS', 'FAILED') THEN 1
-                            WHEN po.status IN ('QC_PENDING', 'READY', 'WAITING') THEN 2
-                            WHEN po.status = 'PENDING' THEN 3
-                            ELSE 4
-                        END,
+                        CASE WHEN po.status = 'FAILED' THEN 0 ELSE 1 END,
                         s.step_order ASC,
+                        s.is_extra_process ASC,
                         po.attempt_no DESC
                     LIMIT 1
                 ) curr ON TRUE
@@ -348,13 +366,30 @@ public class JdbcPieceTraceabilityRepository {
                 ORDER BY p.serial_no ASC, p.serial_number ASC
                 """;
 
+        java.time.LocalDate todayIst = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"));
         List<PieceTraceSummary> rows = jdbc.query(sql, params, (rs, rowNum) -> {
             String serial = rs.getString("serial_number");
+            java.sql.Date pd = rs.getDate("priority_date");
+            var stage = com.velan.production.shared.persistence.StageClassification.classifyPiece(
+                    new com.velan.production.shared.persistence.StageClassification.PieceStageInput(
+                            rs.getString("status"),
+                            Boolean.TRUE.equals(rs.getObject("has_curr_op", Boolean.class)),
+                            rs.getString("current_op_status"),
+                            rs.getString("effective_route"),
+                            Boolean.TRUE.equals(rs.getObject("has_priority_entry", Boolean.class)),
+                            Boolean.TRUE.equals(rs.getObject("priority_released", Boolean.class)),
+                            pd != null ? pd.toLocalDate() : null,
+                            rs.getString("vendor_mark_status"),
+                            rs.getBoolean("product_packed"),
+                            rs.getBoolean("sc_all_delivered"),
+                            todayIst));
             return new PieceTraceSummary(
                     rs.getObject("piece_id", UUID.class),
                     serial,
                     formatDisplayLabel(productName, serial),
                     rs.getString("status"),
+                    stage.key(),
+                    stage.label(),
                     rs.getBoolean("is_replacement"),
                     rs.getString("current_step_name"),
                     rs.getString("current_op_status"),

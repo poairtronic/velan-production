@@ -60,6 +60,8 @@ public final class TraceabilityDtos {
             String serialNumber,
             String displayLabel,
             String status,
+            String stageStatus,
+            String stageLabel,
             boolean isReplacement,
             String currentStepName,
             String currentOpStatus,
@@ -73,6 +75,30 @@ public final class TraceabilityDtos {
             boolean hasDynamicSpecs,
             boolean hasQcValues,
             Instant lastActivityAt) {
+
+        public PieceTraceSummary(
+                UUID pieceId,
+                String serialNumber,
+                String displayLabel,
+                String status,
+                boolean isReplacement,
+                String currentStepName,
+                String currentOpStatus,
+                int completedSteps,
+                int totalSteps,
+                boolean hasFail,
+                boolean hasOot,
+                boolean hasException,
+                boolean hasRework,
+                boolean hasExtraOrAdhoc,
+                boolean hasDynamicSpecs,
+                boolean hasQcValues,
+                Instant lastActivityAt) {
+            this(pieceId, serialNumber, displayLabel, status, null, null, isReplacement,
+                    currentStepName, currentOpStatus, completedSteps, totalSteps,
+                    hasFail, hasOot, hasException, hasRework, hasExtraOrAdhoc,
+                    hasDynamicSpecs, hasQcValues, lastActivityAt);
+        }
 
         public boolean hasAnyIssue() {
             return hasFail || hasOot || hasException || hasRework || hasExtraOrAdhoc;

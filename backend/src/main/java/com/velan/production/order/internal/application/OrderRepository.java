@@ -186,6 +186,8 @@ public interface OrderRepository {
 
         boolean hasPiecesForSizeCard(UUID scId);
 
+    boolean hasPiecesForProduct(UUID scProductId);
+
         void insertSizeCard(SizeCardHeader sc);
 
         PageQuery.PageResult<SizeCardSummaryResponse> listSizeCards(

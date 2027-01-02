@@ -165,6 +165,26 @@ public class JdbcOperatorExecutionRepository implements OperatorExecutionReposit
     }
 
     @Override
+    public long countStartedOrCompletedForEntry(UUID entryId) {
+        if (jdbcTemplate == null || entryId == null) {
+            return 0L;
+        }
+        Long count = jdbcTemplate.queryForObject(
+                """
+                SELECT COUNT(*)
+                FROM piece_operations po
+                JOIN pieces pc ON pc.id = po.piece_id
+                WHERE po.daily_priority_entry_id = ?
+                  AND po.status <> 'SUPERSEDED'
+                  AND pc.status NOT IN ('REJECTED', 'CANCELLED')
+                  AND po.status NOT IN ('PENDING', 'WAITING', 'READY', 'CANCELLED')
+                """,
+                Long.class,
+                entryId);
+        return count == null ? 0L : count;
+    }
+
+    @Override
     public boolean isMachineAllowedForOperation(UUID operationId, UUID machineId) {
         if (jdbcTemplate == null) {
             return false;

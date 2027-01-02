@@ -330,8 +330,7 @@ public class OperatorExecutionService {
         }
 
         if (!newlyOpeningIds.isEmpty() && entry.targetQuantity() != null) {
-            long startedOrCompleted = repository.countStartedOrCompletedForStep(
-                    entry.scProductId(), entry.snapshotStepId());
+            long startedOrCompleted = repository.countStartedOrCompletedForEntry(entry.id());
             if (startedOrCompleted + newlyOpeningIds.size() > entry.targetQuantity()) {
                 throw new BusinessRuleException(
                         "Opening " + newlyOpeningIds.size() + " piece(s) would exceed targetQuantity ("

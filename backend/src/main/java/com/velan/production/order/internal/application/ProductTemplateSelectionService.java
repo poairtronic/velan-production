@@ -80,10 +80,10 @@ public class ProductTemplateSelectionService {
             throw MasterDataErrors.staleVersion("SizeCardProduct", scProductId);
         }
 
-        // 4. Block template change once pieces exist for the Size Card or any operation has started
-        if (repository.hasPiecesForSizeCard(scId)) {
+        // 4. Block template change once pieces exist for THIS product or any operation has started
+        if (repository.hasPiecesForProduct(scProductId)) {
             throw MasterDataErrors.businessRule(
-                    "Cannot change template once pieces have been generated for this Size Card");
+                    "Cannot change template once pieces have been generated for this product");
         }
         if (repository.hasStartedOperationOnProduct(scProductId)) {
             throw MasterDataErrors.businessRule(

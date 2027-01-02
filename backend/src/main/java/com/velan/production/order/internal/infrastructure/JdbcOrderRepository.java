@@ -139,8 +139,12 @@ public class JdbcOrderRepository implements OrderRepository {
             params.add(status.name());
         }
         if (q != null && !q.isBlank()) {
-            where.append(" AND LOWER(po.po_number) LIKE ? ESCAPE '\\'");
-            params.add("%" + escapeLike(q.trim().toLowerCase()) + "%");
+            String pattern = "%" + escapeLike(q.trim().toLowerCase()) + "%";
+            where.append(" AND (LOWER(po.po_number) LIKE ? ESCAPE '\\' OR EXISTS ("
+                    + "SELECT 1 FROM sc_headers sh_q WHERE sh_q.po_id = po.id "
+                    + "AND LOWER(sh_q.sc_number) LIKE ? ESCAPE '\\'))");
+            params.add(pattern);
+            params.add(pattern);
         }
 
         Long totalObj = jdbcTemplate.queryForObject(
@@ -278,6 +282,15 @@ public class JdbcOrderRepository implements OrderRepository {
                 "SELECT EXISTS (SELECT 1 FROM pieces WHERE sc_id = ?)",
                 Boolean.class,
                 scId);
+        return Boolean.TRUE.equals(exists);
+    }
+
+    @Override
+    public boolean hasPiecesForProduct(UUID scProductId) {
+        Boolean exists = jdbcTemplate.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM pieces WHERE sc_product_id = ?)",
+                Boolean.class,
+                scProductId);
         return Boolean.TRUE.equals(exists);
     }
 

@@ -20,15 +20,30 @@ public class ScStageService {
     public static final int MAX_PAGE_SIZE = 100;
 
     private static final Set<String> VALID_STAGE_STATUSES = Set.of(
-            "COMPLETED",
-            "WAITING_HALL",
-            "AT_QC",
+            "WAITING_RM",
+            "DESIGN_PENDING",
+            "WAITING",
+            "ASSIGNED",
+            "SCHEDULED",
+            "TODAY",
+            "IN_PROGRESS",
             "QC_PENDING",
             "QC_IN_PROGRESS",
-            "IN_PROGRESS",
-            "SCHEDULED",
+            "QC_DONE",
             "QC_FAILED",
+            "REJECTED_WAITING_RM",
+            "REJECTED",
+            "VENDOR_PENDING",
             "AT_VENDOR",
+            "VENDOR_QC_PENDING",
+            "VENDOR_QC_IN_PROGRESS",
+            "COMPLETED",
+            "PACKED",
+            "DELIVERED",
+            "CANCELLED",
+            // Backwards-compatible aliases
+            "AT_QC",
+            "WAITING_HALL",
             "WAITING_MATERIAL",
             "DRAFT_INTAKE"
     );

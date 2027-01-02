@@ -171,7 +171,7 @@ export function PurchaseOrdersListPage(): React.JSX.Element {
           type="text"
           value={searchInput}
           onChange={(e) => setSearchInput(e.target.value)}
-          placeholder="Search PO number..."
+          placeholder="Search PO or SC number..."
           className="flex-1 min-w-[200px] h-9 px-3 rounded-lg bg-surface-container-low border border-outline-variant/50 text-xs"
         />
         <select

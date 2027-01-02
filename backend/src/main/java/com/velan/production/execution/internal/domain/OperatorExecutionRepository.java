@@ -64,6 +64,8 @@ public interface OperatorExecutionRepository {
 
     long countStartedOrCompletedForStep(UUID scProductId, UUID snapshotStepId);
 
+    long countStartedOrCompletedForEntry(UUID entryId);
+
     boolean isMachineAllowedForOperation(UUID operationId, UUID machineId);
 
     boolean operationHasMachines(UUID operationId);

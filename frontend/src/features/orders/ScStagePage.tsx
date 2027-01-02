@@ -31,6 +31,22 @@ interface StatusStyle {
 
 function getStatusStyle(status: string): StatusStyle {
   switch (status) {
+    case 'DELIVERED':
+      return {
+        label: 'Delivered',
+        badgeClass: 'bg-emerald-200 text-emerald-950 border border-emerald-400',
+        stagePillClass: 'bg-emerald-100 text-emerald-950 border border-emerald-400 font-semibold',
+        rowClass: 'bg-emerald-50/60 hover:bg-emerald-50',
+        dotClass: 'bg-emerald-700',
+      };
+    case 'PACKED':
+      return {
+        label: 'Packed',
+        badgeClass: 'bg-emerald-100 text-emerald-900 border border-emerald-300',
+        stagePillClass: 'bg-emerald-50 text-emerald-900 border border-emerald-300 font-semibold',
+        rowClass: 'bg-emerald-50/45 hover:bg-emerald-50/80',
+        dotClass: 'bg-emerald-600',
+      };
     case 'COMPLETED':
       return {
         label: 'Completed',
@@ -39,13 +55,46 @@ function getStatusStyle(status: string): StatusStyle {
         rowClass: 'bg-emerald-50/45 hover:bg-emerald-50/80',
         dotClass: 'bg-emerald-500',
       };
+    case 'WAITING':
     case 'WAITING_HALL':
       return {
-        label: 'Waiting Hall',
+        label: 'Waiting',
         badgeClass: 'bg-amber-100 text-amber-900 border border-amber-300',
         stagePillClass: 'bg-amber-50 text-amber-900 border border-amber-300 font-semibold',
         rowClass: 'bg-amber-50/45 hover:bg-amber-50/80',
         dotClass: 'bg-amber-500',
+      };
+    case 'ASSIGNED':
+      return {
+        label: 'Assigned',
+        badgeClass: 'bg-slate-200 text-slate-800 border border-slate-300',
+        stagePillClass: 'bg-slate-100 text-slate-800 border border-slate-300 font-medium',
+        rowClass: 'hover:bg-surface-container-low/70',
+        dotClass: 'bg-slate-500',
+      };
+    case 'SCHEDULED':
+      return {
+        label: 'Scheduled',
+        badgeClass: 'bg-sky-100 text-sky-800 border border-sky-200',
+        stagePillClass: 'bg-sky-50 text-sky-900 border border-sky-200 font-medium',
+        rowClass: 'hover:bg-surface-container-low/70',
+        dotClass: 'bg-sky-500',
+      };
+    case 'TODAY':
+      return {
+        label: 'Today',
+        badgeClass: 'bg-cyan-100 text-cyan-900 border border-cyan-300',
+        stagePillClass: 'bg-cyan-50 text-cyan-900 border border-cyan-300 font-semibold',
+        rowClass: 'hover:bg-surface-container-low/70',
+        dotClass: 'bg-cyan-600',
+      };
+    case 'IN_PROGRESS':
+      return {
+        label: 'In Progress',
+        badgeClass: 'bg-blue-100 text-blue-800 border border-blue-200',
+        stagePillClass: 'bg-blue-50 text-blue-900 border border-blue-200 font-medium',
+        rowClass: 'hover:bg-surface-container-low/70',
+        dotClass: 'bg-blue-500',
       };
     case 'QC_PENDING':
       return {
@@ -63,29 +112,45 @@ function getStatusStyle(status: string): StatusStyle {
         rowClass: 'hover:bg-surface-container-low/70',
         dotClass: 'bg-indigo-500',
       };
-    case 'IN_PROGRESS':
+    case 'QC_DONE':
       return {
-        label: 'In Progress',
-        badgeClass: 'bg-blue-100 text-blue-800 border border-blue-200',
-        stagePillClass: 'bg-blue-50 text-blue-900 border border-blue-200 font-medium',
+        label: 'QC Done',
+        badgeClass: 'bg-teal-100 text-teal-800 border border-teal-200',
+        stagePillClass: 'bg-teal-50 text-teal-900 border border-teal-200 font-medium',
         rowClass: 'hover:bg-surface-container-low/70',
-        dotClass: 'bg-blue-500',
-      };
-    case 'SCHEDULED':
-      return {
-        label: 'Scheduled',
-        badgeClass: 'bg-sky-100 text-sky-800 border border-sky-200',
-        stagePillClass: 'bg-sky-50 text-sky-900 border border-sky-200 font-medium',
-        rowClass: 'hover:bg-surface-container-low/70',
-        dotClass: 'bg-sky-500',
+        dotClass: 'bg-teal-500',
       };
     case 'QC_FAILED':
       return {
-        label: 'QC Failed / Hold',
+        label: 'QC Failed',
         badgeClass: 'bg-rose-100 text-rose-800 border border-rose-300',
         stagePillClass: 'bg-rose-50 text-rose-900 border border-rose-300 font-semibold',
         rowClass: 'bg-rose-50/35 hover:bg-rose-50/70',
         dotClass: 'bg-rose-500',
+      };
+    case 'REJECTED_WAITING_RM':
+      return {
+        label: 'Rejected – Waiting RM',
+        badgeClass: 'bg-red-100 text-red-900 border border-red-300',
+        stagePillClass: 'bg-red-50 text-red-900 border border-red-300 font-semibold',
+        rowClass: 'bg-red-50/30 hover:bg-red-50/60',
+        dotClass: 'bg-red-500',
+      };
+    case 'REJECTED':
+      return {
+        label: 'Rejected',
+        badgeClass: 'bg-rose-200 text-rose-950 border border-rose-400',
+        stagePillClass: 'bg-rose-100 text-rose-950 border border-rose-400 font-semibold',
+        rowClass: 'bg-rose-50/45 hover:bg-rose-50/80',
+        dotClass: 'bg-rose-700',
+      };
+    case 'VENDOR_PENDING':
+      return {
+        label: 'Vendor Pending',
+        badgeClass: 'bg-amber-100 text-amber-800 border border-amber-200',
+        stagePillClass: 'bg-amber-50 text-amber-900 border border-amber-200 font-medium',
+        rowClass: 'hover:bg-surface-container-low/70',
+        dotClass: 'bg-amber-400',
       };
     case 'AT_VENDOR':
       return {
@@ -95,17 +160,43 @@ function getStatusStyle(status: string): StatusStyle {
         rowClass: 'hover:bg-surface-container-low/70',
         dotClass: 'bg-orange-500',
       };
+    case 'VENDOR_QC_PENDING':
+      return {
+        label: 'Vendor QC Pending',
+        badgeClass: 'bg-fuchsia-100 text-fuchsia-800 border border-fuchsia-200',
+        stagePillClass: 'bg-fuchsia-50 text-fuchsia-900 border border-fuchsia-200 font-medium',
+        rowClass: 'hover:bg-surface-container-low/70',
+        dotClass: 'bg-fuchsia-500',
+      };
+    case 'VENDOR_QC_IN_PROGRESS':
+      return {
+        label: 'Vendor QC In Progress',
+        badgeClass: 'bg-violet-100 text-violet-800 border border-violet-200',
+        stagePillClass: 'bg-violet-50 text-violet-900 border border-violet-200 font-medium',
+        rowClass: 'hover:bg-surface-container-low/70',
+        dotClass: 'bg-violet-500',
+      };
+    case 'WAITING_RM':
     case 'WAITING_MATERIAL':
       return {
-        label: 'Waiting Material',
+        label: 'Waiting RM',
         badgeClass: 'bg-yellow-100 text-yellow-900 border border-yellow-300',
         stagePillClass: 'bg-yellow-50 text-yellow-900 border border-yellow-200',
         rowClass: 'hover:bg-surface-container-low/70',
         dotClass: 'bg-yellow-500',
       };
+    case 'CANCELLED':
+      return {
+        label: 'Cancelled',
+        badgeClass: 'bg-slate-200 text-slate-600 border border-slate-300',
+        stagePillClass: 'bg-slate-100 text-slate-600 border border-slate-300',
+        rowClass: 'hover:bg-surface-container-low/70',
+        dotClass: 'bg-slate-400',
+      };
+    case 'DESIGN_PENDING':
     default:
       return {
-        label: 'Draft Intake',
+        label: 'Design Pending',
         badgeClass: 'bg-slate-100 text-slate-700 border border-slate-200',
         stagePillClass: 'bg-slate-50 text-slate-700 border border-slate-200',
         rowClass: 'hover:bg-surface-container-low/70',
@@ -412,17 +503,27 @@ export function ScStagePage(): React.JSX.Element {
           className="h-9 px-3 rounded-lg bg-surface-container-low border border-outline-variant/50 text-xs font-medium"
         >
           <option value="ALL">All Stage Statuses</option>
-          <option value="COMPLETED">Completed (Green)</option>
-          <option value="WAITING_HALL">Waiting Hall (Yellow)</option>
-          <option value="AT_QC">At QC (All)</option>
+          <option value="WAITING_RM">Waiting RM</option>
+          <option value="DESIGN_PENDING">Design Pending</option>
+          <option value="WAITING">Waiting</option>
+          <option value="ASSIGNED">Assigned</option>
+          <option value="SCHEDULED">Scheduled</option>
+          <option value="TODAY">Today</option>
+          <option value="IN_PROGRESS">In Progress</option>
+          <option value="AT_QC">QC (All)</option>
           <option value="QC_PENDING">QC Pending</option>
           <option value="QC_IN_PROGRESS">QC In Progress</option>
-          <option value="IN_PROGRESS">In Progress</option>
-          <option value="SCHEDULED">Scheduled</option>
-          <option value="QC_FAILED">QC Failed / Hold</option>
+          <option value="QC_FAILED">QC Failed</option>
+          <option value="REJECTED_WAITING_RM">Rejected – Waiting RM</option>
+          <option value="REJECTED">Rejected</option>
+          <option value="VENDOR_PENDING">Vendor Pending</option>
           <option value="AT_VENDOR">At Vendor</option>
-          <option value="WAITING_MATERIAL">Waiting Material</option>
-          <option value="DRAFT_INTAKE">Draft Intake</option>
+          <option value="VENDOR_QC_PENDING">Vendor QC Pending</option>
+          <option value="VENDOR_QC_IN_PROGRESS">Vendor QC In Progress</option>
+          <option value="COMPLETED">Completed</option>
+          <option value="PACKED">Packed</option>
+          <option value="DELIVERED">Delivered</option>
+          <option value="CANCELLED">Cancelled</option>
         </select>
         <select
           aria-label="Filter by SC status"
