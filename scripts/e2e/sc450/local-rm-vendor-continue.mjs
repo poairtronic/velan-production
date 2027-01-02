@@ -1,9 +1,10 @@
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { formatRedacted } from './redact.mjs';
+import { assertAllLocal } from './assert-local.mjs';
 
-const RM_BASE = 'http://localhost:3002/api';
-const PROD_BASE = 'http://localhost:8085';
+const RM_BASE = process.env.E2E_RM_BASE || 'http://localhost:3002/api';
+const PROD_BASE = process.env.E2E_API_BASE || 'http://localhost:8085';
 const idem = (tag) => `lrmc-${tag}-${crypto.randomBytes(3).toString('hex')}`;
 
 const env = {};
@@ -11,6 +12,7 @@ for (const l of fs.readFileSync('.env', 'utf8').split(/\r?\n/)) {
   const m = l.match(/^\s*([A-Za-z0-9_]+)\s*=\s*(.*)\s*$/);
   if (m) env[m[1]] = m[2].replace(/^"|"$/g, '');
 }
+assertAllLocal({ rmBase: RM_BASE, prodBase: PROD_BASE, env });
 const rmEnv = {};
 for (const l of fs.readFileSync('C:\\Users\\Admin\\OneDrive\\Desktop\\rm-workflow-system\\backend\\.env', 'utf8').split(/\r?\n/)) {
   const m = l.match(/^\s*([A-Za-z0-9_]+)\s*=\s*(.*)\s*$/);

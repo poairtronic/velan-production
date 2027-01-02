@@ -265,7 +265,7 @@ public class JdbcReconciliationRepository implements ReconciliationRepository {
                     ra.acknowledged_at,
                     ra.reopened_at,
                     ri.created_at
-                """ + fromSql + where + """
+                """ + fromSql + where + "\n" + """
                 ORDER BY
                     CASE ri.severity WHEN 'HIGH' THEN 1 WHEN 'MEDIUM' THEN 2 ELSE 3 END,
                     ri.is_new_high DESC,

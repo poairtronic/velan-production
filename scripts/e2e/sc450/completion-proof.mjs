@@ -4,6 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { assertAllLocal } from './assert-local.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require(path.resolve('frontend/node_modules/@playwright/test'));
@@ -19,6 +20,7 @@ for (const l of fs.readFileSync('.env', 'utf8').split(/\r?\n/)) {
   const m = l.match(/^\s*([A-Za-z0-9_]+)\s*=\s*(.*)\s*$/);
   if (m) env[m[1]] = m[2].replace(/^"|"$/g, '');
 }
+assertAllLocal({ rmBase: env.RM_API_BASE_URL, prodBase: API_BASE, env });
 const suffix = (process.env.E2E_RUN_SUFFIX || 'S2FIN').toUpperCase();
 const low = suffix.toLowerCase();
 const idem = (tag) => `comp-${suffix}-${tag}-${crypto.randomBytes(3).toString('hex')}`;

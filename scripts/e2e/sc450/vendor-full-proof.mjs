@@ -1,9 +1,10 @@
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { formatRedacted, redactValue } from './redact.mjs';
+import { assertAllLocal } from './assert-local.mjs';
 
-const RM_BASE = 'http://localhost:3002/api';
-const PROD_BASE = 'http://localhost:8085';
+const RM_BASE = process.env.E2E_RM_BASE || 'http://localhost:3002/api';
+const PROD_BASE = process.env.E2E_API_BASE || 'http://localhost:8085';
 const suffix = (process.env.E2E_RUN_SUFFIX || 'VPRF1').toUpperCase();
 const low = suffix.toLowerCase();
 const idem = (tag) => `vp-${suffix}-${tag}-${crypto.randomBytes(3).toString('hex')}`;
@@ -13,6 +14,7 @@ for (const l of fs.readFileSync('.env', 'utf8').split(/\r?\n/)) {
   const m = l.match(/^\s*([A-Za-z0-9_]+)\s*=\s*(.*)\s*$/);
   if (m) env[m[1]] = m[2].replace(/^"|"$/g, '');
 }
+assertAllLocal({ rmBase: RM_BASE, prodBase: PROD_BASE, env });
 const rmEnv = {};
 for (const l of fs.readFileSync('C:\\Users\\Admin\\OneDrive\\Desktop\\rm-workflow-system\\backend\\.env', 'utf8').split(/\r?\n/)) {
   const m = l.match(/^\s*([A-Za-z0-9_]+)\s*=\s*(.*)\s*$/);
@@ -257,18 +259,156 @@ async function runOneMode(modeTag, productionQcEnabled) {
       inspectionDate: new Date().toISOString(), remarks: `RM QC 1 pass 1 fail ${modeTag}`,
       items: [{ itemId: dcItemId, passedQty: 1, rejectedQty: 1, qcRemarks: '1 passed, 1 rejected' }],
     });
-    // Wait up to 80s for the 60s poll to apply RM QC outcome; capture whatever Production shows!
-    const afterOff = await waitForExpectedStage(prodH, `${modeTag} 7-AfterQC`, prodSc.id, scNum, { 'WAITING (Waiting)': 3, 'VENDOR_QC_PENDING (Vendor QC Pending)': 1 }, 80000);
+    // Expected: 3 at Waiting (2 unmarked + 1 passed), 1 at Vendor Pending with Rework tag
+    const afterOff = await waitForExpectedStage(prodH, `${modeTag} 7-AfterQC`, prodSc.id, scNum, { 'WAITING (Waiting)': 3, 'VENDOR_PENDING (Vendor Pending)': 1 }, 80000);
     const marksAfter = await req(`${modeTag} vendor-marks after RM QC`, 'GET', `${PROD_BASE}/api/v1/vendor-marks?scNumber=${encodeURIComponent(scNum)}`, prodH);
-    console.log(`  [${modeTag}] vendor-marks after RM QC:`, marksAfter.text.slice(0, 600));
-    log[log.length - 1].marksSummary = marksAfter.json;
+    const markRow = (marksAfter.json?.items || [])[0] || {};
+    log[log.length - 1].marksSummary = {
+      status: markRow.status,
+      reworkOpenCount: markRow.reworkOpenCount,
+      reworkDcNumbers: markRow.reworkDcNumbers,
+      dcLines: (markRow.dcLines || []).map((l) => ({
+        dcNumber: l.dcNumber,
+        qcPassedQty: l.qcPassedQty,
+        qcRejectedQty: l.qcRejectedQty,
+        settledRmPassedQty: l.settledRmPassedQty,
+        settledRmRejectedQty: l.settledRmRejectedQty,
+      })),
+    };
+    console.log(`  [${modeTag}] Rework tag check: reworkOpenCount=${markRow.reworkOpenCount}, reworkDcNumbers=${markRow.reworkDcNumbers}`);
     void afterOff;
+
+    // Find the RM rework item created for this DC
+    const findReworkItem = async () => {
+      for (let i = 0; i < 6; i++) {
+        const rwRes = await fetch(`${RM_BASE}/delivery-challans/rework-items`, { headers: rmH }).then((r) => r.json());
+        const arr = Array.isArray(rwRes) ? rwRes : rwRes.items || rwRes.data || [];
+        const found = arr.find((x) =>
+          x.originalDcId === dcId ||
+          x.deliveryChallanId === dcId ||
+          x.scId === rmScId ||
+          x.dcItemId === dcItemId
+        );
+        if (found) return found;
+        await new Promise((r) => setTimeout(r, 2000));
+      }
+      return null;
+    };
+
+    if (modeTag === 'OFF') {
+      const rwItem = await findReworkItem();
+      console.log(`  [OFF] RM rework item:`, rwItem ? formatRedacted({ id: rwItem.id, reworkStatus: rwItem.reworkStatus || rwItem.status, quantity: rwItem.quantity }, 250) : null);
+      if (!rwItem) throw new Error('OFF: Could not find RM rework item after 1 FAIL');
+
+      // Check traceability hasRework=true while VENDOR_PENDING
+      const checkTraceRework = async (phaseLabel) => {
+        const tr = await fetch(`${PROD_BASE}/api/v1/traceability/scs/${prodSc.id}`, { headers: prodH }).then((r) => r.json());
+        const rwPieces = [];
+        for (const p of tr.products || []) {
+          const pieces = await fetch(`${PROD_BASE}/api/v1/traceability/sc-products/${p.scProductId}/pieces`, { headers: prodH }).then((r) => r.json());
+          for (const pc of Array.isArray(pieces) ? pieces : []) {
+            if (pc.hasRework) rwPieces.push({ serial: pc.serialNumber, stageStatus: pc.stageStatus, stageLabel: pc.stageLabel, hasRework: pc.hasRework });
+          }
+        }
+        console.log(`  [OFF ${phaseLabel}] traceability rework pieces:`, JSON.stringify(rwPieces));
+        return rwPieces;
+      };
+      const rwBeforeMarkOkay = await checkTraceRework('7a-BeforeMarkOkay');
+      log[log.length - 1].reworkTracePieces = rwBeforeMarkOkay;
+
+      // Mark-okay in RM first -> MUST NOT move the piece in Production
+      const mkRes = await req('OFF RM rework mark-okay', 'PATCH', `${RM_BASE}/delivery-challans/rework-items/${rwItem.id}/mark-okay`, rmH, {});
+      if (mkRes.status >= 300) throw new Error(`OFF: RM rework mark-okay failed (${mkRes.status}): ${mkRes.text}`);
+
+      // Wait 20s and trigger refresh so poll runs if scheduled; piece must STILL be VENDOR_PENDING (not AT_VENDOR, not WAITING)
+      await new Promise((r) => setTimeout(r, 20000));
+      const afterMarkOkay = await waitForExpectedStage(prodH, 'OFF 7b-AfterMarkOkayOnly', prodSc.id, scNum, { 'WAITING (Waiting)': 3, 'VENDOR_PENDING (Vendor Pending)': 1 }, 15000);
+      const rwAfterMarkOkay = await checkTraceRework('7b-AfterMarkOkayOnly');
+      const marksAfterMk = await req('OFF vendor-marks after mark-okay', 'GET', `${PROD_BASE}/api/v1/vendor-marks?scNumber=${encodeURIComponent(scNum)}`, prodH);
+      const mkRow = (marksAfterMk.json?.items || [])[0] || {};
+      const stayedStill = afterMarkOkay.pass && rwAfterMarkOkay.some((x) => x.stageStatus === 'VENDOR_PENDING') && !mkRow.reworkDcNumbers && mkRow.closed === false;
+      log[log.length - 1].markOkayNoMoveCheck = {
+        stayedStill,
+        reworkOpenCount: mkRow.reworkOpenCount,
+        reworkDcNumbers: mkRow.reworkDcNumbers,
+        closed: mkRow.closed,
+        reworkTracePieces: rwAfterMarkOkay,
+      };
+      console.log(`  [OFF 7b-AfterMarkOkayOnly] mark-okay alone did NOT move piece: ${stayedStill}`);
+
+      // Re-dispatch rework DC -> At Vendor 1 + Rework
+      const rdRes = await req('OFF RM rework re-dispatch', 'POST', `${RM_BASE}/delivery-challans/rework-items/${rwItem.id}/re-dispatch`, rmH, {
+        vendorId: rmVendor.id,
+        notes: `Proof rework dispatch ${scNum}`,
+      });
+      if (rdRes.status >= 300) throw new Error(`OFF: RM rework re-dispatch failed (${rdRes.status}): ${rdRes.text}`);
+      const reworkDcId = rdRes.json?.deliveryChallan?.id || rdRes.json?.reworkDcId || rdRes.json?.deliveryChallanId || rdRes.json?.dc?.id || rdRes.json?.id;
+      const reworkDcItemId = rdRes.json?.deliveryChallan?.items?.[0]?.id || rdRes.json?.reworkDcItemId || rdRes.json?.dc?.items?.[0]?.id || rdRes.json?.items?.[0]?.id;
+      await waitForExpectedStage(prodH, 'OFF 8-AfterReworkDc', prodSc.id, scNum, { 'WAITING (Waiting)': 3, 'AT_VENDOR (At Vendor)': 1 }, 80000);
+      const rwAfterDc = await checkTraceRework('8-AfterReworkDc');
+      log[log.length - 1].reworkTracePieces = rwAfterDc;
+
+      // Return rework DC -> QC pass -> Waiting 4
+      if (!reworkDcId) throw new Error('OFF: Rework DC ID missing from re-dispatch response');
+      let rwItemId = reworkDcItemId;
+      if (!rwItemId) {
+        const rwDcDetail = await fetch(`${RM_BASE}/delivery-challans/${reworkDcId}`, { headers: rmH }).then((r) => r.json());
+        rwItemId = rwDcDetail.items?.[0]?.id;
+      }
+      const rwRet = await req('OFF RM rework return', 'POST', `${RM_BASE}/delivery-challans/${reworkDcId}/return`, rmH, {
+        actualReceiptDate: new Date().toISOString(),
+        verificationRemarks: `Rework return ${scNum}`,
+        items: [{ itemId: rwItemId, quantityToReturn: 1 }],
+      });
+      if (rwRet.status >= 300) throw new Error(`OFF: RM rework return failed (${rwRet.status})`);
+      const rwQc = await req('OFF RM rework qc-inspect PASS', 'POST', `${RM_BASE}/delivery-challans/${reworkDcId}/qc-inspect`, rmH, {
+        inspectionDate: new Date().toISOString(),
+        remarks: `Rework QC PASS ${scNum}`,
+        items: [{ itemId: rwItemId, passedQty: 1, rejectedQty: 0, qcRemarks: 'Rework passed' }],
+      });
+      if (rwQc.status >= 300) throw new Error(`OFF: RM rework qc-inspect failed (${rwQc.status})`);
+      await waitForExpectedStage(prodH, 'OFF 9-AfterReworkPass', prodSc.id, scNum, { 'WAITING (Waiting)': 4 }, 80000);
+    } else if (modeTag === 'CNR') {
+      const rwItem = await findReworkItem();
+      console.log(`  [CNR] RM rework item:`, rwItem ? formatRedacted({ id: rwItem.id, status: rwItem.status, quantity: rwItem.quantity }, 250) : null);
+      if (!rwItem) throw new Error('CNR: Could not find RM rework item after 1 FAIL');
+
+      const closeRes = await req('CNR RM close rework without rework', 'PATCH', `${RM_BASE}/delivery-challans/rework-items/${rwItem.id}/close`, rmH, {
+        reason: `Proof closed without rework ${scNum}`,
+      });
+      if (closeRes.status >= 300) throw new Error(`CNR: RM rework close failed (${closeRes.status})`);
+
+      // Poll Production Attention until the CLOSED_NO_REWORK piece appears
+      const deadline = Date.now() + 80000;
+      let scAttn = [];
+      while (Date.now() < deadline) {
+        const attn = await fetch(`${PROD_BASE}/api/v1/qc/exceptions/attention?status=OPEN&size=200`, { headers: prodH }).then((r) => r.json());
+        const allAttn = Array.isArray(attn) ? attn : (Array.isArray(attn?.items) ? attn.items : []);
+        scAttn = allAttn.filter((it) => it.scId === prodSc.id);
+        if (scAttn.length > 0) break;
+        await new Promise((r) => setTimeout(r, 8000));
+      }
+      log.push({
+        label: 'CNR 8-ClosedNoReworkAttention',
+        scNum,
+        attentionCount: scAttn.length,
+        attentionItems: scAttn.map((it) => ({
+          exceptionId: it.exceptionId,
+          serialNumber: it.serialNumber,
+          status: it.status,
+          failDescription: it.failDescription,
+        })),
+        pass: scAttn.length > 0,
+      });
+      console.log(`  [CNR] Attention after CLOSED_NO_REWORK (count=${scAttn.length}):`, formatRedacted(scAttn, 500));
+    }
   }
 }
 
 try {
   await runOneMode('ON', true);
   await runOneMode('OFF', false);
+  await runOneMode('CNR', false);
   fs.writeFileSync('scripts/e2e/sc450/last-vendor-proof.json', JSON.stringify(redactValue({ suffix, log }), null, 2));
 } finally {
   await req('PROD restore qcMode', 'PUT', `${PROD_BASE}/api/v1/vendor-requests/settings`, prodH, {

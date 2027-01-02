@@ -279,6 +279,8 @@ public class JdbcPieceTraceabilityRepository {
                     curr.priority_released,
                     curr.priority_date,
                     curr.vendor_mark_status,
+                    COALESCE(curr.has_open_rm_rework, FALSE) AS has_open_rm_rework,
+                    COALESCE(curr.has_open_rm_rework_dc, FALSE) AS has_open_rm_rework_dc,
                     (sp_hdr.packed_at IS NOT NULL) AS product_packed,
                     EXISTS (
                         SELECT 1 FROM sc_completion_summaries scs
@@ -309,6 +311,13 @@ public class JdbcPieceTraceabilityRepository {
                         OR EXISTS (
                             SELECT 1 FROM piece_operations po
                             WHERE po.piece_id = p.id AND po.attempt_no > 1
+                        )
+                        OR EXISTS (
+                            SELECT 1 FROM vendor_rework_cycle_pieces vrcp
+                            JOIN vendor_rework_cycles vrc ON vrc.id = vrcp.rework_cycle_id
+                            JOIN piece_operations po ON po.id = vrcp.piece_operation_id
+                            WHERE po.piece_id = p.id
+                              AND vrc.status NOT IN ('PASSED', 'CLOSED', 'CLOSED_NO_REWORK', 'FAILED_REWORK')
                         )
                     ) AS has_rework,
                     (
@@ -351,7 +360,31 @@ public class JdbcPieceTraceabilityRepository {
                         (po.daily_priority_entry_id IS NOT NULL) AS has_priority_entry,
                         COALESCE(dpe.is_released, FALSE) AS priority_released,
                         dpe.priority_date AS priority_date,
-                        vm.status AS vendor_mark_status
+                        vm.status AS vendor_mark_status,
+                        (
+                            vm.verification_mode IN ('RM', 'SINGLE')
+                            AND EXISTS (
+                                SELECT 1
+                                FROM vendor_rework_cycle_pieces vrcp
+                                JOIN vendor_rework_cycles vrc ON vrc.id = vrcp.rework_cycle_id
+                                WHERE vrcp.piece_operation_id = po.id
+                                  AND vrc.status NOT IN ('PASSED', 'CLOSED', 'CLOSED_NO_REWORK', 'FAILED_REWORK')
+                            )
+                        ) AS has_open_rm_rework,
+                        (
+                            vm.verification_mode IN ('RM', 'SINGLE')
+                            AND EXISTS (
+                                SELECT 1
+                                FROM vendor_rework_cycle_pieces vrcp
+                                JOIN vendor_rework_cycles vrc ON vrc.id = vrcp.rework_cycle_id
+                                WHERE vrcp.piece_operation_id = po.id
+                                  AND vrc.status NOT IN ('PASSED', 'CLOSED', 'CLOSED_NO_REWORK', 'FAILED_REWORK')
+                                  AND (
+                                      vrc.status IN ('RE_DISPATCHED', 'REWORK_DC_RAISED', 'PARTIALLY_RETURNED')
+                                      OR (vrc.rework_dc_number IS NOT NULL AND btrim(vrc.rework_dc_number) <> '')
+                                  )
+                            )
+                        ) AS has_open_rm_rework_dc
                     FROM piece_operations po
                     JOIN sc_product_template_steps s ON s.id = po.snapshot_step_id
                     LEFT JOIN operations op ON op.id = s.operation_id
@@ -386,7 +419,9 @@ public class JdbcPieceTraceabilityRepository {
                             rs.getString("vendor_mark_status"),
                             rs.getBoolean("product_packed"),
                             rs.getBoolean("sc_all_delivered"),
-                            todayIst));
+                            todayIst,
+                            Boolean.TRUE.equals(rs.getObject("has_open_rm_rework", Boolean.class)),
+                            Boolean.TRUE.equals(rs.getObject("has_open_rm_rework_dc", Boolean.class))));
             return new PieceTraceSummary(
                     rs.getObject("piece_id", UUID.class),
                     serial,

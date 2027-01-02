@@ -90,7 +90,37 @@ public final class StageClassification {
             String vendorMarkStatus,
             boolean productPacked,
             boolean scAllDelivered,
-            LocalDate todayIst) {}
+            LocalDate todayIst,
+            boolean hasOpenRmRework,
+            boolean hasOpenRmReworkDc) {
+        public PieceStageInput(
+                String pieceStatus,
+                boolean hasCurrentOp,
+                String currentOpStatus,
+                String effectiveRoute,
+                boolean hasPriorityEntry,
+                boolean priorityReleased,
+                LocalDate priorityDate,
+                String vendorMarkStatus,
+                boolean productPacked,
+                boolean scAllDelivered,
+                LocalDate todayIst) {
+            this(
+                    pieceStatus,
+                    hasCurrentOp,
+                    currentOpStatus,
+                    effectiveRoute,
+                    hasPriorityEntry,
+                    priorityReleased,
+                    priorityDate,
+                    vendorMarkStatus,
+                    productPacked,
+                    scAllDelivered,
+                    todayIst,
+                    false,
+                    false);
+        }
+    }
 
     public record DraftProductInput(
             boolean isStock,
@@ -132,6 +162,11 @@ public final class StageClassification {
         }
         if ("AWAITING_MATERIAL".equals(pStatus)) {
             return Stage.WAITING_RM;
+        }
+        // RM-mode failed piece with an open rework cycle stays in vendor flow:
+        // Vendor Pending until rework DC is raised, then At Vendor.
+        if (isVendor && "FAILED".equals(opStatus) && in.hasOpenRmRework()) {
+            return in.hasOpenRmReworkDc() ? Stage.AT_VENDOR : Stage.VENDOR_PENDING;
         }
         if ("ON_HOLD_QC_FAILED".equals(pStatus)) {
             return Stage.QC_FAILED;

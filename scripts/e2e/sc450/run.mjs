@@ -4,6 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { assertAllLocal } from './assert-local.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require(path.resolve('frontend/node_modules/@playwright/test'));
@@ -14,9 +15,7 @@ const CHROME_PATH =
   process.env.E2E_CHROME_PATH ||
   path.join(process.env.LOCALAPPDATA || '', 'ms-playwright', 'chromium-1234', 'chrome-win64', 'chrome.exe');
 
-if (!API_BASE.includes('localhost') && !API_BASE.includes('127.0.0.1')) {
-  throw new Error(`Refusing to run against non-local API_BASE: ${API_BASE}`);
-}
+assertAllLocal({ rmBase: process.env.RM_API_BASE_URL || loadEnv().RM_API_BASE_URL, prodBase: API_BASE, env: loadEnv() });
 
 const SCREENSHOT_DIR = path.resolve('docs/reports/screenshots');
 fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });

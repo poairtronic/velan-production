@@ -53,6 +53,30 @@ public class JdbcScStageRepository implements ScStageRepository {
                        dpe_u.name AS operator_name,
                        vm.status AS vm_status,
                        vnd.name AS vendor_name,
+                       (
+                           vm.verification_mode IN ('RM', 'SINGLE')
+                           AND EXISTS (
+                               SELECT 1
+                               FROM vendor_rework_cycle_pieces vrcp
+                               JOIN vendor_rework_cycles vrc ON vrc.id = vrcp.rework_cycle_id
+                               WHERE vrcp.piece_operation_id = po.id
+                                 AND vrc.status NOT IN ('PASSED', 'CLOSED', 'CLOSED_NO_REWORK', 'FAILED_REWORK')
+                           )
+                       ) AS has_open_rm_rework,
+                       (
+                           vm.verification_mode IN ('RM', 'SINGLE')
+                           AND EXISTS (
+                               SELECT 1
+                               FROM vendor_rework_cycle_pieces vrcp
+                               JOIN vendor_rework_cycles vrc ON vrc.id = vrcp.rework_cycle_id
+                               WHERE vrcp.piece_operation_id = po.id
+                                 AND vrc.status NOT IN ('PASSED', 'CLOSED', 'CLOSED_NO_REWORK', 'FAILED_REWORK')
+                                 AND (
+                                     vrc.status IN ('RE_DISPATCHED', 'REWORK_DC_RAISED', 'PARTIALLY_RETURNED')
+                                     OR (vrc.rework_dc_number IS NOT NULL AND btrim(vrc.rework_dc_number) <> '')
+                                 )
+                           )
+                       ) AS has_open_rm_rework_dc,
                        po.started_at,
                        po.submitted_at,
                        po.completed_at,
@@ -114,6 +138,8 @@ public class JdbcScStageRepository implements ScStageRepository {
                        ao.operator_name,
                        ao.vm_status,
                        ao.vendor_name,
+                       ao.has_open_rm_rework,
+                       ao.has_open_rm_rework_dc,
                        ao.started_at,
                        ao.submitted_at,
                        ao.completed_at,
@@ -239,6 +265,13 @@ public class JdbcScStageRepository implements ScStageRepository {
                                    WHEN sp.packed_at IS NOT NULL THEN 'Packed'
                                    ELSE 'Completed'
                                END
+                           WHEN curr.effective_route = 'VENDOR'
+                            AND curr.op_status = 'FAILED'
+                            AND COALESCE(curr.has_open_rm_rework, FALSE) THEN
+                               CASE
+                                   WHEN COALESCE(curr.has_open_rm_rework_dc, FALSE) THEN 'At Vendor'
+                                   ELSE 'Vendor Pending'
+                               END
                            WHEN p.status = 'ON_HOLD_QC_FAILED'
                              OR (curr.op_status = 'FAILED'
                                  AND p.status NOT IN ('IN_PRODUCTION_EXTRA_PROCESS', 'IN_PRODUCTION_REWORK')) THEN
@@ -271,6 +304,13 @@ public class JdbcScStageRepository implements ScStageRepository {
                                    WHEN COALESCE(sds.all_sc_delivered, FALSE) THEN 'DELIVERED'
                                    WHEN sp.packed_at IS NOT NULL THEN 'PACKED'
                                    ELSE 'COMPLETED'
+                               END
+                           WHEN curr.effective_route = 'VENDOR'
+                            AND curr.op_status = 'FAILED'
+                            AND COALESCE(curr.has_open_rm_rework, FALSE) THEN
+                               CASE
+                                   WHEN COALESCE(curr.has_open_rm_rework_dc, FALSE) THEN 'AT_VENDOR'
+                                   ELSE 'VENDOR_PENDING'
                                END
                            WHEN p.status = 'ON_HOLD_QC_FAILED'
                              OR (curr.op_status = 'FAILED'

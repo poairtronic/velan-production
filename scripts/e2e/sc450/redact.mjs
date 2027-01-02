@@ -1,4 +1,4 @@
-const SECRET_KEY_RE = /(pass(word)?|temporaryPassword|currentPassword|newPassword|accessToken|refreshToken|idToken|api[-_]?key|authorization|secret|token)$/i;
+const SECRET_KEY_RE = /^(password|temporarypassword|currentpassword|newpassword|accesstoken|refreshtoken|idtoken|api[-_]?key|authorization|secret|token)$/i;
 
 export function redactValue(value) {
   if (value === null || value === undefined) return value;

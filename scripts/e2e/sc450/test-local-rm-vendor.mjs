@@ -1,12 +1,14 @@
 import fs from 'node:fs';
 import crypto from 'node:crypto';
+import { assertAllLocal } from './assert-local.mjs';
 
-const API_BASE = 'http://localhost:8085';
+const API_BASE = process.env.E2E_API_BASE || 'http://localhost:8085';
 const env = {};
 for (const l of fs.readFileSync('.env', 'utf8').split(/\r?\n/)) {
   const m = l.match(/^\s*([A-Za-z0-9_]+)\s*=\s*(.*)\s*$/);
   if (m) env[m[1]] = m[2].replace(/^"|"$/g, '');
 }
+assertAllLocal({ rmBase: env.RM_API_BASE_URL, prodBase: API_BASE, env });
 const idem = (tag) => `lrm-${tag}-${crypto.randomBytes(3).toString('hex')}`;
 
 async function api(method, path, token, body, extraHeaders = {}) {
