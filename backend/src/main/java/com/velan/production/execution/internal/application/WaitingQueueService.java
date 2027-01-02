@@ -61,6 +61,9 @@ public class WaitingQueueService {
     @Autowired(required = false)
     private VendorMarkRmAssignmentPort vendorMarkRmAssignmentPort;
 
+    @Autowired(required = false)
+    private com.velan.production.shared.security.PermissionService permissionService;
+
     @org.springframework.beans.factory.annotation.Value("${app.integration.rm.vendor-dc-v2-enabled:false}")
     private boolean vendorDcV2Enabled;
 
@@ -341,8 +344,8 @@ public class WaitingQueueService {
                 throw new ValidationException("Allocation quantity must be >= 1");
             }
             if ("IN_HOUSE".equalsIgnoreCase(a.type())) {
-                if (a.userId() == null || a.date() == null) {
-                    throw new ValidationException("userId and date are required for IN_HOUSE allocation");
+                if (a.userId() == null) {
+                    throw new ValidationException("userId is required for IN_HOUSE allocation");
                 }
             } else if ("VENDOR".equalsIgnoreCase(a.type())) {
                 if (vendorRequestMode) {
@@ -598,42 +601,55 @@ public class WaitingQueueService {
                         vendorMarkRmAssignmentPort.sendInHouseCloseNoRework(
                                 new java.util.ArrayList<>(reworkDecisionByPoId.values()), actorId);
                     }
-                    Integer maxRank = jdbc.queryForObject("""
-                            SELECT COALESCE(MAX(priority_rank), 0)
-                            FROM daily_priority_entries
-                            WHERE priority_date = :priorityDate
-                              AND operator_id = :operatorId
-                              AND status = 'ACTIVE'
+                    // Two-step Release Work: In-house assignments start as UNRELEASED (is_released = FALSE).
+                    // Multiple unreleased assignments for same user + product + step merge (Q2=A).
+                    LocalDate assignedDate = alloc.date() != null ? alloc.date() : LocalDate.now(IST_ZONE);
+                    List<UUID> existingUnreleasedIds = jdbc.queryForList("""
+                            SELECT id
+                              FROM daily_priority_entries
+                             WHERE operator_id = :operatorId
+                               AND sc_product_id = :scProductId
+                               AND snapshot_step_id = :snapshotStepId
+                               AND status = 'ACTIVE'
+                               AND is_released = FALSE
+                             LIMIT 1
+                             FOR UPDATE
                             """, new MapSqlParameterSource()
-                            .addValue("priorityDate", Date.valueOf(alloc.date()))
-                            .addValue("operatorId", alloc.userId()), Integer.class);
-                    int nextRank = (maxRank != null ? maxRank : 0) + 1;
-
-                    UUID entryId = UUID.randomUUID();
-                    jdbc.update("""
-                            INSERT INTO daily_priority_entries (
-                                id, sc_id, sc_product_id, snapshot_step_id, operation_id,
-                                operator_id, priority_date, priority_rank, target_quantity,
-                                status, created_by
-                            ) VALUES (
-                                :id, :scId, :scProductId, :snapshotStepId, :operationId,
-                                :operatorId, :priorityDate, :priorityRank, :targetQuantity,
-                                'ACTIVE', :createdBy
-                            )
-                            """, new MapSqlParameterSource()
-                            .addValue("id", entryId)
-                            .addValue("scId", alloc.scId())
-                            .addValue("scProductId", alloc.scProductId())
-                            .addValue("snapshotStepId", alloc.snapshotStepId())
-                            .addValue("operationId", alloc.operationId())
                             .addValue("operatorId", alloc.userId())
-                            .addValue("priorityDate", Date.valueOf(alloc.date()))
-                            .addValue("priorityRank", nextRank)
-                            .addValue("targetQuantity", alloc.quantity())
-                            .addValue("createdBy", actorId));
+                            .addValue("scProductId", alloc.scProductId())
+                            .addValue("snapshotStepId", alloc.snapshotStepId()), UUID.class);
+
+                    boolean mergedUnreleased = !existingUnreleasedIds.isEmpty();
+                    UUID entryId;
+                    if (mergedUnreleased) {
+                        entryId = existingUnreleasedIds.get(0);
+                    } else {
+                        entryId = UUID.randomUUID();
+                        jdbc.update("""
+                                INSERT INTO daily_priority_entries (
+                                    id, sc_id, sc_product_id, snapshot_step_id, operation_id,
+                                    operator_id, priority_date, priority_rank, target_quantity,
+                                    status, created_by, is_released, released_by, released_at
+                                ) VALUES (
+                                    :id, :scId, :scProductId, :snapshotStepId, :operationId,
+                                    :operatorId, :priorityDate, :priorityRank, :targetQuantity,
+                                    'ACTIVE', :createdBy, FALSE, NULL, NULL
+                                )
+                                """, new MapSqlParameterSource()
+                                .addValue("id", entryId)
+                                .addValue("scId", alloc.scId())
+                                .addValue("scProductId", alloc.scProductId())
+                                .addValue("snapshotStepId", alloc.snapshotStepId())
+                                .addValue("operationId", alloc.operationId())
+                                .addValue("operatorId", alloc.userId())
+                                .addValue("priorityDate", Date.valueOf(assignedDate))
+                                .addValue("priorityRank", 1)
+                                .addValue("targetQuantity", alloc.quantity())
+                                .addValue("createdBy", actorId));
+                    }
 
                     if (pieceEntryLinker != null) {
-                        pieceEntryLinker.linkSpecificUnfinishedPieces(entryId, slice, alloc.userId(), true);
+                        pieceEntryLinker.linkSpecificUnfinishedPieces(entryId, slice, alloc.userId(), true, mergedUnreleased);
                         jdbc.update("""
                                 UPDATE piece_operations
                                 SET route_type = 'IN_HOUSE',
@@ -662,6 +678,20 @@ public class WaitingQueueService {
                                 .addValue("entryId", entryId)
                                 .addValue("ids", slice));
                     }
+
+                    auditService.record(AuditEvent.of(
+                            AuditAction.CREATE,
+                            "DAILY_PRIORITY_ENTRY",
+                            entryId.toString(),
+                            alloc.scId(),
+                            null,
+                            Map.of(
+                                    "operatorId", alloc.userId().toString(),
+                                    "quantity", alloc.quantity(),
+                                    "assignedBy", actorId.toString(),
+                                    "isReleased", false,
+                                    "merged", mergedUnreleased),
+                            "WORK_ASSIGNED_UNRELEASED"));
 
                     userTotals.merge(alloc.userId(), alloc.quantity(), (a, b) -> a + b);
                     totalScheduled += alloc.quantity();
@@ -736,7 +766,7 @@ public class WaitingQueueService {
                 .addValue("operatorId", operatorId));
 
         if (updated > 0 && operatorId != null) {
-            linkAndCreateEntriesPerStep(pieceOperationIds, operatorId, businessDate, actorId, now, true);
+            linkAndCreateEntriesPerStep(pieceOperationIds, operatorId, businessDate, actorId, now, true, false);
         }
 
         auditService.record(AuditEvent.of(
@@ -758,6 +788,7 @@ public class WaitingQueueService {
         if (reason == null || reason.trim().length() < 10) {
             throw new ValidationException("reason must be at least 10 characters");
         }
+        enforceWorkReleaseForReleasedEntries(pieceOperationIds, actorId, "unschedule");
         Integer blockedCount = jdbc.queryForObject("""
                 SELECT COUNT(*) FROM piece_operations po
                 WHERE po.id = ANY(:ids)
@@ -838,6 +869,7 @@ public class WaitingQueueService {
         if (reason == null || reason.trim().length() < 10) {
             throw new ValidationException("reason must be at least 10 characters");
         }
+        enforceWorkReleaseForReleasedEntries(pieceOperationIds, actorId, "reassign");
         Integer valueCount = jdbc.queryForObject("""
                 SELECT COUNT(*) FROM operator_values
                 WHERE piece_operation_id = ANY(:ids)
@@ -873,7 +905,7 @@ public class WaitingQueueService {
                 .addValue("actorId", actorId));
 
         if (updated > 0) {
-            linkAndCreateEntriesPerStep(pieceOperationIds, newOperatorId, businessDate, actorId, now, false);
+            linkAndCreateEntriesPerStep(pieceOperationIds, newOperatorId, businessDate, actorId, now, false, false);
             if (!sourceEntryIds.isEmpty()) {
                 jdbc.update("""
                         UPDATE daily_priority_entries d
@@ -915,13 +947,33 @@ public class WaitingQueueService {
     ) {
     }
 
+    private void enforceWorkReleaseForReleasedEntries(List<UUID> pieceOperationIds, UUID actorId, String actionLabel) {
+        Integer releasedCount = jdbc.queryForObject("""
+                SELECT COUNT(*)
+                  FROM piece_operations po
+                  JOIN daily_priority_entries d ON d.id = po.daily_priority_entry_id
+                 WHERE po.id = ANY(:ids)
+                   AND d.status = 'ACTIVE'
+                   AND d.is_released = TRUE
+                """, new MapSqlParameterSource("ids", pieceOperationIds.toArray(new UUID[0])), Integer.class);
+        if (releasedCount != null && releasedCount > 0) {
+            boolean hasRelease = permissionService != null
+                    && permissionService.hasPermission(actorId, "WORK_RELEASE");
+            if (!hasRelease) {
+                throw new org.springframework.security.access.AccessDeniedException(
+                        "WORK_RELEASE permission is required to " + actionLabel + " released work");
+            }
+        }
+    }
+
     private void linkAndCreateEntriesPerStep(
             List<UUID> pieceOperationIds,
             UUID operatorId,
             LocalDate businessDate,
             UUID actorId,
             Instant now,
-            boolean requireUnlinked) {
+            boolean requireUnlinked,
+            boolean released) {
         String statusClause = requireUnlinked
                 ? "AND po.status IN ('WAITING', 'READY', 'PENDING') AND po.daily_priority_entry_id IS NULL"
                 : "AND po.status IN ('WAITING', 'READY', 'PENDING', 'OPENED', 'IN_PROGRESS')";
@@ -958,41 +1010,61 @@ public class WaitingQueueService {
             List<UUID> stepPieceIds = stepRows.stream().map(r -> (UUID) r.get("piece_op_id")).toList();
             Map<String, Object> sample = stepRows.get(0);
 
-            List<UUID> existingIds = jdbc.queryForList("""
-                    SELECT id
-                    FROM daily_priority_entries
-                    WHERE priority_date = :priorityDate
-                      AND operator_id = :operatorId
-                      AND snapshot_step_id = :stepId
-                      AND status = 'ACTIVE'
-                    LIMIT 1
-                    """, new MapSqlParameterSource()
-                    .addValue("priorityDate", Date.valueOf(businessDate))
-                    .addValue("operatorId", operatorId)
-                    .addValue("stepId", stepId), UUID.class);
+            List<UUID> existingIds = released
+                    ? jdbc.queryForList("""
+                        SELECT id
+                        FROM daily_priority_entries
+                        WHERE priority_date = :priorityDate
+                          AND operator_id = :operatorId
+                          AND snapshot_step_id = :stepId
+                          AND status = 'ACTIVE'
+                          AND is_released = TRUE
+                        LIMIT 1
+                        """, new MapSqlParameterSource()
+                        .addValue("priorityDate", Date.valueOf(businessDate))
+                        .addValue("operatorId", operatorId)
+                        .addValue("stepId", stepId), UUID.class)
+                    : jdbc.queryForList("""
+                        SELECT id
+                        FROM daily_priority_entries
+                        WHERE operator_id = :operatorId
+                          AND snapshot_step_id = :stepId
+                          AND status = 'ACTIVE'
+                          AND is_released = FALSE
+                        LIMIT 1
+                        """, new MapSqlParameterSource()
+                        .addValue("operatorId", operatorId)
+                        .addValue("stepId", stepId), UUID.class);
 
             boolean reusedEntry = !existingIds.isEmpty();
             UUID entryId;
             if (reusedEntry) {
                 entryId = existingIds.get(0);
             } else {
-                Integer maxRank = jdbc.queryForObject("""
-                        SELECT COALESCE(MAX(priority_rank), 0)
-                        FROM daily_priority_entries
-                        WHERE priority_date = :priorityDate
-                          AND operator_id = :operatorId
-                          AND status = 'ACTIVE'
-                        """, new MapSqlParameterSource()
-                        .addValue("priorityDate", Date.valueOf(businessDate))
-                        .addValue("operatorId", operatorId), Integer.class);
+                int rank = 1;
+                if (released) {
+                    Integer maxRank = jdbc.queryForObject("""
+                            SELECT COALESCE(MAX(priority_rank), 0)
+                            FROM daily_priority_entries
+                            WHERE priority_date = :priorityDate
+                              AND operator_id = :operatorId
+                              AND status = 'ACTIVE'
+                              AND is_released = TRUE
+                            """, new MapSqlParameterSource()
+                            .addValue("priorityDate", Date.valueOf(businessDate))
+                            .addValue("operatorId", operatorId), Integer.class);
+                    rank = (maxRank != null ? maxRank : 0) + 1;
+                }
                 entryId = UUID.randomUUID();
                 jdbc.update("""
                         INSERT INTO daily_priority_entries (
                             id, priority_date, operator_id, sc_id, sc_product_id, snapshot_step_id, operation_id,
-                            priority_rank, target_quantity, status, created_by, created_at, updated_by, updated_at
+                            priority_rank, target_quantity, status, created_by, created_at, updated_by, updated_at,
+                            is_released, released_by, released_at
                         ) VALUES (
                             :id, :priorityDate, :operatorId, :scId, :scProductId, :snapshotStepId, :operationId,
-                            :priorityRank, :targetQuantity, 'ACTIVE', :actorId, :now, :actorId, :now
+                            :priorityRank, :targetQuantity, 'ACTIVE', :actorId, :now, :actorId, :now,
+                            :isReleased, :releasedBy, :releasedAt
                         )
                         """, new MapSqlParameterSource()
                         .addValue("id", entryId)
@@ -1002,10 +1074,13 @@ public class WaitingQueueService {
                         .addValue("scProductId", sample.get("sc_product_id"))
                         .addValue("snapshotStepId", stepId)
                         .addValue("operationId", sample.get("operation_id"))
-                        .addValue("priorityRank", (maxRank != null ? maxRank : 0) + 1)
+                        .addValue("priorityRank", rank)
                         .addValue("targetQuantity", stepPieceIds.size())
                         .addValue("actorId", actorId)
-                        .addValue("now", Timestamp.from(now)));
+                        .addValue("now", Timestamp.from(now))
+                        .addValue("isReleased", released)
+                        .addValue("releasedBy", released ? actorId : null)
+                        .addValue("releasedAt", released ? Timestamp.from(now) : null));
             }
 
             if (pieceEntryLinker != null) {

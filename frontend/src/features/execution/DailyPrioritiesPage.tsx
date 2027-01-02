@@ -91,9 +91,45 @@ function vendorStatusBadge(status: string): string {
 }
 
 export function DailyPrioritiesPage(): React.JSX.Element {
-  const [activeTab, setActiveTab] = useState<'people' | 'vendor'>('people');
+  const [activeTab, setActiveTab] = useState<'unreleased' | 'released' | 'vendor'>('unreleased');
 
-  // People tab state (default to today in IST)
+  // Unreleased tab state
+  const [unreleasedOperatorId, setUnreleasedOperatorId] = useState('');
+  const [unreleasedSectionId, setUnreleasedSectionId] = useState('');
+  const [sectionOptions, setSectionOptions] = useState<SelectOption[]>([]);
+  const [unreleasedItems, setUnreleasedItems] = useState<Array<{
+    id: string;
+    scId: string;
+    scNumber: string;
+    scProductId: string;
+    productName: string;
+    snapshotStepId: string;
+    stepOrder: number;
+    operationId: string;
+    operationCode: string;
+    operationName: string;
+    sectionId: string | null;
+    sectionName: string | null;
+    operatorId: string;
+    operatorName: string;
+    assigneeInactive: boolean;
+    targetQuantity: number;
+    pieceCount: number;
+    assignedDate: string;
+    assignedBy: string | null;
+    assignedByName: string | null;
+    createdAt: string;
+    version: number;
+  }>>([]);
+  const [unreleasedTotalCount, setUnreleasedTotalCount] = useState(0);
+  const [unreleasedOldestAgeHours, setUnreleasedOldestAgeHours] = useState<number | null>(null);
+  const [unreleasedLoading, setUnreleasedLoading] = useState(false);
+  const [selectedUnreleasedIds, setSelectedUnreleasedIds] = useState<Record<string, boolean>>({});
+  const [releaseQtyById, setReleaseQtyById] = useState<Record<string, number>>({});
+  const [releaseDate, setReleaseDate] = useState(() => getIstDate(0));
+  const [releasing, setReleasing] = useState(false);
+
+  // Released tab state (default to today in IST)
   const [priorityDate, setPriorityDate] = useState(() => getIstDate(0));
   const [operatorId, setOperatorId] = useState('');
   const [peopleSearch, setPeopleSearch] = useState('');
@@ -324,6 +360,101 @@ export function DailyPrioritiesPage(): React.JSX.Element {
     }
   };
 
+  const loadUnreleased = useCallback(async (): Promise<void> => {
+    setUnreleasedLoading(true);
+    try {
+      const res = await executionApi.getUnreleasedWork({
+        ...(unreleasedOperatorId ? { operatorId: unreleasedOperatorId } : {}),
+        ...(unreleasedSectionId ? { sectionId: unreleasedSectionId } : {}),
+      });
+      setUnreleasedItems(res.items || []);
+      setUnreleasedTotalCount(res.totalCount ?? 0);
+      setUnreleasedOldestAgeHours(res.oldestAgeHours ?? null);
+      setReleaseQtyById((prev) => {
+        const next: Record<string, number> = {};
+        for (const item of res.items || []) {
+          const maxQty = Math.max(1, Number(item.pieceCount || item.targetQuantity || 1));
+          const existing = prev[item.id];
+          next[item.id] = existing && existing >= 1 && existing <= maxQty ? existing : maxQty;
+        }
+        return next;
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load unreleased work');
+    } finally {
+      setUnreleasedLoading(false);
+    }
+  }, [unreleasedOperatorId, unreleasedSectionId]);
+
+  useEffect(() => {
+    apiRequest<{ items?: Array<{ id: string; name: string }>; content?: Array<{ id: string; name: string }> }>('/api/v1/sections?page=0&size=100')
+      .then((res) => {
+        const list = Array.isArray(res) ? res : (res.items || res.content || []);
+        setSectionOptions(list.map((s) => ({ value: s.id, label: s.name })));
+      })
+      .catch(() => setSectionOptions([]));
+  }, []);
+
+  useEffect(() => {
+    void loadUnreleased();
+  }, [loadUnreleased]);
+
+  const handleReleaseSelected = async (): Promise<void> => {
+    const today = getIstDate(0);
+    if (!releaseDate || releaseDate < today) {
+      setError(`Release date cannot be in the past (today is ${today}).`);
+      return;
+    }
+    const chosen = unreleasedItems.filter((item) => selectedUnreleasedIds[item.id]);
+    if (chosen.length === 0) {
+      setError('Tick at least one unreleased job to release.');
+      return;
+    }
+    const lines: Array<{ entryId: string; quantity: number }> = [];
+    for (const item of chosen) {
+      const maxQty = Number(item.pieceCount || item.targetQuantity || 0);
+      const qty = Number(releaseQtyById[item.id] ?? maxQty);
+      if (!Number.isFinite(qty) || qty < 1 || qty > maxQty) {
+        setError(`Invalid release quantity for ${item.scNumber} / ${item.operationName} (1–${maxQty}).`);
+        return;
+      }
+      lines.push({ entryId: item.id, quantity: qty });
+    }
+    setReleasing(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const res = await executionApi.releaseWork(releaseDate, lines);
+      setMessage(`Released ${res.totalReleasedPieces} piece(s) across ${res.entriesProcessed} job(s) for ${res.releaseDate}.`);
+      setSelectedUnreleasedIds({});
+      await Promise.all([loadUnreleased(), loadPeople()]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Release failed');
+    } finally {
+      setReleasing(false);
+    }
+  };
+
+  const handlePullBack = async (entry: DailyPriorityEntry): Promise<void> => {
+    setError(null);
+    setMessage(null);
+    try {
+      const res = await executionApi.pullBackWork(entryIdOf(entry));
+      setMessage(`Pulled back ${res.pulledBackPieces} piece(s) to Unreleased.`);
+      await Promise.all([loadPeople(), loadUnreleased()]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Pull back failed');
+    }
+  };
+
+  const formatAge = (hours: number | null): string => {
+    if (hours === null || hours === undefined) return '—';
+    if (hours < 24) return `${hours}h`;
+    const days = Math.floor(hours / 24);
+    const rem = hours % 24;
+    return rem > 0 ? `${days}d ${rem}h` : `${days}d`;
+  };
+
   const toggleExpandMark = (id: string): void => {
     setExpandedMarks((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
@@ -348,9 +479,15 @@ export function DailyPrioritiesPage(): React.JSX.Element {
     <div className="p-6 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-slate-900">Daily Priorities</h1>
+          <div className="flex items-center gap-3">
+            <h1 className="text-2xl font-semibold text-slate-900">Assign Work</h1>
+            <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-200">
+              Unreleased: {unreleasedTotalCount}
+              {unreleasedOldestAgeHours !== null ? ` · Oldest: ${formatAge(unreleasedOldestAgeHours)}` : ''}
+            </span>
+          </div>
           <p className="text-sm text-slate-500">
-            View and manage daily in-house operator priorities and vendor-marked work.
+            Release assigned in-house work to operators/QC, manage released priorities, and track vendor-marked work.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -358,15 +495,15 @@ export function DailyPrioritiesPage(): React.JSX.Element {
             to="/execution/waiting-queue"
             className="px-3.5 py-2 rounded bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-500"
           >
-            + Schedule from Waiting Hall
+            + Assign from Waiting Hall
           </Link>
           <button
             type="button"
-            onClick={() =>
-              activeTab === 'people'
-                ? void loadPeople()
-                : void loadVendorMarks(vendorPage, vendorFilters)
-            }
+            onClick={() => {
+              if (activeTab === 'unreleased') void loadUnreleased();
+              else if (activeTab === 'released') void loadPeople();
+              else void loadVendorMarks(vendorPage, vendorFilters);
+            }}
             className="px-4 py-2 rounded bg-slate-800 text-white text-sm hover:bg-slate-700"
           >
             Refresh
@@ -379,14 +516,25 @@ export function DailyPrioritiesPage(): React.JSX.Element {
         <div className="flex gap-2">
           <button
             type="button"
-            onClick={() => setActiveTab('people')}
+            onClick={() => setActiveTab('unreleased')}
             className={`px-4 py-2 rounded text-sm font-medium ${
-              activeTab === 'people'
+              activeTab === 'unreleased'
                 ? 'bg-indigo-600 text-white'
                 : 'bg-white border text-slate-700 hover:bg-slate-50'
             }`}
           >
-            People ({filteredEntries.length})
+            Unreleased ({unreleasedTotalCount})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('released')}
+            className={`px-4 py-2 rounded text-sm font-medium ${
+              activeTab === 'released'
+                ? 'bg-indigo-600 text-white'
+                : 'bg-white border text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            Released ({filteredEntries.length})
           </button>
           <button
             type="button"
@@ -419,7 +567,159 @@ export function DailyPrioritiesPage(): React.JSX.Element {
         </div>
       )}
 
-      {activeTab === 'people' ? (
+      {activeTab === 'unreleased' ? (
+        <div className="space-y-4">
+          <div className="bg-white rounded border border-slate-200 p-4 flex flex-wrap items-end justify-between gap-3">
+            <div className="flex flex-wrap items-end gap-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">User</label>
+                <SearchableSelect
+                  value={unreleasedOperatorId}
+                  onChange={setUnreleasedOperatorId}
+                  options={[{ value: '', label: 'All users' }, ...userOptions]}
+                  placeholder="All users"
+                  className="w-56"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Section</label>
+                <SearchableSelect
+                  value={unreleasedSectionId}
+                  onChange={setUnreleasedSectionId}
+                  options={[{ value: '', label: 'All sections' }, ...sectionOptions]}
+                  placeholder="All sections"
+                  className="w-52"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setReleaseDate(todayIst)}
+                  className={`px-2.5 py-2 rounded text-xs font-medium border ${
+                    releaseDate === todayIst ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-700'
+                  }`}
+                >
+                  Today
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setReleaseDate(tomorrowIst)}
+                  className={`px-2.5 py-2 rounded text-xs font-medium border ${
+                    releaseDate === tomorrowIst ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-700'
+                  }`}
+                >
+                  Tomorrow
+                </button>
+                <input
+                  type="date"
+                  min={todayIst}
+                  value={releaseDate}
+                  onChange={(e) => setReleaseDate(e.target.value)}
+                  className="border rounded px-3 py-1.5 text-sm"
+                />
+              </div>
+              <button
+                type="button"
+                disabled={releasing}
+                onClick={() => void handleReleaseSelected()}
+                className="px-4 py-2 rounded bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-500 disabled:opacity-50"
+              >
+                {releasing ? 'Releasing...' : 'Release'}
+              </button>
+            </div>
+          </div>
+
+          <div className="bg-white rounded border border-slate-200 overflow-x-auto">
+            {unreleasedLoading ? (
+              <div className="p-6 text-sm text-slate-500">Loading unreleased work...</div>
+            ) : unreleasedItems.length === 0 ? (
+              <div className="p-6 text-sm text-slate-500">No unreleased in-house assignments found.</div>
+            ) : (
+              <table className="min-w-full divide-y divide-slate-200 text-sm">
+                <thead className="bg-slate-50 text-xs uppercase text-slate-600">
+                  <tr>
+                    <th className="px-3 py-3 text-left">
+                      <input
+                        type="checkbox"
+                        checked={unreleasedItems.length > 0 && unreleasedItems.every((i) => selectedUnreleasedIds[i.id])}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          const next: Record<string, boolean> = {};
+                          if (checked) {
+                            for (const i of unreleasedItems) next[i.id] = true;
+                          }
+                          setSelectedUnreleasedIds(next);
+                        }}
+                      />
+                    </th>
+                    <th className="px-3 py-3 text-left">User</th>
+                    <th className="px-3 py-3 text-left">Section</th>
+                    <th className="px-3 py-3 text-left">SC</th>
+                    <th className="px-3 py-3 text-left">Product</th>
+                    <th className="px-3 py-3 text-left">Operation</th>
+                    <th className="px-3 py-3 text-left">Assigned By</th>
+                    <th className="px-3 py-3 text-right">Available</th>
+                    <th className="px-3 py-3 text-right">Release Qty</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {unreleasedItems.map((item) => {
+                    const maxQty = Math.max(1, Number(item.pieceCount || item.targetQuantity || 1));
+                    const ageHrs = Math.max(0, Math.floor((Date.now() - new Date(item.createdAt).getTime()) / 3600000));
+                    return (
+                      <tr key={item.id} className="hover:bg-slate-50">
+                        <td className="px-3 py-2">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(selectedUnreleasedIds[item.id])}
+                            onChange={(e) =>
+                              setSelectedUnreleasedIds((prev) => ({ ...prev, [item.id]: e.target.checked }))
+                            }
+                          />
+                        </td>
+                        <td className="px-3 py-2 whitespace-nowrap">
+                          {item.operatorName}
+                          {item.assigneeInactive && (
+                            <span className="ml-2 px-1.5 py-0.5 text-xs rounded bg-rose-100 text-rose-700">
+                              Inactive
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-3 py-2 whitespace-nowrap text-slate-600">{item.sectionName || '—'}</td>
+                        <td className="px-3 py-2 font-mono whitespace-nowrap">{item.scNumber}</td>
+                        <td className="px-3 py-2">{item.productName}</td>
+                        <td className="px-3 py-2">
+                          Step {item.stepOrder} · {item.operationName}
+                        </td>
+                        <td className="px-3 py-2 whitespace-nowrap text-xs text-slate-600">
+                          {item.assignedByName || '—'}
+                          <div className="text-slate-400">{formatAge(ageHrs)} ago</div>
+                        </td>
+                        <td className="px-3 py-2 text-right font-semibold tabular-nums">{item.pieceCount}</td>
+                        <td className="px-3 py-2 text-right">
+                          <input
+                            type="number"
+                            min={1}
+                            max={maxQty}
+                            value={releaseQtyById[item.id] ?? maxQty}
+                            onChange={(e) =>
+                              setReleaseQtyById((prev) => ({ ...prev, [item.id]: Number(e.target.value) }))
+                            }
+                            className="w-20 border rounded px-2 py-1 text-sm text-right tabular-nums"
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </div>
+      ) : activeTab === 'released' ? (
         <>
           {/* KPI Strip */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -628,6 +928,13 @@ export function DailyPrioritiesPage(): React.JSX.Element {
                         <td className="px-4 py-2 whitespace-nowrap">
                           {isActive ? (
                             <div className="flex gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => void handlePullBack(entry)}
+                                className="px-2 py-1 rounded bg-slate-700 text-white text-xs hover:bg-slate-600"
+                              >
+                                Pull back
+                              </button>
                               <button
                                 type="button"
                                 onClick={() => void handleReassign(entry)}

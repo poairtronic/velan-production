@@ -23,6 +23,7 @@ import {
   pmControlsApi,
   type StepOption,
 } from '@/lib/api/pmControls';
+import { apiRequest } from '@/lib/api/client';
 
 type MainTab = 'controls' | 'reassign' | 'history';
 type ControlMode = 'bypass' | 'reopen' | 'add' | 'resequence';
@@ -109,6 +110,25 @@ export function PmSectionBoardPage({
   const scsQuery = useQuery({
     queryKey: ['pm-controls', 'scs'],
     queryFn: pmControlsApi.listActiveScs,
+    enabled: canControl,
+  });
+
+  const todayIst = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+
+  const boardUnreleasedQuery = useQuery({
+    queryKey: ['worklists-board-unreleased', todayIst],
+    queryFn: async () => {
+      const res = await apiRequest<{ items?: Array<{ unreleasedCount?: number }> }>(
+        `/api/v1/worklists/board?date=${encodeURIComponent(todayIst)}`,
+      );
+      const list = Array.isArray(res) ? res : res?.items ?? [];
+      return list.reduce((sum, item) => sum + Number(item.unreleasedCount ?? 0), 0);
+    },
     enabled: canControl,
   });
 
@@ -426,7 +446,7 @@ export function PmSectionBoardPage({
       </div>
 
       {/* Focused non-overlapping KPI strip */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
         <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
           <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
             Active Size Cards
@@ -441,6 +461,14 @@ export function PmSectionBoardPage({
           </div>
           <div className="mt-1 text-2xl font-bold tabular-nums text-indigo-700">
             {scheduledRows.length}
+          </div>
+        </div>
+        <div className="rounded-xl border border-amber-200 bg-amber-50/50 px-4 py-3 shadow-sm">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-amber-700">
+            Unreleased Pieces
+          </div>
+          <div className="mt-1 text-2xl font-bold tabular-nums text-amber-800">
+            {boardUnreleasedQuery.data ?? '—'}
           </div>
         </div>
         <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">

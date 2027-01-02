@@ -164,11 +164,12 @@ export const NAV_ITEMS: readonly NavItem[] = [
     roles: ['ADMIN', 'PM'],
   },
   {
-    label: 'Daily Priorities',
+    label: 'Assign Work',
     path: '/planning/priorities',
     icon: 'low_priority',
     group: '4. Shop Floor & Planning',
     roles: ['ADMIN', 'PM'],
+    permission: 'WORK_RELEASE',
   },
   {
     label: 'PM Section Board',
@@ -474,7 +475,7 @@ export const ROUTE_META: Record<string, RouteMeta> = {
   },
   '/planning/priorities': {
     section: '4. Shop Floor & Planning',
-    title: 'Daily Priorities',
+    title: 'Assign Work',
     navPath: '/planning/priorities',
   },
   '/execution/pm-board': {

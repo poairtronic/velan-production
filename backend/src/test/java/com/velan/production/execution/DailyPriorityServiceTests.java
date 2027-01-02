@@ -81,7 +81,7 @@ class DailyPriorityServiceTests {
         assertEquals(1, first.priorityRank());
 
         DailyPriorityEntryResponse insertedAtOne = service.addEntry(
-                new AddDailyPriorityRequest(SC_PRODUCT_ID, STEP_ID_2, OP_USER_ID, today, 1, null, null),
+                new AddDailyPriorityRequest(SC_PRODUCT_ID, STEP_ID_2, OP_USER_ID, today, 1, 1, null),
                 PM_USER);
         assertEquals(1, insertedAtOne.priorityRank());
 
@@ -107,13 +107,13 @@ class DailyPriorityServiceTests {
         // Awaiting material
         repo.putStep(STEP_ID, eligibleStep(STEP_ID, 1, "ACTIVE", "IN_HOUSE", true, 0, false));
         assertThrows(BusinessRuleException.class, () -> service.addEntry(
-                new AddDailyPriorityRequest(SC_PRODUCT_ID, STEP_ID, OP_USER_ID, today, null, null, null),
+                new AddDailyPriorityRequest(SC_PRODUCT_ID, STEP_ID, OP_USER_ID, today, null, 1, null),
                 PM_USER));
 
-        // Vendor operation
-        repo.putStep(STEP_ID, eligibleStep(STEP_ID, 1, "ACTIVE", "VENDOR", true, 3, true));
+        // Unsupported operation kind (QC)
+        repo.putStep(STEP_ID, eligibleStep(STEP_ID, 1, "ACTIVE", "QC", true, 3, true));
         assertThrows(BusinessRuleException.class, () -> service.addEntry(
-                new AddDailyPriorityRequest(SC_PRODUCT_ID, STEP_ID, OP_USER_ID, today, null, null, null),
+                new AddDailyPriorityRequest(SC_PRODUCT_ID, STEP_ID, OP_USER_ID, today, null, 1, null),
                 PM_USER));
 
         // Target quantity exceeds product quantity (10)
@@ -126,15 +126,15 @@ class DailyPriorityServiceTests {
         repo.putOperator(OTHER_OP_USER_ID, new DailyPriorityRepository.OperatorEligibility(
                 OTHER_OP_USER_ID, "Op Two", true, true, false));
         assertThrows(BusinessRuleException.class, () -> service.addEntry(
-                new AddDailyPriorityRequest(SC_PRODUCT_ID, STEP_ID, OTHER_OP_USER_ID, today, null, null, null),
+                new AddDailyPriorityRequest(SC_PRODUCT_ID, STEP_ID, OTHER_OP_USER_ID, today, null, 1, null),
                 PM_USER));
 
         // Duplicate ACTIVE entry -> 409
         service.addEntry(
-                new AddDailyPriorityRequest(SC_PRODUCT_ID, STEP_ID, OP_USER_ID, today, null, null, null),
+                new AddDailyPriorityRequest(SC_PRODUCT_ID, STEP_ID, OP_USER_ID, today, null, 1, null),
                 PM_USER);
         assertThrows(ConflictException.class, () -> service.addEntry(
-                new AddDailyPriorityRequest(SC_PRODUCT_ID, STEP_ID, OP_USER_ID, today, null, null, null),
+                new AddDailyPriorityRequest(SC_PRODUCT_ID, STEP_ID, OP_USER_ID, today, null, 1, null),
                 PM_USER));
     }
 
@@ -150,8 +150,8 @@ class DailyPriorityServiceTests {
         repo.putOperator(OP_USER_ID, new DailyPriorityRepository.OperatorEligibility(
                 OP_USER_ID, "Op One", true, true, true));
 
-        var e1 = service.addEntry(new AddDailyPriorityRequest(SC_PRODUCT_ID, STEP_ID, OP_USER_ID, today, null, null, null), PM_USER);
-        var e2 = service.addEntry(new AddDailyPriorityRequest(SC_PRODUCT_ID, STEP_ID_2, OP_USER_ID, today, null, null, null), PM_USER);
+        var e1 = service.addEntry(new AddDailyPriorityRequest(SC_PRODUCT_ID, STEP_ID, OP_USER_ID, today, null, 1, null), PM_USER);
+        var e2 = service.addEntry(new AddDailyPriorityRequest(SC_PRODUCT_ID, STEP_ID_2, OP_USER_ID, today, null, 1, null), PM_USER);
         audit.events.clear();
 
         // Missing entry -> BusinessRuleException
@@ -196,7 +196,7 @@ class DailyPriorityServiceTests {
         repo.putOperator(OP_USER_ID, new DailyPriorityRepository.OperatorEligibility(
                 OP_USER_ID, "Op One", true, true, true));
 
-        var e1 = service.addEntry(new AddDailyPriorityRequest(SC_PRODUCT_ID, STEP_ID, OP_USER_ID, today, null, null, null), PM_USER);
+        var e1 = service.addEntry(new AddDailyPriorityRequest(SC_PRODUCT_ID, STEP_ID, OP_USER_ID, today, null, 1, null), PM_USER);
 
         assertThrows(ValidationException.class, () -> service.remove(
                 e1.id(), new RemoveDailyPriorityRequest("too short", e1.version()), PM_USER));
@@ -225,8 +225,8 @@ class DailyPriorityServiceTests {
         repo.putOperator(OP_USER_ID, new DailyPriorityRepository.OperatorEligibility(
                 OP_USER_ID, "Op One", true, true, true));
 
-        service.addEntry(new AddDailyPriorityRequest(SC_PRODUCT_ID, STEP_ID, OP_USER_ID, day1, null, null, null), PM_USER);
-        service.addEntry(new AddDailyPriorityRequest(SC_PRODUCT_ID, STEP_ID_2, OP_USER_ID, day1, null, null, null), PM_USER);
+        service.addEntry(new AddDailyPriorityRequest(SC_PRODUCT_ID, STEP_ID, OP_USER_ID, day1, null, 1, null), PM_USER);
+        service.addEntry(new AddDailyPriorityRequest(SC_PRODUCT_ID, STEP_ID_2, OP_USER_ID, day1, null, 1, null), PM_USER);
 
         // Missing Idempotency-Key
         assertThrows(ValidationException.class, () -> service.copy(
@@ -287,12 +287,12 @@ class DailyPriorityServiceTests {
         repo.putOperator(OTHER_OP_USER_ID, new DailyPriorityRepository.OperatorEligibility(
                 OTHER_OP_USER_ID, "Op Two", true, true, true));
 
-        var e1 = service.addEntry(new AddDailyPriorityRequest(SC_PRODUCT_ID, STEP_ID, OP_USER_ID, today, null, null, null), PM_USER);
-        var e2 = service.addEntry(new AddDailyPriorityRequest(SC_PRODUCT_ID, STEP_ID_2, OP_USER_ID, today, null, null, null), PM_USER);
+        var e1 = service.addEntry(new AddDailyPriorityRequest(SC_PRODUCT_ID, STEP_ID, OP_USER_ID, today, null, 1, null), PM_USER);
+        var e2 = service.addEntry(new AddDailyPriorityRequest(SC_PRODUCT_ID, STEP_ID_2, OP_USER_ID, today, null, 1, null), PM_USER);
 
         // Q24-5: adding STEP_ID to OTHER_OP_USER_ID while OP_USER_ID holds it -> 409
         assertThrows(ConflictException.class, () -> service.addEntry(
-                new AddDailyPriorityRequest(SC_PRODUCT_ID, STEP_ID, OTHER_OP_USER_ID, today, null, null, null), PM_USER));
+                new AddDailyPriorityRequest(SC_PRODUCT_ID, STEP_ID, OTHER_OP_USER_ID, today, null, 1, null), PM_USER));
 
         // Started block when current assignee is active
         repo.startedCounts.put(STEP_ID, 1L);
@@ -340,8 +340,8 @@ class DailyPriorityServiceTests {
         repo.putOperator(OTHER_OP_USER_ID, new DailyPriorityRepository.OperatorEligibility(
                 OTHER_OP_USER_ID, "Op Two", true, true, true));
 
-        service.addEntry(new AddDailyPriorityRequest(SC_PRODUCT_ID, STEP_ID, OP_USER_ID, d1, null, null, null), PM_USER);
-        service.addEntry(new AddDailyPriorityRequest(SC_PRODUCT_ID, STEP_ID_2, OP_USER_ID, d2, null, null, null), PM_USER);
+        service.addEntry(new AddDailyPriorityRequest(SC_PRODUCT_ID, STEP_ID, OP_USER_ID, d1, null, 1, null), PM_USER);
+        service.addEntry(new AddDailyPriorityRequest(SC_PRODUCT_ID, STEP_ID_2, OP_USER_ID, d2, null, 1, null), PM_USER);
 
         // Reject if source operator is still active
         assertThrows(BusinessRuleException.class, () -> service.reassignFromInactive(
@@ -351,8 +351,8 @@ class DailyPriorityServiceTests {
         repo.putOperator(OP_USER_ID, new DailyPriorityRepository.OperatorEligibility(
                 OP_USER_ID, "Op One", false, true, true));
 
-        // All-or-nothing: make STEP_ID_2 non-IN_HOUSE -> whole call fails, d1 entry untouched
-        repo.putStep(STEP_ID_2, eligibleStep(STEP_ID_2, 2, "ACTIVE", "VENDOR", true, 5, true));
+        // All-or-nothing: make STEP_ID_2 ineligible (inactive) -> whole call fails, d1 entry untouched
+        repo.putStep(STEP_ID_2, eligibleStep(STEP_ID_2, 2, "ACTIVE", "IN_HOUSE", false, 5, true));
         assertThrows(BusinessRuleException.class, () -> service.reassignFromInactive(
                 new ReassignFromInactiveRequest(OP_USER_ID, OTHER_OP_USER_ID, null, null, "Bulk move reason > 10"), PM_USER));
         assertEquals(1, repo.findActiveByDate(d1, OP_USER_ID).size());

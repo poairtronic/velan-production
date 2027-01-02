@@ -47,6 +47,7 @@ public class PlanningScheduleService {
                 JOIN piece_operations po ON po.daily_priority_entry_id = d.id
                 WHERE d.priority_date BETWEEN :fromDate AND :toDate
                   AND d.status IN ('ACTIVE', 'DONE')
+                  AND d.is_released = TRUE
                   AND po.status NOT IN ('SUPERSEDED', 'CANCELLED')
                 GROUP BY d.priority_date
                 ORDER BY d.priority_date ASC
@@ -162,6 +163,7 @@ public class PlanningScheduleService {
                 LEFT JOIN users u ON u.id = d.operator_id
                 WHERE d.priority_date = :targetDate
                   AND d.status IN ('ACTIVE', 'DONE')
+                  AND d.is_released = TRUE
                   AND po.status IN ('PENDING', 'WAITING', 'READY', 'OPENED')
                 GROUP BY d.operator_id, u.name
                 ORDER BY scheduled_pieces DESC

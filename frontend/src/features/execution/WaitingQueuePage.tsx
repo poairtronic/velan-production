@@ -158,7 +158,6 @@ export function WaitingQueuePage() {
   }>>({});
   const [usingDcItemId, setUsingDcItemId] = useState<string | null>(null);
   const [applyAllUserId, setApplyAllUserId] = useState('');
-  const [applyAllDate, setApplyAllDate] = useState(getTomorrowIso);
   const [submitting, setSubmitting] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
 
@@ -283,7 +282,6 @@ export function WaitingQueuePage() {
     });
     setAllocationsByLine(initial);
     setApplyAllUserId('');
-    setApplyAllDate(tomorrow);
     setAssignmentChecks({});
     setModalOpen(true);
 
@@ -421,7 +419,6 @@ export function WaitingQueuePage() {
         next[key] = rows.map((r) => ({
           ...r,
           ...(applyAllUserId ? { userId: applyAllUserId } : {}),
-          ...(applyAllDate ? { date: applyAllDate } : {}),
         }));
       }
       return next;
@@ -448,9 +445,6 @@ export function WaitingQueuePage() {
         if (r.type === 'IN_HOUSE') {
           if (!r.userId) {
             return `Select an eligible user for every In-House row in ${item.scNumber} / ${item.operationName}.`;
-          }
-          if (!r.date) {
-            return `Select a date for every In-House row in ${item.scNumber} / ${item.operationName}.`;
           }
         } else if (!r.vendorId) {
           return `Select a vendor for every Vendor row in ${item.scNumber} / ${item.operationName}.`;
@@ -536,7 +530,7 @@ export function WaitingQueuePage() {
           type: r.type,
           quantity: r.quantity,
           userId: r.type === 'IN_HOUSE' ? r.userId : null,
-          date: r.type === 'IN_HOUSE' ? r.date : null,
+          date: null,
           vendorId: r.type === 'VENDOR' && !vendorRequestEnabled ? r.vendorId : null,
           rmVendorId: r.type === 'VENDOR' && vendorRequestEnabled ? r.vendorId : null,
           rmVendorCode: r.type === 'VENDOR' && vendorRequestEnabled ? (rmVendorById[r.vendorId]?.code ?? null) : null,
@@ -765,12 +759,6 @@ export function WaitingQueuePage() {
                   placeholder="Select User"
                   className="w-56"
                 />
-                <input
-                  type="date"
-                  value={applyAllDate}
-                  onChange={(e) => setApplyAllDate(e.target.value)}
-                  className="border rounded px-3 py-2 text-sm"
-                />
                 <button
                   type="button"
                   onClick={handleApplyToAll}
@@ -778,6 +766,9 @@ export function WaitingQueuePage() {
                 >
                   Apply to All
                 </button>
+                <span className="text-xs text-slate-500">
+                  In-house jobs are saved as assigned &amp; unreleased until released in Assign Work.
+                </span>
               </div>
 
               {selectedItems.map((item) => {
@@ -864,24 +855,14 @@ export function WaitingQueuePage() {
                             />
                           </div>
                           {row.type === 'IN_HOUSE' ? (
-                            <>
-                              <div className="md:col-span-4">
-                                <SearchableSelect
-                                  value={row.userId}
-                                  onChange={(val) => updateSplitRow(item.groupKey, row.id, { userId: val })}
-                                  options={userOpts}
-                                  placeholder={userOpts.length === 0 ? 'No eligible users' : 'Select User'}
-                                />
-                              </div>
-                              <div className="md:col-span-3">
-                                <input
-                                  type="date"
-                                  value={row.date}
-                                  onChange={(e) => updateSplitRow(item.groupKey, row.id, { date: e.target.value })}
-                                  className="w-full border rounded px-3 py-2 text-sm"
-                                />
-                              </div>
-                            </>
+                            <div className="md:col-span-7">
+                              <SearchableSelect
+                                value={row.userId}
+                                onChange={(val) => updateSplitRow(item.groupKey, row.id, { userId: val })}
+                                options={userOpts}
+                                placeholder={userOpts.length === 0 ? 'No eligible users' : 'Select User'}
+                              />
+                            </div>
                           ) : (
                             <div className="md:col-span-7 space-y-1">
                               <SearchableSelect

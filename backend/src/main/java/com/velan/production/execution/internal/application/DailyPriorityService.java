@@ -594,7 +594,10 @@ public class DailyPriorityService {
                 actor.userId(),
                 entry.version() + 1,
                 entry.createdAt(),
-                now);
+                now,
+                entry.isReleased(),
+                entry.releasedBy(),
+                entry.releasedAt());
         if (eventPublisher != null) {
             eventPublisher.publishEvent(new DailyPriorityAssignedEvent(
                     reassigned.operatorId(), reassigned.id(), step.sectionId(), 1));
@@ -722,7 +725,8 @@ public class DailyPriorityService {
                     src.id(), src.scId(), src.scProductId(), src.snapshotStepId(), src.operationId(),
                     req.toOperatorId(), src.priorityDate(), nextRank, src.targetQuantity(), src.pmNote(),
                     DailyPriorityStatus.ACTIVE, null, null, null, null, null,
-                    src.createdBy(), actor.userId(), src.version() + 1, src.createdAt(), now);
+                    src.createdBy(), actor.userId(), src.version() + 1, src.createdAt(), now,
+                    src.isReleased(), src.releasedBy(), src.releasedAt());
             targetRows.add(moved);
             movedResponses.add(toResponse(
                     moved, step.scNumber(), step.productName(), step.productQuantity(), step.stepOrder(),
@@ -1117,6 +1121,9 @@ public class DailyPriorityService {
                 e.closedReason(),
                 e.version(),
                 e.createdAt(),
-                e.updatedAt());
+                e.updatedAt(),
+                e.isReleased(),
+                e.releasedBy(),
+                e.releasedAt());
     }
 }

@@ -29,6 +29,35 @@ public record PmSectionBoardResponse(
             long qcPendingPieceCount,
             long qcInProgressPieceCount,
             long unassignedReadyPieceCount,
-            long assigneeInactiveCount) {
+            long assigneeInactiveCount,
+            long unreleasedCount) {
+        public BoardStepSummary(
+                UUID sectionId,
+                String sectionCode,
+                String sectionName,
+                UUID scId,
+                String scNumber,
+                UUID scProductId,
+                String productName,
+                UUID snapshotStepId,
+                int stepOrder,
+                UUID operationId,
+                String operationCode,
+                String operationName,
+                long activeEntryCount,
+                long operatorCount,
+                long readyPieceCount,
+                long openedPieceCount,
+                long qcPendingPieceCount,
+                long qcInProgressPieceCount,
+                long unassignedReadyPieceCount,
+                long assigneeInactiveCount) {
+            this(
+                    sectionId, sectionCode, sectionName, scId, scNumber, scProductId,
+                    productName, snapshotStepId, stepOrder, operationId, operationCode,
+                    operationName, activeEntryCount, operatorCount, readyPieceCount,
+                    openedPieceCount, qcPendingPieceCount, qcInProgressPieceCount,
+                    unassignedReadyPieceCount, assigneeInactiveCount, 0L);
+        }
     }
 }

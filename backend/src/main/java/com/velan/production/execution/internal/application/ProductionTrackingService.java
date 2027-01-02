@@ -81,11 +81,14 @@ public class ProductionTrackingService {
                 JOIN operations o ON o.id = s.operation_id
                 LEFT JOIN sc_products sp ON sp.id = p.sc_product_id
                 LEFT JOIN products prod ON prod.id = sp.product_id
-                LEFT JOIN daily_priority_entries d ON d.id = po.daily_priority_entry_id AND d.status IN ('ACTIVE', 'DONE')
+                LEFT JOIN daily_priority_entries d ON d.id = po.daily_priority_entry_id AND d.status IN ('ACTIVE', 'DONE') AND d.is_released = TRUE
                 LEFT JOIN users u ON u.id = COALESCE(d.operator_id, po.scheduled_operator_id)
                 LEFT JOIN departments dept ON dept.id = u.department_id
                 WHERE po.status NOT IN ('SUPERSEDED', 'CANCELLED')
-                  AND (d.id IS NOT NULL OR (po.scheduled_operator_id IS NOT NULL AND po.scheduled_at IS NOT NULL))
+                  AND (d.id IS NOT NULL OR (po.scheduled_operator_id IS NOT NULL AND po.scheduled_at IS NOT NULL AND NOT EXISTS (
+                      SELECT 1 FROM daily_priority_entries d_unrel
+                       WHERE d_unrel.id = po.daily_priority_entry_id AND d_unrel.is_released = FALSE
+                  )))
                   AND COALESCE(d.priority_date, DATE(po.scheduled_at AT TIME ZONE 'Asia/Kolkata')) BETWEEN :fromDate AND :toDate
                   AND (CAST(:scId AS UUID) IS NULL OR po.sc_id = CAST(:scId AS UUID))
                   AND (CAST(:productId AS UUID) IS NULL OR sp.product_id = CAST(:productId AS UUID))

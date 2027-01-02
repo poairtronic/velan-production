@@ -249,6 +249,63 @@ export const executionApi = {
       body: { fromOperatorId, toOperatorId, priorityDate, reason },
     }),
 
+  // Two-step Work Release ("Assign Work")
+  getUnreleasedWork: (params?: { operatorId?: string; sectionId?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.operatorId) qs.set('operatorId', params.operatorId);
+    if (params?.sectionId) qs.set('sectionId', params.sectionId);
+    const query = qs.toString();
+    return apiRequest<{
+      totalCount: number;
+      oldestCreatedAt: string | null;
+      oldestAgeHours: number | null;
+      items: Array<{
+        id: string;
+        scId: string;
+        scNumber: string;
+        scProductId: string;
+        productName: string;
+        snapshotStepId: string;
+        stepOrder: number;
+        operationId: string;
+        operationCode: string;
+        operationName: string;
+        sectionId: string | null;
+        sectionName: string | null;
+        operatorId: string;
+        operatorName: string;
+        assigneeInactive: boolean;
+        targetQuantity: number;
+        pieceCount: number;
+        assignedDate: string;
+        assignedBy: string | null;
+        assignedByName: string | null;
+        createdAt: string;
+        version: number;
+      }>;
+    }>(`/api/v1/daily-priority/unreleased${query ? `?${query}` : ''}`);
+  },
+
+  releaseWork: (releaseDate: string, lines: Array<{ entryId: string; quantity: number }>) =>
+    apiRequest<{
+      releaseDate: string;
+      totalReleasedPieces: number;
+      entriesProcessed: number;
+    }>('/api/v1/daily-priority/release', {
+      method: 'POST',
+      body: { releaseDate, lines },
+    }),
+
+  pullBackWork: (entryId: string) =>
+    apiRequest<{
+      sourceEntryId: string;
+      targetEntryId: string;
+      pulledBackPieces: number;
+      merged: boolean;
+    }>(`/api/v1/daily-priority/entries/${entryId}/pull-back`, {
+      method: 'POST',
+    }),
+
   // PM Board & Operation Controls
   getSectionBoard: (date?: string, sectionId?: string) => {
     const qs = new URLSearchParams();

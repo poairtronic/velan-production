@@ -29,7 +29,8 @@ public class JdbcDailyPriorityRepository implements DailyPriorityRepository {
             SELECT id, sc_id, sc_product_id, snapshot_step_id, operation_id, operator_id,
                    priority_date, priority_rank, target_quantity, pm_note, status,
                    removal_reason, removed_by, removed_at, closed_reason, closed_at,
-                   created_by, updated_by, version, created_at, updated_at
+                   created_by, updated_by, version, created_at, updated_at,
+                   is_released, released_by, released_at
               FROM daily_priority_entries
             """;
 
@@ -48,8 +49,9 @@ public class JdbcDailyPriorityRepository implements DailyPriorityRepository {
                     id, sc_id, sc_product_id, snapshot_step_id, operation_id, operator_id,
                     priority_date, priority_rank, target_quantity, pm_note, status,
                     removal_reason, removed_by, removed_at, closed_reason, closed_at,
-                    created_by, updated_by, version, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    created_by, updated_by, version, created_at, updated_at,
+                    is_released, released_by, released_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 ps -> {
                     ps.setObject(1, entry.id());
@@ -79,6 +81,9 @@ public class JdbcDailyPriorityRepository implements DailyPriorityRepository {
                     Instant updatedAt = entry.updatedAt() != null ? entry.updatedAt() : createdAt;
                     ps.setTimestamp(20, Timestamp.from(createdAt));
                     ps.setTimestamp(21, Timestamp.from(updatedAt));
+                    ps.setBoolean(22, entry.isReleased());
+                    setNullableUuid(ps, 23, entry.releasedBy());
+                    setNullableTimestamp(ps, 24, entry.releasedAt());
                 });
         return entry;
     }
@@ -94,8 +99,9 @@ public class JdbcDailyPriorityRepository implements DailyPriorityRepository {
                     id, sc_id, sc_product_id, snapshot_step_id, operation_id, operator_id,
                     priority_date, priority_rank, target_quantity, pm_note, status,
                     removal_reason, removed_by, removed_at, closed_reason, closed_at,
-                    created_by, updated_by, version, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    created_by, updated_by, version, created_at, updated_at,
+                    is_released, released_by, released_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 new BatchPreparedStatementSetter() {
                     @Override
@@ -128,6 +134,9 @@ public class JdbcDailyPriorityRepository implements DailyPriorityRepository {
                         Instant updatedAt = entry.updatedAt() != null ? entry.updatedAt() : createdAt;
                         ps.setTimestamp(20, Timestamp.from(createdAt));
                         ps.setTimestamp(21, Timestamp.from(updatedAt));
+                        ps.setBoolean(22, entry.isReleased());
+                        setNullableUuid(ps, 23, entry.releasedBy());
+                        setNullableTimestamp(ps, 24, entry.releasedAt());
                     }
 
                     @Override
@@ -171,6 +180,7 @@ public class JdbcDailyPriorityRepository implements DailyPriorityRepository {
                         WHERE priority_date = ?
                           AND operator_id = ?
                           AND status = 'ACTIVE'
+                          AND is_released = TRUE
                         ORDER BY priority_rank ASC, id ASC
                         FOR UPDATE
                         """,
@@ -212,6 +222,7 @@ public class JdbcDailyPriorityRepository implements DailyPriorityRepository {
                        d.priority_date, d.priority_rank, d.target_quantity, d.pm_note, d.status,
                        d.removal_reason, d.removed_by, d.removed_at, d.closed_reason, d.closed_at,
                        d.created_by, d.updated_by, d.version, d.created_at, d.updated_at,
+                       d.is_released, d.released_by, d.released_at,
                        sh.sc_number, p.name AS product_name, sp.quantity AS product_quantity,
                        spts.step_order, op.code AS operation_code, op.name AS operation_name, op.section_id,
                        u.name AS operator_name, (NOT u.active) AS assignee_inactive
@@ -223,6 +234,7 @@ public class JdbcDailyPriorityRepository implements DailyPriorityRepository {
                   JOIN operations op ON op.id = d.operation_id
                   JOIN users u ON u.id = d.operator_id
                  WHERE d.priority_date = ?
+                   AND d.is_released = TRUE
                 """);
         List<Object> params = new ArrayList<>();
         params.add(Date.valueOf(priorityDate));
@@ -324,6 +336,7 @@ public class JdbcDailyPriorityRepository implements DailyPriorityRepository {
                        d.priority_date, d.priority_rank, d.target_quantity, d.pm_note, d.status,
                        d.removal_reason, d.removed_by, d.removed_at, d.closed_reason, d.closed_at,
                        d.created_by, d.updated_by, d.version, d.created_at, d.updated_at,
+                       d.is_released, d.released_by, d.released_at,
                        u.active AS current_assignee_active,
                        sh.sc_number,
                        sh.status AS sc_status,
@@ -352,6 +365,7 @@ public class JdbcDailyPriorityRepository implements DailyPriorityRepository {
                               AND o.snapshot_step_id = d.snapshot_step_id
                               AND o.operator_id <> d.operator_id
                               AND o.status = 'ACTIVE'
+                              AND o.is_released = d.is_released
                        ) AS other_active_operator_exists
                   FROM daily_priority_entries d
                   JOIN users u ON u.id = d.operator_id
@@ -368,6 +382,7 @@ public class JdbcDailyPriorityRepository implements DailyPriorityRepository {
                           d.priority_date, d.priority_rank, d.target_quantity, d.pm_note, d.status,
                           d.removal_reason, d.removed_by, d.removed_at, d.closed_reason, d.closed_at,
                           d.created_by, d.updated_by, d.version, d.created_at, d.updated_at,
+                          d.is_released, d.released_by, d.released_at,
                           u.active, sh.sc_number, sh.status, p.name, sp.quantity,
                           spts.step_order, spts.node_type, op.code, op.name, op.kind, op.active, op.section_id, spm.status
                 """,
@@ -583,6 +598,7 @@ public class JdbcDailyPriorityRepository implements DailyPriorityRepository {
                         WHERE priority_date = ?
                           AND operator_id IN (?, ?)
                           AND status = 'ACTIVE'
+                          AND is_released = TRUE
                         ORDER BY operator_id ASC, priority_rank ASC, id ASC
                         FOR UPDATE
                         """,
@@ -1027,7 +1043,8 @@ public class JdbcDailyPriorityRepository implements DailyPriorityRepository {
                 RETURNING id, sc_id, sc_product_id, snapshot_step_id, operation_id, operator_id,
                           priority_date, priority_rank, target_quantity, pm_note, status,
                           removal_reason, removed_by, removed_at, closed_reason, closed_at,
-                          created_by, updated_by, version, created_at, updated_at
+                          created_by, updated_by, version, created_at, updated_at,
+                          is_released, released_by, released_at
                 """,
                 (rs, rowNum) -> mapRow(rs),
                 closedReason.trim(), ts, actorId, ts, scId);
@@ -1065,7 +1082,8 @@ public class JdbcDailyPriorityRepository implements DailyPriorityRepository {
                 RETURNING id, sc_id, sc_product_id, snapshot_step_id, operation_id, operator_id,
                           priority_date, priority_rank, target_quantity, pm_note, status,
                           removal_reason, removed_by, removed_at, closed_reason, closed_at,
-                          created_by, updated_by, version, created_at, updated_at
+                          created_by, updated_by, version, created_at, updated_at,
+                          is_released, released_by, released_at
                 """,
                 (rs, rowNum) -> mapRow(rs),
                 params.toArray());
@@ -1101,7 +1119,10 @@ public class JdbcDailyPriorityRepository implements DailyPriorityRepository {
                 MasterDataQuerySupport.readUuid(rs, "updated_by"),
                 rs.getLong("version"),
                 toInstant(rs.getTimestamp("created_at")),
-                toInstant(rs.getTimestamp("updated_at")));
+                toInstant(rs.getTimestamp("updated_at")),
+                rs.getBoolean("is_released"),
+                MasterDataQuerySupport.readUuid(rs, "released_by"),
+                toInstant(rs.getTimestamp("released_at")));
     }
 
     private static Instant toInstant(Timestamp ts) {

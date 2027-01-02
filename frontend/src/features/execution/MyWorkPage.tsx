@@ -36,7 +36,15 @@ export function MyWorkPage() {
   const isQc = Boolean(user?.roles?.includes('QC'));
   const isOperator = Boolean(user?.roles?.includes('OPERATOR'));
 
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const todayIst = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+
+  const [date, setDate] = useState(todayIst);
+  const isFutureDate = date > todayIst;
   const [entries, setEntries] = useState<WorkEntry[]>([]);
   const [qcItems, setQcItems] = useState<QcSummaryItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -173,12 +181,18 @@ export function MyWorkPage() {
                   <td className="px-4 py-2">{entry.operationName}</td>
                   <td className="px-4 py-2">{entry.readyCount} / {entry.openedCount}</td>
                   <td className="px-4 py-2">
-                    <button
-                      onClick={() => navigate(`/execution/my-work/operation?entryId=${entry.entryId}`)}
-                      className="px-3 py-1 rounded bg-indigo-600 text-white text-xs hover:bg-indigo-500"
-                    >
-                      Open Job
-                    </button>
+                    {isFutureDate ? (
+                      <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-amber-50 text-amber-800 border border-amber-200">
+                        Upcoming – opens on {date}
+                      </span>
+                    ) : (
+                      <button
+                        onClick={() => navigate(`/execution/my-work/operation?entryId=${entry.entryId}`)}
+                        className="px-3 py-1 rounded bg-indigo-600 text-white text-xs hover:bg-indigo-500"
+                      >
+                        Open Job
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}

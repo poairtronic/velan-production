@@ -63,7 +63,9 @@ public class JdbcOperatorExecutionRepository implements OperatorExecutionReposit
                              AND m.active = TRUE
                            ORDER BY m.code ASC, om.machine_id ASC
                            LIMIT 1
-                       ) AS default_machine_id
+                       ) AS default_machine_id,
+                       dpe.priority_date,
+                       dpe.is_released
                 FROM daily_priority_entries dpe
                 JOIN sc_products sp ON sp.id = dpe.sc_product_id AND sp.sc_id = dpe.sc_id
                 JOIN sc_headers sh ON sh.id = dpe.sc_id
@@ -84,7 +86,9 @@ public class JdbcOperatorExecutionRepository implements OperatorExecutionReposit
                         rs.getString("sc_status"),
                         rs.getString("material_status"),
                         rs.getString("operation_kind"),
-                        MasterDataQuerySupport.readUuid(rs, "default_machine_id")),
+                        MasterDataQuerySupport.readUuid(rs, "default_machine_id"),
+                        rs.getDate("priority_date") != null ? rs.getDate("priority_date").toLocalDate() : null,
+                        rs.getBoolean("is_released")),
                 entryId);
         return rows.stream().findFirst();
     }
@@ -339,7 +343,9 @@ public class JdbcOperatorExecutionRepository implements OperatorExecutionReposit
                            ) THEN 'VENDOR'
                            ELSE 'IN_HOUSE'
                        END AS operation_kind,
-                       NULL::uuid AS default_machine_id
+                       NULL::uuid AS default_machine_id,
+                       dpe.priority_date,
+                       dpe.is_released
                 FROM daily_priority_entries dpe
                 JOIN sc_headers sh ON sh.id = dpe.sc_id
                 JOIN operations o ON o.id = dpe.operation_id
@@ -358,7 +364,9 @@ public class JdbcOperatorExecutionRepository implements OperatorExecutionReposit
                         rs.getString("sc_status"),
                         rs.getString("material_status"),
                         rs.getString("operation_kind"),
-                        MasterDataQuerySupport.readUuid(rs, "default_machine_id")),
+                        MasterDataQuerySupport.readUuid(rs, "default_machine_id"),
+                        rs.getDate("priority_date") != null ? rs.getDate("priority_date").toLocalDate() : null,
+                        rs.getBoolean("is_released")),
                 entryId);
         return rows.stream().findFirst();
     }

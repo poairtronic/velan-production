@@ -219,12 +219,15 @@ public class OperatorExecutionService {
                     WHERE po.daily_priority_entry_id = :entryId
                       AND d.operator_id = :actorId
                       AND d.status = 'ACTIVE'
+                      AND d.is_released = TRUE
+                      AND d.priority_date <= :todayIst
                       AND po.status IN ('READY', 'OPENED', 'IN_PROGRESS')
                     ORDER BY po.id ASC
                     FOR UPDATE OF po SKIP LOCKED
                     """, new org.springframework.jdbc.core.namedparam.MapSqlParameterSource()
                     .addValue("entryId", request.entryId())
-                    .addValue("actorId", actor.userId()), UUID.class);
+                    .addValue("actorId", actor.userId())
+                    .addValue("todayIst", java.sql.Date.valueOf(java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata")))), UUID.class);
             if (effectivePieceOpIds.isEmpty()) {
                 throw new ValidationException("No ready or opened piece operations linked to this job entry");
             }
@@ -253,6 +256,14 @@ public class OperatorExecutionService {
 
         if (!DailyPriorityStatus.ACTIVE.name().equals(entry.status())) {
             throw new BusinessRuleException("Daily priority entry is not ACTIVE (status: " + entry.status() + ")");
+        }
+        if (!entry.isReleased()) {
+            throw new BusinessRuleException("This job has not been released yet and cannot be opened or saved.");
+        }
+        if (entry.priorityDate() != null
+                && entry.priorityDate().isAfter(java.time.LocalDate.now(clock.withZone(java.time.ZoneId.of("Asia/Kolkata"))))) {
+            throw new BusinessRuleException(
+                    "This job is scheduled for release on " + entry.priorityDate() + " and is not available yet.");
         }
         if (!entry.operatorId().equals(actor.userId())) {
             throw new AccessDeniedException("Operators may only open pieces from their own daily priority entries");
@@ -992,12 +1003,15 @@ public class OperatorExecutionService {
                     WHERE po.daily_priority_entry_id = :entryId
                       AND d.operator_id = :actorId
                       AND d.status = 'ACTIVE'
+                      AND d.is_released = TRUE
+                      AND d.priority_date <= :todayIst
                       AND po.status IN ('READY', 'OPENED', 'IN_PROGRESS')
                     ORDER BY po.id ASC
                     FOR UPDATE OF po SKIP LOCKED
                     """, new org.springframework.jdbc.core.namedparam.MapSqlParameterSource()
                     .addValue("entryId", request.entryId())
-                    .addValue("actorId", actor.userId()), UUID.class);
+                    .addValue("actorId", actor.userId())
+                    .addValue("todayIst", java.sql.Date.valueOf(java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata")))), UUID.class);
             if (effectivePieceOpIds.isEmpty()) {
                 throw new ValidationException("No ready or opened piece operations linked to this job entry");
             }
@@ -1322,6 +1336,14 @@ public class OperatorExecutionService {
             String actionLabel) {
         if (!DailyPriorityStatus.ACTIVE.name().equals(entry.status())) {
             throw new BusinessRuleException("Daily priority entry is not ACTIVE (status: " + entry.status() + ")");
+        }
+        if (!entry.isReleased()) {
+            throw new BusinessRuleException("This job has not been released yet and cannot be opened or saved.");
+        }
+        if (entry.priorityDate() != null
+                && entry.priorityDate().isAfter(java.time.LocalDate.now(clock.withZone(java.time.ZoneId.of("Asia/Kolkata"))))) {
+            throw new BusinessRuleException(
+                    "This job is scheduled for release on " + entry.priorityDate() + " and is not available yet.");
         }
         if (!entry.operatorId().equals(actor.userId())) {
             throw new AccessDeniedException("Operators may only " + actionLabel + " their own daily priority entries");

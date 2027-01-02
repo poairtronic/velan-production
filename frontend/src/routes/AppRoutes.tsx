@@ -2,6 +2,7 @@ import React from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/features/iam/AuthContext';
+import { RequirePermission } from '@/features/iam/PermissionGuards';
 import type { SystemRole } from '@/features/iam/authTypes';
 import { LoginPage } from '@/features/iam/LoginPage';
 import { ChangePasswordPage } from '@/features/iam/ChangePasswordPage';
@@ -193,7 +194,14 @@ export function AppRoutes(): React.JSX.Element {
         <Route path="/orders/rm-intake" element={<RmIntakeAttentionPage />} />
         <Route path="/execution/waiting-queue" element={<WaitingQueuePage />} />
         <Route path="/execution/route-decision" element={<RouteDecisionPage />} />
-        <Route path="/planning/priorities" element={<DailyPrioritiesPage />} />
+        <Route
+          path="/planning/priorities"
+          element={
+            <RequirePermission code="WORK_RELEASE">
+              <DailyPrioritiesPage />
+            </RequirePermission>
+          }
+        />
         <Route path="/execution/pm-board" element={<PmSectionBoardPage />} />
         <Route path="/execution/pm-board/controls" element={<PmOpControlsPage />} />
         <Route path="/vendor/rm-dcs" element={<RoleGuard roles={['ADMIN', 'PM', 'QC']}><RmVendorDcsPage /></RoleGuard>} />

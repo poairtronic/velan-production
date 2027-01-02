@@ -74,6 +74,7 @@ public class JdbcWorklistRepository implements WorklistRepository {
                  WHERE (d.priority_date = ? OR (d.priority_date < ? AND ? <= ?))
                    AND d.operator_id = ?
                    AND d.status = 'ACTIVE'
+                   AND d.is_released = TRUE
                    AND sh.status = 'ACTIVE'
                    AND po.status IN ('PENDING', 'READY', 'OPENED', 'IN_PROGRESS')
                    AND pc.status IN ('IN_PRODUCTION', 'IN_PRODUCTION_REWORK', 'IN_PRODUCTION_EXTRA_PROCESS')
@@ -117,6 +118,8 @@ public class JdbcWorklistRepository implements WorklistRepository {
                  WHERE (d.priority_date = ? OR (d.priority_date < ? AND ? <= ?))
                    AND d.operator_id = ?
                    AND d.status = 'ACTIVE'
+                   AND d.is_released = TRUE
+                   AND d.priority_date <= ?
                    AND sh.status = 'ACTIVE'
                    AND po.status IN ('READY', 'OPENED')
                    AND po.scheduled_at IS NOT NULL
@@ -127,7 +130,8 @@ public class JdbcWorklistRepository implements WorklistRepository {
                 Date.valueOf(date),
                 Date.valueOf(date),
                 Date.valueOf(LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"))),
-                operatorId);
+                operatorId,
+                Date.valueOf(LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"))));
         return cnt == null ? 0L : cnt;
     }
 
@@ -165,6 +169,8 @@ public class JdbcWorklistRepository implements WorklistRepository {
                  WHERE (d.priority_date = ? OR (d.priority_date < ? AND ? <= ?))
                    AND d.operator_id = ?
                    AND d.status = 'ACTIVE'
+                   AND d.is_released = TRUE
+                   AND d.priority_date <= ?
                    AND sh.status = 'ACTIVE'
                    AND po.status IN ('READY', 'OPENED')
                    AND po.scheduled_at IS NOT NULL
@@ -196,6 +202,7 @@ public class JdbcWorklistRepository implements WorklistRepository {
                 Date.valueOf(date),
                 Date.valueOf(LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"))),
                 operatorId,
+                Date.valueOf(LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"))),
                 limit,
                 offset);
     }
@@ -227,6 +234,8 @@ public class JdbcWorklistRepository implements WorklistRepository {
                   JOIN piece_operations po ON po.daily_priority_entry_id = d.id
                  WHERE d.operator_id = ?
                    AND d.status = 'ACTIVE'
+                   AND d.is_released = TRUE
+                   AND d.priority_date <= ?
                    AND sh.status = 'ACTIVE'
                    AND po.status IN ('PENDING', 'READY', 'OPENED', 'IN_PROGRESS')
                  GROUP BY d.id, d.priority_date, d.priority_rank, d.sc_id, sh.sc_number,
@@ -251,7 +260,8 @@ public class JdbcWorklistRepository implements WorklistRepository {
                     m.put("activePieceCount", rs.getLong("active_piece_count"));
                     return m;
                 },
-                operatorId);
+                operatorId,
+                Date.valueOf(LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"))));
     }
 
     @Override
@@ -317,7 +327,18 @@ public class JdbcWorklistRepository implements WorklistRepository {
                         WHEN po.daily_priority_entry_id IS NOT NULL OR po.scheduled_operator_id IS NOT NULL THEN 'IN_HOUSE'
                         ELSE op.kind
                     END) = 'IN_HOUSE' AND po.status IN ('QC_PENDING', 'QC_IN_PROGRESS'))
-                   OR (op.kind = 'QC' AND po.status IN ('READY', 'QC_IN_PROGRESS'))
+                   OR (op.kind = 'QC' AND (
+                       po.status = 'QC_IN_PROGRESS'
+                       OR (po.status = 'READY' AND (
+                           po.daily_priority_entry_id IS NULL
+                           OR EXISTS (
+                               SELECT 1 FROM daily_priority_entries d_qc
+                                WHERE d_qc.id = po.daily_priority_entry_id
+                                  AND d_qc.is_released = TRUE
+                                  AND d_qc.priority_date <= (NOW() AT TIME ZONE 'Asia/Kolkata')::date
+                           )
+                       ))
+                   ))
                    OR ((CASE
                         WHEN po.route_type IS NOT NULL THEN po.route_type
                         WHEN po.vendor_mark_id IS NOT NULL OR po.vendor_dc_tracker_id IS NOT NULL THEN 'VENDOR'
@@ -645,6 +666,7 @@ public class JdbcWorklistRepository implements WorklistRepository {
         String inHouseWhere = """
                 WHERE d.priority_date BETWEEN :fromDate AND :toDate
                   AND d.status IN ('ACTIVE', 'DONE')
+                  AND d.is_released = TRUE
                   AND (CASE
     WHEN po.route_type IS NOT NULL THEN po.route_type
     WHEN po.vendor_mark_id IS NOT NULL OR po.vendor_dc_tracker_id IS NOT NULL THEN 'VENDOR'
@@ -748,13 +770,14 @@ END) = 'IN_HOUSE'
                 ),
                 step_entries AS (
                     SELECT d.snapshot_step_id,
-                           COUNT(*) AS active_entry_count,
-                           COUNT(DISTINCT d.operator_id) AS operator_count,
-                           COALESCE(SUM(CASE WHEN NOT u.active THEN 1 ELSE 0 END), 0) AS assignee_inactive_count
+                           COUNT(*) FILTER (WHERE d.is_released = TRUE AND d.priority_date = ?) AS active_entry_count,
+                           COUNT(DISTINCT d.operator_id) FILTER (WHERE d.is_released = TRUE AND d.priority_date = ?) AS operator_count,
+                           COALESCE(SUM(CASE WHEN d.is_released = TRUE AND d.priority_date = ? AND NOT u.active THEN 1 ELSE 0 END), 0) AS assignee_inactive_count,
+                           COALESCE(SUM(CASE WHEN d.is_released = FALSE THEN COALESCE(d.target_quantity, 0) ELSE 0 END), 0) AS unreleased_count
                       FROM daily_priority_entries d
                       JOIN users u ON u.id = d.operator_id
-                     WHERE d.priority_date = ?
-                       AND d.status = 'ACTIVE'
+                     WHERE d.status = 'ACTIVE'
+                       AND ((d.is_released = TRUE AND d.priority_date = ?) OR d.is_released = FALSE)
                      GROUP BY d.snapshot_step_id
                 )
                 SELECT sec.id AS section_id,
@@ -777,7 +800,8 @@ END) = 'IN_HOUSE'
                        COALESCE(so.qc_in_progress_cnt, 0) AS qc_in_progress_piece_count,
                        CASE WHEN COALESCE(se.active_entry_count, 0) = 0
                             THEN COALESCE(so.ready_cnt, 0) ELSE 0 END AS unassigned_ready_piece_count,
-                       COALESCE(se.assignee_inactive_count, 0) AS assignee_inactive_count
+                       COALESCE(se.assignee_inactive_count, 0) AS assignee_inactive_count,
+                       COALESCE(se.unreleased_count, 0) AS unreleased_count
                   FROM sc_product_template_steps spts
                   JOIN sc_headers sh ON sh.id = spts.sc_id
                   JOIN sc_products sp ON sp.id = spts.sc_product_id AND sp.sc_id = spts.sc_id
@@ -792,7 +816,11 @@ END) = 'IN_HOUSE'
                    AND op.kind IN ('IN_HOUSE', 'VENDOR')
                 """);
         List<Object> params = new ArrayList<>();
-        params.add(Date.valueOf(date));
+        Date sqlDate = Date.valueOf(date);
+        params.add(sqlDate);
+        params.add(sqlDate);
+        params.add(sqlDate);
+        params.add(sqlDate);
         if (sectionIdFilter != null) {
             sql.append(" AND sec.id = ?");
             params.add(sectionIdFilter);
@@ -821,7 +849,8 @@ END) = 'IN_HOUSE'
                         rs.getLong("qc_pending_piece_count"),
                         rs.getLong("qc_in_progress_piece_count"),
                         rs.getLong("unassigned_ready_piece_count"),
-                        rs.getLong("assignee_inactive_count")),
+                        rs.getLong("assignee_inactive_count"),
+                        rs.getLong("unreleased_count")),
                 params.toArray());
     }
 
@@ -887,6 +916,7 @@ END) = 'IN_HOUSE'
                    AND d.sc_product_id = sp.id
                    AND d.priority_date = ?
                    AND d.status = 'ACTIVE'
+                   AND d.is_released = TRUE
                   LEFT JOIN users u ON u.id = d.operator_id
                  WHERE sh.status = 'ACTIVE'
                    AND (CASE

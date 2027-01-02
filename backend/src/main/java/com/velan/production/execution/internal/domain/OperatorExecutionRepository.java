@@ -102,7 +102,27 @@ public interface OperatorExecutionRepository {
             String scStatus,
             String materialStatus,
             String operationKind,
-            UUID defaultMachineId) {
+            UUID defaultMachineId,
+            java.time.LocalDate priorityDate,
+            boolean isReleased) {
+        public DailyPriorityEntryLockRow(
+                UUID id,
+                UUID scId,
+                UUID scProductId,
+                UUID snapshotStepId,
+                UUID operationId,
+                UUID operatorId,
+                String status,
+                Integer targetQuantity,
+                String scStatus,
+                String materialStatus,
+                String operationKind,
+                UUID defaultMachineId) {
+            this(
+                    id, scId, scProductId, snapshotStepId, operationId, operatorId,
+                    status, targetQuantity, scStatus, materialStatus, operationKind,
+                    defaultMachineId, null, true);
+        }
     }
 
     record PieceOperationExecutionRow(

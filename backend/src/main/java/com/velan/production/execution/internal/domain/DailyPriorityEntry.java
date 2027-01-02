@@ -29,7 +29,40 @@ public record DailyPriorityEntry(
         UUID updatedBy,
         long version,
         Instant createdAt,
-        Instant updatedAt) {
+        Instant updatedAt,
+        boolean isReleased,
+        UUID releasedBy,
+        Instant releasedAt) {
+
+    public DailyPriorityEntry(
+            UUID id,
+            UUID scId,
+            UUID scProductId,
+            UUID snapshotStepId,
+            UUID operationId,
+            UUID operatorId,
+            LocalDate priorityDate,
+            int priorityRank,
+            Integer targetQuantity,
+            String pmNote,
+            DailyPriorityStatus status,
+            String removalReason,
+            UUID removedBy,
+            Instant removedAt,
+            String closedReason,
+            Instant closedAt,
+            UUID createdBy,
+            UUID updatedBy,
+            long version,
+            Instant createdAt,
+            Instant updatedAt) {
+        this(
+                id, scId, scProductId, snapshotStepId, operationId, operatorId,
+                priorityDate, priorityRank, targetQuantity, pmNote, status,
+                removalReason, removedBy, removedAt, closedReason, closedAt,
+                createdBy, updatedBy, version, createdAt, updatedAt,
+                true, createdBy, createdAt);
+    }
 
     public static final int MAX_PM_NOTE_LENGTH = 200;
     public static final int MIN_REMOVAL_REASON_TRIMMED_LENGTH = 11;
