@@ -82,7 +82,7 @@ public class RmScSyncReconciliationService {
         }
 
         // 1. Background auto-import of new RM SCs
-        autoImportMissingScs(seenRmScIds);
+        autoImportMissingScs(seenRmScIds, event.failureSink());
 
         // 2. Deletion detection for SCs (source = 'RM' only, respecting RM creation date vs FROM_DATE)
         reconcileDeletedScs(seenRmScIds);
@@ -91,7 +91,9 @@ public class RmScSyncReconciliationService {
         reconcileLinesForSeenScs(seenRmScIds);
     }
 
-    private void autoImportMissingScs(Set<String> seenRmScIds) {
+    private void autoImportMissingScs(
+            Set<String> seenRmScIds,
+            List<RmScPollCompletedEvent.AutoImportFailure> failureSink) {
         if (importService == null) {
             return;
         }
@@ -112,19 +114,36 @@ public class RmScSyncReconciliationService {
                 log.info("Background auto-imported RM SC rmScId={}", rmScId);
             } catch (Exception ex) {
                 String msg = ex.getMessage() != null ? ex.getMessage() : ex.getClass().getSimpleName();
-                String prev = loggedAutoImportFailures.get(rmScId);
-                if (!msg.equals(prev)) {
-                    if (loggedAutoImportFailures.size() >= MAX_LOGGED_IMPORT_FAILURES) {
-                        loggedAutoImportFailures.clear();
-                    }
-                    loggedAutoImportFailures.put(rmScId, msg);
-                    log.warn("Background auto-import failed for rmScId={}: {} (suppressing repeats until error changes or clears)",
-                            rmScId, msg);
-                } else {
-                    log.debug("Background auto-import still failing for rmScId={}: {}", rmScId, msg);
+                String scNumber = lookupScNumberForRmScId(rmScId);
+                if (failureSink != null) {
+                    failureSink.add(new RmScPollCompletedEvent.AutoImportFailure(rmScId, scNumber, msg));
                 }
+                if (loggedAutoImportFailures.size() >= MAX_LOGGED_IMPORT_FAILURES) {
+                    loggedAutoImportFailures.clear();
+                }
+                loggedAutoImportFailures.put(rmScId, msg);
+                log.warn("Background auto-import failed for scNumber={} (rmScId={}): {}",
+                        scNumber != null ? scNumber : "UNKNOWN", rmScId, msg);
             }
         }
+    }
+
+    private String lookupScNumberForRmScId(String rmScId) {
+        try {
+            List<String> refs = jdbcTemplate.queryForList("""
+                    SELECT external_ref
+                    FROM rm_inbox_events
+                    WHERE entity_type = 'SC' AND external_id = :rmScId
+                    ORDER BY last_seen_at DESC
+                    LIMIT 1
+                    """, new MapSqlParameterSource("rmScId", rmScId), String.class);
+            if (!refs.isEmpty() && refs.getFirst() != null && !refs.getFirst().isBlank()) {
+                return refs.getFirst().trim();
+            }
+        } catch (Exception ignored) {
+            // Best-effort lookup only for error reporting
+        }
+        return null;
     }
 
     private void reconcileDeletedScs(Set<String> seenRmScIds) {

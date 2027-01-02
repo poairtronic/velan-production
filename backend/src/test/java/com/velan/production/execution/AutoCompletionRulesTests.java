@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentMatchers;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -53,9 +54,9 @@ class AutoCompletionRulesTests {
         List<Object> events = new ArrayList<>();
         OptionBCompletionService service = buildService(jdbc, events);
 
-        when(jdbc.query(contains("UPDATE pieces"), any(RowMapper.class), any(Object[].class), any(Object[].class)))
+        when(jdbc.query(contains("UPDATE pieces"), ArgumentMatchers.<RowMapper<Object>>any(), any(Object[].class), any(Object[].class)))
                 .thenReturn(List.of());
-        when(jdbc.query(contains("UPDATE sc_products"), any(RowMapper.class), any(Object[].class)))
+        when(jdbc.query(contains("UPDATE sc_products"), ArgumentMatchers.<RowMapper<Object[]>>any(), any(Object[].class)))
                 .thenReturn(List.<Object[]>of(new Object[]{SC_ID, PROD_A, Boolean.TRUE}));
         when(jdbc.queryForList(anyString(), any(Object[].class)))
                 .thenReturn(List.of(Map.of("sc_id", SC_ID, "lifecycle_stage", "DELIVERED")));
@@ -78,9 +79,9 @@ class AutoCompletionRulesTests {
 
         // When 1 piece is rejected and its remake is still AWAITING_REPLACEMENT_RELEASE,
         // the SQL leaves packed_at = NULL and lifecycle_stage = BUILDING.
-        when(jdbc.query(contains("UPDATE pieces"), any(RowMapper.class), any(Object[].class), any(Object[].class)))
+        when(jdbc.query(contains("UPDATE pieces"), ArgumentMatchers.<RowMapper<Object>>any(), any(Object[].class), any(Object[].class)))
                 .thenReturn(List.of());
-        when(jdbc.query(contains("UPDATE sc_products"), any(RowMapper.class), any(Object[].class)))
+        when(jdbc.query(contains("UPDATE sc_products"), ArgumentMatchers.<RowMapper<Object[]>>any(), any(Object[].class)))
                 .thenReturn(List.<Object[]>of(new Object[]{SC_ID, PROD_A, Boolean.FALSE}));
         when(jdbc.queryForList(anyString(), any(Object[].class)))
                 .thenReturn(List.of(Map.of("sc_id", SC_ID, "lifecycle_stage", "BUILDING")));
@@ -101,7 +102,7 @@ class AutoCompletionRulesTests {
         List<Object> events = new ArrayList<>();
         OptionBCompletionService service = buildService(jdbc, events);
 
-        when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class)))
+        when(jdbc.query(anyString(), ArgumentMatchers.<RowMapper<Object[]>>any(), any(Object[].class)))
                 .thenReturn(List.<Object[]>of(new Object[]{SC_ID, PROD_A, Boolean.FALSE}));
         when(jdbc.queryForList(anyString(), any(Object[].class)))
                 .thenReturn(List.of(Map.of("sc_id", SC_ID, "lifecycle_stage", "BUILDING")));
@@ -118,9 +119,9 @@ class AutoCompletionRulesTests {
         List<Object> events = new ArrayList<>();
         OptionBCompletionService service = buildService(jdbc, events);
 
-        when(jdbc.query(contains("UPDATE pieces"), any(RowMapper.class), any(Object[].class), any(Object[].class)))
+        when(jdbc.query(contains("UPDATE pieces"), ArgumentMatchers.<RowMapper<Object>>any(), any(Object[].class), any(Object[].class)))
                 .thenReturn(List.of());
-        when(jdbc.query(contains("UPDATE sc_products"), any(RowMapper.class), any(Object[].class)))
+        when(jdbc.query(contains("UPDATE sc_products"), ArgumentMatchers.<RowMapper<Object[]>>any(), any(Object[].class)))
                 .thenReturn(List.<Object[]>of(new Object[]{SC_ID, PROD_A, Boolean.TRUE}));
         when(jdbc.queryForList(anyString(), any(Object[].class)))
                 .thenReturn(List.of(Map.of("sc_id", SC_ID, "lifecycle_stage", "BUILDING")));

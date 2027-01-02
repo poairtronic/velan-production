@@ -1,5 +1,6 @@
 package com.velan.production.integration.api;
 
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -8,5 +9,14 @@ import java.util.Map;
 public record RmRefreshResponse(
         String outcome,
         Map<String, String> entityStatuses,
-        String message) {
+        String message,
+        List<RmScPollCompletedEvent.AutoImportFailure> autoImportFailures) {
+
+    public RmRefreshResponse {
+        autoImportFailures = autoImportFailures == null ? List.of() : List.copyOf(autoImportFailures);
+    }
+
+    public RmRefreshResponse(String outcome, Map<String, String> entityStatuses, String message) {
+        this(outcome, entityStatuses, message, List.of());
+    }
 }

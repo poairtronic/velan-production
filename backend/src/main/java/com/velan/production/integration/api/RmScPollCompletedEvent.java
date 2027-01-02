@@ -14,7 +14,11 @@ public record RmScPollCompletedEvent(
         Instant completedAt,
         boolean fullSnapshot,
         List<String> seenRmScIds,
-        List<RmScContractTombstone> tombstones) {
+        List<RmScContractTombstone> tombstones,
+        List<AutoImportFailure> failureSink) {
+
+    public record AutoImportFailure(String rmScId, String scNumber, String reason) {
+    }
 
     public RmScPollCompletedEvent {
         Objects.requireNonNull(pollStartedAt, "pollStartedAt must not be null");
@@ -23,7 +27,16 @@ public record RmScPollCompletedEvent(
         tombstones = tombstones == null ? List.of() : List.copyOf(tombstones);
     }
 
+    public RmScPollCompletedEvent(
+            Instant pollStartedAt,
+            Instant completedAt,
+            boolean fullSnapshot,
+            List<String> seenRmScIds,
+            List<RmScContractTombstone> tombstones) {
+        this(pollStartedAt, completedAt, fullSnapshot, seenRmScIds, tombstones, null);
+    }
+
     public RmScPollCompletedEvent(Instant completedAt, boolean fullSnapshot) {
-        this(completedAt, completedAt, fullSnapshot, List.of(), List.of());
+        this(completedAt, completedAt, fullSnapshot, List.of(), List.of(), null);
     }
 }

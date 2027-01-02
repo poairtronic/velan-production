@@ -216,8 +216,12 @@ public class RmAdminQueryService implements RmSyncAdminFacade {
                 "Manual RM sync refresh"));
 
         return new RmSyncAdminFacade.RmRefreshResult(
-                result.outcome() == RmSyncOutcome.COMPLETED,
-                new RmRefreshResponse(result.outcome().name(), Map.copyOf(statusMap), result.message()));
+                result.outcome() == RmSyncOutcome.COMPLETED || result.outcome() == RmSyncOutcome.PARTIAL_FAILURE,
+                new RmRefreshResponse(
+                        result.outcome().name(),
+                        Map.copyOf(statusMap),
+                        result.message(),
+                        result.autoImportFailures()));
     }
 
     private static RmSyncRunResponse toRunResponse(RmSyncRun run) {

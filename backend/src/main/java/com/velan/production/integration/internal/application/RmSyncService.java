@@ -48,7 +48,19 @@ public class RmSyncService {
     public record RmSyncExecutionResult(
             RmSyncOutcome outcome,
             Map<RmEntityType, RmSyncStatus> entityStatuses,
-            String message) {
+            String message,
+            List<RmScPollCompletedEvent.AutoImportFailure> autoImportFailures) {
+
+        public RmSyncExecutionResult {
+            autoImportFailures = autoImportFailures == null ? List.of() : List.copyOf(autoImportFailures);
+        }
+
+        public RmSyncExecutionResult(
+                RmSyncOutcome outcome,
+                Map<RmEntityType, RmSyncStatus> entityStatuses,
+                String message) {
+            this(outcome, entityStatuses, message, List.of());
+        }
     }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -123,6 +135,8 @@ public class RmSyncService {
         Optional<SimpleLock> distributedLock = Optional.empty();
         EntitySyncOutcome scOutcome = null;
         EntitySyncOutcome vendorDcOutcome = null;
+        Map<RmEntityType, RmSyncStatus> statuses = new EnumMap<>(RmEntityType.class);
+        List<RmScPollCompletedEvent.AutoImportFailure> autoImportFailures = new java.util.concurrent.CopyOnWriteArrayList<>();
         try {
             distributedLock = lockProvider.lock(
                     new LockConfiguration(clock.instant(), LOCK_NAME, LOCK_AT_MOST_FOR, Duration.ZERO));
@@ -133,7 +147,6 @@ public class RmSyncService {
                         "RM sync is already running on another instance");
             }
 
-            Map<RmEntityType, RmSyncStatus> statuses = new EnumMap<>(RmEntityType.class);
             for (RmEntityType entityType : targets) {
                 if (!pollLegacyEntities
                         && (entityType == RmEntityType.VENDOR_DC || entityType == RmEntityType.ECR_ISSUE)) {
@@ -148,24 +161,35 @@ public class RmSyncService {
                     vendorDcOutcome = outcome;
                 }
             }
-            return new RmSyncExecutionResult(RmSyncOutcome.COMPLETED, Map.copyOf(statuses), "RM sync completed");
         } finally {
             distributedLock.ifPresent(lock -> lock.unlock());
             localLock.unlock();
-            if (scOutcome != null && scOutcome.status() == RmSyncStatus.SUCCESS && eventPublisher != null) {
-                eventPublisher.publishEvent(new RmScPollCompletedEvent(
-                        scOutcome.startedAt(),
-                        scOutcome.finishedAt(),
-                        scOutcome.fullSnapshot(),
-                        scOutcome.seenRmScIds(),
-                        List.of()));
-            }
-            if (vendorDcOutcome != null && vendorDcOutcome.status() == RmSyncStatus.SUCCESS && eventPublisher != null) {
-                eventPublisher.publishEvent(new RmVendorDcPollCompletedEvent(
-                        vendorDcOutcome.startedAt(),
-                        vendorDcOutcome.finishedAt()));
-            }
         }
+        if (scOutcome != null && scOutcome.status() == RmSyncStatus.SUCCESS && eventPublisher != null) {
+            eventPublisher.publishEvent(new RmScPollCompletedEvent(
+                    scOutcome.startedAt(),
+                    scOutcome.finishedAt(),
+                    scOutcome.fullSnapshot(),
+                    scOutcome.seenRmScIds(),
+                    List.of(),
+                    autoImportFailures));
+        }
+        if (vendorDcOutcome != null && vendorDcOutcome.status() == RmSyncStatus.SUCCESS && eventPublisher != null) {
+            eventPublisher.publishEvent(new RmVendorDcPollCompletedEvent(
+                    vendorDcOutcome.startedAt(),
+                    vendorDcOutcome.finishedAt()));
+        }
+        if (!autoImportFailures.isEmpty()) {
+            String summary = autoImportFailures.stream()
+                    .map(f -> (f.scNumber() != null ? f.scNumber() : f.rmScId()) + ": " + f.reason())
+                    .collect(java.util.stream.Collectors.joining("; "));
+            return new RmSyncExecutionResult(
+                    RmSyncOutcome.PARTIAL_FAILURE,
+                    Map.copyOf(statuses),
+                    "RM sync completed with auto-import failure(s): " + summary,
+                    autoImportFailures);
+        }
+        return new RmSyncExecutionResult(RmSyncOutcome.COMPLETED, Map.copyOf(statuses), "RM sync completed");
     }
 
     private EntitySyncOutcome syncEntity(

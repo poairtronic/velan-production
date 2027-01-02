@@ -5,6 +5,7 @@ package com.velan.production.integration.internal.domain;
  */
 public enum RmSyncOutcome {
     COMPLETED,
+    PARTIAL_FAILURE,
     ALREADY_RUNNING,
     SKIPPED_NOT_LIVE
 }
