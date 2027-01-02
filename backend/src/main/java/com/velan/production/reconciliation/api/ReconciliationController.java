@@ -2,8 +2,10 @@ package com.velan.production.reconciliation.api;
 
 import com.velan.production.reconciliation.internal.application.ReconciliationRepository;
 import com.velan.production.reconciliation.internal.application.ReconciliationRepository.DashboardCounts;
+import com.velan.production.reconciliation.internal.application.ReconciliationRepository.RunItemRow;
 import com.velan.production.reconciliation.internal.application.ReconciliationRepository.RunSummary;
 import com.velan.production.reconciliation.internal.application.ReconciliationRunService;
+import com.velan.production.reconciliation.internal.domain.ReconciliationResolutionCategory;
 import com.velan.production.reconciliation.internal.domain.ReconciliationTriggerType;
 import com.velan.production.shared.audit.AuditAction;
 import com.velan.production.shared.audit.AuditEvent;
@@ -65,9 +67,23 @@ public class ReconciliationController {
         return repository.listRuns(page, size);
     }
 
+    @GetMapping("/runs/{runId}/items")
+    @PreAuthorize("@permissions.has('RECONCILIATION_VIEW')")
+    @Operation(summary = "List mismatch items for a reconciliation run with acknowledgement state and filters")
+    public PageQuery.PageResult<RunItemRow> listRunItems(
+            @PathVariable UUID runId,
+            @RequestParam(required = false) String severity,
+            @RequestParam(required = false) String mismatchType,
+            @RequestParam(required = false) String ackStatus,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false, defaultValue = "0") int page,
+            @RequestParam(required = false, defaultValue = "50") int size) {
+        return repository.listRunItems(runId, severity, mismatchType, ackStatus, search, page, size);
+    }
+
     @PostMapping("/items/{fingerprint}/acknowledge")
     @PreAuthorize("@permissions.has('RECONCILIATION_MANAGE')")
-    @Operation(summary = "Acknowledge a reconciliation item by fingerprint with mandatory note (>= 10 chars)")
+    @Operation(summary = "Acknowledge a reconciliation item by fingerprint with category and mandatory note (>= 10 chars)")
     public Map<String, Object> acknowledge(
             @PathVariable String fingerprint,
             @Valid @RequestBody AcknowledgeRequest request,
@@ -76,11 +92,28 @@ public class ReconciliationController {
         if (trimmed.length() < 10) {
             throw new ValidationException("Acknowledgement note must be at least 10 characters");
         }
+        ReconciliationResolutionCategory category = request.resolutionCategory() != null
+                ? request.resolutionCategory()
+                : ReconciliationResolutionCategory.UNDER_INVESTIGATION;
+        String linkedRef = request.linkedReferenceId() != null && !request.linkedReferenceId().isBlank()
+                ? request.linkedReferenceId().trim()
+                : null;
+        if (linkedRef != null && linkedRef.length() > 100) {
+            throw new ValidationException("Linked reference ID must be at most 100 characters");
+        }
         String valueHash = repository.findLatestValueHashForFingerprint(fingerprint)
                 .orElseThrow(() -> new NotFoundException("Reconciliation item not found for fingerprint: " + fingerprint));
         UUID actorId = actor != null ? actor.userId() : null;
         Instant now = Instant.now();
-        repository.upsertAcknowledgement(fingerprint, valueHash, trimmed, actorId, now);
+        repository.upsertAcknowledgement(fingerprint, valueHash, category.name(), trimmed, linkedRef, actorId, now);
+        Map<String, Object> auditData = new java.util.LinkedHashMap<>();
+        auditData.put("fingerprint", fingerprint);
+        auditData.put("valueHash", valueHash);
+        auditData.put("resolutionCategory", category.name());
+        auditData.put("note", trimmed);
+        if (linkedRef != null) {
+            auditData.put("linkedReferenceId", linkedRef);
+        }
         auditService.record(
                 AuditEvent.of(
                         AuditAction.UPDATE,
@@ -88,19 +121,29 @@ public class ReconciliationController {
                         fingerprint,
                         null,
                         null,
-                        Map.of("fingerprint", fingerprint, "valueHash", valueHash, "note", trimmed),
+                        auditData,
                         trimmed),
                 actorId,
                 actor != null && !actor.roles().isEmpty() ? actor.roles().getFirst() : null);
-        return Map.of("fingerprint", fingerprint, "status", "ACKNOWLEDGED");
+        return Map.of(
+                "fingerprint", fingerprint,
+                "status", "ACKNOWLEDGED",
+                "resolutionCategory", category.name());
     }
 
     @GetMapping("/dashboard-counts")
     @PreAuthorize("@permissions.has('RECONCILIATION_VIEW')")
-    @Operation(summary = "Get unacknowledged mismatch counts from the last completed run (Admin and PM only)")
+    @Operation(summary = "Get unacknowledged mismatch counts from the last completed run (Admin, PM, and Management)")
     public DashboardCounts dashboardCounts() {
         return repository.getLastCompletedDashboardCounts();
     }
 
-    public record AcknowledgeRequest(@NotBlank String note) {}
+    public record AcknowledgeRequest(
+            @NotBlank String note,
+            ReconciliationResolutionCategory resolutionCategory,
+            String linkedReferenceId) {
+        public AcknowledgeRequest(String note) {
+            this(note, ReconciliationResolutionCategory.UNDER_INVESTIGATION, null);
+        }
+    }
 }

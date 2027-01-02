@@ -1,6 +1,9 @@
 package com.velan.production.vendor.internal.domain;
 
 import com.velan.production.shared.error.ValidationException;
+import com.velan.production.vendor.internal.domain.InwardCommand.InwardReceiptItemInput;
+import com.velan.production.vendor.internal.domain.InwardCommand.InwardReceiptMetadata;
+import java.time.LocalDate;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -73,6 +76,47 @@ public final class VendorDcValidator {
             }
             if (!seen.add(id)) {
                 throw new ValidationException("Duplicate pieceId: " + id);
+            }
+        }
+        if (command.receiptMetadata() != null) {
+            validateReceiptMetadata(command.receiptMetadata());
+        }
+    }
+
+    private static void validateReceiptMetadata(InwardReceiptMetadata metadata) {
+        String challan = metadata.vendorChallanNumber() == null ? "" : metadata.vendorChallanNumber().trim();
+        if (challan.isEmpty() || challan.length() > MAX_DC_NUMBER_LENGTH) {
+            throw new ValidationException("Vendor challan number must be 1.." + MAX_DC_NUMBER_LENGTH + " characters");
+        }
+        if (metadata.receivedDate() == null) {
+            throw new ValidationException("Received date is required");
+        }
+        if (metadata.receivedDate().isAfter(LocalDate.now())) {
+            throw new ValidationException("Received date cannot be in the future");
+        }
+        if (metadata.receiptCondition() == null) {
+            throw new ValidationException("Receipt condition is required");
+        }
+        String remarks = metadata.conditionRemarks() == null ? "" : metadata.conditionRemarks().trim();
+        if (metadata.receiptCondition() != InwardReceiptCondition.GOOD && remarks.length() < 10) {
+            throw new ValidationException("Condition remarks must be at least 10 characters when condition is not GOOD");
+        }
+        String gateRef = metadata.carrierOrGateEntryRef() == null ? "" : metadata.carrierOrGateEntryRef().trim();
+        if (gateRef.length() > 100) {
+            throw new ValidationException("Carrier / gate entry reference must be at most 100 characters");
+        }
+        if (metadata.itemOverrides() != null) {
+            for (InwardReceiptItemInput ov : metadata.itemOverrides()) {
+                if (ov == null || ov.pieceCondition() == null) {
+                    continue;
+                }
+                String ovRemarks = ov.pieceRemarks() == null ? "" : ov.pieceRemarks().trim();
+                if (ov.pieceCondition() != InwardReceiptCondition.GOOD
+                        && ovRemarks.length() < 10
+                        && remarks.length() < 10) {
+                    throw new ValidationException(
+                            "Remarks (>= 10 chars) are required for piece " + ov.pieceId() + " marked " + ov.pieceCondition());
+                }
             }
         }
     }

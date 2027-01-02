@@ -108,6 +108,9 @@ public class VendorDcController {
                 toResponse(vendorDcService.shortClose(new ShortCloseCommand(dcId, request.reason()), idempotencyKey, actor)));
     }
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.velan.production.vendor.internal.infrastructure.InwardReceiptRepository inwardReceiptRepository;
+
     @PostMapping("/vendor-dcs/{dcId}/inward")
     @PreAuthorize("@permissions.has('VENDOR_RETURN_TAG')")
     @Operation(summary = "Inward and tag returned piece serials against a manual vendor DC")
@@ -120,8 +123,65 @@ public class VendorDcController {
             throw new BusinessRuleException("Request body is required");
         }
         int qty = request.pieceIds() == null ? 0 : request.pieceIds().size();
+        InwardCommand.InwardReceiptMetadata metadata = toReceiptMetadata(request);
         return executeMappingValidation(() -> toResponse(vendorReturnTagService.inwardAndTag(
-                new InwardCommand(dcId, qty, request.pieceIds()), idempotencyKey, actor)));
+                new InwardCommand(dcId, qty, request.pieceIds(), metadata), idempotencyKey, actor)));
+    }
+
+    @GetMapping("/vendor-dcs/{dcId}/inward-receipts")
+    @PreAuthorize("@permissions.has('VENDOR_TRACKING_VIEW')")
+    @Operation(summary = "List inward receipt history logged for this vendor DC")
+    public java.util.List<com.velan.production.vendor.api.VendorDcDtos.InwardReceiptResponse> inwardReceipts(
+            @PathVariable UUID dcId) {
+        if (inwardReceiptRepository == null) {
+            return java.util.List.of();
+        }
+        return inwardReceiptRepository.listByDcId(dcId);
+    }
+
+    private InwardCommand.InwardReceiptMetadata toReceiptMetadata(InwardVendorDcRequest request) {
+        boolean hasAny = (request.vendorChallanNumber() != null && !request.vendorChallanNumber().isBlank())
+                || request.receivedDate() != null
+                || (request.receiptCondition() != null && !request.receiptCondition().isBlank())
+                || (request.conditionRemarks() != null && !request.conditionRemarks().isBlank())
+                || (request.carrierOrGateEntryRef() != null && !request.carrierOrGateEntryRef().isBlank())
+                || (request.itemOverrides() != null && !request.itemOverrides().isEmpty());
+        if (!hasAny) {
+            return null;
+        }
+        com.velan.production.vendor.internal.domain.InwardReceiptCondition cond;
+        try {
+            cond = request.receiptCondition() == null || request.receiptCondition().isBlank()
+                    ? null
+                    : com.velan.production.vendor.internal.domain.InwardReceiptCondition.valueOf(
+                            request.receiptCondition().trim().toUpperCase());
+        } catch (IllegalArgumentException ex) {
+            throw new ValidationException("Invalid receiptCondition: " + request.receiptCondition());
+        }
+        java.util.List<InwardCommand.InwardReceiptItemInput> overrides = null;
+        if (request.itemOverrides() != null) {
+            overrides = request.itemOverrides().stream()
+                    .map(ov -> {
+                        com.velan.production.vendor.internal.domain.InwardReceiptCondition ovCond = null;
+                        if (ov.pieceCondition() != null && !ov.pieceCondition().isBlank()) {
+                            try {
+                                ovCond = com.velan.production.vendor.internal.domain.InwardReceiptCondition.valueOf(
+                                        ov.pieceCondition().trim().toUpperCase());
+                            } catch (IllegalArgumentException ex) {
+                                throw new ValidationException("Invalid pieceCondition: " + ov.pieceCondition());
+                            }
+                        }
+                        return new InwardCommand.InwardReceiptItemInput(ov.pieceId(), ovCond, ov.pieceRemarks());
+                    })
+                    .toList();
+        }
+        return new InwardCommand.InwardReceiptMetadata(
+                request.vendorChallanNumber(),
+                request.receivedDate(),
+                cond,
+                request.conditionRemarks(),
+                request.carrierOrGateEntryRef(),
+                overrides);
     }
 
     @GetMapping("/vendor-dcs")

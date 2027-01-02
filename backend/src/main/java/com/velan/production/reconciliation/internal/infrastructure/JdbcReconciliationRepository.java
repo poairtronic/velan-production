@@ -152,16 +152,32 @@ public class JdbcReconciliationRepository implements ReconciliationRepository {
     }
 
     public void upsertAcknowledgement(String fingerprint, String valueHash, String note, UUID actorId, Instant now) {
+        upsertAcknowledgement(fingerprint, valueHash, "UNDER_INVESTIGATION", note, null, actorId, now);
+    }
+
+    @Override
+    public void upsertAcknowledgement(
+            String fingerprint,
+            String valueHash,
+            String resolutionCategory,
+            String note,
+            String linkedReferenceId,
+            UUID actorId,
+            Instant now) {
         jdbc.update("""
                 INSERT INTO reconciliation_acknowledgements (
-                    id, fingerprint, value_hash, status, note, acknowledged_by, acknowledged_at, updated_at
+                    id, fingerprint, value_hash, status, resolution_category, note, linked_reference_id,
+                    acknowledged_by, acknowledged_at, updated_at
                 ) VALUES (
-                    :id, :fp, :vh, 'ACKNOWLEDGED', :note, :actorId, :now, :now
+                    :id, :fp, :vh, 'ACKNOWLEDGED', :category, :note, :linkedRef,
+                    :actorId, :now, :now
                 )
                 ON CONFLICT (fingerprint) DO UPDATE SET
                     value_hash = EXCLUDED.value_hash,
                     status = 'ACKNOWLEDGED',
+                    resolution_category = EXCLUDED.resolution_category,
                     note = EXCLUDED.note,
+                    linked_reference_id = EXCLUDED.linked_reference_id,
                     acknowledged_by = EXCLUDED.acknowledged_by,
                     acknowledged_at = EXCLUDED.acknowledged_at,
                     reopened_at = NULL,
@@ -170,9 +186,116 @@ public class JdbcReconciliationRepository implements ReconciliationRepository {
                 .addValue("id", UUID.randomUUID())
                 .addValue("fp", fingerprint)
                 .addValue("vh", valueHash)
+                .addValue("category", resolutionCategory != null && !resolutionCategory.isBlank()
+                        ? resolutionCategory : "UNDER_INVESTIGATION")
                 .addValue("note", note)
+                .addValue("linkedRef", linkedReferenceId != null && !linkedReferenceId.isBlank()
+                        ? linkedReferenceId.trim() : null)
                 .addValue("actorId", actorId)
                 .addValue("now", Timestamp.from(now)));
+    }
+
+    @Override
+    public PageQuery.PageResult<RunItemRow> listRunItems(
+            UUID runId,
+            String severity,
+            String mismatchType,
+            String ackStatus,
+            String search,
+            int page,
+            int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(100, Math.max(1, size));
+
+        StringBuilder where = new StringBuilder(" WHERE ri.run_id = :runId");
+        MapSqlParameterSource params = new MapSqlParameterSource("runId", runId);
+
+        if (severity != null && !severity.isBlank()) {
+            where.append(" AND ri.severity = :severity");
+            params.addValue("severity", severity.trim().toUpperCase());
+        }
+        if (mismatchType != null && !mismatchType.isBlank()) {
+            where.append(" AND ri.mismatch_type = :mismatchType");
+            params.addValue("mismatchType", mismatchType.trim().toUpperCase());
+        }
+        if (ackStatus != null && !ackStatus.isBlank()) {
+            String normalized = ackStatus.trim().toUpperCase();
+            if ("UNACKNOWLEDGED".equals(normalized)) {
+                where.append(" AND ra.status IS NULL");
+            } else {
+                where.append(" AND ra.status = :ackStatus");
+                params.addValue("ackStatus", normalized);
+            }
+        }
+        if (search != null && !search.isBlank()) {
+            where.append(" AND (LOWER(ri.entity_ref) LIKE :search OR LOWER(ri.summary) LIKE :search OR LOWER(ri.fingerprint) LIKE :search)");
+            params.addValue("search", "%" + search.trim().toLowerCase() + "%");
+        }
+
+        String fromSql = """
+                FROM reconciliation_items ri
+                LEFT JOIN reconciliation_acknowledgements ra ON ra.fingerprint = ri.fingerprint
+                LEFT JOIN users u ON u.id = ra.acknowledged_by
+                """;
+
+        Long total = jdbc.queryForObject("SELECT COUNT(*) " + fromSql + where, params, Long.class);
+        long totalCount = total != null ? total : 0L;
+
+        params.addValue("limit", safeSize);
+        params.addValue("offset", (long) safePage * safeSize);
+
+        String selectSql = """
+                SELECT
+                    ri.id,
+                    ri.run_id,
+                    ri.mismatch_type,
+                    ri.severity,
+                    ri.fingerprint,
+                    ri.value_hash,
+                    ri.entity_ref,
+                    ri.summary,
+                    COALESCE(ri.detail_json::text, '{}') AS detail_json,
+                    ri.is_new_high,
+                    COALESCE(ra.status, 'UNACKNOWLEDGED') AS ack_status,
+                    ra.resolution_category,
+                    ra.note AS ack_note,
+                    ra.linked_reference_id,
+                    ra.acknowledged_by,
+                    u.full_name AS acknowledged_by_name,
+                    ra.acknowledged_at,
+                    ra.reopened_at,
+                    ri.created_at
+                """ + fromSql + where + """
+                ORDER BY
+                    CASE ri.severity WHEN 'HIGH' THEN 1 WHEN 'MEDIUM' THEN 2 ELSE 3 END,
+                    ri.is_new_high DESC,
+                    ri.created_at DESC
+                LIMIT :limit OFFSET :offset
+                """;
+
+        List<RunItemRow> content = jdbc.query(selectSql, params, (rs, i) -> new RunItemRow(
+                rs.getObject("id", UUID.class),
+                rs.getObject("run_id", UUID.class),
+                rs.getString("mismatch_type"),
+                rs.getString("severity"),
+                rs.getString("fingerprint"),
+                rs.getString("value_hash"),
+                rs.getString("entity_ref"),
+                rs.getString("summary"),
+                rs.getString("detail_json"),
+                rs.getBoolean("is_new_high"),
+                rs.getString("ack_status"),
+                rs.getString("resolution_category"),
+                rs.getString("ack_note"),
+                rs.getString("linked_reference_id"),
+                rs.getObject("acknowledged_by", UUID.class),
+                rs.getString("acknowledged_by_name"),
+                rs.getTimestamp("acknowledged_at") != null ? rs.getTimestamp("acknowledged_at").toInstant() : null,
+                rs.getTimestamp("reopened_at") != null ? rs.getTimestamp("reopened_at").toInstant() : null,
+                rs.getTimestamp("created_at").toInstant()));
+
+        int totalPages = (int) Math.ceil((double) totalCount / safeSize);
+        return new PageQuery.PageResult<>(content, safePage, safeSize, totalCount, totalPages);
     }
 
     public Optional<String> findLatestValueHashForFingerprint(String fingerprint) {

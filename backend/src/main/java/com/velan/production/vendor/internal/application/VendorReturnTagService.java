@@ -16,6 +16,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.AccessDeniedException;
@@ -101,6 +102,9 @@ public class VendorReturnTagService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private VendorMarkDcLinkService vendorMarkDcLinkService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.velan.production.vendor.internal.infrastructure.InwardReceiptRepository inwardReceiptRepository;
+
     @Transactional
     public VendorDcTracker inward(InwardCommand command, AuthenticatedUser actor) {
         Objects.requireNonNull(actor, "actor must not be null");
@@ -116,6 +120,12 @@ public class VendorReturnTagService {
             vendorMarkDcLinkService.recordInward(command.dcId(), tagged.taggedPieceOperationIds().size());
         }
 
+        UUID receiptId = null;
+        if (inwardReceiptRepository != null && command.receiptMetadata() != null) {
+            receiptId = inwardReceiptRepository.recordReceipt(
+                    command.dcId(), command.pieceIds(), command.receiptMetadata(), actor.userId(), now);
+        }
+
         vendorReturnQcPort.markReturned(
                 tagged.taggedPieceOperationIds(),
                 SOURCE_MANUAL_DC_INWARD,
@@ -123,6 +133,17 @@ public class VendorReturnTagService {
                 now);
 
         VendorDcTracker dc = tagged.tracker();
+        Map<String, Object> auditAfter = new java.util.LinkedHashMap<>();
+        auditAfter.put("dcNumber", dc.dcNumber());
+        auditAfter.put("status", dc.status().name());
+        auditAfter.put("quantityReceived", dc.quantityReceived());
+        auditAfter.put("pieceIds", command.pieceIds());
+        auditAfter.put("pieceOperationIds", tagged.taggedPieceOperationIds());
+        if (receiptId != null) {
+            auditAfter.put("inwardReceiptId", receiptId);
+            auditAfter.put("vendorChallanNumber", command.receiptMetadata().vendorChallanNumber());
+            auditAfter.put("receiptCondition", command.receiptMetadata().receiptCondition().name());
+        }
         auditService.recordBatch(
                 List.of(new AuditEvent(
                         AuditAction.UPDATE,
@@ -130,12 +151,7 @@ public class VendorReturnTagService {
                         dc.id().toString(),
                         dc.scId(),
                         Map.of(),
-                        Map.of(
-                                "dcNumber", dc.dcNumber(),
-                                "status", dc.status().name(),
-                                "quantityReceived", dc.quantityReceived(),
-                                "pieceIds", command.pieceIds(),
-                                "pieceOperationIds", tagged.taggedPieceOperationIds()),
+                        auditAfter,
                         "Manual vendor DC inward")),
                 actor.userId(),
                 actor.roles() == null || actor.roles().isEmpty() ? null : actor.roles().getFirst());

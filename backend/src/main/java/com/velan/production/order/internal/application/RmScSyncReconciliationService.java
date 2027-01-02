@@ -112,6 +112,9 @@ public class RmScSyncReconciliationService {
                 importService.importByRmScId(rmScId, null);
                 loggedAutoImportFailures.remove(rmScId);
                 log.info("Background auto-imported RM SC rmScId={}", rmScId);
+            } catch (com.velan.production.shared.error.ConflictException alreadyImported) {
+                loggedAutoImportFailures.remove(rmScId);
+                log.info("RM SC rmScId={} was already imported concurrently; ignoring conflict", rmScId);
             } catch (Exception ex) {
                 String msg = ex.getMessage() != null ? ex.getMessage() : ex.getClass().getSimpleName();
                 String scNumber = lookupScNumberForRmScId(rmScId);

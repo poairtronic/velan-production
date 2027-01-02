@@ -173,7 +173,9 @@ export function QcOperationPage() {
 
   const isVendor = operationKind === 'VENDOR';
   const hasAnyVendorRouted = useMemo(() => rows.some((r) => r.vendorRouted), [rows]);
-  const isBlindVendorScreen = (isVendor && vendorReturnQcEnabled) || (hasAnyVendorRouted && vendorReturnQcEnabled);
+  void isVendor;
+  void hasAnyVendorRouted;
+  void vendorReturnQcEnabled;
 
   const setInput = (pieceOperationId: string, paramId: string, value: string) => {
     setQcInputs((prev) => ({

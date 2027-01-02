@@ -80,7 +80,7 @@ class QcExceptionServiceTests {
 
         List<UUID> result = service.createForFailedOperations(opIds, pmActor.userId(), NOW);
         assertEquals(150, result.size());
-        verify(repository).insertAttentionItemsForExceptions(createdIds, contexts, pmActor.userId(), NOW);
+        verify(repository, org.mockito.Mockito.never()).insertAttentionItemsForExceptions(any(), any(), any(), any());
     }
 
     @Test
@@ -190,9 +190,9 @@ class QcExceptionServiceTests {
     void decide_validation_permission_executed_and_idempotency() {
         UUID excId = UUID.randomUUID();
 
-        // Short reason -> 400
+        // Blank reason on CONTINUE (Accept as is) -> 400
         assertThrows(ValidationException.class, () -> service.decide(
-                new DecideQcExceptionCommand(excId, PmDispositionType.EXTRA_PROCESS, "too short", null),
+                new DecideQcExceptionCommand(excId, PmDispositionType.CONTINUE, "   ", null),
                 "k-short", pmActor));
 
         // Missing permission -> 403

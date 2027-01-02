@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import crypto from 'node:crypto';
+import { formatRedacted } from './redact.mjs';
 
 const RM_BASE = 'http://localhost:3002/api';
 const PROD_BASE = 'http://localhost:8085';
@@ -27,8 +28,8 @@ async function req(name, method, url, headers = {}, body = undefined) {
   let json = null;
   try { json = text ? JSON.parse(text) : null; } catch { json = { raw: text }; }
   console.log(`\n[${name}] ${method} ${url}`);
-  if (body !== undefined) console.log('  REQ:', JSON.stringify(body).slice(0, 600));
-  console.log(`  RES: HTTP ${res.status}`, text.slice(0, 700));
+  if (body !== undefined) console.log('  REQ:', formatRedacted(body, 600));
+  console.log(`  RES: HTTP ${res.status}`, formatRedacted(text, 700));
   return { status: res.status, json, text };
 }
 

@@ -115,8 +115,8 @@ class VendorDcServiceAndRepoTests {
     }
 
     @Test
-    void createWhenStepIsNotVendorThrows422() {
-        stubCreateContext(new AtomicInteger(), "ACTIVE", stepId, null, "IN_HOUSE", true);
+    void createWhenStepIsQcThrows422() {
+        stubCreateContext(new AtomicInteger(), "ACTIVE", stepId, null, "QC", true);
 
         assertThrows(BusinessRuleException.class, () -> service.create(
                 new CreateDcCommand(scId, scProductId, stepId, vendorId, "DC-1001", 2), pmActor));

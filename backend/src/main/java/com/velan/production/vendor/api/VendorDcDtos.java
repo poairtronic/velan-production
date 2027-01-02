@@ -5,6 +5,7 @@ import com.velan.production.vendor.api.domain.AttentionType;
 import com.velan.production.vendor.api.domain.VendorDcSource;
 import com.velan.production.vendor.api.domain.VendorDcStatus;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
@@ -28,8 +29,48 @@ public final class VendorDcDtos {
     ) {
     }
 
+    public record InwardPieceOverrideRequest(
+            UUID pieceId,
+            String pieceCondition,
+            String pieceRemarks
+    ) {
+    }
+
     public record InwardVendorDcRequest(
-            List<UUID> pieceIds
+            List<UUID> pieceIds,
+            String vendorChallanNumber,
+            LocalDate receivedDate,
+            String receiptCondition,
+            String conditionRemarks,
+            String carrierOrGateEntryRef,
+            List<InwardPieceOverrideRequest> itemOverrides
+    ) {
+        public InwardVendorDcRequest(List<UUID> pieceIds) {
+            this(pieceIds, null, null, null, null, null, null);
+        }
+    }
+
+    public record InwardReceiptItemResponse(
+            UUID pieceId,
+            String serialNumber,
+            String pieceCondition,
+            String pieceRemarks
+    ) {
+    }
+
+    public record InwardReceiptResponse(
+            UUID id,
+            UUID vendorDcTrackerId,
+            String vendorChallanNumber,
+            LocalDate receivedDate,
+            String receiptCondition,
+            String conditionRemarks,
+            String carrierOrGateEntryRef,
+            int pieceCount,
+            UUID receivedBy,
+            String receivedByName,
+            Instant receivedAt,
+            List<InwardReceiptItemResponse> items
     ) {
     }
 

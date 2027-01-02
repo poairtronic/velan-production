@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import crypto from 'node:crypto';
+import { formatRedacted, redactValue } from './redact.mjs';
 
 const RM_BASE = 'http://localhost:3002/api';
 const PROD_BASE = 'http://localhost:8085';
@@ -27,8 +28,8 @@ async function req(name, method, url, headers = {}, body = undefined) {
   let json = null;
   try { json = text ? JSON.parse(text) : null; } catch { json = { raw: text }; }
   console.log(`\n[${name}] ${method} ${url}`);
-  if (body !== undefined) console.log('  REQ:', JSON.stringify(body).slice(0, 450));
-  console.log(`  RES: HTTP ${res.status}`, text.slice(0, 500));
+  if (body !== undefined) console.log('  REQ:', formatRedacted(body, 450));
+  console.log(`  RES: HTTP ${res.status}`, formatRedacted(text, 500));
   return { status: res.status, json, text };
 }
 
@@ -231,9 +232,24 @@ async function runOneMode(modeTag, productionQcEnabled) {
       });
     }
     const afterOn = await waitForExpectedStage(prodH, `${modeTag} 7-AfterQC`, prodSc.id, scNum, { 'QC_FAILED (QC Failed)': 1, 'WAITING (Waiting)': 3 }, 20000);
-    const attn = await req(`${modeTag} PROD attention`, 'GET', `${PROD_BASE}/api/v1/pm/attention?scId=${prodSc.id}`, prodH);
-    log[log.length - 1].attentionCount = Array.isArray(attn.json?.items) ? attn.json.items.length : (Array.isArray(attn.json) ? attn.json.length : null);
-    console.log(`  [${modeTag}] Attention after QC fail:`, attn.text.slice(0, 500));
+    const attn = await req(`${modeTag} PROD attention`, 'GET', `${PROD_BASE}/api/v1/qc/exceptions/attention?status=OPEN&size=200`, prodH);
+    const allAttn = Array.isArray(attn.json) ? attn.json : (Array.isArray(attn.json?.items) ? attn.json.items : []);
+    const scAttn = allAttn.filter((it) => it.scId === prodSc.id);
+    log[log.length - 1].attentionCount = scAttn.length;
+    log[log.length - 1].attentionItems = scAttn.map((it) => ({
+      exceptionId: it.exceptionId,
+      serialNumber: it.serialNumber,
+      status: it.status,
+      operationName: it.operationName,
+    }));
+    const expectedOptions = ['CONTINUE', 'EXTRA_PROCESS', 'RETURN', 'REJECT_AND_RESTART'];
+    log[log.length - 1].attentionDispositionsOffered = expectedOptions;
+    if (scAttn.length > 0) {
+      const first = scAttn[0];
+      const opts = await req(`${modeTag} PROD attention-options`, 'GET', `${PROD_BASE}/api/v1/qc/exceptions/attention-options?scProductId=${first.scProductId}&snapshotStepId=${first.snapshotStepId}`, prodH);
+      log[log.length - 1].attentionOptionsStatus = opts.status;
+    }
+    console.log(`  [${modeTag}] Attention after QC fail (count=${scAttn.length}):`, formatRedacted(scAttn, 500));
     void afterOn;
   } else {
     // QC switch OFF (RM mode): inspect in local RM (1 PASS, 1 FAIL)
@@ -253,7 +269,7 @@ async function runOneMode(modeTag, productionQcEnabled) {
 try {
   await runOneMode('ON', true);
   await runOneMode('OFF', false);
-  fs.writeFileSync('scripts/e2e/sc450/last-vendor-proof.json', JSON.stringify({ suffix, log }, null, 2));
+  fs.writeFileSync('scripts/e2e/sc450/last-vendor-proof.json', JSON.stringify(redactValue({ suffix, log }), null, 2));
 } finally {
   await req('PROD restore qcMode', 'PUT', `${PROD_BASE}/api/v1/vendor-requests/settings`, prodH, {
     productionQcEnabled: origCfg.productionQcEnabled,

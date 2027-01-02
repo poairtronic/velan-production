@@ -1504,16 +1504,13 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
                     new MapSqlParameterSource("id", markId).addValue("msg", msg));
             return new int[]{settledRmPassed, settledRmRejected};
         }
-        if (passDelta > 0 && rejDelta > 0) {
+        if (passDelta > 0 && rejDelta > 0 && !"RM".equals(verificationMode)) {
             String msg = "DC " + dcNumber + ": Mixed RM QC batch held (" + passDelta + " pass / " + rejDelta
                     + " reject). Select failed serial(s) in OFF Mixed RM QC Batches.";
             jdbc.update("UPDATE vendor_marks SET return_anomaly = :msg, version = version + 1 WHERE id = :id",
                     new MapSqlParameterSource("id", markId).addValue("msg", msg));
             return new int[]{settledRmPassed, settledRmRejected};
         }
-        boolean isAllPass = passDelta > 0;
-        String verdict = isAllPass ? "PASS" : "FAIL";
-        String remark = isAllPass ? null : "Rejected in RM QC (" + dcNumber + ")";
         List<Map<String, Object>> batch = candidates.subList(0, totalDelta);
 
         VendorQcFinalizerPort finalizer = finalizerProvider.getIfAvailable();
@@ -1521,22 +1518,32 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
             throw new IllegalStateException("VendorQcFinalizerPort is not available");
         }
         Instant now = Instant.now();
-        List<FinalizedPieceVerdict> toFinalize = batch.stream()
-                .map(w -> new FinalizedPieceVerdict(
-                        (UUID) w.get("piece_operation_id"),
-                        (UUID) w.get("piece_id"),
-                        (UUID) w.get("sc_id"),
-                        (UUID) w.get("sc_product_id"),
-                        (UUID) w.get("snapshot_step_id"),
-                        String.valueOf(w.get("serial_number")),
-                        String.valueOf(w.get("op_status")),
-                        String.valueOf(w.get("piece_status")),
-                        verdict,
-                        remark))
-                .toList();
+        String failRemark = "Rejected in RM QC (" + dcNumber + ")";
+        List<FinalizedPieceVerdict> toFinalize = new ArrayList<>(totalDelta);
+        List<String> verdictByIndex = new ArrayList<>(totalDelta);
+        for (int idx = 0; idx < totalDelta; idx++) {
+            Map<String, Object> w = batch.get(idx);
+            String verdict = idx < passDelta ? "PASS" : "FAIL";
+            String remark = "PASS".equals(verdict) ? null : failRemark;
+            verdictByIndex.add(verdict);
+            toFinalize.add(new FinalizedPieceVerdict(
+                    (UUID) w.get("piece_operation_id"),
+                    (UUID) w.get("piece_id"),
+                    (UUID) w.get("sc_id"),
+                    (UUID) w.get("sc_product_id"),
+                    (UUID) w.get("snapshot_step_id"),
+                    String.valueOf(w.get("serial_number")),
+                    String.valueOf(w.get("op_status")),
+                    String.valueOf(w.get("piece_status")),
+                    verdict,
+                    remark));
+        }
         finalizer.finalizeApprovedPieceVerdicts(toFinalize, AuditService.SYSTEM_ACTOR_ID, now, false);
 
-        for (Map<String, Object> w : batch) {
+        for (int idx = 0; idx < totalDelta; idx++) {
+            Map<String, Object> w = batch.get(idx);
+            String verdict = verdictByIndex.get(idx);
+            String remark = "PASS".equals(verdict) ? null : failRemark;
             jdbc.update("""
                     INSERT INTO vendor_qc_verdicts (
                         id, piece_operation_id, piece_id, vendor_mark_id, request_id, trip_id,
@@ -2348,7 +2355,7 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
             return;
         }
 
-        if (rmPassedDelta > 0 && rmRejectedDelta > 0) {
+        if (rmPassedDelta > 0 && rmRejectedDelta > 0 && !"RM".equals(verificationMode)) {
             String msg = "Mixed RM QC batch held (" + rmPassedDelta + " pass / " + rmRejectedDelta
                     + " reject). Select which serial(s) failed in SINGLE Mixed RM QC Batches.";
             jdbc.update("""
@@ -2360,9 +2367,6 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
             return;
         }
 
-        boolean isAllPass = rmPassedDelta > 0;
-        String verdict = isAllPass ? "PASS" : "FAIL";
-        String remark = isAllPass ? null : "Rejected in RM QC";
         List<Map<String, Object>> batch = candidates.subList(0, totalDelta);
 
         VendorQcFinalizerPort finalizer = finalizerProvider.getIfAvailable();
@@ -2370,22 +2374,32 @@ public class VendorReturnQcService implements VendorReturnQcBridgePort {
             throw new IllegalStateException("VendorQcFinalizerPort is not available");
         }
         Instant now = Instant.now();
-        List<FinalizedPieceVerdict> toFinalize = batch.stream()
-                .map(w -> new FinalizedPieceVerdict(
-                        (UUID) w.get("piece_operation_id"),
-                        (UUID) w.get("piece_id"),
-                        (UUID) w.get("sc_id"),
-                        (UUID) w.get("sc_product_id"),
-                        (UUID) w.get("snapshot_step_id"),
-                        String.valueOf(w.get("serial_number")),
-                        String.valueOf(w.get("op_status")),
-                        String.valueOf(w.get("piece_status")),
-                        verdict,
-                        remark))
-                .toList();
+        String failRemark = "Rejected in RM QC";
+        List<FinalizedPieceVerdict> toFinalize = new ArrayList<>(totalDelta);
+        List<String> verdictByIndex = new ArrayList<>(totalDelta);
+        for (int idx = 0; idx < totalDelta; idx++) {
+            Map<String, Object> w = batch.get(idx);
+            String verdict = idx < rmPassedDelta ? "PASS" : "FAIL";
+            String remark = "PASS".equals(verdict) ? null : failRemark;
+            verdictByIndex.add(verdict);
+            toFinalize.add(new FinalizedPieceVerdict(
+                    (UUID) w.get("piece_operation_id"),
+                    (UUID) w.get("piece_id"),
+                    (UUID) w.get("sc_id"),
+                    (UUID) w.get("sc_product_id"),
+                    (UUID) w.get("snapshot_step_id"),
+                    String.valueOf(w.get("serial_number")),
+                    String.valueOf(w.get("op_status")),
+                    String.valueOf(w.get("piece_status")),
+                    verdict,
+                    remark));
+        }
         finalizer.finalizeApprovedPieceVerdicts(toFinalize, AuditService.SYSTEM_ACTOR_ID, now, false);
 
-        for (Map<String, Object> w : batch) {
+        for (int idx = 0; idx < totalDelta; idx++) {
+            Map<String, Object> w = batch.get(idx);
+            String verdict = verdictByIndex.get(idx);
+            String remark = "PASS".equals(verdict) ? null : failRemark;
             jdbc.update("""
                     INSERT INTO vendor_qc_verdicts (
                         id, piece_operation_id, piece_id, vendor_mark_id, request_id, trip_id,
